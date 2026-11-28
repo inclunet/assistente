@@ -9,6 +9,13 @@ vi.mock('../hooks/useAnnouncer', () => ({ useAnnouncer: () => ({ announce: mocks
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
+vi.mock('../lib/commandPagePresentation', async importOriginal => {
+  const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
+  return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
+    request: (id: Parameters<typeof options.open>[0]) => options.canOpen(id) && options.open(id),
+  })};
+});
+
 const repo = { id: 'one', origin: 'folder', revision: 'reviewed', updated: new Date().toISOString(), indices: [{ format: 'cursor', name: 'sample-store', entries: [
   { name: 'first', version: '1', author: 'alice' }, { name: 'second', diagnostic: 'source' },
 ] }] };
@@ -55,7 +62,8 @@ describe('PluginRepositories', () => {
     cell.focus();
     await user.keyboard('{Control>}c{/Control}');
     expect(await navigator.clipboard.readText()).toBe('shared');
-    await user.keyboard('{Enter}');
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem',{name: 'common.open'}));
     expect(formChanged).toHaveBeenLastCalledWith(true);
     const formats = within(screen.getByRole('dialog')).getByRole('grid');
     const blocked = within(formats).getByRole('gridcell', { name: 'codex' });
@@ -97,7 +105,7 @@ describe('PluginRepositories', () => {
     await user.click(await screen.findByRole('button', { name: 'plugins.refreshRepo' }));
     expect(await screen.findByText('plugins.repositoryReadError')).toBeInTheDocument();
     expect(screen.getByText('folder')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'plugins.removeRepoNamed' }));
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'plugins.removeRepoNamed' }));
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
     expect(mocks.remove).not.toHaveBeenCalled();
   });

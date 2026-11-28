@@ -11,6 +11,42 @@ vi.mock('../hooks/useAnnouncer', () => ({useAnnouncer:()=>({announce:mock.announ
 vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
+  it('bloqueia a interação com a grade enquanto a prévia está pendente', async () => {
+    let finish!: (value: unknown) => void;
+    mock.list.mockResolvedValue([]);
+    mock.preview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.type(screen.getByRole('textbox',{name:'plugins.packageName'}),'kit');
+    await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
+    await user.click(await screen.findByRole('gridcell',{name:'equipe'}));
+    await user.click(screen.getByRole('tab',{name:'plugins.builderContents'}));
+    await user.click(screen.getByRole('button',{name:'plugins.builderReview'}));
+    await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
+    const cell = screen.getByRole('gridcell',{name:'equipe'});
+    expect(cell.closest('fieldset')).toHaveAttribute('inert');
+    finish({name:'kit',digest:'r',files:[],contents:{}});
+    await waitFor(() => expect(cell.closest('fieldset')).not.toHaveAttribute('inert'));
+    expect(cell.closest('[role="row"]')).toHaveAttribute('aria-selected','true');
+  });
+
+  it('preserva a seleção fora do filtro ao usar Ctrl+A na grade', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.skills.mockResolvedValueOnce({names:['alfa','beta'],partial:false});
+    const user = userEvent.setup();
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<PluginBuilder saveProject={save} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.type(screen.getByRole('textbox',{name:'plugins.packageName'}),'kit');
+    await user.click(screen.getByRole('tab',{name:'plugins.builderSkills'}));
+    await user.click(await screen.findByRole('gridcell',{name:'alfa'}));
+    await user.type(screen.getByRole('textbox',{name:'plugins.filterResources'}),'beta');
+    const cell = screen.getByRole('gridcell',{name:'beta'});
+    await user.click(cell);
+    await user.keyboard('{Control>}a{/Control}');
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({skills:['alfa','beta']}));
+  });
+
   it('allows preview with only a provider selected', async () => {
     mock.list.mockResolvedValue([]);
     mock.preview.mockResolvedValueOnce({name: 'equipe-kit', digest: 'revision', files: [], contents: {}});
@@ -20,7 +56,7 @@ describe('PluginBuilder', () => {
     await waitFor(() => expect(name).toBeEnabled());
     await user.type(name, 'equipe-kit');
     await user.click(screen.getByRole('tab', {name:'plugins.builderProviders'}));
-    await user.click(await screen.findByRole('checkbox', {name: 'equipe'}));
+    await user.click(await screen.findByRole('gridcell', {name: 'equipe'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
     await user.click(screen.getByRole('button', {name: 'plugins.builderReview'}));
     expect(mock.preview).toHaveBeenCalledWith(expect.objectContaining({providers: ['equipe']}));
@@ -33,9 +69,9 @@ describe('PluginBuilder', () => {
     render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     await screen.findByText('plugins.builderSourcesError');
     await user.click(screen.getByRole('tab', {name:'plugins.builderSkills'}));
-    const skill = screen.getByRole('checkbox',{name:'notes'});
+    const skill = screen.getByRole('gridcell',{name:'notes'});
     await user.click(skill);
-    expect(skill).toBeChecked();
+    expect(skill.closest('[role="row"]')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('plugins.builderSourcesError')).toBeVisible();
   });
   it('keeps profiles selectable alongside a partial-discovery warning', async () => {
@@ -45,9 +81,9 @@ describe('PluginBuilder', () => {
     render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     await screen.findByText('plugins.builderSourcesError');
     await user.click(screen.getByRole('tab', {name:'plugins.builderProfiles'}));
-    const skill = screen.getByRole('checkbox',{name:'writer'});
+    const skill = screen.getByRole('gridcell',{name:'writer'});
     await user.click(skill);
-    expect(skill).toBeChecked();
+    expect(skill.closest('[role="row"]')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('plugins.builderSourcesError')).toBeVisible();
   });
   it('distinguishes lists with identical titles before selection', async () => {
@@ -55,8 +91,8 @@ describe('PluginBuilder', () => {
     mock.list.mockResolvedValue([{id:'first',title:'Release',description:'Mobile'}, {id:'second',title:'Release',description:'Desktop'}]);
     render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     await user.click(screen.getByRole('tab', {name:'plugins.builderLists'}));
-    expect(await screen.findByRole('checkbox',{name:'Release #1 · Mobile'})).toBeEnabled();
-    expect(screen.getByRole('checkbox',{name:'Release #2 · Desktop'})).toBeEnabled();
+    expect(await screen.findByRole('gridcell',{name:'Release #1 · Mobile'})).toBeEnabled();
+    expect(screen.getByRole('gridcell',{name:'Release #2 · Desktop'})).toBeEnabled();
   });
   it('identifies the selected skill that prevented preview', async () => {
     mock.list.mockResolvedValue([]);
@@ -67,7 +103,7 @@ describe('PluginBuilder', () => {
     await waitFor(() => expect(name).toBeEnabled());
     await user.type(name, 'notes');
     await user.click(screen.getByRole('tab', {name:'plugins.builderSkills'}));
-    await user.click(await screen.findByRole('checkbox', {name:'notes'}));
+    await user.click(await screen.findByRole('gridcell', {name:'notes'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
     await user.click(screen.getByRole('button', {name:'plugins.builderReview'}));
     expect(await screen.findByText('plugins.builderNamedSkillError: notes')).toBeVisible();
@@ -82,7 +118,7 @@ describe('PluginBuilder', () => {
     await waitFor(() => expect(name).toBeEnabled());
     await user.type(name, 'writer');
     await user.click(screen.getByRole('tab', {name:'plugins.builderProfiles'}));
-    await user.click(await screen.findByRole('checkbox', {name:'writer'}));
+    await user.click(await screen.findByRole('gridcell', {name:'writer'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
     await user.click(screen.getByRole('button', {name:'plugins.builderReview'}));
     expect(await screen.findByText('plugins.builderNamedProfileError: writer')).toBeVisible();
@@ -98,13 +134,13 @@ describe('PluginBuilder', () => {
     await waitFor(()=>expect(name).toBeEnabled());
     await user.type(name,'release-kit');
     await user.click(screen.getByRole('tab', {name:'plugins.builderJobs'}));
-    await user.click(screen.getByRole('checkbox',{name:'reminder'}));
+    await user.click(screen.getByRole('gridcell',{name:'reminder'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderProfiles'}));
-    await user.click(screen.getByRole('checkbox',{name:'writer'}));
+    await user.click(screen.getByRole('gridcell',{name:'writer'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderSkills'}));
-    await user.click(screen.getByRole('checkbox',{name:'notes'}));
+    await user.click(screen.getByRole('gridcell',{name:'notes'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderLists'}));
-    await user.click(screen.getByRole('checkbox',{name:'Release'}));
+    await user.click(screen.getByRole('gridcell',{name:'Release'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
     await user.click(screen.getByRole('button',{name:'plugins.builderReview'}));
     await user.click(await screen.findByText('plugin.json'));

@@ -22,6 +22,14 @@ export default function PluginProjects({ session }: { session: string }) {
   const [failed, setFailed] = useState(false);
   const [editor, setEditor] = useState<plugins.BuilderProject | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [focusedId, setFocusedId] = useState('');
+  const editTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!editor && editTrigger.current) {
+      if (editTrigger.current.isConnected) editTrigger.current.focus();
+      editTrigger.current = null;
+    }
+  }, [editor]);
   const dirty = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const mounted = useRef(false);
@@ -89,7 +97,8 @@ export default function PluginProjects({ session }: { session: string }) {
       selection,
     });
     const saved = await SaveBuilderProject(session, project).catch((error) => {
-      if (mounted.current && String(error).includes('PLUGIN_PROJECT_CHANGED')) setLoad((value) => value + 1);
+      if (mounted.current && String(error).includes('PLUGIN_PROJECT_CHANGED'))
+        setLoad((value) => value + 1);
       throw error;
     });
     if (!mounted.current) return;
@@ -105,6 +114,7 @@ export default function PluginProjects({ session }: { session: string }) {
   const filtered = rows.filter((row) =>
     row.selection.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
+  const focused = filtered.find((row) => row.id === focusedId);
   return (
     <div ref={root}>
       <Toolbar
@@ -121,6 +131,14 @@ export default function PluginProjects({ session }: { session: string }) {
             disabled: loading || failed,
             onClick: () => request('plugins.create.open'),
           },
+          {
+            key: 'edit',
+            label: t('common.edit'),
+            disabled: !focused || loading || failed,
+            onClick: () => {
+              if (focused) open(focused);
+            },
+          },
         ]}
       />
       {failed ? (
@@ -135,10 +153,29 @@ export default function PluginProjects({ session }: { session: string }) {
           items={filtered}
           getItemId={(row) => row.id}
           onActivate={open}
+          onFocusChange={(row) => setFocusedId(row?.id ?? '')}
+          getRowActions={(row, trigger) => [
+            {
+              id: 'edit',
+              label: t('common.edit'),
+              action: () => {
+                editTrigger.current = trigger ?? null;
+                open(row);
+              },
+            },
+          ]}
           label={t('plugins.builder')}
           columns={[
-            { key: 'name', label: t('plugins.packageName'), format: (_, row) => row.selection.name },
-            { key: 'version', label: t('plugins.version'), format: (_, row) => row.selection.version },
+            {
+              key: 'name',
+              label: t('plugins.packageName'),
+              format: (_, row) => row.selection.name,
+            },
+            {
+              key: 'version',
+              label: t('plugins.version'),
+              format: (_, row) => row.selection.version,
+            },
           ]}
         />
       )}
@@ -146,6 +183,8 @@ export default function PluginProjects({ session }: { session: string }) {
         isOpen={editor !== null}
         title={editor === 'new' ? t('plugins.newProject') : (editor?.selection.name ?? '')}
         size="xl"
+        initialFocusSelector="#plugin-project-name"
+        returnFocusOnClose={!editTrigger.current}
         allowClose={!busy}
         onClose={() => void close()}
       >

@@ -141,3 +141,9 @@ Ao desinstalar um plugin com provedores cadastrados, confira os slugs no diálog
 Ao ativar um perfil que usa uma skill do próprio pacote, ative ou vincule primeiro a skill nesta instalação. Se você desativar a skill depois, o perfil fica indisponível até que suas dependências sejam atendidas novamente. Se a skill mudar enquanto o Assistente prepara uma mensagem, ele interrompe o turno. Abra os detalhes do plugin para conferir o vínculo antes de tentar novamente.
 
 Um perfil que já estava ativo antes do compartilhamento continua usando sua seleção original de skills. Nos detalhes do plugin, um aviso identifica essa situação quando o pacote inclui uma skill de mesmo nome.
+
+### Uso pelo teclado
+
+Ao entrar em Plugins, o foco vai para a grade de instalados. Se ela estiver vazia, o foco vai para instalar um plugin. Use F6 para alternar entre as áreas da página. Nas grades, use as setas para percorrer linhas e Shift+F10 para abrir as ações da linha. A barra de ferramentas também oferece ações para a linha em foco.
+
+Em **Instalados**, Ctrl+N inicia a instalação. Em **Lojas**, abre o cadastro com foco na origem. Em **Meus plugins**, Ctrl+N abre um projeto com o foco no nome. Nas abas de recursos, filtre a grade e use Espaço para marcar ou desmarcar a linha. Os botões de seleção em lote se aplicam aos resultados do filtro. Ao incluir uma lista de tarefas, você também pode editar sua chave e escolher se as tarefas entram no pacote.

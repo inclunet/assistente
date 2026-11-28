@@ -16,6 +16,8 @@ import PluginRepositories from './PluginRepositories';
 import PluginProjects from './PluginProjects';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { DecisionDialog } from '../components/ui/DecisionDialog';
+import { usePagePresentationCommands } from '../lib/commandPagePresentation';
+import { restoreDefaultFocus } from '../hooks/useDefaultFocus';
 import { useGridPageLandmarks } from '../hooks/useGridPageLandmarks';
 import { Toolbar } from '../components/ui/Toolbar';
 import { useConfirm } from '../hooks/useConfirm';
@@ -216,6 +218,8 @@ function InstalledPlugins({ session }: { session: string }) {
   const confirm = useConfirm();
   const catalogOpener = useRef<HTMLElement | null>(null);
   const [items, setItems] = useState<InstallationRow[] | null>(null);
+  const [focusedId, setFocusedId] = useState('');
+  const focused = items?.find(row => row.id === focusedId);
   const [preview, setPreview] = useState<wailsapi.PluginPreview | null>(null);
   const [chatGPTSlug, setChatGPTSlug] = useState('');
   const [chatGPTCloseBlocked, setChatGPTCloseBlocked] = useState(false);
@@ -262,6 +266,20 @@ function InstalledPlugins({ session }: { session: string }) {
   const cancelSource = () => { restoreFocus.current = true; setChoosingSource(false); };
   const [storeFormOpen,setStoreFormOpen] = useState(false);
   const syncDialogOpen = newPending && !storeFormOpen && !choosingSource && !busy && !preview && !providerRemoval && !chatGPTSlug;
+  const entryOrigin = useRef(document.activeElement);
+  const entered = useRef(false);
+  useEffect(() => {
+    if (entered.current) return;
+    if (section !== 'installed' || syncDialogOpen || choosingSource || details || preview) {
+      entered.current = true;
+      return;
+    }
+    if (busy) return;
+    entered.current = true;
+    if (document.activeElement === document.body || document.activeElement === entryOrigin.current) {
+      restoreDefaultFocus();
+    }
+  }, [busy, section, syncDialogOpen, choosingSource, details, preview]);
   const activeTab = () => tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]');
   useEffect(() => {
     if (!busy && details && lifecycleOpener.current?.isConnected) lifecycleOpener.current.focus();
@@ -368,10 +386,11 @@ function InstalledPlugins({ session }: { session: string }) {
       setPreview(null);
     }
   };
-  const openDetails = async (installation: InstallationRow) => {
+  const openDetails = async (installation: InstallationRow, trigger?: HTMLElement) => {
     if (busy) return;
     setCreatedList('');
-    detailsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('[role="gridcell"]') : null;
+    detailsOpener.current = trigger ?? (document.activeElement instanceof HTMLElement
+      ? document.activeElement.closest<HTMLElement>('[role="gridcell"]') ?? document.activeElement : null);
     setBusy(true);
     setError('');
     try {
@@ -591,15 +610,29 @@ function InstalledPlugins({ session }: { session: string }) {
       if (mounted.current) { restoreFocus.current = true; setBusy(false); setPreview(null); }
     }
   };
-  return <section className="plugins-page" aria-label={t('menu.plugins')}>
+  const pageRoot = useRef<HTMLElement>(null);
+  const canInstall = () => section === 'installed' && !busy && !details && !choosingSource && !preview && !syncDialogOpen;
+  const {request} = usePagePresentationCommands({
+    root: pageRoot, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,
+    isCurrent: () => mounted.current && section === 'installed',
+    canOpen: id => id === 'plugins.create.open' && canInstall(),
+    open: id => {
+      if (id !== 'plugins.create.open' || !canInstall()) return false;
+      setChoosingSource(true);
+      return true;
+    },
+  });
+  return <section ref={pageRoot} className="plugins-page" aria-label={t('menu.plugins')}>
     <h1 className="page-toolbar__title">{t('menu.plugins')}</h1>
     <Tabs value={section} onValueChange={setSection}>
       <TabList listRef={tabList} ariaLabel={t('menu.plugins')}>{['installed','catalog','repositories','builder'].map(value => <Tab value={value} key={value}>{t('plugins.' + value)}</Tab>)}</TabList>
       <TabPanel value="installed">{section === 'installed' && <>
     <Toolbar ariaLabel={t('plugins.installed')} left={<h2>{t('plugins.installed')}</h2>}
-      right={<><Button ref={chooseButton} onClick={() => setChoosingSource(true)} disabled={busy}>{t('plugins.choose')}</Button>{!details && !preview && syncAction}
+      right={<><Button ref={chooseButton} onClick={() => request('plugins.create.open')} disabled={busy}>{t('plugins.choose')}</Button>
+        <Button disabled={busy || !focused} onClick={() => { if (focused) void openDetails(focused); }}>{t('common.open')}</Button>{!details && !preview && syncAction}
         {listError && <Button ref={reloadButton} disabled={busy} onClick={() => void reloadList()}>{t('plugins.reloadList')}</Button>}</>} />
-    {items && items.length > 0 ? <DataGrid items={items} onActivate={row => void openDetails(row)} getItemId={row => row.id} label={t('plugins.installed')}
+    {items && items.length > 0 ? <DataGrid items={items} autoFocusOnMount={false} onFocusChange={row => setFocusedId(row?.id ?? '')}
+      getRowActions={(row, trigger) => [{id: 'open', label: t('common.open'), disabled: busy, action: () => void openDetails(row, trigger)}]} onActivate={row => void openDetails(row)} getItemId={row => row.id} label={t('plugins.installed')}
       columns={[{ key: 'name', label: t('plugins.name') }, { key: 'version', label: t('plugins.version') }, { key: 'origin', label: t('plugins.origin') }]} />
       : items && !busy && !error && !listError && <p>{t('plugins.empty')}</p>}
       </>}</TabPanel>
