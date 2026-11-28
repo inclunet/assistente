@@ -187,7 +187,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
       actions={catalog ? [{key: 'open', label: t('common.open'), disabled: !focusedEntry || !canInspect(focusedEntry),
         onClick: () => { if (focusedEntry) openRow(focusedEntry, document.activeElement as HTMLElement); }}]
         : (focusedRepo ? repositoryActions(focusedRepo).map(({id, ...button}) => ({...button, key: id})) : [])}
-      right={catalog ? <Input label={t('plugins.searchCatalog')} value={search} onChange={event => setSearch(event.target.value)} /> :
+      right={catalog ? <Input data-landmark-entry label={t('plugins.searchCatalog')} value={search} onChange={event => setSearch(event.target.value)} /> :
         <Button ref={addButton} disabled={!canAdd()} onClick={() => request('plugins.create.open')}>{t('plugins.addRepo')}</Button>} />
     {adding && <Modal isOpen initialFocusSelector="#plugin-store-source" title={t('plugins.addRepo')} allowClose={!busy} onClose={cancelAdd}>
       <form onSubmit={event => { event.preventDefault(); void change(source); }}>
