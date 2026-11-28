@@ -75,7 +75,7 @@ export interface DataGridProps<T = unknown> {
    * Função que retorna as ações contextuais para um item (linha) do grid.
    * Usada para o menu de contexto e coluna de ações.
    */
-  getRowActions?: (item: T) => MenuItem[];
+  getRowActions?: (item: T, trigger?: HTMLElement) => MenuItem[];
 }
 
 export function DataGrid<T = unknown>({
@@ -486,11 +486,15 @@ export function DataGrid<T = unknown>({
     if (!getRowActions) return;
     event.preventDefault();
     event.stopPropagation();
-    const rawActions = getRowActions(item);
+    const cellElement = (event.target as HTMLElement).closest<HTMLElement>('[role="gridcell"]') ?? cellRefs.current.get(`${rowIndex}-0`);
+    const rawActions = getRowActions(item, cellElement);
     const actions = rawActions ? normalizeRowActions(rawActions) : rawActions;
     if (!actions || actions.length === 0) return;
-    const cellKey = `${rowIndex}-${focusedColRef.current}`;
-    const cellElement = cellRefs.current.get(cellKey);
+    // A click on another row changes the target of both the menu and the toolbar.
+    const colIndex = Number(cellElement?.getAttribute('aria-colindex') ?? 1) - 1;
+    requestGridFocus({rowIndex, colIndex});
+    clearScheduledCellFocus();
+    focusCell(rowIndex, colIndex);
     openContextMenuAtPoint(
       event.clientX,
       event.clientY,
@@ -674,11 +678,10 @@ export function DataGrid<T = unknown>({
         event.preventDefault();
         const colEnter = columns[focusedCol];
         if (colEnter.key === 'actions' && getRowActions) {
-          const rawActions = getRowActions(items[focusedRow]);
+          const cellElement = cellRefs.current.get(`${focusedRow}-${focusedCol}`);
+          const rawActions = getRowActions(items[focusedRow], cellElement);
           const actions = rawActions ? normalizeRowActions(rawActions) : rawActions;
           if (actions && actions.length > 0) {
-            const cellKey = `${focusedRow}-${focusedCol}`;
-            const cellElement = cellRefs.current.get(cellKey);
             if (cellElement) {
               openContextMenuForTrigger(cellElement, colEnter.actionLabel || gridLabel, actions);
             }
@@ -878,11 +881,10 @@ export function DataGrid<T = unknown>({
       case 'ContextMenu':
         if (getRowActions) {
           event.preventDefault();
-          const rawActions = getRowActions(items[focusedRow]);
+          const cellElement = cellRefs.current.get(`${focusedRow}-${focusedCol}`);
+          const rawActions = getRowActions(items[focusedRow], cellElement);
           const actions = rawActions ? normalizeRowActions(rawActions) : rawActions;
           if (actions && actions.length > 0) {
-            const cellKey = `${focusedRow}-${focusedCol}`;
-            const cellElement = cellRefs.current.get(cellKey);
             if (cellElement) {
               openContextMenuForTrigger(cellElement, gridLabel, actions);
             }
@@ -893,11 +895,10 @@ export function DataGrid<T = unknown>({
       case 'F10':
         if (event.shiftKey && getRowActions) {
           event.preventDefault();
-          const rawActions = getRowActions(items[focusedRow]);
+          const cellElement = cellRefs.current.get(`${focusedRow}-${focusedCol}`);
+          const rawActions = getRowActions(items[focusedRow], cellElement);
           const actions = rawActions ? normalizeRowActions(rawActions) : rawActions;
           if (actions && actions.length > 0) {
-            const cellKey = `${focusedRow}-${focusedCol}`;
-            const cellElement = cellRefs.current.get(cellKey);
             if (cellElement) {
               openContextMenuForTrigger(cellElement, gridLabel, actions);
             }
@@ -1033,7 +1034,7 @@ export function DataGrid<T = unknown>({
             e.stopPropagation();
             e.preventDefault();
             if (column.key === 'actions' && getRowActions) {
-              const actions = normalizeRowActions(getRowActions(item));
+              const actions = normalizeRowActions(getRowActions(item, e.currentTarget));
               if (actions.length > 0) {
                 openContextMenuForTrigger(e.currentTarget, column.actionLabel || gridLabel, actions);
               }

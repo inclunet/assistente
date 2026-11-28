@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CollapsibleSection } from '../ui/CollapsibleSection';
-import { DataGrid, type DataGridColumn } from '../ui/DataGrid';
+import { DataGrid, type DataGridColumn, type DataGridProps } from '../ui/DataGrid';
 import { useToolbarKeyboardNav } from '../../hooks/useToolbarKeyboardNav';
 
 export interface ResourceSelectionSectionProps<TRow> {
@@ -15,9 +15,9 @@ export interface ResourceSelectionSectionProps<TRow> {
   onSearchChange: (value: string) => void;
   searchPlaceholder: string;
   searchLabel: string;
-  searchTestId: string;
+  searchTestId?: string;
   toolbarLabel: string;
-  toolbarTestId: string;
+  toolbarTestId?: string;
   filterNode?: ReactNode;
   showSelectAll: boolean;
   showDeselectAll: boolean;
@@ -25,8 +25,8 @@ export interface ResourceSelectionSectionProps<TRow> {
   onDeselectFiltered: () => void;
   selectAllLabel: string;
   deselectAllLabel: string;
-  selectAllTestId: string;
-  deselectAllTestId: string;
+  selectAllTestId?: string;
+  deselectAllTestId?: string;
   extraToolbarActions?: ReactNode;
   rows: TRow[];
   columns: DataGridColumn<TRow>[];
@@ -38,6 +38,7 @@ export interface ResourceSelectionSectionProps<TRow> {
   onFocusChange?: (item: TRow | null) => void;
   onItemToggle?: (item: TRow, rowIndex: number) => void;
   gridClassName?: string;
+  getRowActions?: DataGridProps<TRow>['getRowActions'];
   noResultsMessage: string;
   emptyMessage: string;
   children?: ReactNode;
@@ -47,8 +48,25 @@ export function ResourceSelectionSection<TRow>({
   title,
   isOpen,
   onToggle,
-  disabled = false,
   badge,
+  ...content
+}: ResourceSelectionSectionProps<TRow>) {
+  return (
+    <CollapsibleSection
+      title={title}
+      isOpen={isOpen}
+      onToggle={onToggle}
+      disabled={content.disabled}
+      badge={badge}
+    >
+      <ResourceSelectionContent {...content} />
+    </CollapsibleSection>
+  );
+}
+
+export function ResourceSelectionContent<TRow>({
+  disabled = false,
+  getRowActions,
   hasItems,
   hint,
   searchValue,
@@ -81,20 +99,14 @@ export function ResourceSelectionSection<TRow>({
   noResultsMessage,
   emptyMessage,
   children,
-}: ResourceSelectionSectionProps<TRow>) {
+}: Omit<ResourceSelectionSectionProps<TRow>, 'title' | 'isOpen' | 'onToggle' | 'badge'>) {
   const toolbarRef = useToolbarKeyboardNav();
 
   return (
-    <CollapsibleSection
-      title={title}
-      isOpen={isOpen}
-      onToggle={onToggle}
-      disabled={disabled}
-      badge={badge}
-    >
+    <>
       {hasItems ? (
         <>
-          <p className="profiles-field__hint">{hint}</p>
+          {hint && <p className="profiles-field__hint">{hint}</p>}
           <input
             type="text"
             className="profiles-field__filter-search"
@@ -138,6 +150,7 @@ export function ResourceSelectionSection<TRow>({
           </div>
           {rows.length > 0 ? (
             <DataGrid<TRow>
+              getRowActions={getRowActions}
               items={rows}
               columns={columns}
               label={gridLabel}
@@ -153,17 +166,13 @@ export function ResourceSelectionSection<TRow>({
               className={gridClassName}
             />
           ) : (
-            <p className="profiles-field__hint profiles-field__no-results">
-              {noResultsMessage}
-            </p>
+            <p className="profiles-field__hint profiles-field__no-results">{noResultsMessage}</p>
           )}
           {children}
         </>
       ) : (
-        <p className="profiles-field__hint profiles-field__empty">
-          {emptyMessage}
-        </p>
+        <p className="profiles-field__hint profiles-field__empty">{emptyMessage}</p>
       )}
-    </CollapsibleSection>
+    </>
   );
 }

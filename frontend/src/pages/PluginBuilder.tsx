@@ -12,6 +12,7 @@ import { GetAllTaskLists } from '@wailsjs/go/wailsapi/Tasklist';
 import { plugins, type database, type wailsapi } from '@wailsjs/go/models';
 import { useAnnouncer } from '../hooks/useAnnouncer';
 import { Button } from '../components/ui/Button';
+import { ResourceSelectionContent } from '../components/profiles/ResourceSelectionSection';
 import { Checkbox } from '../components/ui/Checkbox';
 import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
@@ -24,7 +25,13 @@ interface EditorProps {
   onDirty: () => void;
   onBusy: (busy: boolean) => void;
 }
-export default function PluginBuilder({ initial, saveProject, onCancel, onDirty, onBusy }: EditorProps) {
+export default function PluginBuilder({
+  initial,
+  saveProject,
+  onCancel,
+  onDirty,
+  onBusy,
+}: EditorProps) {
   const [tab, setTab] = useState('general');
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const { t } = useTranslation();
@@ -47,7 +54,9 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
   const [failedResource, setFailedResource] = useState('');
   const [sourcesIncomplete, setSourcesIncomplete] = useState(false);
   const [status, setStatus] = useState('');
-  const [busy, setBusy] = useState(true);
+  const [publishing, setPublishing] = useState(false);
+  const [loadingSources, setLoadingSources] = useState(true);
+  const busy = publishing || loadingSources;
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -64,6 +73,7 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
       if (names.status === 'fulfilled') setSkillNames(names.value.names ?? []);
       if (jobList.status === 'fulfilled') setJobNames(jobList.value ?? []);
       if (providerList.status === 'fulfilled') setProviderOptions(providerList.value ?? []);
+      setLoadingSources(false);
       setSourcesIncomplete(
         providerList.status === 'rejected' ||
           jobList.status === 'rejected' ||
@@ -73,7 +83,6 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
           names.status === 'rejected' ||
           names.value.partial
       );
-      setBusy(false);
     });
     return () => {
       mounted.current = false;
@@ -104,7 +113,7 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
   };
   const run = async (action: 'save' | 'preview' | 'export') => {
     if (busy) return;
-    setBusy(true);
+    setPublishing(true);
     onBusy(true);
     setStatus('');
     const request = new plugins.BuilderRequest({
@@ -135,7 +144,9 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
       const message = String(cause);
       if (action === 'save') {
         setStatus(
-          message.includes('PLUGIN_PROJECT_CHANGED') ? 'plugins.projectChanged' : 'plugins.projectSaveError'
+          message.includes('PLUGIN_PROJECT_CHANGED')
+            ? 'plugins.projectChanged'
+            : 'plugins.projectSaveError'
         );
       } else if (message.includes('PLUGIN_BUILDER_DESTINATION')) {
         setStatus('plugins.builderDestination');
@@ -145,12 +156,15 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
         else if (message.includes('PLUGIN_BUILDER_KEY')) setStatus('plugins.builderInvalidKey');
         else if (message.includes('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:')) {
           setFailedResource(
-            providerSelection.find((slug) => message.endsWith('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE: ' + slug)) ??
-              ''
+            providerSelection.find((slug) =>
+              message.endsWith('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE: ' + slug)
+            ) ?? ''
           );
           setStatus('plugins.builderProviderError');
         } else if (message.includes('PLUGIN_BUILDER_PROFILE_UNAVAILABLE:')) {
-          setFailedResource(/PLUGIN_BUILDER_PROFILE_UNAVAILABLE:([a-z0-9-]+)/.exec(message)?.[1] ?? '');
+          setFailedResource(
+            /PLUGIN_BUILDER_PROFILE_UNAVAILABLE:([a-z0-9-]+)/.exec(message)?.[1] ?? ''
+          );
           setStatus('plugins.builderNamedProfileError');
         } else if (message.includes('PLUGIN_BUILDER_SKILL_UNAVAILABLE')) {
           const key = /PLUGIN_BUILDER_SKILL_UNAVAILABLE:([a-z0-9-]+)/.exec(message)?.[1];
@@ -158,14 +172,16 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
           setStatus(key ? 'plugins.builderNamedSkillError' : 'plugins.builderSkillError');
         } else if (message.includes('PLUGIN_BUILDER_JOB_UNAVAILABLE:')) {
           setFailedResource(
-            jobSelection.find((key) => message.endsWith('PLUGIN_BUILDER_JOB_UNAVAILABLE: ' + key)) ?? ''
+            jobSelection.find((key) =>
+              message.endsWith('PLUGIN_BUILDER_JOB_UNAVAILABLE: ' + key)
+            ) ?? ''
           );
           setStatus('plugins.builderJobError');
         } else setStatus('plugins.builderError');
       }
     } finally {
       if (mounted.current) {
-        setBusy(false);
+        setPublishing(false);
         onBusy(false);
       }
     }
@@ -176,13 +192,57 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
     if (titles.has(list.title)) duplicates.add(list.title);
     titles.add(list.title);
   }
-  const resources = [
-    'builderProviders',
-    'builderJobs',
-    'builderProfiles',
-    'builderSkills',
-    'builderLists',
-  ] as const;
+  const listOptions = [
+    ...lists,
+    ...Object.values(selected)
+      .filter((item) => !lists.some((list) => list.id === item.id))
+      .map((item) => ({
+        id: item.id,
+        title: item.key || item.id,
+        slug: item.key,
+        description: '',
+      })),
+  ].map((list, index) => ({
+    ...list,
+    label: duplicates.has(list.title)
+      ? [
+          t('plugins.builderListPosition', { name: list.title, position: index + 1 }),
+          list.slug,
+          list.description,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : list.title,
+  }));
+  const groups = [
+    {
+      tab: 'builderProviders',
+      options: providerOptions,
+      selection: providerSelection,
+      update: setProviderSelection,
+    },
+    {
+      tab: 'builderJobs',
+      options: jobNames,
+      selection: jobSelection,
+      update: setJobSelection,
+      hint: 'builderJobInputs',
+    },
+    {
+      tab: 'builderProfiles',
+      options: profileOptions,
+      selection: profileSelection,
+      update: setProfileSelection,
+      hint: 'builderProfileFields',
+    },
+    {
+      tab: 'builderSkills',
+      options: skillNames,
+      selection: skillSelection,
+      update: setSkillSelection,
+    },
+  ];
+  const resources = [...groups.map((group) => group.tab), 'builderLists'];
   const count =
     Object.keys(selected).length +
     skillSelection.length +
@@ -210,10 +270,11 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
         </TabList>
         <TabPanel value="general">
           <Input
+            id="plugin-project-name"
             label={t('plugins.packageName')}
             value={name}
             required
-            disabled={busy}
+            disabled={publishing}
             onChange={(event) => {
               invalidate();
               setName(event.target.value);
@@ -229,118 +290,57 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
             }}
           />
         </TabPanel>
-        <TabPanel value="builderProviders">
-          <fieldset disabled={busy}>
-            <legend>{t('plugins.builderProviders')}</legend>
-            {Array.from(new Set([...providerOptions, ...providerSelection])).map((slug) => (
-              <Checkbox
-                key={slug}
-                label={slug}
-                checked={providerSelection.includes(slug)}
-                onChange={(event) => {
-                  invalidate();
-                  const checked = event.target.checked;
-                  setProviderSelection((previous) =>
-                    checked ? [...previous, slug] : previous.filter((value) => value !== slug)
-                  );
-                }}
-              />
-            ))}
-          </fieldset>
-        </TabPanel>
-        <TabPanel value="builderJobs">
-          <fieldset disabled={busy}>
-            <legend>{t('plugins.builderJobs')}</legend>
-            <p>{t('plugins.builderJobInputs')}</p>
-            {Array.from(new Set([...jobNames, ...jobSelection])).map((slug) => (
-              <Checkbox
-                key={slug}
-                label={slug}
-                checked={jobSelection.includes(slug)}
-                onChange={(event) => {
-                  invalidate();
-                  const checked = event.target.checked;
-                  setJobSelection((previous) =>
-                    checked ? [...previous, slug] : previous.filter((value) => value !== slug)
-                  );
-                }}
-              />
-            ))}
-          </fieldset>
-        </TabPanel>
-        <TabPanel value="builderProfiles">
-          <fieldset disabled={busy}>
-            <legend>{t('plugins.builderProfiles')}</legend>
-            <p>{t('plugins.builderProfileFields')}</p>
-            {Array.from(new Set([...profileOptions, ...profileSelection])).map((slug) => (
-              <Checkbox
-                key={slug}
-                label={slug}
-                checked={profileSelection.includes(slug)}
-                onChange={(event) => {
-                  invalidate();
-                  const checked = event.target.checked;
-                  setProfileSelection((previous) =>
-                    checked ? [...previous, slug] : previous.filter((value) => value !== slug)
-                  );
-                }}
-              />
-            ))}
-          </fieldset>
-        </TabPanel>
-        <TabPanel value="builderSkills">
-          <fieldset disabled={busy}>
-            <legend>{t('plugins.builderSkills')}</legend>
-            {Array.from(new Set([...skillNames, ...skillSelection])).map((slug) => (
-              <Checkbox
-                key={slug}
-                label={slug}
-                checked={skillSelection.includes(slug)}
-                onChange={(event) => {
-                  invalidate();
-                  setSkillSelection((previous) =>
-                    event.target.checked ? [...previous, slug] : previous.filter((value) => value !== slug)
-                  );
-                }}
-              />
-            ))}
-          </fieldset>
-        </TabPanel>
+        {groups.map((group) => (
+          <TabPanel key={group.tab} value={group.tab}>
+            {group.hint && <p>{t('plugins.' + group.hint)}</p>}
+            <BuilderResourceGrid
+              label={t('plugins.' + group.tab)}
+              disabled={busy}
+              rows={Array.from(new Set([...group.options, ...group.selection]), (id) => ({
+                id,
+                label: id,
+              }))}
+              selection={group.selection}
+              onChange={(ids) => {
+                invalidate();
+                group.update(ids);
+              }}
+            />
+          </TabPanel>
+        ))}
         <TabPanel value="builderLists">
-          <fieldset disabled={busy}>
-            <legend>{t('plugins.builderLists')}</legend>
-            {[
-              ...lists,
-              ...Object.values(selected)
-                .filter((item) => !lists.some((list) => list.id === item.id))
-                .map((item) => ({ id: item.id, title: item.key || item.id, slug: item.key, description: '' })),
-            ].map((list, index) => {
-              const item = selected[list.id];
-              const label = duplicates.has(list.title)
-                ? [
-                    t('plugins.builderListPosition', { name: list.title, position: index + 1 }),
-                    list.slug,
-                    list.description,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : list.title;
-              return (
-                <div key={list.id}>
-                  <Checkbox
-                    label={label}
-                    checked={Boolean(item)}
-                    onChange={(event) =>
-                      change(
-                        list.id,
-                        event.target.checked
-                          ? new plugins.BuilderTaskList({ id: list.id, key: list.slug || '', includeTasks: false })
-                          : undefined
-                      )
-                    }
-                  />
-                  {item && (
-                    <>
+          <BuilderResourceGrid
+            label={t('plugins.builderLists')}
+            disabled={busy}
+            rows={listOptions}
+            selection={Object.keys(selected)}
+            onChange={(ids) => {
+              invalidate();
+              setSelected(
+                Object.fromEntries(
+                  ids.map((id) => [
+                    id,
+                    selected[id] ??
+                      new plugins.BuilderTaskList({
+                        id,
+                        key: listOptions.find((list) => list.id === id)?.slug || '',
+                        includeTasks: false,
+                      }),
+                  ])
+                )
+              );
+            }}
+          />
+          {Object.keys(selected).length > 0 && (
+            <fieldset disabled={busy}>
+              <legend>{t('plugins.listOptions')}</legend>
+              {listOptions
+                .filter((list) => selected[list.id])
+                .map((list) => {
+                  const item = selected[list.id];
+                  const label = list.label;
+                  return (
+                    <div key={list.id}>
                       <Input
                         label={t('plugins.templateKey', { name: label })}
                         required
@@ -348,7 +348,10 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
                         maxLength={64}
                         value={item.key}
                         onChange={(event) =>
-                          change(list.id, new plugins.BuilderTaskList({ ...item, key: event.target.value }))
+                          change(
+                            list.id,
+                            new plugins.BuilderTaskList({ ...item, key: event.target.value })
+                          )
                         }
                       />
                       <Checkbox
@@ -357,19 +360,25 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
                         onChange={(event) =>
                           change(
                             list.id,
-                            new plugins.BuilderTaskList({ ...item, includeTasks: event.target.checked })
+                            new plugins.BuilderTaskList({
+                              ...item,
+                              includeTasks: event.target.checked,
+                            })
                           )
                         }
                       />
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </fieldset>
+                    </div>
+                  );
+                })}
+            </fieldset>
+          )}
         </TabPanel>
         <TabPanel value="contents">
-          <Button type="button" onClick={() => void run('preview')} disabled={busy || !name.trim() || !count}>
+          <Button
+            type="button"
+            onClick={() => void run('preview')}
+            disabled={busy || !name.trim() || !count}
+          >
             {t('plugins.builderReview')}
           </Button>
           {preview && (
@@ -410,5 +419,80 @@ export default function PluginBuilder({ initial, saveProject, onCancel, onDirty,
       />
       {status && <p>{t(status, { name: failedResource })}</p>}
     </form>
+  );
+}
+
+function BuilderResourceGrid({
+  label,
+  rows,
+  selection,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  rows: { id: string; label: string }[];
+  selection: string[];
+  disabled: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  const filtered = rows.filter((row) =>
+    row.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  );
+  const selected = new Set(selection);
+  const filteredIds = new Set(filtered.map((row) => row.id));
+  return (
+    <fieldset disabled={disabled} {...(disabled ? { inert: '' } : {})}>
+      <legend>{label}</legend>
+      <ResourceSelectionContent
+        rows={filtered}
+        gridLabel={label}
+        getItemId={(row) => row.id}
+        hasItems={rows.length > 0}
+        hint=""
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('plugins.filterResources')}
+        searchLabel={t('plugins.filterResources')}
+        toolbarLabel={label}
+        disabled={disabled}
+        showSelectAll={filtered.some((row) => !selected.has(row.id))}
+        showDeselectAll={filtered.some((row) => selected.has(row.id))}
+        onSelectFiltered={() => onChange([...new Set([...selection, ...filteredIds])])}
+        onDeselectFiltered={() => onChange(selection.filter((id) => !filteredIds.has(id)))}
+        selectAllLabel={t('plugins.includeFiltered')}
+        deselectAllLabel={t('plugins.excludeFiltered')}
+        noResultsMessage={t('plugins.emptyResources')}
+        emptyMessage={t('plugins.emptyResources')}
+        columns={[{ key: 'label', label: t('plugins.name') }]}
+        selectedIds={selected}
+        onSelectionChange={(ids) => {
+          if (disabled) return;
+          const kept = selection.filter((id) => !filteredIds.has(id) || ids.has(id));
+          const added = Array.from(ids, String).filter(
+            (id) => filteredIds.has(id) && !selected.has(id)
+          );
+          onChange([...kept, ...added]);
+        }}
+        getRowActions={(row) => [
+          {
+            id: 'toggle',
+            label: t(
+              selection.includes(row.id) ? 'plugins.excludeResource' : 'plugins.includeResource'
+            ),
+            disabled,
+            onClick: () => {
+              if (!disabled)
+                onChange(
+                  selection.includes(row.id)
+                    ? selection.filter((id) => id !== row.id)
+                    : [...selection, row.id]
+                );
+            },
+          },
+        ]}
+      />
+    </fieldset>
   );
 }

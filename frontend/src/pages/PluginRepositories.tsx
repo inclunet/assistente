@@ -7,6 +7,7 @@ import { useAnnouncer } from '../hooks/useAnnouncer';
 import { useConfirm } from '../hooks/useConfirm';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { usePagePresentationCommands } from '../lib/commandPagePresentation';
 import { Toolbar } from '../components/ui/Toolbar';
 import { DataGrid, DATAGRID_ENTRY_SELECTOR } from '../components/ui/DataGrid';
 
@@ -59,6 +60,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
   const { announce } = useAnnouncer();
   const confirm = useConfirm();
   const [repositories, setRepositories] = useState<plugins.Repository[]>([]);
+  const [focusedId, setFocusedId] = useState('');
   const [adding, setAdding] = useState(false);
   const [choice, setChoice] = useState<{ row: ReturnType<typeof catalogRows>[number]; opener: HTMLElement | null } | null>(null);
   const formOpen = adding || !!choice;
@@ -161,11 +163,33 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     if (row.variants.length === 1) void preview(row.repo, row.variants[0], opener);
     else { setError(''); setChoice({ row, opener }); }
   };
-  return <>
+  const root = useRef<HTMLDivElement>(null);
+  const canAdd = () => !catalog && !formOpen && !busy && !parentBusy;
+  const {request} = usePagePresentationCommands({
+    root, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,
+    isCurrent: () => mounted.current && !catalog,
+    canOpen: id => id === 'plugins.create.open' && canAdd(),
+    open: id => {
+      if (id !== 'plugins.create.open' || !canAdd()) return false;
+      setSource('add'); setUrl(''); setAuthenticated(false); setError(''); setAdding(true);
+      return true;
+    },
+  });
+  const focusedEntry = entries.find(row => row.id === focusedId);
+  const focusedRepo = repositories.find(repo => repo.id === focusedId);
+  const canInspect = (row: typeof entries[number]) => !busy && !parentBusy && (row.variants.length > 1 || !row.variants[0]?.diagnostic);
+  const repositoryActions = (repo: plugins.Repository) => (['refresh', 'remove'] as const).map(action => ({
+    id: action, label: t(action === 'refresh' ? 'plugins.refreshRepo' : 'plugins.removeRepoNamed', {origin: repo.origin}),
+    disabled: busy || parentBusy, onClick: () => void change(action, repo),
+  }));
+  return <div ref={root}>
     <Toolbar ariaLabel={t(catalog ? 'plugins.catalog' : 'plugins.repositories')} left={<h2>{t(catalog ? 'plugins.catalog' : 'plugins.repositories')}</h2>}
+      actions={catalog ? [{key: 'open', label: t('common.open'), disabled: !focusedEntry || !canInspect(focusedEntry),
+        onClick: () => { if (focusedEntry) openRow(focusedEntry, document.activeElement as HTMLElement); }}]
+        : (focusedRepo ? repositoryActions(focusedRepo).map(({id, ...button}) => ({...button, key: id})) : [])}
       right={catalog ? <Input label={t('plugins.searchCatalog')} value={search} onChange={event => setSearch(event.target.value)} /> :
-        <Button ref={addButton} disabled={busy} onClick={() => { setSource('add'); setUrl(''); setAuthenticated(false); setError(''); setAdding(true); }}>{t('plugins.addRepo')}</Button>} />
-    {adding && <Modal isOpen title={t('plugins.addRepo')} allowClose={!busy} onClose={cancelAdd}>
+        <Button ref={addButton} disabled={!canAdd()} onClick={() => request('plugins.create.open')}>{t('plugins.addRepo')}</Button>} />
+    {adding && <Modal isOpen initialFocusSelector="#plugin-store-source" title={t('plugins.addRepo')} allowClose={!busy} onClose={cancelAdd}>
       <form onSubmit={event => { event.preventDefault(); void change(source); }}>
       <label htmlFor="plugin-store-source">{t('plugins.storeSource')}</label>
       <select id="plugin-store-source" disabled={busy} value={source}
@@ -205,7 +229,8 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     </Modal>}
     {!choice && !adding && error && <p>{t(error)}</p>}
     {catalog ? <>
-      {entries.length > 0 ? <DataGrid key={needle} virtualizeRows items={entries} getItemId={item => item.id} autoFocusOnMount={false} label={t('plugins.catalog')} onActivate={row => openRow(row, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
+      {entries.length > 0 ? <DataGrid key={needle} virtualizeRows items={entries} onFocusChange={row => setFocusedId(row?.id ?? '')}
+        getRowActions={(row, trigger) => [{id:'open', label:t('common.open'), disabled: !canInspect(row), action: () => openRow(row, trigger ?? null)}]} getItemId={item => item.id} autoFocusOnMount={false} label={t('plugins.catalog')} onActivate={row => openRow(row, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
         columns={[
           { key: 'name', label: t('plugins.name'), activatesRow: row => !busy && !parentBusy && (row.variants.length > 1 || !row.variants[0].diagnostic) },
           { key: 'store', label: t('plugins.store'), format: (_, row) => variantValues(row.variants, 'store') },
@@ -216,7 +241,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
         ]} /> : !busy && !error && <p>{t('plugins.catalogEmpty')}</p>}
 
     </> : repositories.length === 0 && (busy || error) ? null : <DataGrid
-      items={repositories} getItemId={repo => repo.id} label={t('plugins.repositories')} autoFocusOnMount={false}
+      items={repositories} onFocusChange={row => setFocusedId(row?.id ?? '')} getRowActions={repositoryActions} getItemId={repo => repo.id} label={t('plugins.repositories')} autoFocusOnMount={false}
       onEmptyFocus={() => { addButton.current?.focus(); }}
       onCellAction={(repo, column) => {
         if (column.key === 'refresh' || column.key === 'remove') void change(column.key, repo);
@@ -232,5 +257,5 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
         })),
       ]}
     />}
-  </>;
+  </div>;
 }

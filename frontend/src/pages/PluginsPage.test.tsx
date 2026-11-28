@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import PluginsPage from './PluginsPage';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useAuthStore } from '../store/authStore';
+import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
 const mocks = vi.hoisted(() => ({ projects: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
@@ -13,6 +14,7 @@ vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
+    ...actual.usePagePresentationCommands(options),
     request: (id: Parameters<typeof options.open>[0]) => options.canOpen(id) && options.open(id),
   })};
 });
@@ -34,6 +36,70 @@ describe('PluginsPage', () => {
     mocks.preview.mockResolvedValue({ token: 'reviewed', name: 'demo', origin: 'local', digest: '123', files: ['plugin.json'], diagnostics: [] });
     mocks.install.mockResolvedValue({});
     mocks.discard.mockResolvedValue(undefined);
+  });
+
+  it('encaminha o comando Novo à seção ativa e o recusa no catálogo ou atrás de modal', async () => {
+    const auth = useAuthStore.getState();
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    onTestFinished(() => {focus.mockRestore(); useAuthStore.setState(auth,true); useWorkspaceStore.setState({workspace});});
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    useWorkspaceStore.setState({workspace:{id:'ws',name:'Workspace',activeTabId:'t',tabs:[]}});
+    const id = 'plugins.create.open';
+    const capture = () => capturePagePresentationTarget(() => '/plugins', id);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    for (const [section,role] of [['installed','alertdialog'],['repositories','dialog'],['builder','dialog']] as const) {
+      await user.click(screen.getByRole('tab',{name:'plugins.' + section}));
+      await waitFor(() => {
+        const lease = capture();
+        try {expect(lease?.canOpen(id)).toBe(true);} finally {lease?.dispose();}
+      });
+      const lease = capture();
+      act(() => {expect(lease?.open(id)).toBe(true);});
+      lease?.dispose();
+      await screen.findByRole(role);
+      expect(capture()).toBeUndefined();
+      await user.keyboard('{Escape}');
+    }
+    await user.click(screen.getByRole('tab',{name:'plugins.catalog'}));
+    expect(capture()).toBeUndefined();
+  });
+
+  it('foca a grade ao entrar e devolve o foco à linha após abrir detalhes pelo menu', async () => {
+    mocks.list.mockResolvedValue([{id:'demo', name:'Demo', origin:'/demo', digest:'sha', version:'1'}]);
+    mocks.components.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    const cell = await screen.findByRole('gridcell', {name: 'Demo'});
+    await waitFor(() => expect(cell).toHaveFocus());
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem', {name: 'common.open'}));
+    await screen.findByRole('dialog', {name: 'Demo'});
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(cell).toHaveFocus());
+  });
+
+  it('usa a linha clicada com o botão direito também na ação seguinte da toolbar', async () => {
+    mocks.list.mockResolvedValue(['A','B'].map(id => ({id,name:id,origin:'/' + id,digest:'sha',version:'1'})));
+    mocks.components.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    const first = await screen.findByRole('gridcell',{name:'A'});
+    await waitFor(() => expect(first).toHaveFocus());
+    const second = screen.getByRole('gridcell',{name:'B'});
+    fireEvent.contextMenu(second);
+    await user.click(await screen.findByRole('menuitem',{name:'common.open'}));
+    await screen.findByRole('dialog',{name:'B'});
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(second).toHaveFocus());
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button',{name:'common.open'}));
+    expect(await screen.findByRole('dialog',{name:'B'})).toBeVisible();
+  });
+
+  it('foca a instalação quando a grade inicial está vazia', async () => {
+    render(<PluginsPage />);
+    await waitFor(() => expect(screen.getByRole('button', {name: 'plugins.choose'})).toHaveFocus());
   });
 
   it('moves focus to the authors toolbar and skips its empty grid', async () => {
@@ -76,6 +142,11 @@ describe('PluginsPage', () => {
   });
 
   it('salva um plugin, reabre pela grade e permite retirar um recurso', async () => {
+    // jsdom não calcula o layout que o Modal consulta antes de mover o foco.
+    const layout = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('[hidden]') ? null : this.parentElement;
+    });
+    onTestFinished(() => layout.mockRestore());
     const user = userEvent.setup();
     mocks.saveProject.mockImplementation(async (_session, project) => ({ ...project, id:'created', revision:project.revision + 1 }));
     render(<PluginsPage />);
@@ -83,16 +154,17 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByRole('button', {name:'plugins.newProject'}));
     const name = await screen.findByRole('textbox', {name:'plugins.packageName'});
     await waitFor(() => expect(name).toBeEnabled());
+    await waitFor(() => expect(name).toHaveFocus());
     await user.type(name,'Minha equipe');
     await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
-    await user.click(await screen.findByRole('checkbox',{name:'equipe'}));
+    await user.click(await screen.findByRole('gridcell',{name:'equipe'}));
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
     const cell = await screen.findByRole('gridcell',{name:'Minha equipe'});
     cell.focus();
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('tab',{name:'plugins.builderProviders'}));
-    const provider = await screen.findByRole('checkbox',{name:'equipe'});
-    expect(provider).toBeChecked();
+    const provider = await screen.findByRole('gridcell',{name:'equipe'});
+    expect(provider.closest('[role="row"]')).toHaveAttribute('aria-selected', 'true');
     await user.click(provider);
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
     expect(mocks.saveProject).toHaveBeenLastCalledWith('session', expect.objectContaining({id:'created',revision:1,selection:expect.objectContaining({name:'Minha equipe',providers:[]})}));
