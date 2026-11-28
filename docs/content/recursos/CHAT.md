@@ -160,6 +160,8 @@ O aviso de configuração continua sendo o motivo apresentado para a falha.
 
 Quando o prazo para autorizar o acesso a um arquivo termina, a chamada falha. O chat não repete automaticamente essa chamada nem abre uma segunda confirmação para ela.
 
+O máximo de tentativas configurado no perfil inclui a primeira chamada. Com o padrão de três, o Assistente pode repetir a chamada até duas vezes. Renovar uma credencial rejeitada ou negociar o modo MCP pode exigir uma requisição adicional. Desativar a recuperação permite uma única tentativa. Quando uma ferramenta termina e o modelo precisa ler o resultado, essa nova chamada recebe seu próprio limite.
+
 Se o provedor esgotar as tentativas de recuperar o streaming, o chat apresenta o erro e encerra aquela resposta. Você pode repetir a mensagem pelo histórico.
 
 **Continuar resposta** usa a conclusão salva da resposta selecionada e depende
@@ -167,6 +169,15 @@ de a opção estar habilitada no perfil. Se a gravação falhou, copie o conteú
 recebido antes de sair: a continuação não usa uma versão antiga e incompleta do
 banco. Ao continuar várias vezes, o texto anterior aparece uma única vez, mesmo
 quando a nova etapa começa com uma ferramenta ou é cancelada durante sua execução.
+
+Se o aplicativo fechou durante uma ferramenta, **Continuar resposta** também
+pode aparecer antes de existir texto. A continuação usa os resultados salvos da
+tentativa interrompida. Se uma ação ficou sem confirmação, o Assistente pode
+consultar o histórico ou ler um arquivo, conforme as permissões do perfil. Se
+isso for insuficiente, ele deve indicar o que ficou incerto. Para autorizar
+outras ações, envie uma nova mensagem. Com um agente externo (ACP), a continuação segue na sessão do agente. O
+aplicativo avisa que não consegue confirmar quais ações o agente já executou
+antes do fechamento.
 
 Ao excluir uma conversa, suas mensagens deixam de aparecer também nas superfícies
 que ainda estiverem abertas. Outras conversas continuam disponíveis.
