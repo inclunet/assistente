@@ -167,6 +167,10 @@ func (h *SimpleStreamHandler) TerminalEmitted() bool {
 // OnToolCalls is the safety fallback for when simple streaming unexpectedly receives tool calls.
 // Delegates to OnDone to preserve any textual response.
 func (h *SimpleStreamHandler) OnToolCalls(calls []llm.ToolCall, fullResponse string, usage llm.Usage, model string) {
+	if h.textContinuation {
+		h.OnError("streaming_interrupted")
+		return
+	}
 	logging.Infof(context.Background(), "agent.simple-stream-handler", "[TOOL_CALLS] recebido %d tool calls no streaming simples — delegando para OnDone", len(calls))
 	h.OnDone(fullResponse, usage, model)
 }
@@ -195,9 +199,7 @@ func (h *SimpleStreamHandler) finishNativePersistenceFailure(fullResponse string
 	h.nativeMCPEvents = nil
 	if err := h.svc.persistNativeMCPCalls(h.ctx, h.ConversationID, h.userMessageID, events, 0); err != nil {
 		content, reasoning := h.Finalize()
-		if fullResponse != "" {
-			content = fullResponse
-		}
+		content = h.finalResponse(fullResponse, content)
 		h.svc.finishToolPersistenceFailure(h.ctx, h.ConversationID, h.userMessageID, h.assistantMessageID, AgenticResult{FullResponse: content, Reasoning: reasoning}, h.SurfaceOrigin)
 		h.terminalEmitted = true
 		return true
@@ -219,10 +221,7 @@ func (h *SimpleStreamHandler) OnDone(fullResponse string, usage llm.Usage, model
 		return
 	}
 
-	finalContent := fullResponse
-	if finalContent == "" {
-		finalContent = accumulatedContent
-	}
+	finalContent := h.finalResponse(fullResponse, accumulatedContent)
 	// AEP-0108 D4: turno que termina sem conteúdo e com erro não pode deixar o
 	// placeholder assistant vazio no banco — o vazio apaga o rastro na UI. O
 	// texto do erro (sanitizado, fronteira de dado não confiável) vira o

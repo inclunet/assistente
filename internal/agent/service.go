@@ -152,7 +152,10 @@ func (s *Service) StreamSimpleWithRecovery(
 		messages = s.applyContinuationPrefill(ctx, messages, params, h.AssistantMessageID, h.SetInitialResponse)
 		// Só a última tentativa deve finalizar o streaming com erro.
 		h.SuppressTerminalError(budget.CanRetry())
-		streamer.StreamChat(ctx, messages, params, h)
+		if err := s.streamWithTextRecovery(ctx, streamer, messages, params, h, nil); err != nil {
+			s.emitFinalizationErrorDone(ctx, conversationID, turnID, h.AssistantMessageID, surfaceOrigin)
+			return
+		}
 		h.closePendingAgentTools(h.pendingToolErrorKind())
 		if err := h.flushAgentTools(); err != nil {
 			h.MarkErrorNotRetryable()
@@ -1483,6 +1486,7 @@ func patchTrailingAssistantPrefill(messages []llm.Message, prefill string) []llm
 		return messages
 	}
 	messages[lastIdx].Content = prefill
+	messages[lastIdx].ContinuationBase = true
 	return messages
 }
 
@@ -1508,8 +1512,9 @@ func patchTrailingAssistantAsUserContinuation(messages []llm.Message, prefill st
 		return messages
 	}
 	messages[lastIdx] = llm.Message{
-		Role:    "user",
-		Content: buildUserContinuationPrompt(prefill),
+		Role:             "user",
+		Content:          buildUserContinuationPrompt(prefill),
+		ContinuationBase: true,
 	}
 	return messages
 }

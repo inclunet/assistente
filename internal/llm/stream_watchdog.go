@@ -2,7 +2,10 @@ package llm
 
 import (
 	"context"
+	"errors"
+	"io"
 	"math"
+	"net"
 	"sync"
 	"time"
 
@@ -236,3 +239,10 @@ const streamPromptCacheHintRejectedError = "streaming_prompt_cache_hint_rejected
 // provedor. É não-retryável (a cota reseta por janela; retentar em segundos não
 // ajuda) e o frontend traduz o código para uma mensagem acionável.
 const streamTokenRateLimitError = "streaming_token_rate_limit"
+
+// partialReadFailure exige erro de leitura do transporte. Uma rejeição de API
+// ou um diagnóstico textual que mencione timeout não comprova interrupção.
+func partialReadFailure(err error) bool {
+	var network *net.OpError
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &network) && network.Op == "read"
+}

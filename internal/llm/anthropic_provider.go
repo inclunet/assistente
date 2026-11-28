@@ -242,7 +242,7 @@ func (p *AnthropicProvider) StreamChat(ctx context.Context, messages []Message, 
 		default:
 		}
 
-		result := p.doStream(ctx, sdkParams, handler, params.ResponseTimeout)
+		result := p.doStream(ctx, sdkParams, handler, params)
 		if result.done {
 			return
 		}
@@ -835,10 +835,10 @@ func makeBetaAnthropicToolChoice(choice string) anthropic.BetaToolChoiceUnionPar
 	}
 }
 
-func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.MessageNewParams, handler StreamHandler, profileTimeout int) mcpStreamAttemptResult {
+func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.MessageNewParams, handler StreamHandler, chatParams ChatParams) mcpStreamAttemptResult {
 	// Watchdog de ociosidade (ver stream_watchdog.go): servidor que para de
 	// enviar sem fechar a conexão não pode prender a leitura até o timeout.
-	watchCtx, wd := startStreamWatchdog(ctx, streamIdleTimeout(profileTimeout, p.provider), nil)
+	watchCtx, wd := startStreamWatchdog(ctx, streamIdleTimeout(chatParams.ResponseTimeout, p.provider), nil)
 	defer wd.Stop()
 
 	stream := p.streamClient.Messages.NewStreaming(watchCtx, params)
@@ -858,6 +858,11 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 	activeToolCalls := make(map[int64]*pendingToolCall)
 	var finishedToolCalls []ToolCall
 	var stopReason string
+	messageStopped := false
+	plainText := true
+	offerContinuation := func() bool {
+		return chatParams.OnTextInterrupted != nil && ctx.Err() == nil && fullResponse.Len() > 0 && fullReasoning.Len() == 0 && plainText && !messageStopped && stopReason == "" && chatParams.OnTextInterrupted()
+	}
 	reportCurrentDiagnostics := func() {
 		model := lastModel
 		if model == "" {
@@ -880,6 +885,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 			return mcpStreamAttemptResult{done: true}
 		}
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return mcpStreamAttemptResult{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return mcpStreamAttemptResult{retry: true}
@@ -909,6 +917,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 
 		case "content_block_start":
 			cb := event.ContentBlock
+			if cb.Type != "text" {
+				plainText = false
+			}
 			switch cb.Type {
 			case "text":
 				// Texto vai ser streamed via deltas
@@ -923,6 +934,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 
 		case "content_block_delta":
 			delta := event.Delta
+			if delta.Type != "text_delta" {
+				plainText = false
+			}
 			switch delta.Type {
 			case "text_delta":
 				if delta.Text != "" {
@@ -933,6 +947,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 						return mcpStreamAttemptResult{done: true}
 					}
 					if wd.TimedOut() {
+						if offerContinuation() {
+							return mcpStreamAttemptResult{done: true}
+						}
 						if !emittedNonRetryableEffect {
 							reportCurrentDiagnostics()
 							return mcpStreamAttemptResult{retry: true}
@@ -955,6 +972,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 						return mcpStreamAttemptResult{done: true}
 					}
 					if wd.TimedOut() {
+						if offerContinuation() {
+							return mcpStreamAttemptResult{done: true}
+						}
 						if !emittedNonRetryableEffect {
 							reportCurrentDiagnostics()
 							return mcpStreamAttemptResult{retry: true}
@@ -990,6 +1010,8 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 				delete(activeToolCalls, event.Index)
 			}
 
+		case "message_stop":
+			messageStopped = true
 		case "message_delta":
 			if string(event.Delta.StopReason) != "" {
 				stopReason = string(event.Delta.StopReason)
@@ -1010,6 +1032,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 
 	wd.Stop()
 	if err := stream.Err(); err != nil {
+		if partialReadFailure(err) && offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		providerError, recognizedProviderError := RecognizeProviderError(p.provider, err)
 		if !recognizedProviderError {
 			providerError = ProviderErrorDiagnostic(p.provider, err)
@@ -1033,6 +1058,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 		// Watchdog de ociosidade estourou. Sem conteúdo emitido, a tentativa
 		// é descartável; com conteúdo já entregue, repetir duplicaria a resposta.
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return mcpStreamAttemptResult{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return mcpStreamAttemptResult{retry: true}
@@ -1060,6 +1088,9 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 	// servidor fecha a conexão, deixando stream.Err() == nil com resposta
 	// truncada. Nesse caso não há conclusão válida a entregar.
 	if wd.TimedOut() {
+		if offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		logging.Errorf(ctx, "llm.anthropic-provider", "[AnthropicProvider] Stream encerrou junto com timeout de inatividade: %d bytes parciais", fullResponse.Len())
 		if !emittedNonRetryableEffect {
 			reportCurrentDiagnostics()
@@ -1079,6 +1110,14 @@ func (p *AnthropicProvider) doStream(ctx context.Context, params anthropic.Messa
 
 	if fullReasoning.Len() > 0 {
 		handler.OnThinkingDone(fullReasoning.String())
+	}
+	if !messageStopped && stopReason == "" && fullResponse.Len() > 0 {
+		if !offerContinuation() {
+			reportCurrentDiagnostics()
+			markErrorNotRetryable(handler)
+			handler.OnError("streaming_interrupted")
+		}
+		return mcpStreamAttemptResult{done: true}
 	}
 	finish := normalizeAnthropicFinishReason(stopReason)
 	if finish.Reason == FinishReasonMaxTokens && len(activeToolCalls) > 0 {

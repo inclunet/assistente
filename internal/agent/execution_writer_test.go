@@ -682,8 +682,12 @@ func TestExecutionWriterNativeCallsRetryAndReferencedMedia(t *testing.T) {
 }
 
 func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.T) {
-	for _, added := range []string{"", " novo"} {
-		t.Run("reasoning="+added, func(t *testing.T) {
+	for _, tc := range []struct{ name, added, final string }{
+		{"sem-raciocinio", "", ""},
+		{"com-raciocinio", " novo", ""},
+		{"provedor-fecha-com-sufixo", "", " sufixo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			svc, ctx, conv, turn, _ := setupTurnRuntime(t)
 			original, err := svc.EnsureTurnResponse(ctx, conv, turn)
 			if err != nil {
@@ -699,12 +703,12 @@ func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.
 			}
 			t.Cleanup(func() { svc.EndUnfinishedTurn(ctx, conv, turn, nil) })
 			streamer := &recoveryStreamer{steps: []func(llm.StreamHandler){func(h llm.StreamHandler) {
-				if added != "" {
-					h.OnThinking(added)
-					h.OnThinkingDone(added)
+				if tc.added != "" {
+					h.OnThinking(tc.added)
+					h.OnThinkingDone(tc.added)
 				}
 				h.OnChunk(" sufixo")
-				h.OnDone("", llm.Usage{}, "modelo")
+				h.OnDone(tc.final, llm.Usage{}, "modelo")
 			}}}
 			svc.StreamSimpleWithRecovery(ctx, streamer, nil, llm.ChatParams{ContinueViaUserMessage: true}, conv, turn, "", nil, false, 1)
 			svc.EndUnfinishedTurn(ctx, conv, turn, nil)
@@ -713,7 +717,7 @@ func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.
 				t.Fatal(err)
 			}
 			representative := snapshot.Response.Representative
-			if representative.Content != "prefixo sufixo" || representative.Reasoning != "anterior"+added {
+			if representative.Content != "prefixo sufixo" || representative.Reasoning != "anterior"+tc.added {
 				t.Fatalf("prefixo perdido/duplicado: %+v", representative)
 			}
 			stored, err := database.GetMessageWithContext(ctx, representative.ID)

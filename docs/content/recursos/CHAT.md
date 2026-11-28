@@ -162,6 +162,8 @@ Quando o prazo para autorizar o acesso a um arquivo termina, a chamada falha. O 
 
 O máximo de tentativas configurado no perfil inclui a primeira chamada. Com o padrão de três, o Assistente pode repetir a chamada até duas vezes. Renovar uma credencial rejeitada ou negociar o modo MCP pode exigir uma requisição adicional. Desativar a recuperação permite uma única tentativa. Quando uma ferramenta termina e o modelo precisa ler o resultado, essa nova chamada recebe seu próprio limite.
 
+Se a conexão cair ou ficar ociosa enquanto chega apenas texto, o Assistente pode salvar o trecho recebido e pedir ao modelo que continue dali. O texto salvo também é preservado quando você usa **Continuar resposta**. A resposta continua no mesmo item do histórico e usa o limite de tentativas do perfil. A chamada de continuação só pode produzir texto. Cancelar a geração interrompe também a recuperação. O Assistente preserva o parcial para continuação manual quando há atividade de ferramenta, raciocínio, MCP nativo ou um agente externo ACP na chamada.
+
 Se o provedor esgotar as tentativas de recuperar o streaming, o chat apresenta o erro e encerra aquela resposta. Você pode repetir a mensagem pelo histórico.
 
 **Continuar resposta** usa a conclusão salva da resposta selecionada e depende

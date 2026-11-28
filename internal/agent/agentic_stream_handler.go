@@ -79,6 +79,10 @@ func (h *AgenticStreamHandler) ResetStreamAttempt() {
 }
 
 func (h *AgenticStreamHandler) OnToolCalls(calls []llm.ToolCall, fullResponse string, usage llm.Usage, model string) {
+	if h.textContinuation {
+		h.OnError("streaming_interrupted")
+		return
+	}
 	content, reasoning := h.Finalize()
 	h.mu.Lock()
 	mcpEvents := h.nativeMCPEvents
@@ -86,10 +90,7 @@ func (h *AgenticStreamHandler) OnToolCalls(calls []llm.ToolCall, fullResponse st
 	h.nativeMCPEvents = nil
 	h.mu.Unlock()
 
-	finalContent := fullResponse
-	if finalContent == "" {
-		finalContent = content
-	}
+	finalContent := h.finalResponse(fullResponse, content)
 
 	if !h.projection.Seal(finalContent, reasoning) {
 		return
@@ -220,10 +221,7 @@ func (h *AgenticStreamHandler) OnDone(fullResponse string, usage llm.Usage, mode
 	h.nativeMCPEvents = nil
 	h.mu.Unlock()
 
-	finalContent := fullResponse
-	if finalContent == "" {
-		finalContent = content
-	}
+	finalContent := h.finalResponse(fullResponse, content)
 
 	if !h.projection.Seal(finalContent, reasoning) {
 		return

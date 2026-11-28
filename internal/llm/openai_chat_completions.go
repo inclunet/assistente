@@ -61,6 +61,16 @@ func (p *OpenAIProvider) streamChatCompletions(ctx context.Context, model string
 	if !params.AllowAssistantPrefill {
 		messages = removeTrailingAssistantPrefill(messages)
 	}
+	// AEP-0097: uma continuação sem tools não pode reenviar reasoning_content.
+	// Se a sequência atual depende dele, preservar o parcial para ação explícita.
+	if params.OnTextInterrupted != nil && p.ReplaysReasoningContent() && len(tools) > 0 {
+		for _, message := range messages {
+			if message.Role == "assistant" && message.ReasoningContent != "" {
+				params.OnTextInterrupted = nil
+				break
+			}
+		}
+	}
 	sdkParams := openai.ChatCompletionNewParams{
 		Model:    shared.ChatModel(model),
 		Messages: convertMessagesWithReasoningContent(messages, p.ReplaysReasoningContent() && len(tools) > 0),
@@ -161,6 +171,7 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 	var fullReasoning strings.Builder
 	var isThinking bool
 	var thinkingBuffer strings.Builder
+	plainText := true
 	var emittedVisibleContent bool
 	var emittedNonRetryableEffect bool
 	captureReasoningContent := p.ReplaysReasoningContent()
@@ -219,6 +230,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 		finish = finishInfoWithDiagnostics(finish, p.provider, model, outputLimit, fullResponse.Len())
 		return usage, finish, model
 	}
+	offerContinuation := func() bool {
+		return chatParams.OnTextInterrupted != nil && ctx.Err() == nil && fullResponse.Len() > 0 && fullReasoning.Len() == 0 && plainText && !isThinking && thinkingBuffer.Len() == 0 && (len(acc.Choices) == 0 || acc.Choices[0].FinishReason == "") && chatParams.OnTextInterrupted()
+	}
 	reportCurrentDiagnostics := func() {
 		usage, finish, _ := currentDiagnostics()
 		reportUsage(handler, usage)
@@ -232,6 +246,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 			return chatStreamAttempt{done: true}
 		}
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return chatStreamAttempt{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return chatStreamAttempt{plainRetry: true}
@@ -244,6 +261,11 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 		}
 		chunk := stream.Current()
 		acc.AddChunk(chunk)
+		for _, c := range chunk.Choices {
+			if len(c.Delta.ToolCalls) > 0 || c.Delta.JSON.FunctionCall.Valid() || c.Delta.Refusal != "" || len(c.Delta.JSON.ExtraFields) != 0 {
+				plainText = false
+			}
+		}
 		accumulateChatCompletionStreamUsageExtras(&promptTokensDetails, chunk, &usageRawJSON)
 
 		if tool, ok := acc.JustFinishedToolCall(); ok {
@@ -294,6 +316,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 				default:
 				}
 				if wd.TimedOut() {
+					if offerContinuation() {
+						return chatStreamAttempt{done: true}
+					}
 					if !emittedNonRetryableEffect {
 						reportCurrentDiagnostics()
 						return chatStreamAttempt{plainRetry: true}
@@ -315,6 +340,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 
 	wd.Stop()
 	if err := stream.Err(); err != nil {
+		if partialReadFailure(err) && offerContinuation() {
+			return chatStreamAttempt{done: true}
+		}
 		errStr := err.Error()
 		providerError, recognizedProviderError := RecognizeProviderError(p.provider, err)
 		if !recognizedProviderError {
@@ -338,6 +366,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 		// Watchdog de ociosidade estourou. Sem efeito exposto, a tentativa pode
 		// ser repetida; após conteúdo ou reasoning, isso duplicaria a resposta.
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return chatStreamAttempt{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return chatStreamAttempt{plainRetry: true}
@@ -417,6 +448,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 	// truncada. Parar e aguardar o watchdog fecha a janela entre consultar
 	// TimedOut e entregar OnDone.
 	if wd.TimedOut() {
+		if offerContinuation() {
+			return chatStreamAttempt{done: true}
+		}
 		logging.Logger(ctx, "llm.openai-chat-completions").ErrorContext(
 			ctx,
 			"stream encerrou junto com timeout de inatividade",
@@ -477,6 +511,9 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 	ReportFinishReason(handler, finish)
 
 	if finish.Reason == "" && len(finishedToolCalls) == 0 {
+		if offerContinuation() {
+			return chatStreamAttempt{done: true}
+		}
 		if emittedNonRetryableEffect {
 			markErrorNotRetryable(handler)
 		}
