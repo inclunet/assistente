@@ -318,7 +318,7 @@ func (p *GoogleProvider) StreamChat(ctx context.Context, messages []Message, par
 		}
 
 		usagePresence.reset()
-		done := p.doStream(ctx, client, usagePresence, model, contents, config, handler, params.ResponseTimeout)
+		done := p.doStream(ctx, client, usagePresence, model, contents, config, handler, params)
 		if done {
 			return
 		}
@@ -338,10 +338,10 @@ func (p *GoogleProvider) StreamChat(ctx context.Context, messages []Message, par
 	}
 }
 
-func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usagePresence *googleUsagePresenceTracker, model string, contents []*genai.Content, config *genai.GenerateContentConfig, handler StreamHandler, profileTimeout int) bool {
+func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usagePresence *googleUsagePresenceTracker, model string, contents []*genai.Content, config *genai.GenerateContentConfig, handler StreamHandler, chatParams ChatParams) bool {
 	// Watchdog de ociosidade (ver stream_watchdog.go): servidor que para de
 	// enviar sem fechar a conexÃƒÂ£o nÃƒÂ£o pode prender a leitura atÃƒÂ© o timeout.
-	watchCtx, wd := startStreamWatchdog(ctx, streamIdleTimeout(profileTimeout, p.provider), nil)
+	watchCtx, wd := startStreamWatchdog(ctx, streamIdleTimeout(chatParams.ResponseTimeout, p.provider), nil)
 	defer wd.Stop()
 
 	var fullResponse strings.Builder
@@ -350,6 +350,10 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 	var lastUsage Usage
 	var functionCalls []ToolCall
 	var finish FinishInfo
+	plainText := true
+	offerContinuation := func() bool {
+		return chatParams.OnTextInterrupted != nil && ctx.Err() == nil && fullResponse.Len() > 0 && fullReasoning.Len() == 0 && plainText && finish.Reason == "" && chatParams.OnTextInterrupted()
+	}
 	reportCurrentDiagnostics := func() {
 		currentFinish := finishInfoWithToolCalls(finish, len(functionCalls))
 		currentFinish = finishInfoWithDiagnostics(
@@ -368,6 +372,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 			return true
 		}
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return true
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return false
@@ -378,6 +385,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 			return true
 		}
 		if err != nil {
+			if partialReadFailure(err) && offerContinuation() {
+				return true
+			}
 			wd.Stop()
 			errStr := err.Error()
 			providerError, recognizedProviderError := RecognizeProviderError(p.provider, err)
@@ -403,6 +413,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 			// Watchdog de ociosidade estourou. Sem conteÃƒÂºdo emitido, a tentativa
 			// ÃƒÂ© descartÃƒÂ¡vel; com conteÃƒÂºdo jÃƒÂ¡ entregue, repetir duplicaria a resposta.
 			if wd.TimedOut() {
+				if offerContinuation() {
+					return true
+				}
 				if !emittedNonRetryableEffect {
 					reportCurrentDiagnostics()
 					return false
@@ -463,6 +476,10 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 		}
 
 		for _, part := range candidate.Content.Parts {
+			if part.Text == "" || part.Thought || len(part.ThoughtSignature) > 0 || part.FunctionCall != nil || part.FunctionResponse != nil ||
+				part.ToolCall != nil || part.ToolResponse != nil || part.ExecutableCode != nil || part.CodeExecutionResult != nil || part.InlineData != nil || part.FileData != nil {
+				plainText = false
+			}
 			if part.Thought && part.Text != "" {
 				if ctx.Err() != nil {
 					if fullReasoning.Len() > 0 {
@@ -471,6 +488,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 					return true
 				}
 				if wd.TimedOut() {
+					if offerContinuation() {
+						return true
+					}
 					if !emittedNonRetryableEffect {
 						reportCurrentDiagnostics()
 						return false
@@ -497,6 +517,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 					return true
 				}
 				if wd.TimedOut() {
+					if offerContinuation() {
+						return true
+					}
 					if !emittedNonRetryableEffect {
 						reportCurrentDiagnostics()
 						return false
@@ -534,6 +557,9 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 	// resposta truncada. Nesse caso não há conclusão válida a entregar.
 	wd.Stop()
 	if wd.TimedOut() {
+		if offerContinuation() {
+			return true
+		}
 		logging.Errorf(ctx, "llm.google-provider", "[GoogleProvider] Stream encerrou junto com timeout de inatividade: %d bytes parciais", fullResponse.Len())
 		if !emittedNonRetryableEffect {
 			reportCurrentDiagnostics()
@@ -553,6 +579,14 @@ func (p *GoogleProvider) doStream(ctx context.Context, client *genai.Client, usa
 
 	if fullReasoning.Len() > 0 {
 		handler.OnThinkingDone(fullReasoning.String())
+	}
+	if finish.Reason == "" && fullResponse.Len() > 0 {
+		if !offerContinuation() {
+			reportCurrentDiagnostics()
+			markErrorNotRetryable(handler)
+			handler.OnError("streaming_interrupted")
+		}
+		return true
 	}
 	finish = finishInfoWithToolCalls(finish, len(functionCalls))
 	finish = finishInfoWithDiagnostics(finish, p.provider, model, int(config.MaxOutputTokens), fullResponse.Len())

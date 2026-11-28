@@ -238,7 +238,10 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 			toolNames = append(toolNames, definition.Function.Name)
 		}
 		logging.Debugf(ctx, "agent.agentic-loop", "[Agent] definições locais enviadas ao provider (iteração %d): %v", iteration, toolNames)
-		r.activeStreamer.StreamChat(ctx, r.messages, params, handler, r.activeToolDefs...)
+		if err := r.svc.streamWithTextRecovery(ctx, r.activeStreamer, r.messages, params, handler, r.activeToolDefs); err != nil {
+			r.svc.emitFinalizationErrorDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin)
+			return result, "", true
+		}
 		// Um callback rejeitado por perda do binding não é resultado vazio
 		// nem falha repetível do provider. Encerrar sem avançar tools/iteração.
 		if !projection.OwnsStream() {
