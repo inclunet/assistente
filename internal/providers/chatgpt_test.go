@@ -1005,3 +1005,40 @@ func TestChatGPTDelayedPublicationPreservesLatestPreferencesAndDefault(t *testin
 		t.Fatal("delayed publication restored stale preferences or default")
 	}
 }
+
+func TestPrepareChatGPTForTurnUsesNativeConsentOnlyWhenNeeded(t *testing.T) {
+	s, _, ctx := chatGPTTestService(t)
+	created, err := s.CreateChatGPTConnection(ctx, "Desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.registry.GetSnapshot(created.ID)
+	// An active Connect action owns consent. A pending turn must meet the
+	// same guard, without opening a real browser in the test.
+	s.oauthAttempts["owner:"+created.ID] = func() {}
+	if err := s.PrepareChatGPTForTurn(ctx, cfg); err == nil || err.Error() != "oauth_already_pending" {
+		t.Fatalf("pending grant: %v", err)
+	}
+	store, err := s.oauthStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.Load(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.State = "connected"
+	r.Tokens.Access = "local-test"
+	r.GrantedScopes = r.RequestedScopes
+	r.Revision++
+	if err := store.CompareAndSwap(ctx, r, r.Revision-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PrepareChatGPTForTurn(ctx, cfg); err != nil {
+		t.Fatalf("connected grant: %v", err)
+	}
+	cfg.CredentialPattern = "oauth:changed"
+	if err := s.PrepareChatGPTForTurn(ctx, cfg); !errors.Is(err, oauthflow.ErrConflict) {
+		t.Fatalf("changed configuration: %v", err)
+	}
+}
