@@ -163,7 +163,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 					component.Kind = "invalidMcp"
 				} else {
 					component.Transport = transport
-					cfg, reason := portableMCP(value)
+					cfg, reason := packagedConfig(snapshot, value)
 					component.Reason = reason
 					component.Endpoint = cfg.URL
 					// Claude merges additional declarations after the default file.

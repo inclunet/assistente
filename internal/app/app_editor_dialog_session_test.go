@@ -13,6 +13,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
+	"assistente/internal/userctx"
 )
 
 const (
@@ -143,5 +144,13 @@ func TestPluginInstallWithSingleConnection(t *testing.T) {
 	}
 	if _, err := inventory.InstallReviewed(ctx, snapshot.Origin, snapshot.Digest, snapshot.Digest, nil, admit); err == nil {
 		t.Fatal("published with a revoked session")
+	}
+}
+
+func TestDialogAdmissionRejectsAnEarlierSessionOfTheSameUser(t *testing.T) {
+	a := editorDialogSessionApp(t)
+	ctx := database.WithUserID(t.Context(), editorDialogTestUser)
+	if _, err := a.captureDialogAdmission(userctx.WithSessionID(ctx, "earlier-session")); !errors.Is(err, database.ErrUserScopeRequired) {
+		t.Fatalf("admissão de sessão anterior: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"assistente/internal/authorization"
 	"assistente/internal/credentials"
 	"assistente/internal/database"
 	"assistente/internal/oauthflow"
@@ -135,6 +136,9 @@ func (r *DBRepository) saveServer(ctx context.Context, cfg *ServerConfig, allowM
 		err := tx.Where("user_id = ? AND slug = ?", userID, cfg.Slug).First(&existing).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
+			if cfg.Transport == TransportPackageStdio {
+				return errors.New("servidor local de plugin requer vínculo com uma instalação")
+			}
 			if row.ID == "" {
 				row.ID = cfg.ID
 			}
@@ -146,6 +150,11 @@ func (r *DBRepository) saveServer(ctx context.Context, cfg *ServerConfig, allowM
 		case err != nil:
 			return err
 		default:
+			if existing.Transport == string(TransportPackageStdio) || cfg.Transport == TransportPackageStdio {
+				if existing.Transport != row.Transport || existing.Command != row.Command || existing.Args != row.Args || existing.Env != row.Env {
+					return errors.New("a definição de execução pertence ao plugin")
+				}
+			}
 			if !allowManagedDetach && (existing.OAuthManaged || existing.OAuthAuthorizationID != "") &&
 				(!row.OAuthManaged || row.OAuthAuthorizationID != existing.OAuthAuthorizationID) {
 				return oauthflow.ErrConflict
@@ -193,6 +202,14 @@ func deleteServerInTransaction(ctx context.Context, tx *gorm.DB, slug string, no
 		return err
 	}
 
+	if row.Transport == string(TransportPackageStdio) {
+		if err := tx.Where("user_id=? AND domain=? AND json_extract(selector,'$.serverId')=?", row.UserID, authorization.PluginMCPDomain, row.ID).Delete(&database.AuthorizationRule{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("server_id=?", row.ID).Delete(&database.PluginMCPBinding{}).Error; err != nil {
+			return err
+		}
+	}
 	// Desanexa as tools do catálogo (lógica de tool_catalog vive em
 	// internal/toolcatalog), dentro desta transação para manter atomicidade
 	// com a remoção do servidor.

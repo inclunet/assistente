@@ -46,10 +46,12 @@ export function McpGeneralSection({
 
         <Select
           label={t('mcp.general.transport')}
-          value={normalizedTransport === 'stdio' ? 'stdio' : 'streamable'}
+          value={normalizedTransport}
+          disabled={transport === 'plugin-stdio'}
           onChange={(e) => onTransportChange(e.target.value)}
           fullWidth
           options={[
+            ...(transport === 'plugin-stdio' ? [{value: transport, label: t('mcp.general.transportPluginStdio')}] : []),
             { value: 'stdio', label: t('mcp.general.transportStdio') },
             { value: 'streamable', label: t('mcp.general.transportHTTP') },
           ]}

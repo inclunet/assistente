@@ -77,6 +77,12 @@ func Evaluate(commandLine string, al *allowlist.Allowlist) EvaluationResult {
 	return result
 }
 
+// EvaluateProgram applies the same rules to argv supplied directly to a process.
+func EvaluateProgram(program string, args []string, policy *allowlist.Allowlist) allowlist.Decision {
+	decision, _, _ := evaluateAtom(Command{Program: program, Args: args}, policy)
+	return decision
+}
+
 // appendReason adiciona o mesmo texto a Reasons e DetailedReasons. Use apenas
 // quando o conteudo nao envolve dados controlados pelo usuario (patterns,
 // subcommands, args, description). Caso contrario, append explicito nos dois
@@ -330,4 +336,3 @@ func describeRule(rule allowlist.CommandRule) string {
 	}
 	return strings.Join(parts, " ")
 }
-

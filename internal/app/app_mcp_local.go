@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"assistente/internal/allowlist"
+	"assistente/internal/authorization"
+	"assistente/internal/commandpolicy"
+	"assistente/internal/database"
+	"assistente/internal/mcp"
+	"assistente/internal/plugins"
+	"assistente/internal/questionnaire"
+	"assistente/internal/tools/invocationctx"
+)
+
+func (a *App) preparePackagedMCP(ctx context.Context, cfg mcp.ServerConfig, desktop bool) (mcp.LocalProcess, error) {
+	admit, err := a.captureDialogAdmission(ctx)
+	if err != nil {
+		return mcp.LocalProcess{}, err
+	}
+	inv, _ := invocationctx.Get(ctx)
+	surface := resolveProfileAccessSurface(ctx, inv.Source, inv.ConversationID, database.GetConversationInfoWithContext)
+	if desktop {
+		surface = questionnaire.DesktopSurface("")
+	}
+	repo := authorization.NewRepository(database.DB)
+	var remembered *authorization.PluginMCP
+	proc, err := plugins.NewInventory(database.DB()).PrepareLocalMCP(ctx, cfg, func(ctx context.Context, id authorization.PluginMCP, plugin, program string, args []string) error {
+		scopes := []authorization.Scope{authorization.ScopeOnce, authorization.ScopeGlobal}
+		actions := questionnaire.AuthorizationActions{Scopes: scopes, RememberDenial: true, PersistentShortcut: authorization.ScopeGlobal}
+		choice, err := authorization.Resolve(ctx, authorization.Request{Domain: authorization.PluginMCPDomain, Operation: "connect", Resource: id.ServerID, AvailableScopes: scopes}, authorization.Flow[struct{}]{
+			Evaluate: func(ctx context.Context) (authorization.Decision, error) {
+				policy, err := a.shellCommandPolicy(ctx)
+				if err != nil {
+					return authorization.Decision{}, err
+				}
+				if commandpolicy.EvaluateProgram(program, args, policy) == allowlist.DecisionDeny {
+					return authorization.Decision{Effect: "deny"}, nil
+				}
+				return repo.PackagedMCPDecision(ctx, id)
+			},
+			Ask: func(ctx context.Context) (authorization.Consent[struct{}], error) {
+				argv, _ := json.Marshal(append([]string{program}, args...))
+				resp, err := a.questionnaireRouter().Ask(ctx, surface, questionnaire.RequestPayload{
+					Kind: questionnaire.KindDecision, Title: questionnaire.Keyed("app.questionnaire.packageMcp.title", "Executar servidor MCP do plugin?"),
+					Description: questionnaire.KeyedWith("app.questionnaire.packageMcp.prompt", map[string]any{"plugin": plugin, "server": strings.TrimPrefix(id.Component, "mcp/")}, "O plugin "+plugin+" solicita executar o servidor "+strings.TrimPrefix(id.Component, "mcp/")+". Uma decisão lembrada vale para esta revisão."),
+					Body:        string(argv), AllowCancel: true, Actions: actions.Actions(),
+				})
+				if err != nil {
+					return authorization.Consent[struct{}]{}, err
+				}
+				c, err := actions.Parse(resp)
+				return authorization.Consent[struct{}]{Effect: c.Effect, Scope: c.Scope}, err
+			},
+			Remember: func(ctx context.Context, c authorization.Consent[struct{}]) error {
+				return repo.RememberPackagedMCP(ctx, id, c.Effect, admit)
+			},
+			PersistenceFailed: a.authorizationPersistenceFailed,
+		})
+		if err != nil {
+			return err
+		}
+		if choice.Effect != "allow" {
+			return errors.New("execução do MCP de plugin negada")
+		}
+		if choice.Scope == authorization.ScopeGlobal {
+			remembered = &id
+		}
+		return nil
+	})
+	if err != nil {
+		return proc, err
+	}
+	previous := proc.Validate
+	proc.Validate = func(check context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := admit.Check(); err != nil {
+			return err
+		}
+		policy, err := a.shellCommandPolicy(ctx)
+		if err != nil {
+			return err
+		}
+		if commandpolicy.EvaluateProgram(cfg.Command, cfg.Args, policy) == allowlist.DecisionDeny {
+			return errors.New("execução do MCP negada pela política")
+		}
+		if remembered != nil {
+			grant, err := repo.PackagedMCPDecision(ctx, *remembered)
+			if err != nil {
+				return err
+			}
+			if grant.Effect != "allow" {
+				return errors.New("autorização do servidor MCP mudou")
+			}
+		}
+		return previous(check)
+	}
+	return proc, nil
+}

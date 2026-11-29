@@ -8,6 +8,7 @@ import (
 	"assistente/internal/auth"
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/userctx"
 	"gorm.io/gorm"
 )
 
@@ -39,12 +40,13 @@ func (a *App) captureDialogAdmission(ctx context.Context) (commandsecurity.Admis
 	if err != nil {
 		return nil, err
 	}
+	requestedSession, hasSession := userctx.SessionIDFromContext(ctx)
 	snapshot, err := epochs.CaptureAuthenticated(ctx, func(context.Context) (string, string, error) {
 		a.authMu.RLock()
 		defer a.authMu.RUnlock()
 		if a.currentAuthUser == nil || a.currentUserID == "" ||
 			a.currentAuthUser.UserID != a.currentUserID || a.currentAuthUser.SessionID == "" ||
-			a.currentAuthUser.UserID != requestedUserID {
+			a.currentAuthUser.UserID != requestedUserID || (hasSession && a.currentAuthUser.SessionID != requestedSession) {
 			return "", "", database.ErrUserScopeRequired
 		}
 		return a.currentAuthUser.UserID, a.currentAuthUser.SessionID, nil

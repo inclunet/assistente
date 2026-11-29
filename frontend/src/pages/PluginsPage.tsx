@@ -76,6 +76,7 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'skillConflict') return 'plugins.skillConflict';
   if (component.reason === 'skillAlreadyAvailable') return 'plugins.skillAlreadyAvailable';
   if (component.reason === 'mcpAlreadyAvailable') return 'plugins.mcpAlreadyAvailable';
+  if (component.reason === 'missingPackageFile') return 'plugins.missingPackageFile';
   if (component.reason === 'mcpConflict') return 'plugins.mcpConflict';
   if (component.reason === 'providerInUse') return 'plugins.providerInUse';
   if (component.reason === 'providerAlreadyAvailable') return 'plugins.providerAlreadyAvailable';
@@ -687,7 +688,7 @@ function InstalledPlugins({ session }: { session: string }) {
           <><p>{t('plugins.mcpAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.mcpRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseMcp',{name:component.name})}</Button></>
           : component.kind === 'mcp' && !component.reason ? <>
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? (component.preserveServer ? 'plugins.unlinkServer' : 'plugins.removeServer') : 'plugins.registerServer', { name: component.name })}</Button>
-          {component.active && !component.preserveServer && <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component, true)}>{t('plugins.keepServer', { name: component.name })}</Button>}
+          {component.active && !component.preserveServer && component.transport !== 'stdio' && <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component, true)}>{t('plugins.keepServer', { name: component.name })}</Button>}
         </> : <p>{t(componentRequirement(component) ?? 'plugins.unavailable', { path: component.entry })}</p>}
       </li>)}</ul>}
     </Modal>}

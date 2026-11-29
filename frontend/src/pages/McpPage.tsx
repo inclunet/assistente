@@ -134,6 +134,7 @@ export default function McpPage() {
   const [formName, setFormName] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formTransport, setFormTransport] = useState('stdio');
+  const [packagedConfig, setPackagedConfig] = useState<ServerConfig | null>(null);
   const [formCommand, setFormCommand] = useState('');
   const [formArgs, setFormArgs] = useState('');
   const [formEnvText, setFormEnvText] = useState('');
@@ -196,6 +197,7 @@ export default function McpPage() {
   })), [servers]);
 
   const populateForm = (config: ServerConfig | null, _slug: string | null) => {
+    setPackagedConfig(config?.transport === 'plugin-stdio' ? config : null);
     setFormName(config?.name || '');
     setFormDescription(config?.description || '');
     setFormTransport(config?.transport || 'stdio');
@@ -447,9 +449,9 @@ export default function McpPage() {
       name: formName.trim(),
       description: formDescription.trim() || undefined,
       transport: formTransport,
-      command: formTransport === 'stdio' ? formCommand.trim() : undefined,
-      args: formTransport === 'stdio' ? argsArr : undefined,
-      env: Object.keys(env).length > 0 ? env : undefined,
+      command: packagedConfig?.command ?? (formTransport === 'stdio' ? formCommand.trim() : undefined),
+      args: packagedConfig?.args ?? (formTransport === 'stdio' ? argsArr : undefined),
+      env: packagedConfig?.env ?? (Object.keys(env).length > 0 ? env : undefined),
       url: isHTTP ? formUrl.trim() : undefined,
       enabled: formEnabled,
       auto_connect: formAutoConnect,
@@ -510,7 +512,7 @@ export default function McpPage() {
     } finally {
       setSaving(false);
     }
-  }, [isNew, editingSlug, formName, formDescription, formTransport, formCommand, formArgs, formEnvText, formUrl, formEnabled, formAutoConnect, formPreferBridge, formAuthType, credentialDraft, formOAuthManaged, formOAuthDeviceUrl, formOAuthTokenAuthMethod, formOAuth2ClientId, formOAuth2ClientSecret, formOAuth2TokenUrl, formOAuth2AuthUrl, formOAuth2Scopes, formOAuth2CallbackPort, formOAuth2CallbackHost, discoveryRegistrationUrl, manualRegistrationUrl, loadedResourceUrl, save, addToast, announce, handleCloseEditor, t]);
+  }, [packagedConfig, isNew, editingSlug, formName, formDescription, formTransport, formCommand, formArgs, formEnvText, formUrl, formEnabled, formAutoConnect, formPreferBridge, formAuthType, credentialDraft, formOAuthManaged, formOAuthDeviceUrl, formOAuthTokenAuthMethod, formOAuth2ClientId, formOAuth2ClientSecret, formOAuth2TokenUrl, formOAuth2AuthUrl, formOAuth2Scopes, formOAuth2CallbackPort, formOAuth2CallbackHost, discoveryRegistrationUrl, manualRegistrationUrl, loadedResourceUrl, save, addToast, announce, handleCloseEditor, t]);
 
   const handleDelete = useCallback(async (slug: string, name: string) => {
     const shouldDelete = await confirm({
@@ -695,7 +697,7 @@ export default function McpPage() {
         onClick: () => handleReauthorize(row),
       });
     }
-    actions.push({
+    if (row.transport !== 'plugin-stdio') actions.push({
       id: 'duplicate',
       label: t('mcp.actions.duplicate'),
       icon: <CopyOutlined aria-hidden="true" />,
@@ -793,7 +795,7 @@ export default function McpPage() {
             label: t('mcp.actions.duplicate'),
             icon: <CopyOutlined aria-hidden="true" />,
             onClick: () => focusedRow && handleDuplicate(focusedRow),
-            disabled: !focusedRow,
+            disabled: !focusedRow || focusedRow.transport === 'plugin-stdio',
           },
           {
             key: 'edit',

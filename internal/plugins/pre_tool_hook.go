@@ -191,44 +191,11 @@ func (i *Inventory) runGrantedHook(ctx context.Context, call tools.ToolCall, hoo
 }
 
 func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry, key string, input []byte, allowed func() (bool, error)) (err error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return err
-	}
-	parent := filepath.Join(cache, "assistente", "plugin-hooks")
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp(parent, "revision-")
+	dir, err := snap.Materialize(ctx, "plugin-hooks", "")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	for name, data := range snap.Files {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		local, err := filepath.Localize(name)
-		if err != nil {
-			return err
-		}
-		if err := root.MkdirAll(filepath.Dir(local), 0700); err != nil {
-			return err
-		}
-		f, err := root.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		_, writeErr := f.Write(data)
-		if err := errors.Join(writeErr, f.Close()); err != nil {
-			return err
-		}
-	}
 	timeout, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd, err := preToolCommand(timeout, filepath.Join(dir, filepath.FromSlash(entry)))

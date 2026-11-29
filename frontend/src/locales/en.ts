@@ -34,6 +34,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
   "confirmDenyRemoval": "Remove the prohibition on {{resource}}, in scope {{scope}} ({{scopeName}})? This may allow previously blocked operations.",
   "legacyAgent": "Legacy rule without agent identity",
   "domain": {
+    "plugin_mcp": "Plugin MCP servers",
     "plugin_hook": "Plugin hooks",
     "network": "Network",
     "filesystem": "Files",
@@ -244,6 +245,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       skillConflict: 'An active skill has the same name and a different definition or identity. Review the installations before activation.',
       reuseMcp: 'Use existing server {{name}}',
       mcpAlreadyAvailable: 'An equivalent MCP server is available in this account.',
+      missingPackageFile: 'The declared program file is missing from the package.',
       mcpConflict: 'The account has a different or ambiguous MCP registration. Review the existing servers to resolve this dependency.',
       retainsSkillSelection: 'This profile keeps its original skill selection. A packaged skill with the same name does not change that selection.',
       pendingProfileSkill: 'Confirm the link or activate skill {{name}} in this installation to use the profile.',
@@ -1885,7 +1887,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         namePlaceholder: 'e.g. GitHub Tools',
         descriptionPlaceholder: 'Optional server description',
         transport: 'Transport',
-        transportStdio: 'stdio (local process)',
+        transportPluginStdio: 'Local process supplied by a plugin',
+          transportStdio: 'stdio (local process)',
         transportHTTP: 'Streamable HTTP (recommended)',
         transportSSE: 'SSE (legacy)',
       },
@@ -5217,6 +5220,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           'deny-global': 'Deny — All my workspaces and profiles',
           deny: 'Deny',
         },
+        packageMcp: { title: 'Run the plugin’s MCP server?', prompt: 'The plugin {{plugin}} requests permission to run server {{server}}. A remembered decision applies to this revision.' },
         shell: {
           title: 'Confirm command execution',
           description: 'The assistant wants to run:\n\n{{command}}\n\nin: {{workDir}}',

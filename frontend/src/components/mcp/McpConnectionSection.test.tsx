@@ -401,3 +401,10 @@ it.each(['manual', 'not_found'] as const)('mantém seletor oculto para DCR salvo
  renderWith({oauthManaged:true, oauthDCRRegistered:true, discoveryStatus, discoveryRegistrationUrl:'https://issuer.example/register'});
  expect(screen.queryByLabelText('Autenticação do cliente OAuth')).not.toBeInTheDocument();
 });
+
+it('exibe os dados de execução do plugin em modo de leitura', () => {
+  render(<McpConnectionSection {...baseProps} transport="plugin-stdio" command="node" args="dist/server.js" envText="MODE=offline" />);
+  for (const value of ['node', 'dist/server.js', 'MODE=offline']) {
+    expect(screen.getByDisplayValue(value)).toHaveAttribute('readonly');
+  }
+});

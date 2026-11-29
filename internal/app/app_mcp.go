@@ -29,6 +29,7 @@ func (a *App) initMCP() {
 	// propaga o userID quando existe e devolve ctx puro durante o boot.
 	// Escritores reais dentro do MCP manager seguem usando RequireUserID.
 	a.mcpMgr.SetAuthContextProvider(a.internalBootstrapCtx)
+	a.mcpMgr.SetPackagedLauncher(a.preparePackagedMCP)
 	if a.netTrustMgr != nil {
 		authorizer := nettrust.NewAuthorizer(a.netTrustMgr, &appNetworkPrompter{ask: a.questionnaireMgr.RequestQuestionnaire})
 		authorizer.PersistenceFailed = a.authorizationPersistenceFailed

@@ -34,6 +34,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
   "confirmDenyRemoval": "Remover a proibição de {{resource}}, no escopo {{scope}} ({{scopeName}})? Isso pode permitir operações antes bloqueadas.",
   "legacyAgent": "Regra legada sem identidade de agente",
   "domain": {
+    "plugin_mcp": "Servidores MCP de plugins",
     "plugin_hook": "Hooks de plugins",
     "network": "Rede",
     "filesystem": "Arquivos",
@@ -244,6 +245,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       skillConflict: 'Uma skill de mesmo nome já está ativa com outra definição ou com identificadores distintos. Confira as instalações antes de ativar.',
       reuseMcp: 'Usar o servidor existente {{name}}',
       mcpAlreadyAvailable: 'Esta conta já tem um servidor MCP equivalente.',
+      missingPackageFile: 'O arquivo do programa declarado está ausente no pacote.',
       mcpConflict: 'Há um cadastro MCP diferente ou mais de uma correspondência. Confira os servidores da conta.',
       retainsSkillSelection: 'Este perfil continua usando as skills que já selecionava antes da instalação dos vínculos. Uma skill do pacote com o mesmo nome não altera essa seleção.',
       pendingProfileSkill: 'Confirme o vínculo ou ative a skill {{name}} nesta instalação para usar o perfil.',
@@ -1886,7 +1888,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         namePlaceholder: 'ex: GitHub Tools',
         descriptionPlaceholder: 'Descrição opcional do servidor',
         transport: 'Transporte',
-        transportStdio: 'stdio (processo local)',
+        transportPluginStdio: 'Processo local fornecido por plugin',
+          transportStdio: 'stdio (processo local)',
         transportHTTP: 'Streamable HTTP (recomendado)',
         transportSSE: 'SSE (legado)',
       },
@@ -5219,6 +5222,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           'deny-global': 'Negar — Todos os meus workspaces e perfis',
           deny: 'Negar',
         },
+        packageMcp: { title: 'Executar servidor MCP do plugin?', prompt: 'O plugin {{plugin}} solicita executar o servidor {{server}}. Uma decisão lembrada vale para esta revisão.' },
         shell: {
           title: 'Confirmar execução de comando',
           description: 'O assistente quer executar:\n\n{{command}}\n\nem: {{workDir}}',

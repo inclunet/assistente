@@ -12,9 +12,10 @@ import (
 type TransportType string
 
 const (
-	TransportStdio      TransportType = "stdio"
-	TransportSSE        TransportType = "sse"
-	TransportStreamable TransportType = "streamable"
+	TransportStdio        TransportType = "stdio"
+	TransportPackageStdio TransportType = "plugin-stdio"
+	TransportSSE          TransportType = "sse"
+	TransportStreamable   TransportType = "streamable"
 )
 
 // AuthType define o tipo de autenticação do servidor MCP.

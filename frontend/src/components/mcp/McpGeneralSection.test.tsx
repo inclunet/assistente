@@ -59,3 +59,11 @@ describe('McpGeneralSection', () => {
     expect(onTransportChange).toHaveBeenCalledWith('streamable');
   });
 });
+
+it('preserva o transporte do servidor registrado pelo plugin', () => {
+  render(<McpGeneralSection name="Docs" description="" transport="plugin-stdio"
+    onNameChange={vi.fn()} onDescriptionChange={vi.fn()} onTransportChange={vi.fn()} />);
+  const transport = screen.getByLabelText(/Transporte/);
+  expect(transport).toHaveValue('plugin-stdio');
+  expect(transport).toBeDisabled();
+});
