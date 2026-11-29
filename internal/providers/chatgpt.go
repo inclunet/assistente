@@ -99,6 +99,31 @@ func (s *Service) ChatGPTConnection(ctx context.Context, id string) (oauthflow.S
 	return r.Summary(), nil
 }
 
+// PrepareChatGPTForTurn resolves the selected desktop provider before dispatch.
+// A temporary failure leaves the grant intact. Only a missing grant or a grant
+// requiring consent enters the same authorization flow as the Connect button.
+func (s *Service) PrepareChatGPTForTurn(ctx context.Context, provider *llm.ProviderConfig) error {
+	store, err := s.oauthStore(ctx)
+	if err != nil {
+		return err
+	}
+	current, err := s.chatGPTProvider(ctx, provider.ID)
+	if err != nil {
+		return err
+	}
+	if current.CredentialPattern != provider.CredentialPattern || current.BaseURL != provider.BaseURL {
+		return oauthflow.ErrConflict
+	}
+	if strings.HasPrefix(current.CredentialPattern, "oauth:") {
+		_, err = s.oauth.Resolve(ctx, store, credentials.OAuthCredentialID(current.CredentialPattern), current.BaseURL, "")
+		if err == nil || !(errors.Is(err, oauthflow.ErrReauthorize) || errors.Is(err, oauthflow.ErrNotFound) || errors.Is(err, oauthflow.ErrPermission)) {
+			return err
+		}
+	}
+	_, err = s.AuthorizeChatGPT(ctx, provider.ID, "")
+	return err
+}
+
 // Explicit reconnect repairs an imported provider without importing tokens or
 // reusing another host's registration. Merely listing it never creates grants.
 func (s *Service) ensureChatGPTAuthorization(ctx context.Context, store oauthflow.Store, provider *llm.ProviderConfig, generation uint64) (string, error) {

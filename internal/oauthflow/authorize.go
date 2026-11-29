@@ -74,7 +74,11 @@ func (s *Service) Authorize(ctx context.Context, store Store, id, hostID string,
 	}
 	// Record exactly what this consent requested, including integration overrides.
 	r.RequestedScopes = strings.Fields(values.Get("scope"))
-	if err = callback.Start(state, CallbackPage{Success: completionText, Failure: completionText}); err != nil {
+	page := CallbackPage{Success: completionText, Failure: completionText}
+	if completionText == "" {
+		page = BrowserReturnPage()
+	}
+	if err = callback.Start(state, page); err != nil {
 		return Summary{}, err
 	}
 	if err = ctx.Err(); err != nil {
