@@ -29,6 +29,8 @@ type BaseStreamHandler struct {
 	accumulatedContent   strings.Builder
 	promotedContent      strings.Builder
 	pendingDelta         strings.Builder
+	textContinuation     bool
+	completionBase       string
 	initialContent       string
 	initialReasoning     string
 	streamSequence       uint64
@@ -69,6 +71,7 @@ func (h *BaseStreamHandler) SetInitialResponse(content, reasoning string) {
 	h.projection.Reasoning(reasoning, true)
 	h.initialReasoning = reasoning
 	h.accumulatedReasoning = reasoning
+	h.completionBase = content
 	h.initialContent = content
 	h.accumulatedContent.Reset()
 	h.accumulatedContent.WriteString(content)
@@ -88,7 +91,7 @@ func (h *BaseStreamHandler) MarkErrorNotRetryable() {
 func (h *BaseStreamHandler) ErrorNotRetryable() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.errorNotRetryable
+	return h.errorNotRetryable || h.textContinuation
 }
 
 // OnTurnNotice emite avisos de tentativa para qualquer handler de chat,
@@ -363,6 +366,15 @@ func (h *BaseStreamHandler) Finalize() (content, reasoning string) {
 	defer h.mu.Unlock()
 	h.flushPendingDeltaLocked()
 	return h.promotedContent.String() + h.accumulatedContent.String(), h.accumulatedReasoning
+}
+
+// finalResponse distingue a conclusão desta chamada do prefixo armazenado pelo
+// backend. Um fechamento sem texto usa os deltas já acumulados.
+func (h *BaseStreamHandler) finalResponse(providerText, accumulated string) string {
+	if providerText == "" {
+		return accumulated
+	}
+	return h.completionBase + providerText
 }
 
 // UnreadTail devolve o texto que ainda não virou segmento e diz se o turno já

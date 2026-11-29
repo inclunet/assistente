@@ -618,6 +618,7 @@ export namespace apidto {
 	    }
 	}
 	export class CanonicalMetadata {
+	    canResumeTools?: boolean;
 	    thinking?: boolean;
 	    terminalReason?: string;
 	    createdAt: string;
@@ -639,6 +640,7 @@ export namespace apidto {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.canResumeTools = source["canResumeTools"];
 	        this.thinking = source["thinking"];
 	        this.terminalReason = source["terminalReason"];
 	        this.createdAt = source["createdAt"];
@@ -8177,6 +8179,41 @@ export namespace plugins {
 		    return a;
 		}
 	}
+	export class BuilderProject {
+	    id: string;
+	    revision: number;
+	    selection: BuilderRequest;
+	
+	    static createFrom(source: any = {}) {
+	        return new BuilderProject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.revision = source["revision"];
+	        this.selection = this.convertValues(source["selection"], BuilderRequest);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class BuilderResourceCatalog {
 	    names: string[];
 	    partial: boolean;
@@ -8193,6 +8230,11 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    skillConsumers?: string[];
+	    skillReuseToken?: string;
+	    preserveServer?: boolean;
+	    mcpRevision?: string;
+	    providerRevision?: string;
 	    hookGeneration?: string;
 	    hookScript?: string;
 	    agentProblemField?: string;
@@ -8200,6 +8242,9 @@ export namespace plugins {
 	    agentTools?: string[];
 	    canCreateChatGPT?: boolean;
 	    missingAllowlist?: string;
+	    retainsSkillSelection?: boolean;
+	    pendingSkill?: string;
+	    pendingProvider?: string;
 	    missingProvider?: string;
 	    profileDefinition?: string;
 	    processArgs?: string[];
@@ -8224,6 +8269,11 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skillConsumers = source["skillConsumers"];
+	        this.skillReuseToken = source["skillReuseToken"];
+	        this.preserveServer = source["preserveServer"];
+	        this.mcpRevision = source["mcpRevision"];
+	        this.providerRevision = source["providerRevision"];
 	        this.hookGeneration = source["hookGeneration"];
 	        this.hookScript = source["hookScript"];
 	        this.agentProblemField = source["agentProblemField"];
@@ -8231,6 +8281,9 @@ export namespace plugins {
 	        this.agentTools = source["agentTools"];
 	        this.canCreateChatGPT = source["canCreateChatGPT"];
 	        this.missingAllowlist = source["missingAllowlist"];
+	        this.retainsSkillSelection = source["retainsSkillSelection"];
+	        this.pendingSkill = source["pendingSkill"];
+	        this.pendingProvider = source["pendingProvider"];
 	        this.missingProvider = source["missingProvider"];
 	        this.profileDefinition = source["profileDefinition"];
 	        this.processArgs = source["processArgs"];
@@ -8267,6 +8320,22 @@ export namespace plugins {
 		    }
 		    return a;
 		}
+	}
+	export class ProviderRemovalItem {
+	    version: string;
+	    preserve: boolean;
+	    consumers: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderRemovalItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.preserve = source["preserve"];
+	        this.consumers = source["consumers"];
+	    }
 	}
 	export class Repository {
 	    id: string;
@@ -10361,6 +10430,38 @@ export namespace wailsapi {
 	        this.previousDigest = source["previousDigest"];
 	        this.files = source["files"];
 	        this.diagnostics = source["diagnostics"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProviderRemovalEntry {
+	    slug: string;
+	    item: plugins.ProviderRemovalItem;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderRemovalEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.slug = source["slug"];
+	        this.item = this.convertValues(source["item"], plugins.ProviderRemovalItem);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

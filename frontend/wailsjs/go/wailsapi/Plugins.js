@@ -34,6 +34,10 @@ export function BuilderProfileNames() {
   return window['go']['wailsapi']['Plugins']['BuilderProfileNames']();
 }
 
+export function BuilderProjects(arg1) {
+  return window['go']['wailsapi']['Plugins']['BuilderProjects'](arg1);
+}
+
 export function BuilderProviderSlugs() {
   return window['go']['wailsapi']['Plugins']['BuilderProviderSlugs']();
 }
@@ -122,8 +126,24 @@ export function RemoveRepository(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['RemoveRepository'](arg1, arg2);
 }
 
+export function ReuseMCP(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReuseMCP'](arg1, arg2, arg3, arg4);
+}
+
+export function ReuseProvider(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReuseProvider'](arg1, arg2, arg3, arg4);
+}
+
+export function ReuseSkill(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReuseSkill'](arg1, arg2, arg3, arg4);
+}
+
 export function SaveBuilder(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['SaveBuilder'](arg1, arg2);
+}
+
+export function SaveBuilderProject(arg1, arg2) {
+  return window['go']['wailsapi']['Plugins']['SaveBuilderProject'](arg1, arg2);
 }
 
 export function SetAgentActive(arg1, arg2, arg3, arg4) {

@@ -132,7 +132,9 @@ func (s *Service) StreamSimpleWithRecovery(
 		attempts = maxAttempts
 	}
 
-	for attempt := 1; attempt <= attempts; attempt++ {
+	budget := llm.NewStreamAttemptBudget(attempts)
+	params.StreamAttempts = budget
+	for {
 		if ctx.Err() != nil {
 			s.emitSimpleContextDone(ctx, conversationID, turnID, "", surfaceOrigin)
 			return
@@ -149,8 +151,11 @@ func (s *Service) StreamSimpleWithRecovery(
 		h.deferAgentTerminal = true
 		messages = s.applyContinuationPrefill(ctx, messages, params, h.AssistantMessageID, h.SetInitialResponse)
 		// Só a última tentativa deve finalizar o streaming com erro.
-		h.SuppressTerminalError(attempt < attempts)
-		streamer.StreamChat(ctx, messages, params, h)
+		h.SuppressTerminalError(budget.CanRetry())
+		if err := s.streamWithTextRecovery(ctx, streamer, messages, params, h, nil); err != nil {
+			s.emitFinalizationErrorDone(ctx, conversationID, turnID, h.AssistantMessageID, surfaceOrigin)
+			return
+		}
 		h.closePendingAgentTools(h.pendingToolErrorKind())
 		if err := h.flushAgentTools(); err != nil {
 			h.MarkErrorNotRetryable()
@@ -191,7 +196,7 @@ func (s *Service) StreamSimpleWithRecovery(
 			logging.Errorf(ctx, "agent.service", "[Chat] streaming interrompido sem repetição possível (conversa %s): %s", conversationID, h.LastError())
 			return
 		}
-		if attempt == attempts {
+		if !budget.CanRetry() {
 			partialContent, partialReasoning := h.Finalize()
 			if err := s.persistAssistantPartial(ctx, h.AssistantMessageID, partialContent, partialReasoning); err != nil {
 				s.emitFinalizationErrorDone(ctx, conversationID, turnID, h.AssistantMessageID, surfaceOrigin)
@@ -202,10 +207,10 @@ func (s *Service) StreamSimpleWithRecovery(
 				return
 			}
 			h.emitAgentErrorDone()
+			return
 		}
-		if attempt < attempts {
-			logging.Errorf(context.Background(), "agent.service", "[Chat] streaming interrompido (conversa %s, tentativa %d/%d): %s", conversationID, attempt, attempts, h.LastError())
-		}
+		logging.Errorf(ctx, "agent.service", "[Chat] streaming interrompido (conversa %s, tentativa %d/%d): %s", conversationID, budget.Current(), attempts, h.LastError())
+		budget.Retry()
 	}
 }
 
@@ -246,7 +251,7 @@ func NewService(cfg ServiceConfig) *Service {
 //  2. Se finish_reason="stop" → salva resposta final, emite chat:done
 //  3. Se finish_reason="tool_calls" → emite segment_done, executa tools, salva no banco, repete
 func (s *Service) RunAgenticLoop(
-	ctx context.Context,
+	ctx context.Context, compaction *TurnCompaction,
 	messages []llm.Message,
 	params llm.ChatParams,
 	conversationID string,
@@ -293,6 +298,7 @@ func (s *Service) RunAgenticLoop(
 	ctx = buildAgenticInvocationContext(ctx, params, conversationID, turnID)
 
 	runner := &agenticLoopRunner{
+		compaction:               compaction,
 		svc:                      s,
 		conversationID:           conversationID,
 		turnID:                   turnID,
@@ -1480,6 +1486,7 @@ func patchTrailingAssistantPrefill(messages []llm.Message, prefill string) []llm
 		return messages
 	}
 	messages[lastIdx].Content = prefill
+	messages[lastIdx].ContinuationBase = true
 	return messages
 }
 
@@ -1505,8 +1512,9 @@ func patchTrailingAssistantAsUserContinuation(messages []llm.Message, prefill st
 		return messages
 	}
 	messages[lastIdx] = llm.Message{
-		Role:    "user",
-		Content: buildUserContinuationPrompt(prefill),
+		Role:             "user",
+		Content:          buildUserContinuationPrompt(prefill),
+		ContinuationBase: true,
 	}
 	return messages
 }

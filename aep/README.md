@@ -1257,7 +1257,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0061](0061-credential-loss-incident-and-defenses.md) | Incidente de Perda de Credenciais e Defesas | ✔️ Accepted |
 | [0062](0062-profile-application-and-local-provider-auth.md) | Aplicação de Perfil por conversa/aba, padrão do app e Auth de Provider Local | ✅ Done |
 | [0063](0063-tool-invocations-and-common-executor.md) | Tool Invocations e Executor Comum | ✅ Done |
-| [0064](0064-streaming-recovery-explicito.md) | Recuperação explícita de resposta interrompida (continuação) e cancelamento de geração | 🚧 In Progress — retry seguro, limite de repetição do provedor e persistência implementados; recuperação automática de parcial pendente |
+| [0064](0064-streaming-recovery-explicito.md) | Recuperação explícita de resposta interrompida (continuação) e cancelamento de geração | ✅ Done — recuperação automática de texto, continuação explícita e cancelamento implementados |
 | [0065](0065-llm-rate-limiting.md) | Rate Limiting nas Chamadas ao Provedor LLM | ✅ Done |
 | [0066](0066-connection-status-indicator.md) | Indicador de Status de Conexão com a API LLM | ✅ Done |
 | [0067](0067-tasklist-domain-events-and-custom-actions.md) | Eventos de Domínio de Tasklists e Custom Actions | 🚧 In Progress |
@@ -1313,7 +1313,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0116](0116-timeline-canonica-backend.md) | Timeline canônica de chat do backend à apresentação | Done — escopo implementado e critérios locais verificados; entrega sujeita aos gates do PR #1040; retorno ao chat, controle terminal e retomada autenticada com retenção de leitura documentados em 20/11/2026 |
 | [0117](0117-autorizacoes-unificadas-em-banco.md) | Autorizações unificadas em banco para rede, shell, filesystem e ACP | Done |
 | [0118](0118-workspaces-em-pastas-e-indice-no-banco.md) | Workspaces em pastas e índice no banco | Done |
-| [0119](0119-plugins-e-repositorios.md) | Plugins, repositórios e distribuição de recursos | In Progress |
+| [0119](0119-plugins-e-repositorios.md) | Plugins, repositórios e distribuição de recursos. A interface compartilha o seletor de Perfis e encaminha o comando Novo à seção ativa (AEP-0103). | In Progress |
 
 Correções paralelas posteriores à revisão da AEP-0103 estão registradas nas seções 10 e 11 da tasklist de conclusão: bridge, importação, restore, outbox, lifecycle e a primeira rodada real de produto. O executor desktop usa `newCommandDesktopExecutor` e `commandconfig.ProjectComplete`; autenticação é por sessão local sem JWT, a bridge é assíncrona com shutdown/join, e recovery é preflight somente leitura fail-closed sem reconciliação interprocesso. A limitação inicial de entrega somente de resumo/status foi resolvida na seção 14: `workspace.list` entrega resultado efêmero no picker compartilhado. A seção 15 liga a seleção da paleta à resolução de configuração persistida, supressão e recusa sem fallback, inclusive na bridge. A falha histórica de `internal/acpregistry` não reapareceu nas suítes completas das seções 12–14, mas sua causa não foi certificada. Providers/transporte de UI, origens físicas, recovery R04 e o aceite BASE-PRONTA permanecem pendentes.
 

@@ -160,6 +160,10 @@ O aviso de configuração continua sendo o motivo apresentado para a falha.
 
 Quando o prazo para autorizar o acesso a um arquivo termina, a chamada falha. O chat não repete automaticamente essa chamada nem abre uma segunda confirmação para ela.
 
+O máximo de tentativas configurado no perfil inclui a primeira chamada. Com o padrão de três, o Assistente pode repetir a chamada até duas vezes. Renovar uma credencial rejeitada ou negociar o modo MCP pode exigir uma requisição adicional. Desativar a recuperação permite uma única tentativa. Quando uma ferramenta termina e o modelo precisa ler o resultado, essa nova chamada recebe seu próprio limite.
+
+Se a conexão cair ou ficar ociosa enquanto chega apenas texto, o Assistente pode salvar o trecho recebido e pedir ao modelo que continue dali. O texto salvo também é preservado quando você usa **Continuar resposta**. A resposta continua no mesmo item do histórico e usa o limite de tentativas do perfil. A chamada de continuação só pode produzir texto. Cancelar a geração interrompe também a recuperação. O Assistente preserva o parcial para continuação manual quando há atividade de ferramenta, raciocínio, MCP nativo ou um agente externo ACP na chamada.
+
 Se o provedor esgotar as tentativas de recuperar o streaming, o chat apresenta o erro e encerra aquela resposta. Você pode repetir a mensagem pelo histórico.
 
 **Continuar resposta** usa a conclusão salva da resposta selecionada e depende
@@ -167,6 +171,15 @@ de a opção estar habilitada no perfil. Se a gravação falhou, copie o conteú
 recebido antes de sair: a continuação não usa uma versão antiga e incompleta do
 banco. Ao continuar várias vezes, o texto anterior aparece uma única vez, mesmo
 quando a nova etapa começa com uma ferramenta ou é cancelada durante sua execução.
+
+Se o aplicativo fechou durante uma ferramenta, **Continuar resposta** também
+pode aparecer antes de existir texto. A continuação usa os resultados salvos da
+tentativa interrompida. Se uma ação ficou sem confirmação, o Assistente pode
+consultar o histórico ou ler um arquivo, conforme as permissões do perfil. Se
+isso for insuficiente, ele deve indicar o que ficou incerto. Para autorizar
+outras ações, envie uma nova mensagem. Com um agente externo (ACP), a continuação segue na sessão do agente. O
+aplicativo avisa que não consegue confirmar quais ações o agente já executou
+antes do fechamento.
 
 Ao excluir uma conversa, suas mensagens deixam de aparecer também nas superfícies
 que ainda estiverem abertas. Outras conversas continuam disponíveis.
@@ -395,3 +408,9 @@ preservada. Outras conversas não são afetadas.
 O diagnóstico de falha continua disponível no aviso do chat, além do anúncio,
 sem substituir o conteúdo parcial recebido. A opção de continuar respeita o
 perfil da aba ou painel em uso.
+
+### Compactação durante o uso de ferramentas
+
+Se faltar espaço para receber os resultados das ferramentas, o Assistente tenta resumir as mensagens antigas da execução. O mínimo de mensagens recentes do perfil é preservado. O chat continua com o resultado da ferramenta já executada quando ele cabe, inclusive em formato paginado para ferramentas que oferecem paginação. Se o resultado tiver de ser omitido por falta de espaço, o turno termina com aviso. O resumo da execução não altera o histórico exibido.
+
+Se houver pressão de contexto, o log `tool_context_outcome` identifica a conversa, o turno e a iteração. Ele mostra o orçamento estimado antes e depois, o número de resumos aplicados e o tempo gasto na compactação. O desfecho indica se os resultados ficaram prontos para a próxima chamada (`prepared_full` ou `prepared_reduced`), se faltou espaço (`context_exhausted`) ou se houve cancelamento (`cancelled`). Esse registro local não confirma o recebimento pelo provedor.

@@ -211,9 +211,11 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
+	var matchingInstallation string
 	var affected []plugins.BoundMCPServer
 	for _, row := range list {
 		if row.Origin == p.Origin && row.Name == p.Name {
+			matchingInstallation = row.ID
 			p.PreviousDigest = row.Digest
 			if row.Digest != p.Digest {
 				affected, err = inventory.BoundMCPServers(ctx, row.ID, row.Digest)
@@ -221,6 +223,9 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 					return nil, err
 				}
 				for _, server := range affected {
+					if server.Preserved {
+						continue
+					}
 					if server.Edited {
 						label := strings.TrimPrefix(server.ComponentKey, "mcp/")
 						if label != server.Name {
@@ -234,6 +239,24 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 			}
 			break
 		}
+	}
+	if err := inventory.DescribeExistingProviders(ctx, p.Components, snap, matchingInstallation); err != nil {
+		return nil, err
+	}
+	var retiring []string
+	for _, server := range affected {
+		if !server.Preserved && !server.Edited {
+			retiring = append(retiring, server.ID)
+		}
+	}
+	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, matchingInstallation, retiring); err != nil {
+		return nil, err
+	}
+	if err := inventory.DescribeProfileDependencies(ctx, p.Components, snap, matchingInstallation); err != nil {
+		return nil, err
+	}
+	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, matchingInstallation); err != nil {
+		return nil, err
 	}
 	for path := range snap.Files {
 		p.Files = append(p.Files, path)
@@ -347,12 +370,17 @@ func (api *Plugins) InstalledComponents(id, digest string) ([]plugins.Component,
 	})
 }
 
-func (api *Plugins) ProviderRemovalPreview(id, digest string) (map[string]string, error) {
+type ProviderRemovalEntry struct {
+	Slug string                      `json:"slug"`
+	Item plugins.ProviderRemovalItem `json:"item"`
+}
+
+func (api *Plugins) ProviderRemovalPreview(id, digest string) ([]ProviderRemovalEntry, error) {
 	session, inventory, _, capture, err := api.wired()
 	if err != nil {
 		return nil, err
 	}
-	return WithUser(session, func(ctx context.Context) (map[string]string, error) {
+	return WithUser(session, func(ctx context.Context) ([]ProviderRemovalEntry, error) {
 		admit, err := capture(ctx)
 		if err != nil {
 			return nil, err
@@ -364,7 +392,11 @@ func (api *Plugins) ProviderRemovalPreview(id, digest string) (map[string]string
 		if err := admit.Check(); err != nil {
 			return nil, err
 		}
-		return rows, nil
+		entries := make([]ProviderRemovalEntry, 0, len(rows))
+		for slug, item := range rows {
+			entries = append(entries, ProviderRemovalEntry{Slug: slug, Item: item})
+		}
+		return entries, nil
 	})
 }
 
@@ -398,6 +430,16 @@ func (api *Plugins) SetAgentActive(id, digest, key string, active bool) error {
 	})
 }
 
+func (api *Plugins) ReuseSkill(id, digest, key, token string) error {
+	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReuseSkill(ctx, id, digest, key, token, admit)
+	})
+	if err == nil {
+		api.notifySkillsChanged()
+	}
+	return err
+}
+
 func (api *Plugins) SetSkillActive(id, digest, key string, active bool) error {
 	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.SetSkillActive(ctx, id, digest, key, active, admit)
@@ -414,11 +456,23 @@ func (api *Plugins) RegisterProvider(id, digest, key string) error {
 	})
 }
 
+func (api *Plugins) ReuseProvider(id, digest, key, revision string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReuseProvider(ctx, id, digest, key, revision, admit)
+	})
+}
+
 func (api *Plugins) RegisterMCP(id, digest, key string) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.RegisterMCP(ctx, id, digest, key, admit)
 	})
 }
+func (api *Plugins) ReuseMCP(id, digest, key, revision string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReuseMCP(ctx, id, digest, key, revision, admit)
+	})
+}
+
 func (api *Plugins) RemoveMCP(id, digest, key string, preserve bool) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.RemoveMCP(ctx, id, digest, key, preserve, admit)
@@ -443,9 +497,16 @@ func (api *Plugins) SyncMCP(expectedSession string) error {
 	})
 }
 
-func (api *Plugins) UninstallReviewed(id, digest, choice string, reviewed map[string]string) error {
+func (api *Plugins) UninstallReviewed(id, digest, choice string, reviewed []ProviderRemovalEntry) error {
 	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
-		return i.UninstallReviewed(ctx, id, digest, choice, reviewed, admit)
+		items := make(map[string]plugins.ProviderRemovalItem, len(reviewed))
+		for _, entry := range reviewed {
+			if _, exists := items[entry.Slug]; exists {
+				return plugins.ErrInstallationChanged
+			}
+			items[entry.Slug] = entry.Item
+		}
+		return i.UninstallReviewed(ctx, id, digest, choice, items, admit)
 	})
 	if pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending) {
 		api.notifySkillsChanged()

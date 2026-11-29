@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -276,7 +277,7 @@ func TestRunAgenticLoop_NaoRepeteTurnoJaAceitoPeloAgente(t *testing.T) {
 	}}
 
 	svc.RunAgenticLoop(
-		context.Background(),
+		context.Background(), nil,
 		[]llm.Message{{Role: "user", Content: "refatora"}},
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"c1",
@@ -350,7 +351,7 @@ func TestRunAgenticLoop_StopsWhenAssistantPlaceholderFails(t *testing.T) {
 	}}
 
 	svc.RunAgenticLoop(
-		context.Background(),
+		context.Background(), nil,
 		nil,
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"conversation-1",
@@ -579,7 +580,7 @@ func TestRunAgenticLoop_RetriesIterationBeforeChatDoneError(t *testing.T) {
 	}}
 
 	svc.RunAgenticLoop(
-		context.Background(),
+		context.Background(), nil,
 		[]llm.Message{{Role: "user", Content: "hi"}},
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"c1",
@@ -625,7 +626,7 @@ func TestRunAgenticLoop_ErrorIncludesAssistantMessageIDAndPersistsPartial(t *tes
 	}}
 
 	svc.RunAgenticLoop(
-		context.Background(),
+		context.Background(), nil,
 		[]llm.Message{{Role: "user", Content: "hi"}},
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"c1",
@@ -681,7 +682,7 @@ func TestRunAgenticLoop_ContextCancelPersistsPartialWithNonCanceledContext(t *te
 	}}
 
 	svc.RunAgenticLoop(
-		ctx,
+		ctx, nil,
 		[]llm.Message{{Role: "user", Content: "hi"}},
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"c1",
@@ -739,7 +740,7 @@ func TestRunAgenticLoop_CanceledBeforeIterationEmitsDone(t *testing.T) {
 	}}
 
 	svc.RunAgenticLoop(
-		ctx,
+		ctx, nil,
 		[]llm.Message{{Role: "user", Content: "hi"}},
 		llm.ChatParams{MaxAgenticIterations: 1},
 		"c1",
@@ -803,5 +804,24 @@ func TestSimpleStreamHandler_SuppressedErrorFinishesThinking(t *testing.T) {
 	}
 	if len(em.find("chat:stream")) != 0 {
 		t.Fatalf("suppressed error should not emit terminal chat:stream")
+	}
+}
+
+type mixedRetryStreamer struct{ attempts []int }
+
+func (s *mixedRetryStreamer) StreamChat(_ context.Context, _ []llm.Message, p llm.ChatParams, h llm.StreamHandler, _ ...llm.ToolDefinition) {
+	s.attempts = append(s.attempts, p.StreamAttempts.Current())
+	if p.StreamAttempts.Retry() {
+		s.attempts = append(s.attempts, p.StreamAttempts.Current())
+	}
+	h.OnError("interrompido")
+}
+
+func TestStreamSimpleWithRecovery_TransportAndAgentShareBudget(t *testing.T) {
+	svc := newTestAgentService(ServiceConfig{Emitter: &captureEmitter{}, MsgRepo: &inMemoryMsgRepo{}})
+	streamer := &mixedRetryStreamer{}
+	svc.StreamSimpleWithRecovery(t.Context(), streamer, nil, llm.ChatParams{}, "c1", "t1", "", nil, true, 3)
+	if !slices.Equal(streamer.attempts, []int{1, 2, 3}) {
+		t.Fatalf("tentativas: %v", streamer.attempts)
 	}
 }

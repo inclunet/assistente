@@ -23,8 +23,10 @@ type Message struct {
 	// MessageID e TurnContextTarget são metadados internos da request LLM.
 	// Eles não são enviados ao provider nem persistidos; servem para associar
 	// contexto transitório ao turno correto mesmo em retries/branches.
-	MessageID         string `json:"-"`
-	TurnContextTarget bool   `json:"-"`
+	MessageID string `json:"-"`
+	// ContinuationBase identifica apenas a cauda montada pelo backend para uma continuação.
+	ContinuationBase  bool `json:"-"`
+	TurnContextTarget bool `json:"-"`
 	// SystemCacheControlPrefixLen marca quantos bytes iniciais do system prompt
 	// formam o prefixo estável elegível a cache_control explícito. É metadado
 	// interno do backend e só providers com suporte físico devem consumi-lo.
@@ -273,6 +275,10 @@ func (p ChatParams) Reasoning() string {
 
 // ChatParams contém os parâmetros para uma requisição de chat
 type ChatParams struct {
+	// OnTextInterrupted oferece ao agente a continuação exclusiva de texto desta chamada.
+	OnTextInterrupted func() bool `json:"-"`
+	// StreamAttempts compartilha o limite de uma chamada entre o agente e o transporte.
+	StreamAttempts  *StreamAttemptBudget `json:"-"`
 	Command         *ChatCommandMetadata `json:"command,omitempty"`
 	Model           string               `json:"model"`
 	MaxTokens       *int                 `json:"maxTokens"`

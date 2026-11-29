@@ -20,6 +20,8 @@ export function BuilderJobNames():Promise<Array<string>>;
 
 export function BuilderProfileNames():Promise<plugins.BuilderResourceCatalog>;
 
+export function BuilderProjects(arg1:string):Promise<Array<plugins.BuilderProject>>;
+
 export function BuilderProviderSlugs():Promise<Array<string>>;
 
 export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
@@ -52,7 +54,7 @@ export function PreviewLocalZIP():Promise<wailsapi.PluginPreview>;
 
 export function PreviewRepositoryEntry(arg1:string,arg2:string,arg3:string,arg4:string):Promise<wailsapi.PluginPreview>;
 
-export function ProviderRemovalPreview(arg1:string,arg2:string):Promise<Record<string, string>>;
+export function ProviderRemovalPreview(arg1:string,arg2:string):Promise<Array<wailsapi.ProviderRemovalEntry>>;
 
 export function RefreshRepository(arg1:string,arg2:string):Promise<void>;
 
@@ -64,7 +66,15 @@ export function RemoveMCP(arg1:string,arg2:string,arg3:string,arg4:boolean):Prom
 
 export function RemoveRepository(arg1:string,arg2:string):Promise<void>;
 
+export function ReuseMCP(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function ReuseProvider(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function ReuseSkill(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function SaveBuilder(arg1:plugins.BuilderRequest,arg2:string):Promise<boolean>;
+
+export function SaveBuilderProject(arg1:string,arg2:plugins.BuilderProject):Promise<plugins.BuilderProject>;
 
 export function SetAgentActive(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
@@ -76,4 +86,4 @@ export function SyncMCP(arg1:string):Promise<void>;
 
 export function SyncPendingJobs(arg1:string):Promise<void>;
 
-export function UninstallReviewed(arg1:string,arg2:string,arg3:string,arg4:Record<string, string>):Promise<void>;
+export function UninstallReviewed(arg1:string,arg2:string,arg3:string,arg4:Array<wailsapi.ProviderRemovalEntry>):Promise<void>;

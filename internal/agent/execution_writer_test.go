@@ -92,7 +92,7 @@ func TestExecutionWriterToolFirstTerminalUsesExplicitExecutionMode(t *testing.T)
 					}
 				},
 			}}
-			svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: tc.mode == database.TurnModeContinue}, conv, turn, nil, streamer, nil,
+			svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: tc.mode == database.TurnModeContinue}, conv, turn, nil, streamer, nil,
 				func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 			svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 			window, err := svc.projection.ReadCanonicalWindow(context.WithoutCancel(ctx), database.MessageWindowQuery{ConversationID: conv, Anchor: "end", Direction: "before", Limit: 20}, chat.NewDBTimelineReader(database.DB()))
@@ -215,7 +215,7 @@ func TestExecutionWriterChronologySurvivesTerminalAndPersistenceFailure(t *testi
 						}
 					},
 				}}
-				svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 4, ContinueViaUserMessage: mode == database.TurnModeContinue}, conv, turn, nil, streamer, nil,
+				svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 4, ContinueViaUserMessage: mode == database.TurnModeContinue}, conv, turn, nil, streamer, nil,
 					func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 				svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 				window, err := svc.projection.ReadCanonicalWindow(context.WithoutCancel(ctx), database.MessageWindowQuery{ConversationID: conv, Anchor: "end", Direction: "before", Limit: 20}, chat.NewDBTimelineReader(database.DB()))
@@ -297,7 +297,7 @@ func TestExecutionWriterSecondContinuationKeepsExecutionChain(t *testing.T) {
 			},
 			func(h llm.StreamHandler) { h.OnChunk(suffix); h.OnDone("", llm.Usage{}, "modelo") },
 		}}
-		svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: true}, conv, turn, nil, streamer, nil,
+		svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: true}, conv, turn, nil, streamer, nil,
 			func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 		svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 		wantText += suffix
@@ -358,7 +358,7 @@ func TestExecutionWriterCancellationPreservesRunningToolChronology(t *testing.T)
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 3}, conv, turn, nil, streamer, nil, func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
+				svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 3}, conv, turn, nil, streamer, nil, func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 				svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 			}()
 			t.Cleanup(func() {
@@ -504,7 +504,7 @@ func TestExecutionWriterLedgerFailureCannotSilentlyLoseDiagnostic(t *testing.T) 
 
 				h.OnToolCalls([]llm.ToolCall{{ID: "unavailable", Type: "function", Function: llm.FunctionCall{Name: "ok_tool", Arguments: `{}`}}}, "", llm.Usage{}, "modelo")
 			}}}
-			svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 3}, conv, turn, nil, streamer, nil,
+			svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 3}, conv, turn, nil, streamer, nil,
 				func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 			svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 			done := assertRuntimeTerminal(t, ctx, conv, turn, database.TurnFailed, "persistence_error", em)
@@ -682,8 +682,12 @@ func TestExecutionWriterNativeCallsRetryAndReferencedMedia(t *testing.T) {
 }
 
 func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.T) {
-	for _, added := range []string{"", " novo"} {
-		t.Run("reasoning="+added, func(t *testing.T) {
+	for _, tc := range []struct{ name, added, final string }{
+		{"sem-raciocinio", "", ""},
+		{"com-raciocinio", " novo", ""},
+		{"provedor-fecha-com-sufixo", "", " sufixo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			svc, ctx, conv, turn, _ := setupTurnRuntime(t)
 			original, err := svc.EnsureTurnResponse(ctx, conv, turn)
 			if err != nil {
@@ -699,12 +703,12 @@ func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.
 			}
 			t.Cleanup(func() { svc.EndUnfinishedTurn(ctx, conv, turn, nil) })
 			streamer := &recoveryStreamer{steps: []func(llm.StreamHandler){func(h llm.StreamHandler) {
-				if added != "" {
-					h.OnThinking(added)
-					h.OnThinkingDone(added)
+				if tc.added != "" {
+					h.OnThinking(tc.added)
+					h.OnThinkingDone(tc.added)
 				}
 				h.OnChunk(" sufixo")
-				h.OnDone("", llm.Usage{}, "modelo")
+				h.OnDone(tc.final, llm.Usage{}, "modelo")
 			}}}
 			svc.StreamSimpleWithRecovery(ctx, streamer, nil, llm.ChatParams{ContinueViaUserMessage: true}, conv, turn, "", nil, false, 1)
 			svc.EndUnfinishedTurn(ctx, conv, turn, nil)
@@ -713,7 +717,7 @@ func TestExecutionWriterContinuationPreservesReasoningThroughRuntime(t *testing.
 				t.Fatal(err)
 			}
 			representative := snapshot.Response.Representative
-			if representative.Content != "prefixo sufixo" || representative.Reasoning != "anterior"+added {
+			if representative.Content != "prefixo sufixo" || representative.Reasoning != "anterior"+tc.added {
 				t.Fatalf("prefixo perdido/duplicado: %+v", representative)
 			}
 			stored, err := database.GetMessageWithContext(ctx, representative.ID)
@@ -806,7 +810,7 @@ func TestExecutionWriterContinuationPrefixOccursOnceAcrossToolIterations(t *test
 					h.OnDone("", llm.Usage{}, "modelo")
 				},
 			}}
-			svc.RunAgenticLoop(ctx, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: true}, conv, turn, nil, streamer, nil, func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
+			svc.RunAgenticLoop(ctx, nil, nil, llm.ChatParams{MaxAgenticIterations: 3, ContinueViaUserMessage: true}, conv, turn, nil, streamer, nil, func(c string, i int) IterationHandler { return NewAgenticStreamHandler(em, c, i, nil, turn) }, nil, false, 1)
 			svc.EndUnfinishedTurn(ctx, conv, turn, nil)
 			snapshot, err := chat.NewDBTimelineReader(database.DB()).ReadPublicationTurn(ctx, conv, turn)
 			if err != nil {

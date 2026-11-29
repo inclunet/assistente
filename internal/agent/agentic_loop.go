@@ -30,7 +30,8 @@ import (
 // O estado mutável compartilhado entre iterações (mensagens, streamer/tools
 // ativos e acumuladores de estatísticas) fica nos campos do runner.
 type agenticLoopRunner struct {
-	svc *Service
+	svc        *Service
+	compaction *TurnCompaction
 
 	// Configuração imutável do turno.
 	conversationID     string
@@ -67,6 +68,9 @@ type agenticLoopRunner struct {
 //  2. Se finish_reason="stop" → salva resposta final, emite chat:done
 //  3. Se finish_reason="tool_calls" → emite segment_done, executa tools, salva, repete
 func (r *agenticLoopRunner) run(ctx context.Context) {
+	// Algumas entradas legadas não marcam o pedido original. Fixe a âncora
+	// antes que um reparo por limite de saída acrescente um usuário sintético.
+	r.messages = markCompactionTarget(r.messages)
 	for iteration := 0; iteration < r.maxIterations; iteration++ {
 		// Verifica cancelamento
 		if ctx.Err() != nil {
@@ -206,7 +210,8 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 	if r.streamingRecoveryEnabled {
 		attempts = r.maxRecoveryAttempts
 	}
-	for attempt := 1; attempt <= attempts; attempt++ {
+	budget := llm.NewStreamAttemptBudget(attempts)
+	for {
 		if ctx.Err() != nil {
 			r.svc.emitAgenticContextDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin, iteration-1, r.totalToolCallCount, r.toolsUsedSet)
 			return result, "", true
@@ -222,6 +227,7 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 			setInitialResponse = prefillSetter.SetInitialResponse
 		}
 		params := r.params
+		params.StreamAttempts = budget
 		if r.continuationPrefixCommitted {
 			params.AllowAssistantPrefill = false
 			params.ContinueViaUserMessage = false
@@ -232,7 +238,10 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 			toolNames = append(toolNames, definition.Function.Name)
 		}
 		logging.Debugf(ctx, "agent.agentic-loop", "[Agent] definições locais enviadas ao provider (iteração %d): %v", iteration, toolNames)
-		r.activeStreamer.StreamChat(ctx, r.messages, params, handler, r.activeToolDefs...)
+		if err := r.svc.streamWithTextRecovery(ctx, r.activeStreamer, r.messages, params, handler, r.activeToolDefs); err != nil {
+			r.svc.emitFinalizationErrorDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin)
+			return result, "", true
+		}
 		// Um callback rejeitado por perda do binding não é resultado vazio
 		// nem falha repetível do provider. Encerrar sem avançar tools/iteração.
 		if !projection.OwnsStream() {
@@ -248,7 +257,6 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 			if resetter, ok := handler.(interface{ ResetStreamAttempt() }); ok {
 				resetter.ResetStreamAttempt()
 			}
-			attempt--
 			continue
 		}
 		result = handler.Result()
@@ -292,7 +300,7 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 			logging.Errorf(ctx, "agent.agentic-loop", "[Agent] streaming interrompido sem repetição possível (iteração %d): %s", iteration, result.Error)
 			break
 		}
-		if attempt == attempts {
+		if !budget.CanRetry() {
 			if finisher, ok := handler.(interface{ FinishThinkingIfActive() }); ok {
 				finisher.FinishThinkingIfActive()
 			}
@@ -300,14 +308,13 @@ func (r *agenticLoopRunner) streamIteration(ctx context.Context, iteration int) 
 				r.svc.emitFinalizationErrorDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin)
 				return result, "", true
 			}
+			break
 		}
-		if attempt < attempts {
-			logging.Errorf(ctx, "agent.agentic-loop", "[Agent] streaming interrompido (iteração %d, tentativa %d/%d): %s", iteration, attempt, attempts, result.Error)
-			if resetter, ok := handler.(interface{ ResetStreamAttempt() }); ok {
-				resetter.ResetStreamAttempt()
-			}
-			continue
+		logging.Errorf(ctx, "agent.agentic-loop", "[Agent] streaming interrompido (iteração %d, tentativa %d/%d): %s", iteration, budget.Current(), attempts, result.Error)
+		if resetter, ok := handler.(interface{ ResetStreamAttempt() }); ok {
+			resetter.ResetStreamAttempt()
 		}
+		budget.Retry()
 	}
 	return result, lastStreamErr, false
 }
@@ -454,8 +461,6 @@ func (r *agenticLoopRunner) executeToolIteration(ctx context.Context, result Age
 	for i, res := range execResults {
 		toolContents[i] = tools.ContentForModel(res.Result)
 	}
-	PreCheckContextWindow(r.params.ContextWindow, r.params.OutputTokenLimit(), r.messages, toolContents, r.replaysReasoningContent())
-	reconcileToolContentsWithContracts(ctx, execResults, toolContents)
 
 	// 5f-iii. Persiste o texto intermediário do assistant. AEP-0078 depreca o L3:
 	// novas mensagens não gravam mais o JSON tool_calls; o snapshot exibível fica
@@ -468,6 +473,18 @@ func (r *agenticLoopRunner) executeToolIteration(ctx context.Context, result Age
 		}
 		logging.Errorf(ctx, "agent.agentic-loop", "erro ao salvar mensagem intermediária: %v", err)
 		r.svc.emitFinalizationErrorDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin)
+		return ctx, true
+	}
+
+	if iteration+1 < r.maxIterations && !r.prepareToolContext(ctx, iteration, execResults, toolContents) {
+		if ctx.Err() != nil {
+			r.svc.emitAgenticContextDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin, iteration, r.totalToolCallCount, r.toolsUsedSet)
+			return ctx, true
+		}
+		event := r.buildErrorDoneEventWithContext(ctx, ports.ChatErrorToolContext, iteration)
+		if r.svc.persistTerminal(ctx, &event, database.TurnFailed, "internal_error") {
+			r.svc.emitter.Emit("chat:done", event)
+		}
 		return ctx, true
 	}
 

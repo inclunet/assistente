@@ -41,7 +41,11 @@ func (a *App) wireAllowlist() {
 
 func (a *App) wirePlugins() {
 	if a.profileManager != nil && database.DB() != nil {
-		a.profileManager.SetPluginSource(plugins.NewInventory(database.DB()))
+		source := plugins.NewInventory(database.DB())
+		if a.skillMgr != nil {
+			source = source.WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions)
+		}
+		a.profileManager.SetPluginSource(source)
 	}
 	if a.pluginsAPI != nil && a.dialogPort != nil {
 		wailsapi.AttachPluginDialogs(a.pluginsAPI, a.dialogPort.OpenFileDialog, a.dialogPort.SaveFileDialog)
@@ -76,7 +80,7 @@ func (a *App) wirePlugins() {
 				return fmt.Errorf("gerenciador de provedores indisponível")
 			}
 			return a.providerSvc.RemovePackagedProviders(commit)
-		}).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
+		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
 	}
 }
 

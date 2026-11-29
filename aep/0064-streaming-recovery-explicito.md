@@ -1,6 +1,6 @@
 # AEP-0064 — Recuperação explícita de resposta interrompida (continuação) e cancelamento de geração
 
-Status: In Progress — retry seguro, limite de repetição do provedor e persistência implementados; recuperação automática de parcial pendente
+Status: Done — recuperação automática de texto, continuação explícita e cancelamento implementados
 Data: 2026-05-21
 Autor: Leonardo Gleison (Inclunet) + GitHub Copilot
 
@@ -37,15 +37,36 @@ Além disso, hoje uma falha de streaming tende a simplesmente “parar”, sem (
 - Apenas nesse modo é permitido incluir um `assistant` trailing intencional (prefill) para retomar geração.
 - O fluxo explícito deve reutilizar o contrato existente de retry: **`RetryMessage`** (sem criar um fluxo alternativo de envio).
 
+Quando uma tentativa interrompida por reinício deixou invocações no ledger,
+a continuação consulta apenas a cadeia vinculada, na admissão transacional.
+A resposta pode estar vazia. A retomada apresenta o estado registrado e usa
+conteúdo salvo quando cabe, com consulta por leitura para detalhes. O executor
+restringe essa tentativa a leitura de histórico e arquivo permitida pelo perfil.
+A restrição também vale para retomada pós-reinício com texto parcial e sem
+registro de ferramenta, pois um efeito externo pode ter ocorrido. Comandos de
+skill e MCP nativo ficam fora dessa tentativa. Com um provedor ACP, o agente
+continua pela própria sessão (AEP-0084). O app avisa que desconhece os efeitos
+anteriores, sem alterar permissões ou exigir confirmação. O pedido enviado ao
+agente solicita a continuação na sessão para evitar reenviar a ordem original.
+
+A regressão `TestSendMessageContinuesToolOnlyRestartFromSavedResult` confere o
+payload recebido pelo provedor HTTP após o fechamento sem resposta textual.
+`TestRestartContinuationUsesSelectedLedgerAndRetryBreaksChain` cobre seleção
+e isolamento após retry. `TestRestartMessagesAsksAgentToContinueWithoutResendingOrder`
+confere o pedido ao agente sem abrir uma sessão ACP real.
+
 ### 3) Auto-recuperação padrão
 
 - Quando uma tentativa falhar sem conteúdo ou efeitos observados, o app pode
-  recuperar automaticamente até **3 tentativas**. Após conteúdo, raciocínio ou
-  efeitos observados, preserva o parcial e não repete automaticamente a tentativa;
-  a pessoa pode usar a continuação explícita quando aplicável. Isso evita duplicar
-  conteúdo e efeitos de ferramentas. Recuperação automática segura do parcial
-  fica pendente de contrato e prova específicos.
-- O número de tentativas é **configurável por perfil**. Quando o provedor HTTP já esgotou suas tentativas internas de streaming, sinaliza erro terminal ao agente. A recuperação automática respeita esse limite para evitar multiplicar chamadas. O watchdog mede inatividade por tentativa SSE e reinicia a contagem a cada evento. Resolve o prazo nesta ordem: `chat.response_timeout` do perfil, `stream_idle_timeout_seconds` da conexão e, por último, 60 segundos. Ausência ou zero herdam a próxima camada. Perfis já salvos com um prazo positivo preservam o valor.
+  recuperar automaticamente até **3 tentativas**. Após texto visível, uma interrupção de leitura comprovada pelo transporte
+  pode iniciar uma chamada de continuação. O backend confirma o texto no storage
+  da execução vigente antes da nova chamada, usa o histórico da iteração com a
+  instrução de continuar e oferece zero ferramentas. Os novos deltas continuam
+  no mesmo item. Cada interrupção consome o orçamento compartilhado. Cancelamento,
+  raciocínio ou atividade de ferramenta observados na chamada, MCP nativo e ACP
+  impedem a retomada automática do parcial. Em Chat Completions, uma sequência de ferramentas que depende do replay de raciocínio também preserva o parcial para continuação manual (AEP-0097). A continuação manual permanece disponível
+  conforme o perfil.
+- O número de tentativas é **configurável por perfil**. A primeira tentativa, as repetições do transporte e as repetições iniciadas pelo agente compartilham um único limite por chamada ao modelo. Renovar uma credencial rejeitada ou negociar o modo MCP pode exigir uma requisição adicional. Desativar a recuperação permite uma tentativa. Uma nova iteração após ferramentas começa com o limite completo. A negociação única de MCP nativo para adapter preserva as tentativas já gastas (AEP-0021). O watchdog mede inatividade por tentativa SSE e reinicia a contagem a cada evento. Resolve o prazo nesta ordem: `chat.response_timeout` do perfil, `stream_idle_timeout_seconds` da conexão e, por último, 60 segundos. Ausência ou zero herdam a próxima camada. Perfis já salvos com um prazo positivo preservam o valor.
 - Cada tentativa de streaming da Responses API registra o identificador da conexão e o modelo solicitado no payload final, inclusive quando há override na aba. Quando a resposta HTTP fornece identificadores de correlação reconhecidos em `x-request-id` ou `x-litellm-call-id`, o log associa esses IDs à tentativa e ao turno.
 - Na Responses API, timeout registra estágio, tipo do último evento completo (`none` antes do primeiro e `unknown` para tipos não reconhecidos), contagens e tempos de leitura e
   processamento sem incluir conteúdo, credenciais ou payload. O diagnóstico não
@@ -81,6 +102,7 @@ As opções ficam no perfil (guia “Modelos”), com rótulos amigáveis e i18n
 
 > Atualizado pela Issue #124 (continuação com fallback por mensagem de usuário).
 
+- No fechamento de uma continuação, o texto final informado pelo provedor pertence à chamada atual. O backend acrescenta esse texto à base confirmada. Se o provedor fechar sem texto final, o backend usa a base com os deltas já acumulados.
 - A continuação via `assistant prefill` depende de compatibilidade do provider/modelo. Modelamos **três casos explícitos** de capacidade (`internal/llm.AssistantPrefillCapability`):
   - **`PrefillWithThinking`**: aceita `assistant` trailing como prefill mesmo com thinking/reasoning ativo. Hoje, apenas OpenAI real via Responses API.
   - **`PrefillWithoutThinking`**: aceita prefill apenas com thinking desativado. É o caso de servidores locais (Qwen via LocalAI/Ollama/llama.cpp) que rejeitam prefill com `enable_thinking`.
@@ -100,8 +122,8 @@ As opções ficam no perfil (guia “Modelos”), com rótulos amigáveis e i18n
   a mensagem do assistant existe no banco e é atualizada conforme o conteúdo
   parcial evolui. Isso segue AEP-0040 e o contrato backend-driven do projeto.
 - Cada tentativa começa com `chat:stream.reset=true` e `sequence=0`. Retry
-  automático usa base vazia, descartando deterministicamente o parcial da
-  tentativa interrompida; continuação explícita envia o parcial persistido uma
+  sem texto usa base vazia. A continuação automática mantém a projeção e o texto
+  confirmado da mesma execução; continuação explícita envia o parcial persistido uma
   única vez em `baseContent` e depois somente deltas. O frontend não compara
   prefixos para adivinhar qual tentativa está ativa.
 
@@ -208,7 +230,7 @@ recuperação, envio normal, mídia ou protocolos de eventos.
 - [x] **Profile settings**: persistir as opções de recuperação no perfil e aplicar defaults no envio.
 - [x] **Persistência do assistant no início do turno**: criar/reusar placeholder do assistant no backend e garantir `messageId` consistente no `chat:stream`.
 - [x] **Auto-recuperação**: implementar retry interno até N tentativas (default 3).
-- [x] **Continuação explícita**: implementar “Continuar resposta” via `RetryMessage` em modo de continuação, atualizando a mesma mensagem do assistant. Quando o provider/modelo não suporta prefill, usar fallback por mensagem de usuário (Issue #124).
+- [x] **Continuação explícita**: implementar “Continuar resposta” via `RetryMessage` em modo de continuação, criando uma tentativa vinculada à execução e à resposta que serviram de base. O histórico apresenta uma única resposta para o turno (AEP-0116). Quando o provider/modelo não suporta prefill, usar fallback por mensagem de usuário (Issue #124).
 - [x] **Testes**: Go + Vitest cobrindo cancelamento, auto-recuperação, ausência de prefill acidental, retry ancorado e falha terminal de persistência.
 
 ### Evidências
@@ -260,8 +282,11 @@ segmentos não diagnósticos; caso contrário, exibe a base e o novo delta.
 - [x] Requests normais nunca enviam `assistant prefill` acidental.
 - [x] Falhas sem conteúdo ou efeitos podem ser recuperadas automaticamente;
   parcial observado é preservado sem repetição automática insegura.
-- [ ] Definir e provar recuperação automática segura de conteúdo parcial sem
-  repetir efeitos de ferramentas.
+- [x] Recuperação de texto parcial com checkpoint antes da chamada seguinte,
+  orçamento por chamada e recusa de ferramentas na retomada. Evidências em
+  `internal/agent/text_recovery_test.go` e `internal/llm/text_recovery_test.go`.
+  O fechamento com sufixo real da continuação manual é coberto por
+  `TestExecutionWriterContinuationPreservesReasoningThroughRuntime`.
 - [x] Após falha/cancelamento, “Continuar resposta” usa prefill quando
   suportado ou fallback por mensagem de usuário (Issue #124).
 - [x] “Cancelar geração” funciona por botão/menu e por `Esc` somente com foco

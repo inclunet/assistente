@@ -1,15 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import PluginsPage from './PluginsPage';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useAuthStore } from '../store/authStore';
+import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ DecideToolHook: mocks.hook, BuilderProviderSlugs: async () => ['equipe'], BuilderJobNames: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderProviderSlugs: async () => ['equipe'], BuilderJobNames: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
+vi.mock('../lib/commandPagePresentation', async importOriginal => {
+  const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
+  return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
+    ...actual.usePagePresentationCommands(options),
+    request: (id: Parameters<typeof options.open>[0]) => options.canOpen(id) && options.open(id),
+  })};
+});
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('../store/authStore', async importOriginal => {
   const actual = await importOriginal<typeof import('../store/authStore')>();
@@ -21,7 +29,8 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, opti
 describe('PluginsPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.providerRemovalPreview.mockResolvedValue({});
+    mocks.projects.mockResolvedValue([]);
+    mocks.providerRemovalPreview.mockResolvedValue([]);
     mocks.lifecycle.mockResolvedValue(undefined);
     mocks.list.mockResolvedValue([]);
     mocks.preview.mockResolvedValue({ token: 'reviewed', name: 'demo', origin: 'local', digest: '123', files: ['plugin.json'], diagnostics: [] });
@@ -29,7 +38,71 @@ describe('PluginsPage', () => {
     mocks.discard.mockResolvedValue(undefined);
   });
 
-  it('registers a focus target only while the builder form is available', async () => {
+  it('encaminha o comando Novo à seção ativa e o recusa no catálogo ou atrás de modal', async () => {
+    const auth = useAuthStore.getState();
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    onTestFinished(() => {focus.mockRestore(); useAuthStore.setState(auth,true); useWorkspaceStore.setState({workspace});});
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    useWorkspaceStore.setState({workspace:{id:'ws',name:'Workspace',activeTabId:'t',tabs:[]}});
+    const id = 'plugins.create.open';
+    const capture = () => capturePagePresentationTarget(() => '/plugins', id);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    for (const [section,role] of [['installed','alertdialog'],['repositories','dialog'],['builder','dialog']] as const) {
+      await user.click(screen.getByRole('tab',{name:'plugins.' + section}));
+      await waitFor(() => {
+        const lease = capture();
+        try {expect(lease?.canOpen(id)).toBe(true);} finally {lease?.dispose();}
+      });
+      const lease = capture();
+      act(() => {expect(lease?.open(id)).toBe(true);});
+      lease?.dispose();
+      await screen.findByRole(role);
+      expect(capture()).toBeUndefined();
+      await user.keyboard('{Escape}');
+    }
+    await user.click(screen.getByRole('tab',{name:'plugins.catalog'}));
+    expect(capture()).toBeUndefined();
+  });
+
+  it('foca a grade ao entrar e devolve o foco à linha após abrir detalhes pelo menu', async () => {
+    mocks.list.mockResolvedValue([{id:'demo', name:'Demo', origin:'/demo', digest:'sha', version:'1'}]);
+    mocks.components.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    const cell = await screen.findByRole('gridcell', {name: 'Demo'});
+    await waitFor(() => expect(cell).toHaveFocus());
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem', {name: 'common.open'}));
+    await screen.findByRole('dialog', {name: 'Demo'});
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(cell).toHaveFocus());
+  });
+
+  it('usa a linha clicada com o botão direito também na ação seguinte da toolbar', async () => {
+    mocks.list.mockResolvedValue(['A','B'].map(id => ({id,name:id,origin:'/' + id,digest:'sha',version:'1'})));
+    mocks.components.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    const first = await screen.findByRole('gridcell',{name:'A'});
+    await waitFor(() => expect(first).toHaveFocus());
+    const second = screen.getByRole('gridcell',{name:'B'});
+    fireEvent.contextMenu(second);
+    await user.click(await screen.findByRole('menuitem',{name:'common.open'}));
+    await screen.findByRole('dialog',{name:'B'});
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(second).toHaveFocus());
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button',{name:'common.open'}));
+    expect(await screen.findByRole('dialog',{name:'B'})).toBeVisible();
+  });
+
+  it('foca a instalação quando a grade inicial está vazia', async () => {
+    render(<PluginsPage />);
+    await waitFor(() => expect(screen.getByRole('button', {name: 'plugins.choose'})).toHaveFocus());
+  });
+
+  it('moves focus to the authors toolbar and skips its empty grid', async () => {
     const auth = useAuthStore.getState();
     const ws = useWorkspaceStore.getState().workspace;
     useAuthStore.setState({isAuthenticated:true, user:{userId:'owner',sessionId:'session',role:'admin'}});
@@ -55,19 +128,105 @@ describe('PluginsPage', () => {
         expect(target).toHaveFocus();
       }
       await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
-      const name = await screen.findByRole('textbox', {name:'plugins.packageName'});
+      const name = await screen.findByRole('button', {name:'plugins.newProject'});
       await waitFor(() => expect(name).toBeEnabled());
-      expect(screen.queryByRole('toolbar')).toBeNull();
+      expect(screen.getAllByRole('toolbar')).toHaveLength(1);
       screen.getByRole('button',{name:'Topbar'}).focus();
       next();
       expect(name).toHaveFocus();
       next();
-      expect(screen.getByRole('button',{name:'Topbar'})).toHaveFocus();
-      next();
-      expect(name).toHaveFocus();
+      expect(screen.getByRole('textbox',{name:'plugins.searchProjects'})).toHaveFocus();
       await user.click(screen.getByRole('tab', {name:'plugins.installed'}));
       expect(name.isConnected).toBe(false);
     } finally { focused.mockRestore(); useAuthStore.setState(auth, true); useWorkspaceStore.setState({workspace:ws}); }
+  });
+
+  it('salva um plugin, reabre pela grade e permite retirar um recurso', async () => {
+    // jsdom não calcula o layout que o Modal consulta antes de mover o foco.
+    const layout = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('[hidden]') ? null : this.parentElement;
+    });
+    onTestFinished(() => layout.mockRestore());
+    const user = userEvent.setup();
+    mocks.saveProject.mockImplementation(async (_session, project) => ({ ...project, id:'created', revision:project.revision + 1 }));
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    await user.click(await screen.findByRole('button', {name:'plugins.newProject'}));
+    const name = await screen.findByRole('textbox', {name:'plugins.packageName'});
+    await waitFor(() => expect(name).toBeEnabled());
+    await waitFor(() => expect(name).toHaveFocus());
+    await user.type(name,'Minha equipe');
+    await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
+    await user.click(await screen.findByRole('gridcell',{name:'equipe'}));
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    const cell = await screen.findByRole('gridcell',{name:'Minha equipe'});
+    cell.focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('tab',{name:'plugins.builderProviders'}));
+    const provider = await screen.findByRole('gridcell',{name:'equipe'});
+    expect(provider.closest('[role="row"]')).toHaveAttribute('aria-selected', 'true');
+    await user.click(provider);
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(mocks.saveProject).toHaveBeenLastCalledWith('session', expect.objectContaining({id:'created',revision:1,selection:expect.objectContaining({name:'Minha equipe',providers:[]})}));
+  });
+
+  it('mantém o rascunho quando a pessoa recusa descartar e fecha quando confirma', async () => {
+    const user = userEvent.setup();
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    await user.click(await screen.findByRole('button', {name:'plugins.newProject'}));
+    const name = await screen.findByRole('textbox',{name:'plugins.packageName'});
+    await waitFor(() => expect(name).toBeEnabled());
+    await user.type(name, 'Em edição');
+    await user.keyboard('{Escape}');
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(name).toHaveValue('Em edição');
+    await user.click(screen.getByRole('button',{name:'common.cancel'}));
+    expect(mocks.confirm).toHaveBeenCalledTimes(2);
+    expect(name).not.toBeInTheDocument();
+    expect(mocks.saveProject).not.toHaveBeenCalled();
+  });
+
+  it('aguarda o salvamento antes de permitir fechar o editor', async () => {
+    let finishSave!: (project: unknown) => void;
+    mocks.saveProject.mockImplementationOnce(() => new Promise(resolve => {finishSave = resolve;}));
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    await user.click(await screen.findByRole('button', {name:'plugins.newProject'}));
+    const name = await screen.findByRole('textbox',{name:'plugins.packageName'});
+    await waitFor(() => expect(name).toBeEnabled());
+    await user.type(name, 'Salvando');
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    await user.keyboard('{Escape}');
+    expect(name).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'common.cancel'})).toBeDisabled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await act(async () => finishSave({id:'p',revision:1,selection:{name:'Salvando'}}));
+    expect(await screen.findByRole('gridcell',{name:'Salvando'})).toBeVisible();
+  });
+
+  it('aguarda a revisão atualizada antes de reabrir um projeto em conflito', async () => {
+    const user = userEvent.setup();
+    const row = {id:'kit', revision:1, selection:{name:'Inicial'}};
+    let finishReload!: (rows: typeof row[]) => void;
+    mocks.projects.mockResolvedValueOnce([row]).mockImplementationOnce(() => new Promise(resolve => {finishReload = resolve;}));
+    mocks.saveProject.mockRejectedValueOnce('PLUGIN_PROJECT_CHANGED');
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    const cell = await screen.findByRole('gridcell', {name:'Inicial'});
+    cell.focus();
+    await user.keyboard('{Enter}');
+    const save = await screen.findByRole('button',{name:'plugins.saveProject'});
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await screen.findByText('plugins.projectChanged');
+    await user.click(screen.getByRole('button',{name:'common.cancel'}));
+    expect(screen.queryByRole('grid')).toBeNull();
+    expect(screen.getByRole('button',{name:'plugins.newProject'})).toBeDisabled();
+    await act(async () => finishReload([{...row, revision:2, selection:{name:'Atualizado'}}]));
+    expect(await screen.findByRole('gridcell',{name:'Atualizado'})).toBeVisible();
   });
 
   it('opens a preview from the keyboard and installs only after confirmation', async () => {
@@ -374,6 +533,24 @@ describe('PluginsPage', () => {
     expect(mocks.sync).toHaveBeenCalledOnce();
   });
 
+  it('identifica o provedor equivalente sem oferecer um cadastro duplicado', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'provider',name:'Equipe',key:'providers/equipe',slug:'equipe',reason:'providerAlreadyAvailable',providerRevision:'reviewed'}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('plugins.providerAlreadyAvailable')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'plugins.registerProvider Equipe'})).toBeNull();
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const reuse = screen.getByRole('button',{name:'plugins.reuseProvider'});
+    await user.click(reuse);
+    expect(mocks.reuseProvider).not.toHaveBeenCalled();
+    await user.click(reuse);
+    expect(mocks.reuseProvider).toHaveBeenCalledWith('one','sha','providers/equipe','reviewed');
+    expect(mocks.registerProvider).not.toHaveBeenCalled();
+  });
+
   it('confirma o endereço antes de cadastrar o provedor da revisão selecionada', async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{ id: 'one', name: 'Demo', digest: 'sha' }]);
@@ -402,6 +579,36 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByRole('button', {name:'plugins.syncProvider'}));
     expect(mocks.confirm.mock.calls[0][0].message).toBe('plugins.syncLocalProvider');
     expect(mocks.registerProvider).toHaveBeenCalledWith('one','sha','providers/equipe');
+  });
+
+  it.each([
+    { field: 'pendingProvider', label: 'plugins.pendingProfileProvider', active: false },
+    { field: 'pendingProvider', label: 'plugins.pendingProfileProvider', active: true },
+    { field: 'pendingSkill', label: 'plugins.pendingProfileSkill', active: false },
+    { field: 'pendingSkill', label: 'plugins.pendingProfileSkill', active: true },
+  ])('permite desativar um perfil com $field pendente quando active=$active', async ({field, label, active}) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{name:'Perfil',key:'profiles/voz',kind:'profile',[field]:'equipe',active}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(label)).toBeVisible();
+    const action = screen.getByRole('button',{name: active ? 'plugins.deactivate' : 'plugins.activate'});
+    if (active) expect(action).toBeEnabled();
+    else expect(action).toBeDisabled();
+  });
+
+  it('identifica o perfil que mantém a seleção original de skills', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{name:'Perfil',key:'profiles/voz',kind:'profile',retainsSkillSelection:true,active:true}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('plugins.retainsSkillSelection')).toBeVisible();
+    expect(screen.queryByText('plugins.pendingProfileSkill')).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'plugins.deactivate'})).toBeEnabled();
   });
 
   it('mostra a configuração pedida e mantém a ativação bloqueada enquanto o provedor faltar', async () => {
@@ -433,7 +640,7 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([]);
-    mocks.providerRemovalPreview.mockResolvedValue({equipe:'rev-local'});
+    mocks.providerRemovalPreview.mockResolvedValue([{slug:'equipe',item:{version:'rev-local',preserve:false,consumers:[]}}]);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
@@ -445,7 +652,52 @@ describe('PluginsPage', () => {
     await user.click(within(dialog).getByRole('button',{name:label}));
     expect(mocks.lifecycle).not.toHaveBeenCalled();
     if(choice==='cancel') expect(mocks.uninstallReviewed).not.toHaveBeenCalled();
-    else expect(mocks.uninstallReviewed).toHaveBeenCalledWith('one','sha',choice,{equipe:'rev-local'});
+    else expect(mocks.uninstallReviewed).toHaveBeenCalledWith('one','sha',choice,[{slug:'equipe',item:{version:'rev-local',preserve:false,consumers:[]}}]);
+  });
+
+  it('exige confirmação para compartilhar uma skill e mantém o conflito sem ação', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'skill',name:'nota',key:'skills/nota',reason:'skillAlreadyAvailable',skillReuseToken:'geracao',skillConsumers:['Equipe']},{kind:'skill',name:'outra',key:'skills/outra',reason:'skillConflict',skillConsumers:['Operações (loja interna)']}]);
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('plugins.skillConflict')).toBeVisible();
+    expect(screen.getByText('Operações (loja interna)')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'plugins.activate'})).not.toBeInTheDocument();
+    const use=screen.getByRole('button',{name:'plugins.reuseSkill'});
+    await user.click(use);
+    expect(mocks.reuseSkill).not.toHaveBeenCalled();
+    await user.click(use);
+    expect(mocks.reuseSkill).toHaveBeenCalledWith('one','sha','skills/nota','geracao');
+  });
+
+  it('permite desativar o vínculo quando a skill local deixa de estar disponível', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'skill',name:'nota',key:'skills/nota',active:true,slug:'nota',reason:'localSkillUnavailable'}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.deactivate'}));
+    expect(mocks.toggle).toHaveBeenCalledWith('one','sha','skills/nota',false);
+  });
+
+  it('confirma o uso de um servidor equivalente sem registrar outro servidor', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'mcp',name:'Busca',key:'mcp/busca',reason:'mcpAlreadyAvailable',mcpRevision:'local',endpoint:'https://example.org/mcp'}]);
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const use = await screen.findByRole('button',{name:'plugins.reuseMcp'});
+    await user.click(use);
+    expect(mocks.reuseMcp).not.toHaveBeenCalled();
+    await user.click(use);
+    expect(mocks.reuseMcp).toHaveBeenCalledWith('one','sha','mcp/busca','local');
+    expect(mocks.register).not.toHaveBeenCalled();
   });
 
   it('registers an MCP and preserves the native configuration only after confirmation', async () => {

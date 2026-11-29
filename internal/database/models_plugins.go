@@ -16,8 +16,10 @@ type PluginInstallation struct {
 }
 
 type PluginRevision struct {
-	InstallationID string `gorm:"primaryKey" json:"-"`
-	Digest         string `gorm:"primaryKey" json:"digest"`
+	// Índice derivado do snapshot imutável. NULL identifica revisões anteriores à indexação.
+	ProviderRequirements []byte `json:"-"`
+	InstallationID       string `gorm:"primaryKey" json:"-"`
+	Digest               string `gorm:"primaryKey" json:"digest"`
 	// Captured package files, keyed by package-relative path. Encoding []byte
 	// as JSON preserves binary files without deserializing third-party objects.
 	Files []byte `gorm:"not null" json:"-"`
@@ -25,13 +27,16 @@ type PluginRevision struct {
 
 // PluginSkillActivation belongs to the exact reviewed package revision.
 type PluginSkillActivation struct {
-	Generation     string `gorm:"not null;default:''" json:"-"`
-	PackageFormat  string `json:"-"`
-	InstallationID string `gorm:"primaryKey"`
-	ComponentKey   string `gorm:"primaryKey"`
-	Digest         string `gorm:"not null"`
-	Slug           string `gorm:"uniqueIndex;not null"`
-	Definition     string `gorm:"not null" json:"-"`
+	AcceptedReuseToken string `json:"-"`
+	SharedSlug         string `json:"-"`
+	SkillRevision      string `json:"-"`
+	Generation         string `gorm:"not null;default:''" json:"-"`
+	PackageFormat      string `json:"-"`
+	InstallationID     string `gorm:"primaryKey"`
+	ComponentKey       string `gorm:"primaryKey"`
+	Digest             string `gorm:"not null"`
+	Slug               string `gorm:"uniqueIndex;not null"`
+	Definition         string `gorm:"not null" json:"-"`
 }
 
 // PluginAgentActivation grants delegation to one reviewed component and revision.
@@ -45,11 +50,12 @@ type PluginAgentActivation struct {
 }
 
 type PluginProfileActivation struct {
-	InstallationID string `gorm:"primaryKey"`
-	ComponentKey   string `gorm:"primaryKey"`
-	Digest         string `gorm:"not null"`
-	Slug           string `gorm:"uniqueIndex;not null"`
-	Definition     []byte `gorm:"not null" json:"-"`
+	SkillRequirements []byte `json:"-"`
+	InstallationID    string `gorm:"primaryKey"`
+	ComponentKey      string `gorm:"primaryKey"`
+	Digest            string `gorm:"not null"`
+	Slug              string `gorm:"uniqueIndex;not null"`
+	Definition        []byte `gorm:"not null" json:"-"`
 }
 
 // PluginListReceipt records an accepted request independently of the created list.
@@ -75,14 +81,16 @@ type PluginProviderBinding struct {
 	InstallationID string `gorm:"primaryKey"`
 	ComponentKey   string `gorm:"primaryKey"`
 	Digest         string `gorm:"not null"`
-	ProviderID     string `gorm:"uniqueIndex;not null"`
+	ProviderID     string `gorm:"index:idx_plugin_provider_users;uniqueIndex:ux_plugin_provider_source,where:consumer_only=0;not null"`
+	ConsumerOnly   bool   `gorm:"not null;default:false"`
 }
 
 type PluginMCPBinding struct {
 	InstallationID string `gorm:"primaryKey"`
 	ComponentKey   string `gorm:"primaryKey"`
 	Digest         string `gorm:"not null"`
-	ServerID       string `gorm:"uniqueIndex;not null"`
+	ServerID       string `gorm:"index:idx_plugin_mcp_users;uniqueIndex:ux_plugin_mcp_source,where:consumer_only=0;not null"`
+	ConsumerOnly   bool   `gorm:"not null;default:false"`
 	Slug           string `gorm:"not null"`
 	ConfigDigest   string `gorm:"not null"`
 }

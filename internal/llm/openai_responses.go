@@ -103,8 +103,12 @@ func (p *OpenAIProvider) streamChatResponses(
 	bk := 500 * time.Millisecond
 	maxBk := 8 * time.Second
 
-	for attempt := 1; attempt <= maxStreamAttempts; attempt++ {
-		markFinalStreamAttempt(handler, attempt)
+	budget := params.streamBudget()
+	for {
+		attempt := budget.Current()
+		if !budget.CanRetry() {
+			markErrorNotRetryable(handler)
+		}
 		select {
 		case <-ctx.Done():
 			if p.provider.Type == ProviderChatGPT {
@@ -134,7 +138,7 @@ func (p *OpenAIProvider) streamChatResponses(
 			return
 		}
 		if result.compatibilityRetry {
-			if attempt >= maxStreamAttempts {
+			if !budget.Retry() {
 				discardStreamReasoning(handler)
 				handler.OnError(result.compatibilityError)
 				return
@@ -168,7 +172,7 @@ func (p *OpenAIProvider) streamChatResponses(
 					params.OnPromptCacheHintUnsupported()
 				}
 				params.PromptCacheKey = ""
-				if attempt < maxStreamAttempts {
+				if budget.Retry() {
 					resetStreamAttempt(handler)
 					continue
 				}
@@ -184,11 +188,11 @@ func (p *OpenAIProvider) streamChatResponses(
 			return
 		}
 		if result.retry {
-			if attempt < maxStreamAttempts {
+			if budget.Retry() {
 				// Visibilidade: nunca deixar a pessoa no silêncio do backoff.
 				notifyTurnNotice(handler, TurnNotice{Kind: TurnNoticeStreamRetry, Count: attempt})
 				resetStreamAttempt(handler)
-				sleepWithJitter(ctx, bk)
+				sleepWithJitter(ctx, max(bk, result.retryAfter))
 				bk = nextBackoff(bk, maxBk)
 				continue
 			}
@@ -284,6 +288,7 @@ func (p *OpenAIProvider) doStreamResponses(ctx context.Context, params responses
 	var fullReasoning strings.Builder
 	// Conteúdo visível, reasoning e eventos MCP impedem retries automáticos
 	// posteriores porque já foram expostos ou executados nesta conversa.
+	plainText := len(mcpServers) == 0
 	var emittedNonRetryableEffect bool
 	var nativeContractMismatch bool
 	checkNativeContract := func(name string) string {
@@ -325,6 +330,9 @@ func (p *OpenAIProvider) doStreamResponses(ctx context.Context, params responses
 		thinkingFinished = true
 		isThinking = false
 		thinkingBuffer.Reset()
+	}
+	offerContinuation := func() bool {
+		return chatParams.OnTextInterrupted != nil && ctx.Err() == nil && fullResponse.Len() > 0 && fullReasoning.Len() == 0 && plainText && !isThinking && thinkingBuffer.Len() == 0 && !completed && finish.Reason == "" && chatParams.OnTextInterrupted()
 	}
 	reportCurrentDiagnostics := func() {
 		model := lastModel
@@ -388,6 +396,9 @@ responseEvents:
 			return mcpStreamAttemptResult{done: true}
 		}
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return mcpStreamAttemptResult{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return mcpStreamAttemptResult{retry: true}
@@ -401,6 +412,21 @@ responseEvents:
 		event := stream.Current()
 		diagnostics.setPhase("processing_event", event.Type, wd)
 		eventCount++
+		if plainText {
+			switch event.Type {
+			case "response.created", "response.in_progress", "response.output_text.delta", "response.output_text.done":
+			case "response.output_item.added":
+				plainText = event.AsResponseOutputItemAdded().Item.Type == "message"
+			case "response.output_item.done":
+				plainText = event.AsResponseOutputItemDone().Item.Type == "message"
+			case "response.content_part.added":
+				plainText = event.AsResponseContentPartAdded().Part.Type == "output_text"
+			case "response.content_part.done":
+				plainText = event.AsResponseContentPartDone().Part.Type == "output_text"
+			default:
+				plainText = false
+			}
+		}
 
 		switch event.Type {
 		case "response.created":
@@ -429,6 +455,9 @@ responseEvents:
 					default:
 					}
 					if wd.TimedOut() {
+						if offerContinuation() {
+							return mcpStreamAttemptResult{done: true}
+						}
 						if !emittedNonRetryableEffect {
 							reportCurrentDiagnostics()
 							return mcpStreamAttemptResult{retry: true}
@@ -457,6 +486,9 @@ responseEvents:
 					return mcpStreamAttemptResult{done: true}
 				}
 				if wd.TimedOut() {
+					if offerContinuation() {
+						return mcpStreamAttemptResult{done: true}
+					}
 					if !emittedNonRetryableEffect {
 						reportCurrentDiagnostics()
 						return mcpStreamAttemptResult{retry: true}
@@ -781,8 +813,14 @@ responseEvents:
 
 	wd.Stop()
 	if err := stream.Err(); err != nil && (p.provider.Type != ProviderChatGPT || !completed) {
+		if partialReadFailure(err) && offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		if p.provider.Type == ProviderChatGPT {
 			if ctx.Err() == nil && wd.TimedOut() {
+				if offerContinuation() {
+					return mcpStreamAttemptResult{done: true}
+				}
 				failChatGPT(streamIdleErrorMessage)
 				return mcpStreamAttemptResult{done: true}
 			}
@@ -815,6 +853,9 @@ responseEvents:
 		// Watchdog de ociosidade estourou. Sem conteúdo emitido, a tentativa
 		// é descartável; com conteúdo já entregue, repetir duplicaria a resposta.
 		if wd.TimedOut() {
+			if offerContinuation() {
+				return mcpStreamAttemptResult{done: true}
+			}
 			if !emittedNonRetryableEffect {
 				reportCurrentDiagnostics()
 				return mcpStreamAttemptResult{retry: true}
@@ -850,9 +891,9 @@ responseEvents:
 			reportError(providerError.DisplayMessage())
 			return mcpStreamAttemptResult{done: true}
 		}
-		if !emittedNonRetryableEffect && isRetryableError(errStr, providerError) {
+		if !emittedNonRetryableEffect && retrySDKStreamHTTPError(p.provider, err, providerError, handler) {
 			reportCurrentDiagnostics()
-			return mcpStreamAttemptResult{retry: true}
+			return mcpStreamAttemptResult{retry: true, retryAfter: streamRetryAfter(err)}
 		}
 		if recognizedProviderError && providerError.Category == ProviderErrorUnsupportedParameter && providerError.Field != "" {
 			if !emittedNonRetryableEffect && fullReasoning.Len() == 0 && len(activeFuncCalls) == 0 && len(finishedToolCalls) == 0 && chatParams.Compatibility != nil &&
@@ -872,6 +913,9 @@ responseEvents:
 	}
 
 	if p.provider.Type == ProviderChatGPT && !completed {
+		if offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		failChatGPT("chatgpt_stream_interrupted")
 		return mcpStreamAttemptResult{done: true}
 	}
@@ -881,6 +925,9 @@ responseEvents:
 	// truncada. Parar e aguardar o watchdog fecha a janela entre consultar
 	// TimedOut e entregar OnDone.
 	if wd.TimedOut() && (p.provider.Type != ProviderChatGPT || !completed) {
+		if offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		logging.Logger(ctx, "llm.openai-responses").ErrorContext(
 			ctx,
 			"stream encerrou junto com timeout de inatividade",
@@ -983,6 +1030,9 @@ responseEvents:
 	}
 
 	if finish.Reason == "" && len(finishedToolCalls) == 0 {
+		if offerContinuation() {
+			return mcpStreamAttemptResult{done: true}
+		}
 		if emittedNonRetryableEffect {
 			markErrorNotRetryable(handler)
 		}

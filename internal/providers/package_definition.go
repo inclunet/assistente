@@ -4,8 +4,10 @@ import (
 	"assistente/internal/commandsecurity"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"io"
 	"net/url"
@@ -44,6 +46,41 @@ func MarshalPackageDefinition(row *database.LLMProvider) ([]byte, error) {
 		return nil, ErrPackageDefinition
 	}
 	return raw, nil
+}
+
+// MatchesPackageDefinition compara as definições portáveis após aplicar os mesmos
+// defaults de configuração usados ao ler o cadastro nativo.
+func MatchesPackageDefinition(row *database.LLMProvider, raw []byte) bool {
+	want, err := PackageDefinitionDigest(raw, row.Slug)
+	if err != nil {
+		return false
+	}
+	have, err := NativeDefinitionDigest(row)
+	return err == nil && want == have
+}
+
+// NativeDefinitionDigest fingerprints the portable portion of a local provider.
+func NativeDefinitionDigest(row *database.LLMProvider) (string, error) {
+	raw, err := MarshalPackageDefinition(row)
+	if err != nil {
+		return "", err
+	}
+	return PackageDefinitionDigest(raw, row.Slug)
+}
+
+// PackageDefinitionDigest normalizes defaults before comparing definitions across installations.
+func PackageDefinitionDigest(raw []byte, slug string) (string, error) {
+	p, err := ReadPackageDefinition(raw, slug)
+	if err != nil {
+		return "", err
+	}
+	p.APIFormat = p.GetAPIFormat()
+	p.ReasoningContentMode = p.EffectiveReasoningContentMode()
+	data, err := MarshalPackageDefinition(toDBModel(p))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
 // ReadPackageDefinition valida o recurso sem contato com a rede ou com o processo.
