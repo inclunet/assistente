@@ -30,6 +30,10 @@ export function BuilderJobs() {
   return window['go']['wailsapi']['Plugins']['BuilderJobs']();
 }
 
+export function BuilderMCPServers() {
+  return window['go']['wailsapi']['Plugins']['BuilderMCPServers']();
+}
+
 export function BuilderProfileNames() {
   return window['go']['wailsapi']['Plugins']['BuilderProfileNames']();
 }

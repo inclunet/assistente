@@ -2,7 +2,6 @@
 
 **Status:** In Progress
 
-
 ## Resumo
 
 Uma pessoa poderá adicionar um repositório, encontrar um plugin, examinar seus componentes e escolher onde ativá-los. Autores poderão selecionar recursos existentes do Assistente e gerar um pacote para publicação posterior. A proposta cobre o consumo de formatos externos e a distribuição de recursos próprios. O núcleo de autorização de comandos de skills está em implementação como preparação da primeira fase.
@@ -111,11 +110,13 @@ Desabilitar impede novos disparos do pacote. Na remoção, suspender ativações
 
 Reusar o AEP-0047 para selecionar, validar, exportar e aplicar definições. O envelope genérico já transporta servidores MCP e tasklists. Os seletores de jobs, perfis e skills presentes no pedido de exportação ainda precisam de cobertura efetiva no envelope. Camadas de comandos mantêm a importação exclusiva com confirmação por escopo. O instalador coordena essas etapas respeitando seus contratos e a recuperação da instalação.
 
+A autoria oferece exportação pela barra, célula e menu da linha do projeto, passando pela mesma prévia de revisão. O manifesto preserva identificadores válidos e normaliza nomes de exibição com o conversor de slug do aplicativo. Servidores MCP SSE e HTTP que o instalador consegue reconstruir sem credenciais são selecionáveis por slug. A navegação da página e do editor de Plugins usa comandos de apresentação do AEP-0103.
+
 O builder identifica dependências e exibe a composição antes de gerar o pacote. Exporta modelos de tasklist com estrutura e estados, permitindo escolher tarefas iniciais como parte do modelo. Exclui progresso pessoal, notas de trabalho, histórico, concessões e credenciais armazenadas. O builder preserva argumentos literais dos jobs. Cabe ao autor remover segredos que digitou nesses argumentos antes de publicar. Dependências locais viram requisitos de configuração. Validar o resultado pela mesma leitura de pacote usada na instalação. Gerar um pacote permite revisá-lo antes de uma publicação separada. Em **Meus plugins**, o autor cria e reabre projetos na grade. O editor separa os dados gerais, cada tipo de recurso e a prévia em abas. Salvar o projeto persiste na conta a seleção do builder, inclusive sem recursos. Exportar o ZIP exige conferir a revisão dos arquivos. A gravação usa a sessão admitida e a revisão do projeto para detectar edição concorrente.
 
 ### Tela Plugins
 
-Entrada própria no menu principal, no mesmo nível de Jobs. **Instalados** abre por padrão e oferece detalhes, ativação, atualização e remoção. **Catálogo** reúne busca, origem e prévia. **Repositórios** permite configurar e atualizar as fontes. Em **Meus plugins**, **Novo plugin** abre o editor de autoria. Dos detalhes, abrir o editor existente de um job, perfil ou MCP. No editor, identificar o plugin de origem e permitir voltar aos detalhes. Progresso, decisões e erros seguem os contratos de teclado, NVDA, restauração do foco e i18n do projeto.
+Entrada própria no menu principal, no mesmo nível de Jobs. **Instalados** abre por padrão e oferece detalhes, ativação, atualização e remoção. **Catálogo** reúne busca, origem e prévia. O catálogo permite consultar a descrição e os metadados antes de preparar uma instalação. Na toolbar e no menu de contexto, Instalar oferece as variantes declaradas do pacote e encaminha a escolha à prévia da revisão. **Repositórios** permite configurar e atualizar as fontes. Em **Meus plugins**, **Novo plugin** abre o editor de autoria. Dos detalhes, abrir o editor existente de um job, perfil ou MCP. No editor, identificar o plugin de origem e permitir voltar aos detalhes. Progresso, decisões e erros seguem os contratos de teclado, NVDA, restauração do foco e i18n do projeto.
 
 ## Fases
 

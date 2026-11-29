@@ -56,7 +56,22 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 
 	ctx := database.WithUserID(context.Background(), "author")
 	reader := database.WithUserID(context.Background(), "reader")
-	req := BuilderRequest{Name: "release-kit", Description: "Pacote de lançamento", Version: "1", TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release"}}}
+	server := database.MCPServer{UserID: "author", Slug: "aux", Name: "Pesquisa", Transport: "streamable", AuthType: "none", URL: "https://example.org/mcp"}
+	if err := db.Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+	opts, err := store.BuilderMCPServers(ctx)
+	if err != nil || len(opts) != 1 || opts[0].Slug != server.Slug {
+		t.Fatalf("opções: %+v, %v", opts, err)
+	}
+	data, snapMCP, err := store.BuildPackage(ctx, BuilderRequest{Name: "Minha Seleção", MCPServers: []string{server.Slug}})
+	if err != nil || len(data) == 0 || snapMCP.Manifest.Name != "minha-selecao" || !strings.Contains(string(snapMCP.Files["mcp.json"]), `"aux"`) {
+		t.Fatalf("exportação MCP: %v", err)
+	}
+	if _, _, err := store.BuildPackage(reader, BuilderRequest{Name: "teste", MCPServers: []string{server.Slug}}); err == nil {
+		t.Fatal("exportou MCP de outra conta")
+	}
+	req := BuilderRequest{Name: "Release Kit", Description: "Pacote de lançamento", Version: "1", TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release"}}}
 	restricted := NewInventory(db).WithSkillDefinitions(func() (skills.PortableDefinitions, error) {
 		return skills.PortableDefinitions{"notes": func() ([]byte, error) {
 			return []byte("---\nname: notes\nversion: 1.0.0\ndescription: Summarize\nallowed-tools: Read\n---\nRead"), nil

@@ -19,6 +19,12 @@
     border-color var(--duration-fast) var(--ease-default);
 }
 
+.menu-toggle--labelled {
+  width: auto;
+  gap: 6px;
+  padding-inline: 12px;
+}
+
 .menu-toggle:hover {
   background: var(--bg-hover);
   border-color: var(--border-default);

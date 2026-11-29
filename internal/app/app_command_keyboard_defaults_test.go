@@ -34,7 +34,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 			keyboardLayer = layer
 		}
 	}
-	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 73 {
+	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 77 {
 		t.Fatalf("defaults de teclado = %+v", keyboardLayer)
 	}
 	want := []struct {
@@ -108,6 +108,10 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 		{"builtin.keyboard.ctrl-n.allowlists.create.open", "keyboard.local:Control+KeyN", "allowlists.create.open"},
 		{"builtin.keyboard.f2.workspaces.rename.open", "keyboard.local:F2", "workspaces.rename.open"},
 		{"builtin.keyboard.delete.workspaces.delete.open", "keyboard.local:Delete", "workspaces.delete.open"},
+		{"builtin.keyboard.ctrl-tab.plugins.tab.next", "keyboard.local:Control+Tab", "plugins.tab.next"},
+		{"builtin.keyboard.ctrl-shift-tab.plugins.tab.previous", "keyboard.local:Control+Shift+Tab", "plugins.tab.previous"},
+		{"builtin.keyboard.ctrl-page-down.plugins.tab.next", "keyboard.local:Control+PageDown", "plugins.tab.next"},
+		{"builtin.keyboard.ctrl-page-up.plugins.tab.previous", "keyboard.local:Control+PageUp", "plugins.tab.previous"},
 		{"builtin.keyboard.ctrl-n.plugins.create.open", "keyboard.local:Control+KeyN", "plugins.create.open"},
 	}
 	// Current catalog goldens: origins are executable semantics, so a catalog
@@ -326,7 +330,7 @@ func TestCommandKeyboardDefaultsSuppressAndRestoreThroughRealAPI(t *testing.T) {
 	}
 	shortcut := LocalCommandShortcut{Version: 1, Code: workspaceShortcutCode, Modifiers: []string{"Alt"}}
 	initial, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(initial.Bindings) != 62 {
+	if err != nil || len(initial.Bindings) != 58 {
 		t.Fatalf("mapa inicial: %+v err=%v", initial, err)
 	}
 	initialBinding := commandKeyboardBindingFor(t, initial, shortcut)
@@ -337,7 +341,7 @@ func TestCommandKeyboardDefaultsSuppressAndRestoreThroughRealAPI(t *testing.T) {
 		return a.SetDefaultCommandSuppressed(defaultID, true)
 	})
 	suppressed, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(suppressed.Bindings) != 61 {
+	if err != nil || len(suppressed.Bindings) != 57 {
 		t.Fatalf("supressão não retirou default: %+v err=%v", suppressed, err)
 	}
 	for _, binding := range suppressed.Bindings {
@@ -352,7 +356,7 @@ func TestCommandKeyboardDefaultsSuppressAndRestoreThroughRealAPI(t *testing.T) {
 		return a.SetDefaultCommandSuppressed(defaultID, false)
 	})
 	restored, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(restored.Bindings) != 62 {
+	if err != nil || len(restored.Bindings) != 58 {
 		t.Fatalf("restauração não republicou default: %+v err=%v", restored, err)
 	}
 	restoredBinding := commandKeyboardBindingFor(t, restored, shortcut)

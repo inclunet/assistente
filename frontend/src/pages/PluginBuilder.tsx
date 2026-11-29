@@ -1,7 +1,8 @@
+import { usePluginTabCommands } from './usePluginTabCommands';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BuilderProviders,
+  BuilderProviders, BuilderMCPServers,
   BuilderJobs,
   BuilderProfileNames,
   BuilderSkillNames,
@@ -23,6 +24,7 @@ import { Input } from '../components/ui/Input';
 interface ResourceOption { id: string; label: string; description?: string }
 
 interface EditorProps {
+  forExport?: boolean;
   initial?: plugins.BuilderRequest;
   saveProject: (request: plugins.BuilderRequest) => Promise<void>;
   onCancel: () => void;
@@ -31,18 +33,24 @@ interface EditorProps {
 }
 export default function PluginBuilder({
   initial,
+  forExport = false,
   saveProject,
   onCancel,
   onDirty,
   onBusy,
 }: EditorProps) {
-  const [tab, setTab] = useState('general');
+  const [tab, setTab] = useState(forExport ? 'contents' : 'general');
+  const formRoot = useRef<HTMLFormElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  usePluginTabCommands(formRoot, tabList, tab, true);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const { t } = useTranslation();
   const { announce } = useAnnouncer();
   const [lists, setLists] = useState<database.TaskList[]>([]);
   const [providerOptions, setProviderOptions] = useState<ResourceOption[]>([]);
   const [providerSelection, setProviderSelection] = useState<string[]>(initial?.providers ?? []);
+  const [mcpOptions, setMCPOptions] = useState<ResourceOption[]>([]);
+  const [mcpSelection, setMCPSelection] = useState<string[]>(initial?.mcpServers ?? []);
   const [jobOptions, setJobOptions] = useState<ResourceOption[]>([]);
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
   const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
@@ -70,10 +78,10 @@ export default function PluginBuilder({
       BuilderSkillNames(),
       BuilderProfileNames(),
       BuilderJobs(),
-      BuilderProviders(),
+      BuilderProviders(), BuilderMCPServers(),
       Promise.resolve().then(GetSelectableSkills),
       Promise.resolve().then(GetProfiles),
-    ]).then(([items, names, profileList, jobList, providerList, skillDetails, profileDetails]) => {
+    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails]) => {
       if (!mounted.current) return;
       if (items.status === 'fulfilled') setLists(items.value ?? []);
       if (profileList.status === 'fulfilled') {
@@ -88,6 +96,9 @@ export default function PluginBuilder({
           id, label: bySlug.get(id)?.displayName || bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
         })));
       }
+      if (mcpList.status === 'fulfilled') setMCPOptions((mcpList.value ?? []).map(item => ({
+        id: item.slug, label: item.name || item.slug, description: item.description,
+      })));
       if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
         id: item.slug, label: item.name || item.slug, description: item.description,
       })));
@@ -97,7 +108,7 @@ export default function PluginBuilder({
       setLoadingSources(false);
       setSourcesIncomplete(
         skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
-          providerList.status === 'rejected' ||
+          providerList.status === 'rejected' || mcpList.status === 'rejected' ||
           jobList.status === 'rejected' ||
           profileList.status === 'rejected' ||
           profileList.value.partial ||
@@ -143,6 +154,7 @@ export default function PluginBuilder({
       version,
       description,
       providers: providerSelection,
+      mcpServers: mcpSelection,
       jobs: jobSelection,
       skills: skillSelection,
       profiles: profileSelection,
@@ -175,7 +187,12 @@ export default function PluginBuilder({
         setStatus('plugins.builderDestination');
       } else {
         setPreview(null);
-        if (message.includes('PLUGIN_BUILDER_CHANGED')) setStatus('plugins.builderChanged');
+        if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
+        else if (message.includes('PLUGIN_BUILDER_NAME')) setStatus('plugins.invalidPackageName');
+        else if (message.includes('PLUGIN_BUILDER_MCP_UNAVAILABLE:')) {
+          setFailedResource(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
+          setStatus('plugins.builderMCPUnavailable');
+        } else if (message.includes('PLUGIN_BUILDER_CHANGED')) setStatus('plugins.builderChanged');
         else if (message.includes('PLUGIN_BUILDER_KEY')) setStatus('plugins.builderInvalidKey');
         else if (message.includes('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:')) {
           setFailedResource(
@@ -209,6 +226,23 @@ export default function PluginBuilder({
       }
     }
   };
+  const count =
+    Object.keys(selected).length +
+    skillSelection.length +
+    profileSelection.length +
+    mcpSelection.length + providerSelection.length +
+    jobSelection.length;
+  const pendingExport = useRef(forExport);
+  useEffect(() => {
+    if (!pendingExport.current || busy) return;
+    pendingExport.current = false;
+    if (!count) {
+      setTab('builderMCP');
+      setStatus('plugins.builderSelectionError');
+      return;
+    }
+    void run('preview');
+  });
   const titles = new Set<string>();
   const duplicates = new Set<string>();
   for (const list of lists) {
@@ -238,6 +272,7 @@ export default function PluginBuilder({
       : list.title,
   }));
   const groups = [
+    { tab: 'builderMCP', options: mcpOptions, selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
     {
       tab: 'builderProviders',
       options: providerOptions,
@@ -266,14 +301,8 @@ export default function PluginBuilder({
     },
   ];
   const resources = [...groups.map((group) => group.tab), 'builderLists'];
-  const count =
-    Object.keys(selected).length +
-    skillSelection.length +
-    profileSelection.length +
-    providerSelection.length +
-    jobSelection.length;
   return (
-    <form
+    <form ref={formRoot}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -282,7 +311,7 @@ export default function PluginBuilder({
     >
       {sourcesIncomplete && <p>{t('plugins.builderSourcesError')}</p>}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList ariaLabel={t('plugins.projectEditor')}>
+        <TabList listRef={tabList} ariaLabel={t('plugins.projectEditor')}>
           <Tab value="general">{t('plugins.projectGeneral')}</Tab>
           {resources.map((key) => (
             <Tab key={key} value={key}>
@@ -397,6 +426,7 @@ export default function PluginBuilder({
         </TabPanel>
         <TabPanel value="contents">
           <Button
+            id="plugin-export-review"
             type="button"
             onClick={() => void run('preview')}
             disabled={busy || !name.trim() || !count}

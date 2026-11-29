@@ -20,6 +20,10 @@ type Author struct {
 	URL   string
 }
 
+func ValidManifestName(name string) bool {
+	return manifestName.MatchString(name) && !strings.Contains(name, "--") && !strings.Contains(name, "..")
+}
+
 type Manifest struct {
 	DeclaresSkills bool `json:"-"`
 	Format         string
@@ -66,7 +70,7 @@ func decodeManifest(raw []byte) (Manifest, []string, error) {
 	if schema != ManifestSchema {
 		return Manifest{}, nil, fmt.Errorf("plugin.json: unsupported $schema")
 	}
-	if !manifestName.MatchString(m.Name) || strings.Contains(m.Name, "--") || strings.Contains(m.Name, "..") {
+	if !ValidManifestName(m.Name) {
 		return Manifest{}, nil, fmt.Errorf("plugin.json: invalid name")
 	}
 	if raw, ok := fields["author"]; ok {

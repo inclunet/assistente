@@ -32,8 +32,8 @@ func TestCommandCLIListsFullCatalogAndDescribesUnavailableWorkspaceCommand(t *te
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if got := len(items); got != 159 {
-		t.Fatalf("catálogo CLI = %d itens, esperado 159", got)
+	if got := len(items); got != 161 {
+		t.Fatalf("catálogo CLI = %d itens, esperado 161", got)
 	}
 
 	description, err := cli.Describe(context.Background(), commandProductWorkspaceListID, "en")

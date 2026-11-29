@@ -68,7 +68,7 @@ func TestCommandStorageSettingsRestart(t *testing.T) {
 		t.Fatalf("configuração salva não encontrada antes do restart: %+v", before)
 	}
 	keyboard, err := app.GetLocalCommandKeyboardMap()
-	if err != nil || len(keyboard.Bindings) != 63 {
+	if err != nil || len(keyboard.Bindings) != 59 {
 		t.Fatalf("mapa de teclado antes do restart: %+v err=%v", keyboard, err)
 	}
 	custom := commandKeyboardBindingFor(t, keyboard, LocalCommandShortcut{Version: 1, Code: "KeyK", Modifiers: []string{"Control", "Shift"}})
@@ -135,7 +135,7 @@ func TestCommandStorageSettingsRestart(t *testing.T) {
 		t.Fatalf("camada/binding não sobreviveram ao restart: %+v", after)
 	}
 	keyboard, err = reloaded.GetLocalCommandKeyboardMap()
-	if err != nil || len(keyboard.Bindings) != 63 {
+	if err != nil || len(keyboard.Bindings) != 59 {
 		t.Fatalf("mapa de teclado após restart: %+v err=%v", keyboard, err)
 	}
 	custom = commandKeyboardBindingFor(t, keyboard, LocalCommandShortcut{Version: 1, Code: "KeyK", Modifiers: []string{"Control", "Shift"}})

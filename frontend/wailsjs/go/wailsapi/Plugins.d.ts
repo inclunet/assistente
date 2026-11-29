@@ -18,6 +18,8 @@ export function AddReviewedRepository(arg1:string):Promise<void>;
 
 export function BuilderJobs():Promise<Array<plugins.BuilderOption>>;
 
+export function BuilderMCPServers():Promise<Array<plugins.BuilderOption>>;
+
 export function BuilderProfileNames():Promise<plugins.BuilderResourceCatalog>;
 
 export function BuilderProjects(arg1:string):Promise<Array<plugins.BuilderProject>>;

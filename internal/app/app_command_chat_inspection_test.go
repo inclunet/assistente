@@ -18,7 +18,7 @@ func TestCommandChatInspectionLocalPresentation(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			a, decisions := settingsSecurityFixture(t)
 			p := a.commandProduct.Load()
-			if len(p.registry.List()) != 159 || commandProductRegistryVersion != "product-v47-plugin-projects" {
+			if len(p.registry.List()) != 161 || commandProductRegistryVersion != "product-v48-plugin-tabs" {
 				t.Fatal("catalog/version")
 			}
 			d, ok := p.registry.Lookup(tc.id)
@@ -35,7 +35,7 @@ func TestCommandChatInspectionLocalPresentation(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, layer := range projection.BuiltinLayers {
-				if layer.ID == commandKeyboardLayerID && len(layer.Defaults) != 73 {
+				if layer.ID == commandKeyboardLayerID && len(layer.Defaults) != 77 {
 					t.Fatal("default count changed")
 				}
 				for _, item := range layer.Defaults {
@@ -45,7 +45,7 @@ func TestCommandChatInspectionLocalPresentation(t *testing.T) {
 				}
 			}
 			view, err := a.GetLocalCommandKeyboardMap()
-			if err != nil || len(view.LocalPaletteCommands) != 70 || !containsString(view.LocalPaletteCommands, tc.id) {
+			if err != nil || len(view.LocalPaletteCommands) != 72 || !containsString(view.LocalPaletteCommands, tc.id) {
 				t.Fatalf("palette: %+v %v", view, err)
 			}
 			layer, _ := settingsActivationSecurityLayerAndRule(t, a, decisions)

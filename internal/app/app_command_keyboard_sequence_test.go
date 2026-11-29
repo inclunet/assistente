@@ -165,7 +165,7 @@ func TestCommandKeyboardSequenceDefaultSuppressAndRestoreThroughRealAPI(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(initial.Bindings) != 62 {
+	if len(initial.Bindings) != 58 {
 		t.Fatalf("mapa inicial = %d bindings", len(initial.Bindings))
 	}
 	settingsActivationSecurityConfirmed(t, a, decisions, func() (CommandSettingsMutation, error) {
@@ -175,7 +175,7 @@ func TestCommandKeyboardSequenceDefaultSuppressAndRestoreThroughRealAPI(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(suppressed.Bindings) != 61 {
+	if len(suppressed.Bindings) != 57 {
 		t.Fatalf("mapa após supressão = %d bindings", len(suppressed.Bindings))
 	}
 	for _, candidate := range suppressed.Bindings {
@@ -190,7 +190,7 @@ func TestCommandKeyboardSequenceDefaultSuppressAndRestoreThroughRealAPI(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(restored.Bindings) != 62 {
+	if len(restored.Bindings) != 58 {
 		t.Fatalf("mapa restaurado = %d bindings", len(restored.Bindings))
 	}
 }

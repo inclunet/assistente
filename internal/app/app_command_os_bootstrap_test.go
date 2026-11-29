@@ -30,7 +30,7 @@ func TestCommandOSObservationRecoversBootstrapBeforeFirstObservation(t *testing.
 	ready := make(chan LocalCommandKeyboardMap, 4)
 	a.emitter = commandOSBootstrapEmitter(func(name string, _ any) {
 		if name == "command:keyboard-map-changed" {
-			if view, err := a.GetLocalCommandKeyboardMap(); err == nil && len(view.Bindings) == 62 {
+			if view, err := a.GetLocalCommandKeyboardMap(); err == nil && len(view.Bindings) == 58 {
 				ready <- view
 			}
 		}
@@ -90,7 +90,7 @@ func TestCommandOSObservationRecoversBootstrapBeforeFirstObservation(t *testing.
 		t.Fatalf("configurações: %+v err=%v", settings, err)
 	}
 	items, err := a.commandCatalogAPI.ListCommands(apidto.CommandCatalogFilter{Source: "palette", Locale: "pt-BR"})
-	if err != nil || len(items) != 159 {
+	if err != nil || len(items) != 161 {
 		t.Fatalf("catálogo: %+v err=%v", items, err)
 	}
 	for _, item := range items {

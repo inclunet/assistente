@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"assistente/internal/profiles"
 	"assistente/internal/skills"
+	"assistente/internal/slug"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -30,6 +31,7 @@ type BuilderTaskList struct {
 }
 
 type BuilderRequest struct {
+	MCPServers  []string          `json:"mcpServers,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Providers   []string          `json:"providers,omitempty"`
 	Jobs        []string          `json:"jobs,omitempty"`
@@ -116,8 +118,15 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 	if _, err := database.RequireUserID(ctx); err != nil {
 		return nil, nil, err
 	}
-	count := len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
-	if count == 0 || count > 100 || strings.TrimSpace(request.Name) == "" || reservedDevice(request.Name) {
+	count := len(request.MCPServers) + len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
+	packageName := request.Name
+	if !pluginpackage.ValidManifestName(packageName) {
+		packageName = slug.Slugify(packageName, "")
+	}
+	if !pluginpackage.ValidManifestName(packageName) || reservedDevice(packageName) || reservedDevice(request.Name) {
+		return nil, nil, errors.New("PLUGIN_BUILDER_NAME")
+	}
+	if count == 0 || count > 100 {
 		return nil, nil, errors.New("PLUGIN_BUILDER_SELECTION")
 	}
 	files := map[string][]byte{}
@@ -179,6 +188,17 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 		files[file] = raw
 	}
 	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if len(request.MCPServers) > 0 {
+			raw, err := buildMCPFile(ctx, tx, request.MCPServers)
+			if err != nil {
+				return err
+			}
+			total += len(raw)
+			if total > 31<<20 {
+				return errors.New("PLUGIN_BUILDER_SIZE")
+			}
+			files["mcp.json"] = raw
+		}
 		for _, key := range extension.Profiles {
 			file := path.Join(nativeExtension, "profiles", key+".json")
 			p, err := readPackageProfile(files[file])
@@ -290,7 +310,7 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 		return nil, nil, err
 	}
 	sort.Strings(extension.TaskLists)
-	manifest := map[string]any{"$schema": pluginpackage.ManifestSchema, "name": request.Name}
+	manifest := map[string]any{"$schema": pluginpackage.ManifestSchema, "name": packageName}
 	if len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs) > 0 {
 		manifest["extensions"] = map[string]nativeResources{nativeExtension: extension}
 	}
@@ -328,7 +348,7 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	snapshot, err := archive.Package(request.Name, ".")
+	snapshot, err := archive.Package(packageName, ".")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -336,7 +356,7 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 		if (c.Kind == "skill" && c.Reason != "") || c.Kind == "invalidSkill" {
 			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", strings.TrimPrefix(c.Key, "skills/"))
 		}
-		if c.Reason != "" || (c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider") {
+		if c.Reason != "" || (c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider" && c.Kind != "mcp") {
 			return nil, nil, ErrComponentUnavailable
 		}
 	}

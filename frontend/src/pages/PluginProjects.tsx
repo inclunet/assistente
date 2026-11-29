@@ -21,6 +21,7 @@ export default function PluginProjects({ session }: { session: string }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [editor, setEditor] = useState<plugins.BuilderProject | 'new' | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [focusedId, setFocusedId] = useState('');
   const editTrigger = useRef<HTMLElement | null>(null);
@@ -57,7 +58,8 @@ export default function PluginProjects({ session }: { session: string }) {
     if (failed) announce(t('plugins.projectListError'));
   }, [failed, announce, t]);
 
-  const open = (project: plugins.BuilderProject | 'new') => {
+  const open = (project: plugins.BuilderProject | 'new', forExport = false) => {
+    setExporting(forExport);
     dirty.current = false;
     setBusy(false);
     setEditor(project);
@@ -131,6 +133,8 @@ export default function PluginProjects({ session }: { session: string }) {
             disabled: loading || failed,
             onClick: () => request('plugins.create.open'),
           },
+          { key: 'export', label: t('plugins.exportZIP'), disabled: !focused || loading || failed,
+            onClick: () => { if (focused) open(focused, true); } },
           {
             key: 'edit',
             label: t('plugins.editProject'),
@@ -152,10 +156,14 @@ export default function PluginProjects({ session }: { session: string }) {
         <DataGrid
           items={filtered}
           getItemId={(row) => row.id}
-          onActivate={open}
+          onActivate={row => open(row)}
+          onCellAction={(row, col) => { if (col.key === 'export') open(row, true); }}
           onFocusChange={(row) => setFocusedId(row?.id ?? '')}
           getRowActions={(row, trigger) => [
             {
+              id: 'export', label: t('plugins.exportZIP'),
+              action: () => { editTrigger.current = trigger ?? null; open(row, true); },
+            }, {
               id: 'edit',
               label: t('plugins.editProject'),
               action: () => {
@@ -177,6 +185,7 @@ export default function PluginProjects({ session }: { session: string }) {
               label: t('plugins.version'),
               format: (_, row) => row.selection.version,
             },
+            { key: 'export', label: t('plugins.exportZIP'), action: true, actionIcon: '↓', actionLabel: t('plugins.exportZIP') },
           ]}
         />
       )}
@@ -184,13 +193,14 @@ export default function PluginProjects({ session }: { session: string }) {
         isOpen={editor !== null}
         title={editor === 'new' ? t('plugins.newProject') : (editor?.selection.name ?? '')}
         size="xl"
-        initialFocusSelector="#plugin-project-name"
+        initialFocusSelector={exporting ? '#plugin-export-review' : '#plugin-project-name'}
         returnFocusOnClose={!editTrigger.current}
         allowClose={!busy}
         onClose={() => void close()}
       >
         {editor && (
           <PluginBuilder
+            forExport={exporting}
             initial={editor === 'new' ? undefined : editor.selection}
             saveProject={save}
             onCancel={() => void close()}

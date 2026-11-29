@@ -2314,6 +2314,8 @@ formulários filhos, outro modal e bindings suprimidos bloqueiam a ação.
 escrita, com revalidação após o formulário e prazo de cinco minutos. Nenhum
 keydown paralelo nem fallback de criação foi introduzido.
 
+Na página de Plugins, os bindings contextuais de próxima e anterior percorrem a seção ativa ou o editor de projeto em primeiro plano. O usuário personaliza as combinações na mesma camada de teclado dos demais comandos.
+
 ## Resumo
 
 Esta AEP propõe um sistema único e configurável para executar comandos do
