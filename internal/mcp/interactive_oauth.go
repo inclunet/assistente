@@ -42,6 +42,12 @@ func WithInteractiveOAuth(ctx context.Context) context.Context {
 	return context.WithValue(ctx, interactiveOAuthKey{}, &interactiveOAuthScope{attempts: make(map[string]*interactiveOAuthAttempt)})
 }
 
+// AllowsInteractiveOAuth reports whether this action can request browser consent.
+func AllowsInteractiveOAuth(ctx context.Context) bool {
+	_, ok := ctx.Value(interactiveOAuthKey{}).(*interactiveOAuthScope)
+	return ok
+}
+
 // WithoutInteractiveOAuth prevents background work from inheriting desktop consent.
 func WithoutInteractiveOAuth(ctx context.Context) context.Context {
 	return context.WithValue(ctx, interactiveOAuthKey{}, struct{}{})
