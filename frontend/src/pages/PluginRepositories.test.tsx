@@ -63,7 +63,7 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Control>}c{/Control}');
     expect(await navigator.clipboard.readText()).toBe('shared');
     await user.keyboard('{Shift>}{F10}{/Shift}');
-    await user.click(await screen.findByRole('menuitem',{name: 'common.open'}));
+    await user.click(await screen.findByRole('menuitem',{name: 'plugins.previewPlugin'}));
     expect(formChanged).toHaveBeenLastCalledWith(true);
     const formats = within(screen.getByRole('dialog')).getByRole('grid');
     const blocked = within(formats).getByRole('gridcell', { name: 'codex' });

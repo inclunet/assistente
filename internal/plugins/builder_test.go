@@ -56,7 +56,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 
 	ctx := database.WithUserID(context.Background(), "author")
 	reader := database.WithUserID(context.Background(), "reader")
-	req := BuilderRequest{Name: "release-kit", Version: "1", TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release"}}}
+	req := BuilderRequest{Name: "release-kit", Description: "Pacote de lançamento", Version: "1", TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release"}}}
 	restricted := NewInventory(db).WithSkillDefinitions(func() (skills.PortableDefinitions, error) {
 		return skills.PortableDefinitions{"notes": func() ([]byte, error) {
 			return []byte("---\nname: notes\nversion: 1.0.0\ndescription: Summarize\nallowed-tools: Read\n---\nRead"), nil
@@ -135,6 +135,9 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	installed, err := store.InstallSource(reader, "release-kit", snap.Digest, "", nil, admit, inspect)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if installed.Description != req.Description {
+		t.Fatalf("descrição instalada: %q", installed.Description)
 	}
 	id, err := store.CreateListFromTemplate(reader, installed.ID, installed.Digest, "tasklists/release", uuid.NewString(), admit)
 	if err != nil {

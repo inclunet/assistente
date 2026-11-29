@@ -130,6 +130,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			installed.DiscoveryRepositoryID = snapshot.DiscoveryRepositoryID
 			installed.Digest = snapshot.Digest
 			installed.Version = snapshot.Manifest.Version
+			installed.Description = snapshot.Manifest.Description
 			if err := tx.Create(&installed).Error; err != nil {
 				return err
 			}
@@ -147,7 +148,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if !slices.Equal(actual, reviewedServers) {
 				return ErrInstallationChanged
 			}
-			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "hook_generation": installed.HookGeneration + 1})
+			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "description": snapshot.Manifest.Description, "hook_generation": installed.HookGeneration + 1})
 			if update.Error != nil {
 				return update.Error
 			}

@@ -3,6 +3,20 @@ import { CollapsibleSection } from '../ui/CollapsibleSection';
 import { DataGrid, type DataGridColumn, type DataGridProps } from '../ui/DataGrid';
 import { useToolbarKeyboardNav } from '../../hooks/useToolbarKeyboardNav';
 
+export function resourceSelectionColumn<T>(
+  header: string,
+  isChecked: (row: T) => boolean,
+  accessibleName: (row: T) => string,
+): DataGridColumn<T> {
+  return {
+    key: 'checked', label: header, width: '40px', cellLabel: accessibleName,
+    format: (_, row) => (
+      <input type="checkbox" checked={isChecked(row)} readOnly tabIndex={-1}
+        aria-label={accessibleName(row)} style={{ pointerEvents: 'none' }} />
+    ),
+  };
+}
+
 export interface ResourceSelectionSectionProps<TRow> {
   title: string;
   isOpen: boolean;

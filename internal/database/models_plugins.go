@@ -7,12 +7,13 @@ type PluginInstallation struct {
 	HookGeneration        uint64 `gorm:"not null;default:0" json:"-"`
 	DiscoveryRepositoryID string `json:"discoveryRepositoryId,omitempty"`
 	UUIDModel
-	Disabled bool   `gorm:"not null;default:false" json:"disabled"`
-	UserID   string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:1" json:"-"`
-	Origin   string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:2" json:"origin"`
-	Name     string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:3" json:"name"`
-	Digest   string `gorm:"not null" json:"digest"`
-	Version  string `json:"version"`
+	Disabled    bool   `gorm:"not null;default:false" json:"disabled"`
+	UserID      string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:1" json:"-"`
+	Origin      string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:2" json:"origin"`
+	Name        string `gorm:"not null;uniqueIndex:plugin_owner_origin_name,priority:3" json:"name"`
+	Digest      string `gorm:"not null" json:"digest"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
 }
 
 type PluginRevision struct {

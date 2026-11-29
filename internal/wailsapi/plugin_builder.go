@@ -126,11 +126,11 @@ func (api *Plugins) builderCatalog(list func(*plugins.Inventory) plugins.Builder
 	}
 	return &catalog, nil
 }
-func (api *Plugins) BuilderJobNames() ([]string, error) {
-	var names []string
+func (api *Plugins) BuilderJobs() ([]plugins.BuilderOption, error) {
+	var names []plugins.BuilderOption
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		var err error
-		names, err = i.BuilderJobNames(ctx)
+		names, err = i.BuilderJobs(ctx)
 		if err != nil {
 			return err
 		}
@@ -142,11 +142,11 @@ func (api *Plugins) BuilderJobNames() ([]string, error) {
 	return names, nil
 }
 
-func (api *Plugins) BuilderProviderSlugs() ([]string, error) {
-	var names []string
+func (api *Plugins) BuilderProviders() ([]plugins.BuilderOption, error) {
+	var names []plugins.BuilderOption
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		var err error
-		names, err = i.BuilderProviderSlugs(ctx)
+		names, err = i.BuilderProviders(ctx)
 		if err != nil {
 			return err
 		}

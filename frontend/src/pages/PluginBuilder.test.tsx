@@ -3,14 +3,45 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PluginBuilder from './PluginBuilder';
 
-const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['writer'],partial:false})),skills:vi.fn(async()=>({names:['notes'],partial:false})),preview:vi.fn(),save:vi.fn(),announce:vi.fn()}));
+const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['writer'],partial:false})),jobs:vi.fn(async()=>[{slug:'reminder',name:'reminder',description:'Agenda mensal'}]),skills:vi.fn(async()=>({names:['notes'],partial:false})),preview:vi.fn(),save:vi.fn(),announce:vi.fn()}));
 
+vi.mock('@wailsjs/go/wailsapi/Skills', () => ({GetSelectableSkills: async () => [{slug:'notes',name:'notes',description:'Anotações da reunião'}]}));
+vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderProviderSlugs: async () => ['equipe'], BuilderJobNames:vi.fn(async()=>['reminder']),BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
+  it('distingue os jobs de nome igual na leitura e salva somente o slug escolhido', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.jobs.mockResolvedValueOnce(['diario','semanal'].map(slug => ({slug,name:'Relatório',description:''})));
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<PluginBuilder saveProject={save} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.type(screen.getByRole('textbox',{name:'plugins.packageName'}),'kit');
+    await user.click(screen.getByRole('tab',{name:'plugins.builderJobs'}));
+    await user.click(await screen.findByRole('gridcell',{name:'plugins.excludedRow Relatório (semanal)'}));
+    expect(screen.getByRole('gridcell',{name:'plugins.excludedRow Relatório (diario)'})).toBeVisible();
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal']}));
+  });
+
+  it('expõe a seleção ao focar a célula e permite buscar a skill pela descrição', async () => {
+    mock.list.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.click(screen.getByRole('tab',{name:'plugins.builderSkills'}));
+    await user.type(screen.getByRole('textbox',{name:'plugins.filterResources'}),'reunião');
+    expect(screen.getByRole('gridcell',{name:'Anotações da reunião'})).toBeVisible();
+    const cell = screen.getByRole('gridcell',{name:'plugins.excludedRow notes'});
+    cell.focus();
+    await user.keyboard(' ');
+    expect(cell).toHaveFocus();
+    expect(cell).toHaveAccessibleName('plugins.includedRow notes');
+    expect(screen.getByRole('checkbox',{name:'plugins.includedRow notes'})).toBeChecked();
+  });
+
   it('bloqueia a interação com a grade enquanto a prévia está pendente', async () => {
     let finish!: (value: unknown) => void;
     mock.list.mockResolvedValue([]);

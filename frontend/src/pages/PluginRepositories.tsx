@@ -45,7 +45,7 @@ function catalogRows(repositories: plugins.Repository[]) {
   });
 }
 
-function variantValues(variants: CatalogVariant[], field: 'store' | 'format' | 'category' | 'authentication' | 'version' | 'author' | 'license') {
+function variantValues(variants: CatalogVariant[], field: 'description' | 'store' | 'format' | 'category' | 'authentication' | 'version' | 'author' | 'license') {
   return [...new Set(variants.map(variant => variant[field]).filter(Boolean))].join(', ');
 }
 
@@ -184,7 +184,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
   }));
   return <div ref={root}>
     <Toolbar ariaLabel={t(catalog ? 'plugins.catalog' : 'plugins.repositories')} left={<h2>{t(catalog ? 'plugins.catalog' : 'plugins.repositories')}</h2>}
-      actions={catalog ? [{key: 'open', label: t('common.open'), disabled: !focusedEntry || !canInspect(focusedEntry),
+      actions={catalog ? [{key: 'open', label: t('plugins.previewPlugin'), disabled: !focusedEntry || !canInspect(focusedEntry),
         onClick: () => { if (focusedEntry) openRow(focusedEntry, document.activeElement as HTMLElement); }}]
         : (focusedRepo ? repositoryActions(focusedRepo).map(({id, ...button}) => ({...button, key: id})) : [])}
       right={catalog ? <Input data-landmark-entry label={t('plugins.searchCatalog')} value={search} onChange={event => setSearch(event.target.value)} /> :
@@ -230,9 +230,10 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     {!choice && !adding && error && <p>{t(error)}</p>}
     {catalog ? <>
       {entries.length > 0 ? <DataGrid key={needle} virtualizeRows items={entries} onFocusChange={row => setFocusedId(row?.id ?? '')}
-        getRowActions={(row, trigger) => [{id:'open', label:t('common.open'), disabled: !canInspect(row), action: () => openRow(row, trigger ?? null)}]} getItemId={item => item.id} autoFocusOnMount={false} label={t('plugins.catalog')} onActivate={row => openRow(row, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
+        getRowActions={(row, trigger) => [{id:'open', label:t('plugins.previewPlugin'), disabled: !canInspect(row), action: () => openRow(row, trigger ?? null)}]} getItemId={item => item.id} autoFocusOnMount={false} label={t('plugins.catalog')} onActivate={row => openRow(row, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
         columns={[
           { key: 'name', label: t('plugins.name'), activatesRow: row => !busy && !parentBusy && (row.variants.length > 1 || !row.variants[0].diagnostic) },
+          { key: 'description', label: t('common.description'), format: (_, row) => variantValues(row.variants, 'description') },
           { key: 'store', label: t('plugins.store'), format: (_, row) => variantValues(row.variants, 'store') },
           { key: 'format', label: t('plugins.format'), format: (_, row) => variantValues(row.variants, 'format') }, { key: 'repo', label: t('plugins.origin'), format: (_, item) => item.repo.origin },
           { key: 'category', label: t('plugins.category'), format: (_, row) => variantValues(row.variants, 'category') }, { key: 'authentication', label: t('plugins.authentication'), format: (_, row) => variantValues(row.variants, 'authentication') },

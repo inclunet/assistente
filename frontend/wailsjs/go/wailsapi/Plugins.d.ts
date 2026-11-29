@@ -16,13 +16,13 @@ export function AddRemoteRepository(arg1:string,arg2:boolean):Promise<void>;
 
 export function AddReviewedRepository(arg1:string):Promise<void>;
 
-export function BuilderJobNames():Promise<Array<string>>;
+export function BuilderJobs():Promise<Array<plugins.BuilderOption>>;
 
 export function BuilderProfileNames():Promise<plugins.BuilderResourceCatalog>;
 
 export function BuilderProjects(arg1:string):Promise<Array<plugins.BuilderProject>>;
 
-export function BuilderProviderSlugs():Promise<Array<string>>;
+export function BuilderProviders():Promise<Array<plugins.BuilderOption>>;
 
 export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
 
