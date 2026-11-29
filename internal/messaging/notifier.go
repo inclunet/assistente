@@ -410,20 +410,26 @@ func (n *ResponseNotifier) finishConversationOperation(conversationID string) {
 // Notify chama callbacks registrados para uma conversa (sem filtro de TraceID).
 // Preferir NotifyContext no pipeline de agent quando o ctx carrega TraceID de canal.
 func (n *ResponseNotifier) Notify(conversationID string, response string, assistantMessageID string) {
-	n.notifyFiltered(nil, conversationID, response, assistantMessageID, "")
+	n.notifyFiltered(conversationID, response, assistantMessageID, "", nil, "")
 }
 
 // NotifyContext como Notify, mas se o ctx tiver ChannelTraceID só dispara
 // callbacks de canal cujo TraceID coincide (demais callbacks da conversa
 // permanecem para o turno correto).
 func (n *ResponseNotifier) NotifyContext(ctx context.Context, conversationID string, response string, assistantMessageID string) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	n.notifyFiltered(ctx, conversationID, response, assistantMessageID, "")
+	runID := responseRunFrom(ctx)
+	n.notifyFiltered(conversationID, response, assistantMessageID, ChannelTraceIDFromContext(ctx), &runID, "")
 }
 
 type responseRunKey struct{}
+
+func responseRunFrom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	runID, _ := ctx.Value(responseRunKey{}).(string)
+	return runID
+}
 
 // WithResponseRun vincula o envio ao callback daquela execução da sub-conversa.
 func WithResponseRun(ctx context.Context, runID string) context.Context {
@@ -432,20 +438,13 @@ func WithResponseRun(ctx context.Context, runID string) context.Context {
 
 // NotifyFailureContext não consome callbacks de canais nem de outra execução.
 func (n *ResponseNotifier) NotifyFailureContext(ctx context.Context, conversationID, reason string) {
-	if ctx != nil && reason != "" {
-		n.notifyFiltered(ctx, conversationID, "", "", reason)
+	runID := responseRunFrom(ctx)
+	if runID != "" && reason != "" {
+		n.notifyFiltered(conversationID, "", "", "", &runID, reason)
 	}
 }
 
-func (n *ResponseNotifier) notifyFiltered(ctx context.Context, conversationID, response, assistantMessageID, failure string) {
-	traceID := ChannelTraceIDFromContext(ctx)
-	var runID string
-	if ctx != nil {
-		runID, _ = ctx.Value(responseRunKey{}).(string)
-	}
-	if failure != "" && runID == "" {
-		return
-	}
+func (n *ResponseNotifier) notifyFiltered(conversationID, response, assistantMessageID, traceID string, runID *string, failure string) {
 	conversationID = strings.TrimSpace(conversationID)
 	n.mu.Lock()
 	if n.isDeletedLocked(conversationID) {
@@ -461,7 +460,7 @@ func (n *ResponseNotifier) notifyFiltered(ctx context.Context, conversationID, r
 	for _, p := range pendings {
 		durable := shouldPersistChannelCallback(p.cb)
 		switch {
-		case failure != "" && p.cb.OnFailure == nil, ctx != nil && p.cb.OnFailure != nil && p.cb.TraceID != runID:
+		case failure != "" && p.cb.OnFailure == nil, runID != nil && p.cb.OnFailure != nil && p.cb.TraceID != *runID:
 			keep = append(keep, p)
 			continue
 		case durable && !p.cb.SkipPersist:
