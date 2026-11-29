@@ -261,12 +261,14 @@ func TestStreamDiagnosticHTTPFailure(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer resp.Body.Close()
+				if err := resp.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
 				if resp.StatusCode != tc.status {
 					t.Fatal(resp.StatusCode)
 				}
 			} else if err == nil {
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				t.Fatal("esperava erro de transporte")
 			}
 			if logs.find(slog.LevelWarn, "stream_http_failure "+tc.want) == nil {
