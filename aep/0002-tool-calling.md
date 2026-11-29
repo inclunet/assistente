@@ -190,7 +190,7 @@ O LLM vê esse histórico e decide: "Já tenho tudo" → responde com finish_rea
 |---|-----------|-----------|---------------|------|
 | 1 | read_file | Lê arquivo com linhas numeradas; suporta offset/limit | Sim | 2 |
 | 2 | list_directory | Lista diretórios (recursivo opcional) | Sim | 2 |
-| 3 | search_files | Busca por padrão glob; usa **/ para recursivo | Sim | 2 |
+| 3 | search_files | Busca por glob relativo à base; `**/` cobre zero ou mais diretórios. Alternativas entre chaves recebem orientação antes da varredura. | Sim | 2 |
 | 4 | grep_search | Busca regex/literal com contexto (include opcional) | Não (workdir) | 6 |
 | 5 | write_file | Cria/sobrescreve arquivo inteiro | Sim | 6 |
 | 6 | edit_file | Substituição exata (old_string → new_string) | Sim | 6 |

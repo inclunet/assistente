@@ -481,8 +481,37 @@ func filesystemPatternMatches(ctx context.Context, absPath string, workDir strin
 	}
 
 	// Fallback: padrões com "**/" (ex: ".../**/foo.txt" ou "**/*.md")
-	// Usa a lógica já existente de matchPath em modo slash-normalized.
+	// Preserva a semântica dos padrões de autorização.
 	absSlash := filepath.ToSlash(normalizeForComparison(absPath))
 	patSlash := filepath.ToSlash(normalizeForComparison(resolved))
 	return matchPath(absSlash, patSlash)
+}
+
+// matchPath tenta fazer match de um caminho relativo com um padrão que pode conter **/
+func matchPath(relPath, pattern string) bool {
+	// Normaliza separadores
+	relPath = strings.ReplaceAll(relPath, "\\", "/")
+	pattern = strings.ReplaceAll(pattern, "\\", "/")
+
+	// Caso simples: **/*.ext → match qualquer profundidade com a extensão
+	if strings.HasPrefix(pattern, "**/") {
+		subPattern := strings.TrimPrefix(pattern, "**/")
+		// Tenta match no nome do arquivo
+		matched, _ := filepath.Match(subPattern, filepath.Base(relPath))
+		if matched {
+			return true
+		}
+		// Tenta match no caminho relativo completo
+		parts := strings.Split(relPath, "/")
+		for i := range parts {
+			subPath := strings.Join(parts[i:], "/")
+			if matched, _ := filepath.Match(subPattern, subPath); matched {
+				return true
+			}
+		}
+	}
+
+	// Tenta match direto
+	matched, _ := filepath.Match(pattern, relPath)
+	return matched
 }

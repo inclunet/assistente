@@ -9,6 +9,8 @@ O assistente expõe 15 famílias de tools ao LLM: filesystem, shell, web, feed, 
 
 As buscas locais por nome de arquivo e por conteúdo têm um orçamento de 30 segundos para percorrer os arquivos após a autorização da pasta. Ao atingir o limite, o assistente recebe orientação para restringir a busca. Indicar o diretório onde estão os arquivos evita percorrer todo o workspace.
 
+Na busca por nome, `src/**/*.go` encontra arquivos Go diretamente em `src` e em suas subpastas. Para procurar nomes que contenham “mid” ou “H1”, faça buscas separadas com `**/*mid*` e `**/*H1*`. A ferramenta explica esse formato ao receber alternativas entre chaves.
+
 ## Descoberta e carregamento
 
 Tools fora do baseline do perfil ficam disponíveis pelo `tool_catalog`. A busca
