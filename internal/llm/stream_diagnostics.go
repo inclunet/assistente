@@ -2,11 +2,15 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"assistente/internal/logging"
@@ -173,13 +177,43 @@ func (t streamDiagnosticTransport) CloseIdleConnections() {
 }
 
 func (t streamDiagnosticTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.base.RoundTrip(req)
-	if err != nil || resp == nil || resp.Body == nil {
+	ctx := req.Context()
+	d, ok := ctx.Value(streamDiagnosticsKey{}).(*streamDiagnostics)
+	if !ok {
+		return t.base.RoundTrip(req)
+	}
+	var written atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		written.Store(info.Err == nil)
+	}}
+	start := time.Now()
+	resp, err := t.base.RoundTrip(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	if err != nil {
+		phase := "sending_request"
+		if written.Load() {
+			phase = "waiting_headers"
+		}
+		cause := "transport_error"
+		var networkErr net.Error
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			cause = "context_deadline"
+		case ctx.Err() != nil:
+			cause = "context_cancelled"
+		case errors.As(err, &networkErr) && networkErr.Timeout():
+			cause = "transport_timeout"
+		}
+		logging.Warnf(ctx, "llm.stream-diagnostics", "stream_http_failure phase=%s cause=%s elapsed_ms=%d", phase, cause, time.Since(start).Milliseconds())
 		return resp, err
 	}
-	if d, ok := req.Context().Value(streamDiagnosticsKey{}).(*streamDiagnostics); ok {
-		logStreamCorrelation(req.Context(), resp.Header)
-		resp.Body = &streamDiagnosticBody{ReadCloser: resp.Body, diagnostics: d}
+	if resp != nil {
+		logStreamCorrelation(ctx, resp.Header)
+		if resp.StatusCode >= 400 {
+			logging.Warnf(ctx, "llm.stream-diagnostics", "stream_http_failure phase=response_headers status=%d elapsed_ms=%d", resp.StatusCode, time.Since(start).Milliseconds())
+		}
+		if resp.Body != nil {
+			resp.Body = &streamDiagnosticBody{ReadCloser: resp.Body, diagnostics: d}
+		}
 	}
 	return resp, err
 }
