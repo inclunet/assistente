@@ -116,6 +116,11 @@ provedor e não é necessária para reparar o item importado. Um item importado 
 autorização local pode ser excluído mesmo se o cofre estiver indisponível. Se houver
 uma autorização cifrada local, recupere o acesso ao cofre para desconectar e excluir.
 
+Ao enviar uma mensagem pelo chat desktop, o Assistente tenta usar ou renovar a
+conexão ChatGPT do provedor selecionado. Se precisar de consentimento, abre o
+mesmo login do botão **Continuar com ChatGPT** antes de enviar a mensagem.
+Cancelar interrompe esse envio. Jobs e listagens continuam sem abrir o navegador.
+
 A conexão usa seu plano ChatGPT e seus limites; não troca automaticamente para uma
 chave de API. Consulte [uso e permissões no ChatGPT](https://chatgpt.com/settings/usage).
 Suporta chat via Responses e ferramentas executadas localmente pelo Assistente,
