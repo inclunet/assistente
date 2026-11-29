@@ -97,11 +97,19 @@ func TestBuilderSkillFilesPreserveMarkdownTree(t *testing.T) {
 	if _, err := readSelected(manager, "notes"); err == nil {
 		t.Fatal("documented definition accepted for native linking")
 	}
-	if err := os.WriteFile(filepath.Join(folder, "private.env"), []byte("private"), 0600); err != nil {
+	image := []byte{0x89, 'P', 'N', 'G', 0xff}
+	if err := os.WriteFile(filepath.Join(folder, "references", "diagram.png"), image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := manager.ReadBuilderSkillFiles([]string{"notes"}, 128)
+	if err != nil || string(bundle["notes/references/diagram.png"]) != string(image) {
+		t.Fatalf("asset changed: %x, %v", bundle["notes/references/diagram.png"], err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "README.md"), image, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := manager.ReadBuilderSkillFiles([]string{"notes"}, 128); err == nil {
-		t.Fatal("non-document file accepted")
+		t.Fatal("invalid Markdown accepted")
 	}
 }
 

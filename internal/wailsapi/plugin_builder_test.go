@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"assistente/internal/commandsecurity"
@@ -41,7 +42,9 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 	ctx := database.WithUserID(context.Background(), "author")
 	valid := true
 	api := NewPlugins()
-	AttachPlugins(api, stubSession{ctx: ctx}, plugins.NewInventory(db), func() (string, error) { return "", nil }, func(context.Context) (commandsecurity.Admission, error) {
+	AttachPlugins(api, stubSession{ctx: ctx}, plugins.NewInventory(db).WithBuilderSkillFiles(func([]string, int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\n---\nRead."), "notes/model.bin": {0, 255}, "notes/data.pb": {8, 1}}, nil
+	}), func() (string, error) { return "", nil }, func(context.Context) (commandsecurity.Admission, error) {
 		return func(_ *gorm.DB, fn func() error) error {
 			if !valid {
 				return errors.New("session changed")
@@ -49,6 +52,15 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 			return fn()
 		}, nil
 	}, nil)
+	asset, err := api.PreviewBuilder(plugins.BuilderRequest{Name: "assets", Skills: []string{"notes"}})
+	if err != nil || !slices.Contains(asset.Files, "skills/notes/model.bin") {
+		t.Fatal(asset, err)
+	}
+	for _, file := range []string{"skills/notes/model.bin", "skills/notes/data.pb"} {
+		if _, present := asset.Contents[file]; present {
+			t.Fatalf("%s encoded as preview text", file)
+		}
+	}
 	req := plugins.BuilderRequest{Name: "release", TaskLists: []plugins.BuilderTaskList{{ID: list.ID, Key: "plan"}}}
 	first, err := api.PreviewBuilder(req)
 	if err != nil || len(first.Contents) != 2 {
