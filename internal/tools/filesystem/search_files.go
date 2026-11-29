@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"assistente/internal/tools"
@@ -44,7 +46,7 @@ func (t *SearchFiles) Parameters() json.RawMessage {
 		"properties": {
 			"pattern": {
 				"type": "string",
-				"description": "Glob matched against path names, for example '*.go' in one directory or '**/*.go' recursively. Recursive patterns return files only; non-recursive patterns may also match directories. This does not search file contents."
+				"description": "Glob matched against path names, for example '*.go' in one directory or '**/*.go' recursively. Match the full path relative to the base directory. Use separate searches for alternatives; {foo,bar} is unsupported. Recursive patterns return files only; non-recursive patterns may also match directories. This does not search file contents."
 			},
 			"path": {
 				"type": "string",
@@ -78,6 +80,11 @@ func (t *SearchFiles) Execute(ctx context.Context, args json.RawMessage) (out to
 		return tools.ToolResult{Content: "Parâmetro 'pattern' é obrigatório", IsError: true}, nil
 	}
 
+	isRecursive := strings.Contains(a.Pattern, "**/") || strings.Contains(a.Pattern, "**\\")
+	// filepath.Match interpreta chaves literalmente. Oriente antes de percorrer o disco.
+	if hasSearchAlternatives(a.Pattern, !isRecursive && filepath.Separator != '\\') {
+		return tools.ToolResult{Content: "Alternativas entre chaves não são suportadas. Faça uma busca por alternativa, por exemplo **/*mid* e **/*H1*.", IsError: true}, nil
+	}
 	// Diretório base
 	basePath := a.Path
 	if basePath == "" {
@@ -106,19 +113,22 @@ func (t *SearchFiles) Execute(ctx context.Context, args json.RawMessage) (out to
 		maxResults = *a.MaxResults
 	}
 
-	// Detecta se é um padrão recursivo (contém **/)
-	isRecursive := strings.Contains(a.Pattern, "**/") || strings.Contains(a.Pattern, "**\\")
-
 	var matches []searchFileMatch
 	truncated := false
 	skippedBySkill := 0
 
 	if isRecursive {
-		// Busca recursiva: percorre a árvore e aplica glob no nome relativo
-		// Extrai o padrão após **/ para match
-		matchPattern := a.Pattern
-		// Normaliza separadores
-		matchPattern = strings.ReplaceAll(matchPattern, "\\", "/")
+		normalized := strings.ReplaceAll(a.Pattern, "\\", "/")
+		if filepath.VolumeName(a.Pattern) != "" || strings.HasPrefix(normalized, "/") || strings.HasSuffix(normalized, "/") {
+			return tools.ToolResult{Content: "Use um padrão de arquivo relativo; informe o diretório base em path.", IsError: true}, nil
+		}
+		segments := strings.Split(normalized, "/")
+		segments = slices.DeleteFunc(segments, func(s string) bool { return s == "." || s == "" })
+		for _, segment := range segments {
+			if _, err := path.Match(segment, ""); err != nil {
+				return tools.ToolResult{Content: fmt.Sprintf("Padrão glob inválido: %v", err), IsError: true}, nil
+			}
+		}
 
 		err = filepath.WalkDir(fullBase, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
@@ -171,18 +181,7 @@ func (t *SearchFiles) Execute(ctx context.Context, args json.RawMessage) (out to
 			// Normaliza para / para match consistente
 			relPath = filepath.ToSlash(relPath)
 
-			// Tenta match com o padrão
-			matched, err := filepath.Match(extractGlobPattern(matchPattern), filepath.Base(relPath))
-			if err != nil {
-				return nil
-			}
-
-			// Se não casou com o nome simples, tenta o caminho completo
-			if !matched {
-				matched = matchPath(relPath, matchPattern)
-			}
-
-			if matched {
+			if matchesSearchPath(segments, relPath) {
 				if len(matches) >= maxResults {
 					truncated = true
 					return filepath.SkipAll
@@ -300,42 +299,71 @@ func searchFilesMetadata(matches []searchFileMatch, truncated bool, skippedBySki
 	}
 }
 
-// extractGlobPattern extrai o padrão simples de um padrão recursivo
-// Ex: "**/*.go" -> "*.go", "**/test_*.py" -> "test_*.py"
-func extractGlobPattern(pattern string) string {
-	pattern = strings.ReplaceAll(pattern, "\\", "/")
-	parts := strings.Split(pattern, "/")
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	return pattern
-}
-
-// matchPath tenta fazer match de um caminho relativo com um padrão que pode conter **/
-func matchPath(relPath, pattern string) bool {
-	// Normaliza separadores
-	relPath = strings.ReplaceAll(relPath, "\\", "/")
-	pattern = strings.ReplaceAll(pattern, "\\", "/")
-
-	// Caso simples: **/*.ext → match qualquer profundidade com a extensão
-	if strings.HasPrefix(pattern, "**/") {
-		subPattern := strings.TrimPrefix(pattern, "**/")
-		// Tenta match no nome do arquivo
-		matched, _ := filepath.Match(subPattern, filepath.Base(relPath))
-		if matched {
-			return true
+// Chaves e vírgulas dentro de classes, como [{] e [}], são literais.
+func hasSearchAlternatives(pattern string, allowEscape bool) bool {
+	depth, commaDepth := 0, 0
+	inClass, escaped := false, false
+	for _, ch := range pattern {
+		if escaped {
+			escaped = false
+			continue
 		}
-		// Tenta match no caminho relativo completo
-		parts := strings.Split(relPath, "/")
-		for i := range parts {
-			subPath := strings.Join(parts[i:], "/")
-			if matched, _ := filepath.Match(subPattern, subPath); matched {
-				return true
+		if allowEscape && ch == '\\' {
+			escaped = true
+			continue
+		}
+		if inClass {
+			inClass = ch != ']'
+			continue
+		}
+		switch ch {
+		case '[':
+			inClass = true
+		case '{':
+			depth++
+		case ',':
+			if depth > 0 {
+				commaDepth = depth
+			}
+		case '}':
+			if depth > 0 {
+				if depth == commaDepth {
+					return true
+				}
+				depth--
 			}
 		}
 	}
+	return false
+}
 
-	// Tenta match direto
-	matched, _ := filepath.Match(pattern, relPath)
-	return matched
+// matchesSearchPath compara componentes inteiros. O último ** pode absorver
+// mais um diretório quando o sufixo não casar, sem recursão nem expansão.
+func matchesSearchPath(pattern []string, rel string) bool {
+	parts := strings.Split(rel, "/")
+	i, j := 0, 0
+	star, consumed := -1, 0
+	for j < len(parts) {
+		if i < len(pattern) {
+			if pattern[i] == "**" {
+				star, consumed = i, j
+				i++
+				continue
+			}
+			if ok, _ := path.Match(pattern[i], parts[j]); ok {
+				i++
+				j++
+				continue
+			}
+		}
+		if star < 0 {
+			return false
+		}
+		consumed++
+		i, j = star+1, consumed
+	}
+	for i < len(pattern) && pattern[i] == "**" {
+		i++
+	}
+	return i == len(pattern)
 }
