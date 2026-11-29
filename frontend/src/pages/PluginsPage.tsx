@@ -612,7 +612,7 @@ function InstalledPlugins({ session }: { session: string }) {
     }
   };
   const pageRoot = useRef<HTMLElement>(null);
-  usePluginTabCommands(pageRoot, tabList, section);
+  const focusPluginPanel = usePluginTabCommands(pageRoot, tabList, section);
   const canInstall = () => section === 'installed' && !busy && !details && !choosingSource && !preview && !syncDialogOpen;
   const {request} = usePagePresentationCommands({
     root: pageRoot, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,
@@ -626,7 +626,7 @@ function InstalledPlugins({ session }: { session: string }) {
   });
   return <section ref={pageRoot} className="plugins-page" aria-label={t('menu.plugins')}>
     <h1 className="page-toolbar__title">{t('menu.plugins')}</h1>
-    <Tabs value={section} onValueChange={setSection}>
+    <Tabs onActivate={focusPluginPanel} value={section} onValueChange={setSection}>
       <TabList listRef={tabList} ariaLabel={t('menu.plugins')}>{['installed','catalog','repositories','builder'].map(value => <Tab value={value} key={value}>{t('plugins.' + value)}</Tab>)}</TabList>
       <TabPanel value="installed">{section === 'installed' && <>
     <Toolbar ariaLabel={t('plugins.installed')} left={<h2>{t('plugins.installed')}</h2>}

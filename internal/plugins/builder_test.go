@@ -60,8 +60,12 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err := db.Create(&server).Error; err != nil {
 		t.Fatal(err)
 	}
+	blocked := database.MCPServer{UserID: "author", Slug: "local", Name: "Local", Transport: "stdio", Command: "example"}
+	if err := db.Create(&blocked).Error; err != nil {
+		t.Fatal(err)
+	}
 	opts, err := store.BuilderMCPServers(ctx)
-	if err != nil || len(opts) != 1 || opts[0].Slug != server.Slug {
+	if err != nil || len(opts) != 2 || opts[0].Slug != server.Slug || opts[0].UnavailableReason != "" || opts[1].Slug != blocked.Slug || opts[1].UnavailableReason != "transport" {
 		t.Fatalf("opções: %+v, %v", opts, err)
 	}
 	data, snapMCP, err := store.BuildPackage(ctx, BuilderRequest{Name: "Minha Seleção", MCPServers: []string{server.Slug}})

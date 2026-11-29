@@ -69,6 +69,8 @@ export interface DataGridProps<T = unknown> {
   virtualizeRows?: boolean;
   onNearEnd?: () => void;
   nearEndThreshold?: number;
+  /** In checkbox mode, blocked rows remain readable and can be deselected. */
+  canCheckItem?: (item: T) => boolean;
   onItemToggle?: (item: T, rowIndex: number) => void;
   className?: string;
   showHeader?: boolean;
@@ -101,6 +103,7 @@ export function DataGrid<T = unknown>({
   onNearEnd,
   nearEndThreshold = 8,
   virtualizeRows = false,
+  canCheckItem,
   onItemToggle,
   className,
   showHeader = true,
@@ -509,6 +512,7 @@ export function DataGrid<T = unknown>({
     const item = items[rowIndex];
     if (!item) return;
 
+    if (isCheckboxMode && canCheckItem && !canCheckItem(item) && !localSelectedIds.has(getItemId(item))) return;
     if (onItemToggle) {
       onItemToggle(item, rowIndex);
       return;
@@ -529,7 +533,11 @@ export function DataGrid<T = unknown>({
   };
 
   const selectAll = () => {
-    const allIds = new Set(items.map(item => getItemId(item)));
+    const eligible = isCheckboxMode && canCheckItem
+      ? items.filter(item => canCheckItem(item) || localSelectedIds.has(getItemId(item)))
+      : items;
+    if (!eligible.length) return;
+    const allIds = new Set(eligible.map(item => getItemId(item)));
     setLocalSelectedIds(allIds);
     onSelectionChange?.(allIds);
     announce(t('a11y.announce.gridAllSelected', { count: allIds.size }));
@@ -1117,6 +1125,12 @@ export function DataGrid<T = unknown>({
               style={{ width: column.width }}
               aria-colindex={colIndex + 1}
               aria-label={column.cellLabel?.(item) || column.actionLabel || undefined}
+              onFocus={(event) => {
+                if (event.target === event.currentTarget && !gridRef.current?.contains(event.relatedTarget as Node)
+                    && (focusedRowRef.current !== rowIndex || focusedColRef.current !== colIndex)) {
+                  activateFocus(rowIndex, colIndex);
+                }
+              }}
               onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
               tabIndex={isCellFocused ? 0 : -1}
             >
