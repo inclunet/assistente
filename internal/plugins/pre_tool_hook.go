@@ -36,6 +36,9 @@ var hookPath = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 // O primeiro adaptador aceita um script relativo da revisão para a ferramenta Shell.
 // Campos adicionais podem alterar o filtro, prazo ou permissões e exigem outro adaptador.
 func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, bool) {
+	if key != cursorPreToolKey && key != cursorPostToolKey {
+		return "", false
+	}
 	if snapshot.Manifest.Format != pluginpackage.Cursor || len(snapshot.Manifest.Unmapped) != 0 {
 		return "", false
 	}
@@ -50,9 +53,6 @@ func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, 
 	}
 	doc := snapshot.Files["hooks/hooks.json"]
 	if len(doc) > 64<<10 || !strictHookJSON(doc, &config) || config.Version != 1 || len(config.Hooks) != 1 {
-		return "", false
-	}
-	if key != cursorPreToolKey && key != cursorPostToolKey {
 		return "", false
 	}
 	event := strings.TrimPrefix(key, "hooks/hooks.json#")
