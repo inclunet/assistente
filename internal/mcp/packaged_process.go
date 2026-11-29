@@ -7,6 +7,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"os/exec"
 	"sync"
+	"time"
 )
 
 type LocalProcess struct {
@@ -58,6 +59,11 @@ type revisionConnection struct {
 func (c *revisionConnection) Close() error { return c.close() }
 func (p LocalProcess) transport(ctx context.Context) mcpsdk.Transport {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
+	// O gerente cancela a sessão antes de Close. Deixe o transporte fechar
+	// stdin para que o servidor possa terminar e gravar dados antes do kill.
+	// WaitDelay mantém limitado o processo mesmo se o handshake falhar.
+	cmd.Cancel = nil
+	cmd.WaitDelay = 10 * time.Second
 	osutil.HideConsoleWindow(cmd)
 	cmd.Dir = p.Directory
 	cmd.Env = buildEnv(p.Env)

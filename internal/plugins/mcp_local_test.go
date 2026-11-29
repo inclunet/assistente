@@ -32,6 +32,9 @@ func TestLocalMCPHelper(t *testing.T) {
 	if err := server.Run(context.Background(), &sdk.StdioTransport{}); err != nil {
 		os.Exit(3)
 	}
+	if err := os.WriteFile(os.Getenv("ASSISTENTE_TEST_MCP_CLOSED"), []byte("closed"), 0600); err != nil {
+		os.Exit(4)
+	}
 	os.Exit(0)
 }
 
@@ -126,6 +129,8 @@ func TestLocalMCPFromInstalledRevision(t *testing.T) {
 			}
 			var folder string
 			if connect {
+				closed := filepath.Join(cache, "closed")
+				t.Setenv("ASSISTENTE_TEST_MCP_CLOSED", closed)
 				mgr.SetPackagedLauncher(func(ctx context.Context, c mcp.ServerConfig, desktop bool) (mcp.LocalProcess, error) {
 					p, err := store.PrepareLocalMCP(ctx, c, confirm)
 					folder = p.Directory
@@ -148,6 +153,9 @@ func TestLocalMCPFromInstalledRevision(t *testing.T) {
 				}
 				if err := mgr.Disconnect(cfg.Slug); err != nil {
 					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(closed); err != nil || string(data) != "closed" {
+					t.Fatalf("servidor interrompido antes de concluir o encerramento: %q %v", data, err)
 				}
 			} else {
 				proc, err := store.PrepareLocalMCP(ctx, cfg, confirm)
