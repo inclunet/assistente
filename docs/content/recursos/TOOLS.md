@@ -181,6 +181,8 @@ anuncia e o que o agente pode executar permanecem coerentes.
 
 ## Sub-agentes
 
+Quando um subagente falha, a conversa que delegou a tarefa recebe o motivo e pode prosseguir. Por exemplo, se o resultado de uma ferramenta esgotar o contexto disponível, o subagente termina com falha assim que o Assistente detecta o problema.
+
 Ao delegar, o campo opcional `tools` limita as ferramentas do subagente naquela execução. Omitir o campo herda o acesso do perfil. Usar `[]` permite apenas responder. Por exemplo, `["read_file"]` permite leitura se o perfil já a autoriza. A restrição também vale em segundo plano e se mantém nas delegações feitas durante o run. Um provedor de agente que controla suas próprias ferramentas não aceita essa restrição.
 
 A tool `subagent` delega trabalho especializado, paralelizável, longo ou que se

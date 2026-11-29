@@ -5,6 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"assistente/internal/messaging"
 
 	"assistente/internal/chat"
 	"assistente/internal/core/ports"
@@ -62,6 +65,49 @@ func assertRuntimeTerminal(t *testing.T, ctx context.Context, conv, turn, state,
 		t.Fatalf("terminais: %+v", events)
 	}
 	return events[0].data.(ports.DoneEvent)
+}
+
+func TestTurnRuntimeNotificaFalhaApenasAoRunCorreto(t *testing.T) {
+	svc, ctx, conv, turn, _ := setupTurnRuntime(t)
+	n := messaging.NewResponseNotifier()
+	t.Cleanup(n.Stop)
+	svc.responseNotifier = n
+	failures := make(chan string, 2)
+	for _, id := range []string{"anterior", "atual"} {
+		n.Register(conv, messaging.ResponseCallback{TraceID: id, OnFailure: func(reason string) {
+			failures <- id + "/" + reason
+		}})
+	}
+	event := ports.DoneEvent{ConversationID: conv, TurnID: turn, ErrorMessage: ports.ChatErrorToolContext}
+	if !svc.persistTerminal(messaging.WithResponseRun(ctx, "atual"), &event, database.TurnFailed, "internal_error") {
+		t.Fatal("terminal recusado")
+	}
+	select {
+	case got := <-failures:
+		if got != "atual/tool_context_exhausted" || n.PendingCount() != 1 {
+			t.Fatalf("falha=%q pendentes=%d", got, n.PendingCount())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("terminal persistido sem avisar o run")
+	}
+}
+
+func TestTurnRuntimeNotificaLimiteAoSubagente(t *testing.T) {
+	svc, ctx, conv, turn, _ := setupTurnRuntime(t)
+	n := messaging.NewResponseNotifier()
+	t.Cleanup(n.Stop)
+	svc.responseNotifier = n
+	failures := make(chan string, 1)
+	n.Register(conv, messaging.ResponseCallback{TraceID: "run", OnFailure: func(reason string) { failures <- reason }})
+	newSeamRunner(svc, conv, turn).finishLimitReached(messaging.WithResponseRun(ctx, "run"))
+	select {
+	case reason := <-failures:
+		if reason != "limit_reached" {
+			t.Fatalf("motivo inesperado: %s", reason)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("subagente aguardando um turno já interrompido")
+	}
 }
 
 func TestTurnRuntimeRecoveryKeepsOneAttemptAndResponse(t *testing.T) {

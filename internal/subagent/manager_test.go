@@ -208,6 +208,76 @@ func TestRunNormalizaParentAntesDeConsultarTombstone(t *testing.T) {
 	}
 }
 
+func TestManagerRecebeFalhaDeContextoDoTurno(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	mgr := NewManager(ManagerConfig{
+		Repo: repo, Notifier: notifier,
+		Send: func(sendCtx context.Context, p SendParams) (string, error) {
+			notifier.NotifyContext(context.Background(), p.ConversationID, "resposta de outro turno", "outra")
+			notifier.NotifyFailureContext(sendCtx, p.ConversationID, "tool_context_exhausted")
+			return p.ConversationID, nil
+		},
+	})
+	res, err := mgr.Run(ctx, RunParams{ParentConversationID: "parent-conv", Prompt: "x", Timeout: time.Second})
+	if err != nil || res.Status != StatusFailed || res.Error != "tool_context_exhausted" {
+		t.Fatalf("resultado=%+v erro=%v", res, err)
+	}
+}
+
+func TestFalhaDeAdmissaoPreservaErroSincrono(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	mgr := NewManager(ManagerConfig{
+		Repo: repo, Notifier: notifier,
+		Send: func(sendCtx context.Context, p SendParams) (string, error) {
+			notifier.NotifyFailureContext(sendCtx, p.ConversationID, "internal_error")
+			return "", context.DeadlineExceeded
+		},
+	})
+	res, err := mgr.Run(ctx, RunParams{ParentConversationID: "parent-conv", Prompt: "x"})
+	if err != nil || res.Status != StatusTimedOut || res.Error != context.DeadlineExceeded.Error() {
+		t.Fatalf("resultado=%+v erro=%v", res, err)
+	}
+}
+
+func TestFalhaTardiaPreservaCancelamentoReivindicado(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	var mgr *Manager
+	mgr = NewManager(ManagerConfig{
+		Repo: repo, Notifier: notifier,
+		Send: func(sendCtx context.Context, p SendParams) (string, error) {
+			run, err := mgr.Status(ctx, p.ConversationID, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ar, _, claimed := mgr.tryClaimCancel(run.RunID)
+			if !claimed {
+				t.Fatal("cancelamento deveria decidir primeiro")
+			}
+			notifier.NotifyFailureContext(sendCtx, p.ConversationID, "tool_context_exhausted")
+			got, claimed := mgr.claimOutcome(run.RunID, outcome{status: StatusFailed, errMsg: "tool_context_exhausted"})
+			if claimed || got.status != StatusCancelled {
+				t.Fatalf("a falha tardia alterou a decisão: %+v", got)
+			}
+			ar.cancel()
+			return p.ConversationID, nil
+		},
+	})
+	res, err := mgr.Run(ctx, RunParams{ParentConversationID: "parent-conv", Prompt: "x", Timeout: time.Second})
+	if err != nil || res.Status != StatusCancelled || res.Error != "cancelado" {
+		t.Fatalf("resultado=%+v erro=%v", res, err)
+	}
+	run, err := repo.Get(ctx, res.RunID)
+	if err != nil || run.Status != StatusCancelled {
+		t.Fatalf("registro=%+v erro=%v", run, err)
+	}
+}
+
 func TestManagerRunSyncSuccess(t *testing.T) {
 	repo, ctx := setupManagerTest(t)
 	notifier := messaging.NewResponseNotifier()
@@ -385,7 +455,7 @@ func TestWaitClassifiesCtxDone(t *testing.T) {
 		ar := &activeRun{childConversationID: "c", cancelCh: make(chan struct{})}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		o := m.wait(ctx, "c", make(chan completion, 1), ar, time.Hour, false)
+		o := m.wait(ctx, "c", make(chan outcome, 1), ar, time.Hour, false)
 		if o.status != StatusCancelled {
 			t.Fatalf("esperava cancelled, veio %q", o.status)
 		}
@@ -398,7 +468,7 @@ func TestWaitClassifiesCtxDone(t *testing.T) {
 		ar := &activeRun{childConversationID: "c", cancelCh: make(chan struct{})}
 		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Hour))
 		defer cancel()
-		o := m.wait(ctx, "c", make(chan completion, 1), ar, time.Hour, false)
+		o := m.wait(ctx, "c", make(chan outcome, 1), ar, time.Hour, false)
 		if o.status != StatusTimedOut {
 			t.Fatalf("esperava timed_out, veio %q", o.status)
 		}
@@ -2887,8 +2957,8 @@ func TestWaitPrefersDoneOverCancelAndTimeout(t *testing.T) {
 	m := &Manager{notifier: notifier, now: time.Now}
 
 	for i := 0; i < 300; i++ {
-		done := make(chan completion, 1)
-		done <- completion{response: "ok", assistantMessageID: "msg"}
+		done := make(chan outcome, 1)
+		done <- outcome{status: StatusSucceeded, summary: "ok", assistantMessageID: "msg"}
 		ar := &activeRun{childConversationID: "c", cancelCh: make(chan struct{})}
 		close(ar.cancelCh) // cancel também pronto ao mesmo tempo que done
 

@@ -26,6 +26,11 @@ Como `subagent` é uma tool comum (executada pelo executor/`tool_invocations`),
 **jobs também podem chamá-la** — habilitando processos de background recorrentes,
 inclusive os que mantêm histórico numa mesma sub-conversa (ex.: um batch diário).
 
+Falhas terminais do turno delegado concluem o run como `failed` e preservam
+o motivo, inclusive `tool_context_exhausted`. O pai pode prosseguir assim que
+a falha é conhecida. Cobertura em `TestManagerRecebeFalhaDeContextoDoTurno`
+e `TestTurnRuntimeNotificaFalhaApenasAoRunCorreto`.
+
 ## Motivação
 
 Hoje o "agentic loop" (`internal/agent/service.go`, `RunAgenticLoop`) é sempre
