@@ -44,10 +44,12 @@ describe('PluginBuilder', () => {
 
   it('abre a prévia do projeto salvo e exporta somente o digest revisado', async () => {
     mock.list.mockResolvedValue([]);
-    mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:[],contents:{}});
+    mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:['skills/notes/README.md'],contents:{'skills/notes/README.md':'Guia'}, components:[{kind:'skill',key:'skills/notes',name:'notes',reason:'supportingFiles'}]});
     const user = userEvent.setup();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Meu Kit',version:'',jobs:['reminder'],tasklists:[]})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.builderDocumentedSkill')).toBeVisible();
+    expect(screen.getByText('skills/notes/README.md')).toBeVisible();
     await user.click(await screen.findByRole('button',{name:'plugins.builderSave'}));
     expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'Meu Kit',jobs:['reminder']}),'sha');
   });

@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"assistente/internal/pluginpackage"
+
 	"github.com/robfig/cron/v3"
 	"gopkg.in/yaml.v3"
 )
@@ -35,7 +37,7 @@ func MarshalPackageDefinition(job *Job) ([]byte, error) {
 
 // ParsePackageDefinition aplica o limite do pacote antes de usar o leitor nativo.
 func ParsePackageDefinition(data []byte) (*Job, error) {
-	if len(data) > 64<<10 || !utf8.Valid(data) {
+	if len(data) > pluginpackage.MaxFileBytes || !utf8.Valid(data) {
 		return nil, fmt.Errorf("invalid packaged job size or encoding")
 	}
 	return parseJob(data, true)

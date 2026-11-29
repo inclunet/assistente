@@ -15,6 +15,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const maxTemplateTasks = 2048
+
 func ReadTaskListTemplate(raw []byte) (*TaskListExport, error) {
 	if len(raw) > 1<<20 {
 		return nil, errors.New("invalid tasklist template size")
@@ -56,7 +58,7 @@ func ReadTaskListTemplate(raw []byte) (*TaskListExport, error) {
 				return errors.New("template task contains instance data")
 			}
 			total++
-			if depth > 16 || total > 1000 || strings.TrimSpace(task.Title) == "" {
+			if depth > 16 || total > maxTemplateTasks || strings.TrimSpace(task.Title) == "" {
 				return errors.New("invalid template task")
 			}
 			if err := validate(task.Children, depth+1); err != nil {

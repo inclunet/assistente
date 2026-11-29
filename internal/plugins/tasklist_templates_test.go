@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"assistente/internal/portability"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,6 +157,21 @@ func TestTemplateListSurvivesUpdateAndUninstall(t *testing.T) {
 	var preserved database.TaskNote
 	if err := db.Where("id=?", note.ID).Take(&preserved).Error; err != nil || preserved.Content != "personal note" {
 		t.Fatal(preserved, err)
+	}
+}
+
+func TestPackagedTemplateInitialTaskLimit(t *testing.T) {
+	const prefix = `{"title":"Release","workflow":{"statuses":[{"id":1,"label":"Ready"},{"id":2,"label":"Done"}],"initialStatusId":1,"allowedTransitions":{"1":[2]}},"tasks":[`
+	for _, count := range []int{1453, 2048, 2049} {
+		tasks := strings.TrimSuffix(strings.Repeat(`{"title":"Initial"},`, count), ",")
+		template, err := portability.ReadTaskListTemplate([]byte(prefix + tasks + "]}"))
+		if count > 2048 {
+			if err == nil {
+				t.Fatal("excessive task count accepted")
+			}
+		} else if err != nil || len(template.Tasks) != count {
+			t.Fatalf("%d tasks: %v", count, err)
+		}
 	}
 }
 
