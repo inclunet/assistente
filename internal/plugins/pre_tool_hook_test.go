@@ -245,6 +245,29 @@ if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else
 			t.Fatalf("segundo observador após %s: %q, %v", command, data, err)
 		}
 	}
+	var first database.AuthorizationRule
+	if err := inv.db.Where("user_id=? AND scope=?", "owner", "workspace").First(&first).Error; err != nil {
+		t.Fatal(err)
+	}
+	originalSelector := first.Selector
+	before, err := os.ReadFile(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.db.Model(&first).Update("selector", "{").Error; err != nil {
+		t.Fatal(err)
+	}
+	err = inv.AfterTool(ctx, call("ok"), tools.ToolResult{Content: "result-observed", Metadata: map[string]any{"exitCode": 0}}, 1)
+	if err == nil {
+		t.Fatal("seletor inválido não foi informado")
+	}
+	after, err := os.ReadFile(receipt)
+	if err != nil || strings.Count(string(after), "observed") != strings.Count(string(before), "observed")+1 {
+		t.Fatalf("observador posterior ao seletor inválido: %q, %v", after, err)
+	}
+	if err := inv.db.Model(&first).Update("selector", originalSelector).Error; err != nil {
+		t.Fatal(err)
+	}
 	revoke = true
 	verify(ctx, "bad-response", false)
 }

@@ -113,22 +113,10 @@ func (i *Inventory) runToolHooks(ctx context.Context, call tools.ToolCall, key, 
 			continue
 		}
 		seen[row.SelectorKey] = true
-		var hook authorization.PluginHook
-		if err := json.Unmarshal([]byte(row.Selector), &hook); err != nil {
-			return err
+		if err := ctx.Err(); err != nil {
+			return errors.Join(failures, err)
 		}
-		if hook.Component != key {
-			continue
-		}
-		ok, err := rules.PluginHookAllowed(ctx, hook)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		if err := i.runGrantedHook(ctx, call, hook, rules, output, duration); err != nil {
-			logging.Warnf(ctx, "plugin_hook", "installation=%s component=%s tool_call_id=%s reason=%s", hook.InstallationID, hook.Component, call.ID, hookFailureReason(err))
+		if err := i.runHookSelector(ctx, call, row.Selector, key, rules, output, duration); err != nil {
 			if key == cursorPreToolKey || ctx.Err() != nil {
 				return err
 			}
@@ -136,6 +124,25 @@ func (i *Inventory) runToolHooks(ctx context.Context, call tools.ToolCall, key, 
 		}
 	}
 	return failures
+}
+
+func (i *Inventory) runHookSelector(ctx context.Context, call tools.ToolCall, selector, key string, rules *authorization.Repository, output string, duration int64) error {
+	var hook authorization.PluginHook
+	if err := json.Unmarshal([]byte(selector), &hook); err != nil {
+		return err
+	}
+	if hook.Component != key {
+		return nil
+	}
+	ok, err := rules.PluginHookAllowed(ctx, hook)
+	if err != nil || !ok {
+		return err
+	}
+	err = i.runGrantedHook(ctx, call, hook, rules, output, duration)
+	if err != nil {
+		logging.Warnf(ctx, "plugin_hook", "installation=%s component=%s tool_call_id=%s reason=%s", hook.InstallationID, hook.Component, call.ID, hookFailureReason(err))
+	}
+	return err
 }
 
 func hookFailureReason(err error) string {
