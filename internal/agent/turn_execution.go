@@ -182,6 +182,17 @@ func (s *Service) persistTerminal(ctx context.Context, event *ports.DoneEvent, s
 		event.TurnPatch = nil
 		s.pendingTerminals.Store(terminalKey(ctx, event.ConversationID, event.TurnID), executionID(ctx))
 	}
+	if s.responseNotifier != nil {
+		failure := reason
+		if reason == "cancelled" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			failure = "timed_out"
+		}
+		switch event.ErrorMessage {
+		case ports.ChatErrorToolContext, ports.ChatErrorPersistence, ports.ChatErrorAssistantPlaceholder, ports.ChatErrorMCPPreparation:
+			failure = event.ErrorMessage
+		}
+		s.responseNotifier.NotifyFailureContext(ctx, event.ConversationID, failure)
+	}
 	// Mesmo se o banco falhar, o terminal volátil já foi entregue. O próximo
 	// boot recupera apenas o estado confirmado, sem inventar sucesso.
 	if execution != nil {
