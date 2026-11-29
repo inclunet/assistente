@@ -5,7 +5,7 @@ import PluginRepositories from './PluginRepositories';
 
 const mocks = vi.hoisted(() => ({ add: vi.fn(), addRemote: vi.fn(), addGit: vi.fn(), list: vi.fn(), preview: vi.fn(), refresh: vi.fn(), remove: vi.fn(), confirm: vi.fn(), announce: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ AddLocalRepository: mocks.add, AddGitRepository: mocks.addGit, AddRemoteRepository: mocks.addRemote, ListRepositories: mocks.list, RefreshRepository: mocks.refresh, PreviewRepositoryEntry: mocks.preview, RemoveRepository: mocks.remove }));
-vi.mock('../hooks/useAnnouncer', () => ({ useAnnouncer: () => ({ announce: mocks.announce }) }));
+vi.mock('../hooks/useAnnouncer', () => ({ announce: mocks.announce, useAnnouncer: () => ({ announce: mocks.announce }) }));
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
@@ -40,7 +40,7 @@ describe('PluginRepositories', () => {
   it('groups declarations of one package and previews only the chosen index', async () => {
     // jsdom has no layout. The modal verifies visibility before assigning initial focus.
     const visibleGrid = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.closest('[role="grid"]') ? this.parentElement : null;
+      return this.closest('[role="grid"], [data-document-reading-region]') ? this.parentElement : null;
     });
     onTestFinished(() => visibleGrid.mockRestore());
     const entry = { name: 'shared', path: 'plugins/shared' };
@@ -65,20 +65,19 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Shift>}{F10}{/Shift}');
     await user.click(await screen.findByRole('menuitem',{name: 'plugins.pluginDetails'}));
     expect(formChanged).toHaveBeenLastCalledWith(true);
-    const formats = within(screen.getByRole('dialog')).getByRole('grid');
-    const blocked = within(formats).getByRole('gridcell', { name: 'codex' });
-    await waitFor(() => expect(within(formats).getByRole('gridcell', { name: 'claude' })).toHaveFocus());
-    await user.keyboard('{ArrowDown}{ArrowDown}');
-    expect(blocked).toHaveFocus();
-    await user.keyboard('{ArrowRight}');
-    expect(within(formats).getByText('plugins.catalogPolicy')).toHaveFocus();
-    await user.keyboard('{Enter}');
+    const details = within(screen.getByRole('dialog'));
+    expect(details.queryByRole('grid')).toBeNull();
+    await waitFor(() => expect(details.getByRole('document', { name: 'plugins.pluginDetails' })).toHaveFocus());
+    await user.tab();
+    await waitFor(() => expect(details.getByRole('document', { name: 'claude' })).toHaveFocus());
+    expect(details.getByText('plugins.catalogPolicy')).toBeVisible();
     expect(mocks.preview).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(cell).toHaveFocus());
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('gridcell', { name: 'claude' })).toHaveFocus());
-    await user.keyboard('{ArrowDown}{Enter}');
+    const variants = within(screen.getByRole('dialog'));
+    expect(variants.getByRole('button', {name: /Codex/})).toBeDisabled();
+    await user.click(variants.getByRole('button', {name: /Cursor/}));
     expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(mocks.preview).toHaveBeenCalledWith('one', 'reviewed', 'cursor', 'shared');
     expect(onPreview).toHaveBeenCalledWith({ token: 'chosen' }, cell);
@@ -91,7 +90,7 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(rows[0]).toHaveFocus());
     await user.keyboard('{Enter}');
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'claude' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: / · claude$/ }));
     expect(mocks.preview).toHaveBeenLastCalledWith('one', 'reviewed', 'claude', 'shared');
     visibleGrid.mockRestore();
   });
