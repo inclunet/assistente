@@ -8,9 +8,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -36,6 +36,34 @@ describe('PluginsPage', () => {
     mocks.preview.mockResolvedValue({ token: 'reviewed', name: 'demo', origin: 'local', digest: '123', files: ['plugin.json'], diagnostics: [] });
     mocks.install.mockResolvedValue({});
     mocks.discard.mockResolvedValue(undefined);
+  });
+
+  it('limita a troca de abas ao editor que tem o foco e volta à página ao fechar', async () => {
+    const auth = useAuthStore.getState();
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    onTestFinished(() => {focus.mockRestore(); useAuthStore.setState(auth,true); useWorkspaceStore.setState({workspace});});
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    useWorkspaceStore.setState({workspace:{id:'ws',name:'Workspace',activeTabId:'t',tabs:[]}});
+    const move = (id: string) => act(() => {
+      const target = capturePagePresentationTarget(() => '/plugins',id);
+      expect(target?.open(id)).toBe(true);
+    });
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(screen.getByRole('tab',{name:'plugins.installed'}));
+    move('plugins.tab.previous');
+    const authors = screen.getByRole('tab',{name:'plugins.builder'});
+    expect(authors).toHaveFocus();
+    await user.click(await screen.findByRole('button',{name:'plugins.newProject'}));
+    const form = await screen.findByRole('dialog');
+    await user.click(within(form).getByRole('textbox',{name:'plugins.packageName'}));
+    move('plugins.tab.next');
+    expect(within(form).getByRole('tab',{name:'plugins.builderMCP'})).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    move('plugins.tab.next');
+    expect(screen.getByRole('tab',{name:'plugins.installed'})).toHaveFocus();
   });
 
   it('encaminha o comando Novo à seção ativa e o recusa no catálogo ou atrás de modal', async () => {
@@ -168,6 +196,28 @@ describe('PluginsPage', () => {
     await user.click(provider);
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
     expect(mocks.saveProject).toHaveBeenLastCalledWith('session', expect.objectContaining({id:'created',revision:1,selection:expect.objectContaining({name:'Minha equipe',providers:[]})}));
+  });
+
+  it.each(['toolbar', 'grid', 'menu'])('exporta o projeto escolhido pelo %s', async entrance => {
+    mocks.projects.mockResolvedValue(['Primeiro', 'Segundo'].map(name => ({
+      id: name, revision: 1, selection: {name, providers: ['equipe']},
+    })));
+    mocks.previewBuilder.mockResolvedValue({name:'segundo', digest:'sha', files:[], contents:{}});
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    const cell = await screen.findByRole('gridcell', {name:'Segundo'});
+    if (entrance === 'menu') {
+      fireEvent.contextMenu(cell);
+      await user.click(await screen.findByRole('menuitem', {name:'plugins.exportZIP'}));
+    } else if (entrance === 'grid') {
+      await user.click(within(cell.closest('[role="row"]')!).getByRole('button', {name:'plugins.exportZIP'}));
+    } else {
+      await user.click(cell);
+      await user.click(within(screen.getByRole('toolbar', {name:'plugins.builder'})).getByRole('button', {name:'plugins.exportZIP'}));
+    }
+    await user.click(await screen.findByRole('button', {name:'plugins.builderSave'}));
+    expect(mocks.saveBuilder).toHaveBeenCalledWith(expect.objectContaining({name:'Segundo'}), 'sha');
   });
 
   it('mantém o rascunho quando a pessoa recusa descartar e fecha quando confirma', async () => {

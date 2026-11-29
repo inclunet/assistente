@@ -3,7 +3,9 @@ import { LOCAL_UI_COMMAND_IDS, isLocalUICommand } from './commandLocalUI';
 
 describe('local_ui command projection', () => {
   it('mantém a allowlist fechada de navegação e efeitos locais', () => {
-    expect(LOCAL_UI_COMMAND_IDS).toHaveLength(71);
+    expect(LOCAL_UI_COMMAND_IDS).toHaveLength(73);
+    expect(isLocalUICommand('plugins.tab.next')).toBe(true);
+    expect(isLocalUICommand('plugins.tab.previous')).toBe(true);
     expect(isLocalUICommand('plugins.create.open')).toBe(true);
     expect(isLocalUICommand('allowlists.create.open')).toBe(true);
     for (const id of ['providers.create.open', 'providers.chatgpt.create.open', 'providers.acp.create.open', 'providers.api.create.open']) {

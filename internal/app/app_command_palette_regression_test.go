@@ -42,7 +42,7 @@ func TestCommandPaletteCatalogIsWiredBeforeBootstrapAndSurvivesKeyboardActivatio
 		if err != nil {
 			t.Fatalf("ListCommands %s: %v", label, err)
 		}
-		if len(items) != 159 {
+		if len(items) != 161 {
 			t.Fatalf("catálogo %s vazio/incompleto: len=%d items=%+v", label, len(items), items)
 		}
 		for _, item := range items {
@@ -85,7 +85,7 @@ func TestCommandPaletteCatalogIsWiredBeforeBootstrapAndSurvivesKeyboardActivatio
 	assertPaletteCatalog("após ativação")
 
 	keyboard, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(keyboard.Bindings) != 63 {
+	if err != nil || len(keyboard.Bindings) != 59 {
 		t.Fatalf("mapa customizado inesperado: %+v err=%v", keyboard, err)
 	}
 	custom := commandKeyboardBindingFor(t, keyboard, LocalCommandShortcut{Version: 1, Code: "KeyK", Modifiers: []string{"Control", "Shift"}})

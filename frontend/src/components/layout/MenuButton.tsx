@@ -22,6 +22,8 @@ interface MenuButtonProps {
   items: MenuItem[];
   currentItemId?: string;
   buttonLabel?: string;
+  showLabel?: boolean;
+  disabled?: boolean;
   tabIndex?: number;
   onAfterSelect?: () => void;
   /** Fecha opções capturadas de um contexto anterior, preservando o gatilho e seu foco. */
@@ -45,7 +47,7 @@ export interface MenuButtonRef {
  * - Tab: Fecha menu e move foco
  */
 export const MenuButton = forwardRef<MenuButtonRef, MenuButtonProps>(
-  function MenuButton({ items, currentItemId, buttonLabel, tabIndex, onAfterSelect: onAfterSelectProp, contextKey }, ref) {
+  function MenuButton({ items, currentItemId, buttonLabel, showLabel, disabled, tabIndex, onAfterSelect: onAfterSelectProp, contextKey }, ref) {
   const { t } = useTranslation();
   const resolvedButtonLabel = buttonLabel ?? t('menu.navLabel');
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -141,7 +143,7 @@ export const MenuButton = forwardRef<MenuButtonRef, MenuButtonProps>(
       <button
         ref={menuButtonRef}
         type="button"
-        className="menu-toggle"
+        className={showLabel ? 'menu-toggle menu-toggle--labelled' : 'menu-toggle'}
         onClick={() => {
           toggleMenu();
         }}
@@ -151,12 +153,14 @@ export const MenuButton = forwardRef<MenuButtonRef, MenuButtonProps>(
             resolveTriggerElement()?.focus();
           }
         }}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={menu.visible}
         aria-label={resolvedButtonLabel}
         title={resolvedButtonLabel}
         tabIndex={tabIndex ?? autoTabIndex ?? 0}
       >
+        {showLabel && <span>{resolvedButtonLabel}</span>}
         <span className="menu-icon" aria-hidden="true">
           <MenuOutlined />
         </span>

@@ -63,7 +63,7 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Control>}c{/Control}');
     expect(await navigator.clipboard.readText()).toBe('shared');
     await user.keyboard('{Shift>}{F10}{/Shift}');
-    await user.click(await screen.findByRole('menuitem',{name: 'plugins.previewPlugin'}));
+    await user.click(await screen.findByRole('menuitem',{name: 'plugins.pluginDetails'}));
     expect(formChanged).toHaveBeenLastCalledWith(true);
     const formats = within(screen.getByRole('dialog')).getByRole('grid');
     const blocked = within(formats).getByRole('gridcell', { name: 'codex' });
@@ -94,6 +94,35 @@ describe('PluginRepositories', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'claude' }));
     expect(mocks.preview).toHaveBeenLastCalledWith('one', 'reviewed', 'claude', 'shared');
     visibleGrid.mockRestore();
+  });
+
+  it.each(['toolbar','context'])('instala a variante escolhida pelo menu %s após a prévia', async entrance => {
+    const entry = {name:'shared', path:'shared', description:'Ferramentas da equipe'};
+    mocks.list.mockResolvedValue([{...repo, indices:['claude-code','cursor','codex'].map(format => ({
+      format, name:format, entries:[{...entry, version:'1.2', diagnostic:format === 'codex' ? 'policy' : ''}],
+    }))}]);
+    mocks.preview.mockClear().mockResolvedValue({token:'cursor-preview'});
+    const user = userEvent.setup();
+    const onPreview = vi.fn();
+    render(<PluginRepositories session="multi" catalog onPreview={onPreview} />);
+    const cell = await screen.findByRole('gridcell',{name:'shared'});
+    act(() => cell.focus());
+    const toolbar = within(screen.getByRole('toolbar'));
+    await user.click(toolbar.getByRole('button',{name:'plugins.pluginDetails'}));
+    expect(within(screen.getByRole('dialog')).getAllByText(entry.description).length).toBeGreaterThan(0);
+    expect(mocks.preview).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    if (entrance === 'toolbar') {
+      await user.click(toolbar.getByRole('button',{name:'plugins.installFromCatalog'}));
+    } else {
+      fireEvent.contextMenu(cell);
+      await user.click(await screen.findByRole('menuitem',{name:'plugins.installFromCatalog'}));
+    }
+    expect(await screen.findByRole('menuitem',{name:'Codex · 1.2'})).toBeDisabled();
+    const label = entrance === 'toolbar' ? 'Claude Code' : 'Cursor';
+    await user.click(screen.getByRole('menuitem',{name:label + ' · 1.2'}));
+    expect(mocks.preview).toHaveBeenCalledWith('one','reviewed',entrance === 'toolbar' ? 'claude-code' : 'cursor','shared');
+    expect(onPreview).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the saved index visible after refresh failure and honors declined removal', async () => {

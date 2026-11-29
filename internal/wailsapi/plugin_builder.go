@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
+	"assistente/internal/logging"
 	"assistente/internal/plugins"
 	"assistente/internal/userctx"
 )
@@ -31,11 +33,25 @@ func AttachPluginDialogs(api *Plugins, archive func(ports.OpenFileOptions) (stri
 	api.savePackage = dialog
 }
 
+// Registra somente a categoria. O erro original pode conter caminhos ou dados do pacote.
+func logBuilderFailure(ctx context.Context, operation string, err error) {
+	code, _, _ := strings.Cut(err.Error(), ":")
+	switch code {
+	case "PLUGIN_BUILDER_NAME", "PLUGIN_BUILDER_SELECTION", "PLUGIN_BUILDER_KEY", "PLUGIN_BUILDER_SIZE",
+		"PLUGIN_BUILDER_JOB_UNAVAILABLE", "PLUGIN_BUILDER_SKILL_UNAVAILABLE", "PLUGIN_BUILDER_PROFILE_UNAVAILABLE",
+		"PLUGIN_BUILDER_PROVIDER_UNAVAILABLE", "PLUGIN_BUILDER_MCP_UNAVAILABLE", "PLUGIN_BUILDER_DESTINATION":
+	default:
+		code = "package"
+	}
+	logging.Warnf(ctx, "plugins.builder", "operação=%s motivo=%s", operation, code)
+}
+
 func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPreview, error) {
 	var preview *BuilderPreview
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		_, snap, err := i.BuildPackage(ctx, request)
 		if err != nil {
+			logBuilderFailure(ctx, "preview", err)
 			return err
 		}
 		p := &BuilderPreview{Contents: make(map[string]string, len(snap.Files)), Name: snap.Manifest.Name, Digest: snap.Digest, Components: plugins.DiscoverComponents(snap)}
@@ -58,6 +74,7 @@ func (api *Plugins) SaveBuilder(request plugins.BuilderRequest, expectedDigest s
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		data, snap, err := i.BuildPackage(ctx, request)
 		if err != nil {
+			logBuilderFailure(ctx, "export", err)
 			return err
 		}
 		if expectedDigest == "" || snap.Digest != expectedDigest {
@@ -127,26 +144,19 @@ func (api *Plugins) builderCatalog(list func(*plugins.Inventory) plugins.Builder
 	return &catalog, nil
 }
 func (api *Plugins) BuilderJobs() ([]plugins.BuilderOption, error) {
-	var names []plugins.BuilderOption
-	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
-		var err error
-		names, err = i.BuilderJobs(ctx)
-		if err != nil {
-			return err
-		}
-		return admit.Check()
-	})
-	if err != nil {
-		return nil, err
-	}
-	return names, nil
+	return api.builderOptions((*plugins.Inventory).BuilderJobs)
 }
-
 func (api *Plugins) BuilderProviders() ([]plugins.BuilderOption, error) {
-	var names []plugins.BuilderOption
+	return api.builderOptions((*plugins.Inventory).BuilderProviders)
+}
+func (api *Plugins) BuilderMCPServers() ([]plugins.BuilderOption, error) {
+	return api.builderOptions((*plugins.Inventory).BuilderMCPServers)
+}
+func (api *Plugins) builderOptions(list func(*plugins.Inventory, context.Context) ([]plugins.BuilderOption, error)) ([]plugins.BuilderOption, error) {
+	var options []plugins.BuilderOption
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		var err error
-		names, err = i.BuilderProviders(ctx)
+		options, err = list(i, ctx)
 		if err != nil {
 			return err
 		}
@@ -155,7 +165,7 @@ func (api *Plugins) BuilderProviders() ([]plugins.BuilderOption, error) {
 	if err != nil {
 		return nil, err
 	}
-	return names, nil
+	return options, nil
 }
 
 func (api *Plugins) BuilderProjects(expectedSession string) ([]plugins.BuilderProject, error) {

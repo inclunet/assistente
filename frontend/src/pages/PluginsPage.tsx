@@ -1,3 +1,4 @@
+import { usePluginTabCommands } from './usePluginTabCommands';
 import { repositoryError } from './pluginRepositoryError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -611,6 +612,7 @@ function InstalledPlugins({ session }: { session: string }) {
     }
   };
   const pageRoot = useRef<HTMLElement>(null);
+  usePluginTabCommands(pageRoot, tabList, section);
   const canInstall = () => section === 'installed' && !busy && !details && !choosingSource && !preview && !syncDialogOpen;
   const {request} = usePagePresentationCommands({
     root: pageRoot, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,

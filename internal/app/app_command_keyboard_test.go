@@ -31,7 +31,7 @@ func TestCommandKeyboardInactiveDoesNotPublishAndActiveDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inactive.Bindings) != 62 {
+	if len(inactive.Bindings) != 58 {
 		t.Fatalf("defaults de teclado não publicados: %+v", inactive)
 	}
 	if inactive.OwnerID != a.commandProduct.Load().principal.UserID || inactive.SessionID != a.commandProduct.Load().principal.SessionID || inactive.WorkspaceID != a.commandProduct.Load().workspaceID {
@@ -69,7 +69,7 @@ func TestCommandKeyboardInactiveDoesNotPublishAndActiveDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prepared.Bindings) != 62 {
+	if len(prepared.Bindings) != 58 {
 		t.Fatalf("Prepare alterou defaults builtin: %+v", prepared)
 	}
 	if _, err := a.SetCommandLayerActive(layer.ID, true); err != nil {
@@ -80,7 +80,7 @@ func TestCommandKeyboardInactiveDoesNotPublishAndActiveDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	custom := commandKeyboardBindingFor(t, active, shortcut)
-	if len(active.Bindings) != 63 || custom.CommandID != commandProductWorkspaceListID || custom.Handler != "backend" {
+	if len(active.Bindings) != 59 || custom.CommandID != commandProductWorkspaceListID || custom.Handler != "backend" {
 		t.Fatalf("teclado ativo não publicou KeyK: %+v", active)
 	}
 	settings, err := a.GetCommandSettings("pt-BR")
@@ -107,7 +107,7 @@ func TestCommandKeyboardDispatchesOnceWithProvenanceAndReleasesOnKeyup(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mapView.Bindings) != 63 {
+	if len(mapView.Bindings) != 59 {
 		t.Fatalf("mapa ativo inesperado: %+v", mapView)
 	}
 	custom := commandKeyboardBindingFor(t, mapView, LocalCommandShortcut{Version: 1, Code: "KeyK", Modifiers: []string{"Control", "Shift"}})
@@ -178,7 +178,7 @@ func TestCommandKeyboardGenerationCopyResetConfigurationAndAuthGuards(t *testing
 		t.Fatal(err)
 	}
 	first, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(first.Bindings) != 63 {
+	if err != nil || len(first.Bindings) != 59 {
 		t.Fatalf("mapa inicial: %+v err=%v", first, err)
 	}
 	second, err := a.GetLocalCommandKeyboardMap()
@@ -202,7 +202,7 @@ func TestCommandKeyboardGenerationCopyResetConfigurationAndAuthGuards(t *testing
 		t.Fatalf("mapa resetado não ficou stale: result=%+v err=%v", result, err)
 	}
 	old, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(old.Bindings) != 63 {
+	if err != nil || len(old.Bindings) != 59 {
 		t.Fatalf("mapa após reset: %+v err=%v", old, err)
 	}
 
@@ -219,7 +219,7 @@ func TestCommandKeyboardGenerationCopyResetConfigurationAndAuthGuards(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changed.Generation == old.Generation || len(changed.Bindings) != 62 {
+	if changed.Generation == old.Generation || len(changed.Bindings) != 58 {
 		t.Fatalf("mudança de configuração não publicou novo mapa: old=%+v changed=%+v", old, changed)
 	}
 	if result, err := a.DispatchLocalCommandKey(old.Generation, custom.Shortcut, "down", false); !errors.Is(err, commandexecution.ErrStale) || result != nil {
@@ -258,7 +258,7 @@ func TestCommandKeyboardRejectsUnsupportedSourceAndUnmappedCombination(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Bindings) != 63 || len(view.ContextualBindings) != 4 {
+	if len(view.Bindings) != 59 || len(view.ContextualBindings) != 8 {
 		t.Fatalf("mapa ativo inesperado: bindings=%d contextual=%d view=%+v", len(view.Bindings), len(view.ContextualBindings), view)
 	}
 	for _, shortcut := range []LocalCommandShortcut{
@@ -291,7 +291,7 @@ func TestCommandKeyboardRevokedSessionCannotDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(view.Bindings) != 63 || len(view.ContextualBindings) != 4 {
+	if err != nil || len(view.Bindings) != 59 || len(view.ContextualBindings) != 8 {
 		t.Fatalf("mapa antes da revogação: %+v err=%v", view, err)
 	}
 	principal := a.commandProduct.Load().principal

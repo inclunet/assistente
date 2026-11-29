@@ -13,7 +13,7 @@ async function controller(map = structuredClone(wire) as unknown as LocalCommand
   const port = createCommandLocalKeyboardWailsPort({ target });
   const accepted = vi.fn();
   const onDown = vi.fn(async () => {});
-  const context = { surfaceId: 'contract-toolbar', surfaceType: 'toolbar', profile: undefined as string | undefined, appPage: 'settings' as 'settings' | 'workspace', isCurrent: () => true };
+  const context = { surfaceId: 'contract-toolbar', surfaceType: 'toolbar', profile: undefined as string | undefined, appPage: 'settings' as 'settings' | 'workspace' | 'plugins', isCurrent: () => true };
   const keyboard = createLocalCommandKeyboard({ target: window, loadMap: () => port.loadMap(), onDown, onUp: vi.fn(async () => {}), reset: vi.fn(async () => {}), blocked: () => false, onMapAccepted: accepted, readContext: () => context });
   await keyboard.refresh();
   return { keyboard, accepted, onDown, context };
@@ -41,6 +41,14 @@ it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctr
     context.surfaceType = 'providers';
     press('KeyN', { ctrlKey: true });
     expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'providers.create.open' }));
+    context.appPage = 'plugins';
+    context.surfaceType = 'toolbar';
+    for (const [code, shiftKey, expected] of [
+      ['Tab',false,'next'], ['Tab',true,'previous'], ['PageDown',false,'next'], ['PageUp',false,'previous'],
+    ] as const) {
+      press(code, { ctrlKey: true, shiftKey });
+      expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({commandId: 'plugins.tab.' + expected}));
+    }
     const before = onDown.mock.calls.length;
     context.appPage = 'workspace';
     press('KeyN', { ctrlKey: true });
@@ -74,7 +82,8 @@ it.each(['missing-fallback', 'unknown-page', 'empty-root'])(
 
 it('aceita o DTO Go de personalização por página e perfil sem desabilitar os demais atalhos', async () => {
   const map = structuredClone(wire) as unknown as LocalCommandKeyboardMap;
-  map.contextualBindings = [profileWire as unknown as NonNullable<LocalCommandKeyboardMap['contextualBindings']>[number]];
+  map.contextualBindings = [...map.contextualBindings!.filter(item => !('code' in item.shortcut) || item.shortcut.code !== 'F2'),
+    profileWire as unknown as NonNullable<LocalCommandKeyboardMap['contextualBindings']>[number]];
   const { keyboard, accepted, onDown, context } = await controller(map);
   try {
     expect(accepted).toHaveBeenCalledTimes(1);

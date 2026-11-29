@@ -71,14 +71,14 @@ func TestCommandWorkspaceContextChatDefaultSuppressionAndRemapProjection(t *test
 		t.Fatal("default workspace.chat.open ausente")
 	}
 	initial, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(initial.Bindings) != 62 {
+	if err != nil || len(initial.Bindings) != 58 {
 		t.Fatalf("mapa inicial: %+v err=%v", initial, err)
 	}
 	settingsActivationSecurityConfirmed(t, a, decisions, func() (CommandSettingsMutation, error) {
 		return a.SetDefaultCommandSuppressed(defaultID, true)
 	})
 	suppressed, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(suppressed.Bindings) != 61 {
+	if err != nil || len(suppressed.Bindings) != 57 {
 		t.Fatalf("mapa suprimido: %+v err=%v", suppressed, err)
 	}
 	for _, binding := range suppressed.Bindings {
@@ -90,7 +90,7 @@ func TestCommandWorkspaceContextChatDefaultSuppressionAndRemapProjection(t *test
 		return a.SetDefaultCommandSuppressed(defaultID, false)
 	})
 	restored, err := a.GetLocalCommandKeyboardMap()
-	if err != nil || len(restored.Bindings) != 62 {
+	if err != nil || len(restored.Bindings) != 58 {
 		t.Fatalf("mapa restaurado: %+v err=%v", restored, err)
 	}
 	commandKeyboardBindingFor(t, restored, LocalCommandShortcut{Version: 1, Code: "KeyI", Modifiers: []string{"Control", "Shift"}})

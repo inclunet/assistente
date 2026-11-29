@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const mcpPackageSchema = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+
 // mcpEntries normalizes only documented, lossless transport aliases. Unknown
 // fields stay on the entry so a constraint cannot disappear before validation.
 func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.RawMessage, bool) {
@@ -37,7 +39,7 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 	}
 	if !vendor {
 		var schema string
-		if len(fields) != 2 || json.Unmarshal(fields["$schema"], &schema) != nil || schema != "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json" {
+		if len(fields) != 2 || json.Unmarshal(fields["$schema"], &schema) != nil || schema != mcpPackageSchema {
 			return name, nil, true
 		}
 		return name, servers, true
