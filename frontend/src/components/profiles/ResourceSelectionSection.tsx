@@ -7,11 +7,12 @@ export function resourceSelectionColumn<T>(
   header: string,
   isChecked: (row: T) => boolean,
   accessibleName: (row: T) => string,
+  isDisabled?: (row: T) => boolean,
 ): DataGridColumn<T> {
   return {
     key: 'checked', label: header, width: '40px', cellLabel: accessibleName,
     format: (_, row) => (
-      <input type="checkbox" checked={isChecked(row)} readOnly tabIndex={-1}
+      <input type="checkbox" checked={isChecked(row)} disabled={isDisabled?.(row)} readOnly tabIndex={-1}
         aria-label={accessibleName(row)} style={{ pointerEvents: 'none' }} />
     ),
   };
@@ -52,6 +53,7 @@ export interface ResourceSelectionSectionProps<TRow> {
   onFocusChange?: (item: TRow | null) => void;
   onItemToggle?: (item: TRow, rowIndex: number) => void;
   gridClassName?: string;
+  canCheckItem?: DataGridProps<TRow>['canCheckItem'];
   getRowActions?: DataGridProps<TRow>['getRowActions'];
   noResultsMessage: string;
   emptyMessage: string;
@@ -108,6 +110,7 @@ export function ResourceSelectionContent<TRow>({
   onSelectionChange,
   onMoveItem,
   onFocusChange,
+  canCheckItem,
   onItemToggle,
   gridClassName,
   noResultsMessage,
@@ -174,6 +177,7 @@ export function ResourceSelectionContent<TRow>({
               onSelectionChange={onSelectionChange}
               onMoveItem={onMoveItem}
               onFocusChange={onFocusChange}
+              canCheckItem={canCheckItem}
               onItemToggle={onItemToggle}
               showHeader={true}
               autoFocusOnMount={false}

@@ -380,10 +380,11 @@ func (i *Inventory) BuilderProfileNames() BuilderResourceCatalog {
 
 // BuilderOption contém apenas os campos públicos de apresentação do seletor.
 type BuilderOption struct {
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Type        string `json:"type,omitempty"`
+	UnavailableReason string `json:"unavailableReason,omitempty"`
+	Slug              string `json:"slug"`
+	Name              string `json:"name"`
+	Description       string `json:"description,omitempty"`
+	Type              string `json:"type,omitempty"`
 }
 
 func (i *Inventory) BuilderJobs(ctx context.Context) ([]BuilderOption, error) {

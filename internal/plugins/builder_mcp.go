@@ -42,9 +42,18 @@ func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, err
 	}
 	options := []BuilderOption{}
 	for _, row := range rows {
-		if _, ok := builderMCPDeclaration(row); ok {
-			options = append(options, BuilderOption{Slug: row.Slug, Name: row.Name, Description: row.Description})
+		option := BuilderOption{Slug: row.Slug, Name: row.Name, Description: row.Description}
+		if _, ok := builderMCPDeclaration(row); !ok {
+			switch {
+			case row.Transport == string(mcp.TransportStdio):
+				option.UnavailableReason = "transport"
+			case row.AuthType != "" && row.AuthType != string(mcp.AuthNone):
+				option.UnavailableReason = "authentication"
+			default:
+				option.UnavailableReason = "configuration"
+			}
 		}
+		options = append(options, option)
 	}
 	return options, nil
 }

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { usePluginTabCommands } from './usePluginTabCommands';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +22,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { id: string; label: string; description?: string }
+interface ResourceOption { id: string; label: string; description?: string; unavailableReason?: string }
 
 interface EditorProps {
   forExport?: boolean;
@@ -42,7 +43,7 @@ export default function PluginBuilder({
   const [tab, setTab] = useState(forExport ? 'contents' : 'general');
   const formRoot = useRef<HTMLFormElement>(null);
   const tabList = useRef<HTMLDivElement>(null);
-  usePluginTabCommands(formRoot, tabList, tab, true);
+  const focusPluginPanel = usePluginTabCommands(formRoot, tabList, tab, true);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const { t } = useTranslation();
   const { announce } = useAnnouncer();
@@ -97,7 +98,7 @@ export default function PluginBuilder({
         })));
       }
       if (mcpList.status === 'fulfilled') setMCPOptions((mcpList.value ?? []).map(item => ({
-        id: item.slug, label: item.name || item.slug, description: item.description,
+        id: item.slug, label: item.name || item.slug, description: item.description, unavailableReason: item.unavailableReason,
       })));
       if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
         id: item.slug, label: item.name || item.slug, description: item.description,
@@ -310,7 +311,7 @@ export default function PluginBuilder({
       }}
     >
       {sourcesIncomplete && <p>{t('plugins.builderSourcesError')}</p>}
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs onActivate={focusPluginPanel} value={tab} onValueChange={setTab}>
         <TabList listRef={tabList} ariaLabel={t('plugins.projectEditor')}>
           <Tab value="general">{t('plugins.projectGeneral')}</Tab>
           {resources.map((key) => (
@@ -470,6 +471,10 @@ export default function PluginBuilder({
         }
       />
       {status && <p>{t(status, { name: failedResource })}</p>}
+      {status === 'plugins.builderNamedSkillError' && <Button type="button" onClick={() => {
+        flushSync(() => setTab('builderSkills'));
+        focusPluginPanel();
+      }}>{t('plugins.reviewSkillSelection')}</Button>}
     </form>
   );
 }
@@ -502,6 +507,7 @@ function BuilderResourceGrid({
   );
   const selected = new Set(selection);
   const filteredIds = new Set(filtered.map((row) => row.id));
+  const eligibleIds = filtered.filter(row => !row.unavailableReason).map(row => row.id);
   return (
     <fieldset disabled={disabled} {...(disabled ? { inert: '' } : {})}>
       <legend>{label}</legend>
@@ -517,9 +523,9 @@ function BuilderResourceGrid({
         searchLabel={t('plugins.filterResources')}
         toolbarLabel={label}
         disabled={disabled}
-        showSelectAll={filtered.some((row) => !selected.has(row.id))}
+        showSelectAll={eligibleIds.some(id => !selected.has(id))}
         showDeselectAll={filtered.some((row) => selected.has(row.id))}
-        onSelectFiltered={() => onChange([...new Set([...selection, ...filteredIds])])}
+        onSelectFiltered={() => onChange([...new Set([...selection, ...eligibleIds])])}
         onDeselectFiltered={() => onChange(selection.filter((id) => !filteredIds.has(id)))}
         selectAllLabel={t('plugins.includeFiltered')}
         deselectAllLabel={t('plugins.excludeFiltered')}
@@ -527,18 +533,22 @@ function BuilderResourceGrid({
         emptyMessage={t('plugins.emptyResources')}
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
-            row => t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label })),
+            row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
+              row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · '),
+            row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },
-          { key: 'description', label: t('common.description') },
+          { key: 'description', label: t('common.description'), format: (_, row) =>
+            [row.description, row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · ') },
         ]}
+        canCheckItem={row => !row.unavailableReason}
         selectedIds={selected}
         onSelectionChange={(ids) => {
           if (disabled) return;
           const kept = selection.filter((id) => !filteredIds.has(id) || ids.has(id));
           const added = Array.from(ids, String).filter(
-            (id) => filteredIds.has(id) && !selected.has(id)
+            (id) => eligibleIds.includes(id) && !selected.has(id)
           );
-          onChange([...kept, ...added]);
+          if (added.length || kept.length !== selection.length) onChange([...kept, ...added]);
         }}
         getRowActions={(row) => [
           {
@@ -546,7 +556,7 @@ function BuilderResourceGrid({
             label: t(
               selection.includes(row.id) ? 'plugins.excludeResource' : 'plugins.includeResource'
             ),
-            disabled,
+            disabled: disabled || (!!row.unavailableReason && !selected.has(row.id)),
             onClick: () => {
               if (!disabled)
                 onChange(
