@@ -342,6 +342,12 @@ mas não manter cópia da configuração OAuth. O protocolo e a persistência co
 no lifecycle existente; recuperar autenticação não autoriza repetir uma operação
 já enviada ao recurso. Ver extensão de apresentação/recuperação no AEP-0105.
 
+No chat desktop, a preparação do provedor ChatGPT cadastrado resolve a
+autorização antes do envio. O consentimento usa o serviço de **Continuar com
+ChatGPT**. A origem da ação é capturada antes de consultar a mensagem original
+de um retry. O teste `TestPrepareChatGPTForTurnUsesNativeConsentOnlyWhenNeeded`
+cobre a reutilização da conexão e a arbitragem com uma autorização manual.
+
 ### D5 — Extensibilidade com limites de confiança
 
 Configuração cobre endpoints, scopes, callback e método de autenticação. Extensões

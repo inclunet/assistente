@@ -370,7 +370,7 @@ func (e mediaEventEmitter) Emit(name string, payload any) {
 }
 
 func TestSendMessageUseCase_STTAssincronoUnicoEPersistido(t *testing.T) {
-	for _, scenario := range []string{"send", "retry_normalized", "retry_uppercase_media", "retry_data_uri", "retry_url_data_uri"} {
+	for _, scenario := range []string{"send", "retry_normalized", "retry_uppercase_media", "retry_data_uri", "retry_url_data_uri", "desktop_retry_channel", "channel_retry_desktop"} {
 		retry := scenario != "send"
 		t.Run(scenario, func(t *testing.T) {
 			setupTestDB(t)
@@ -390,6 +390,13 @@ func TestSendMessageUseCase_STTAssincronoUnicoEPersistido(t *testing.T) {
 				t.Fatal(err)
 			}
 			media := `[{"name":"voz.webm","type":"audio/webm","data":"YXVkaW8=","size":5}]`
+			actionSource, storedSource := "wails", "wails"
+			switch scenario {
+			case "desktop_retry_channel":
+				storedSource = "channel"
+			case "channel_retry_desktop":
+				actionSource = "channel"
+			}
 			retryID := ""
 			if retry {
 				retryMedia := ""
@@ -401,7 +408,7 @@ func TestSendMessageUseCase_STTAssincronoUnicoEPersistido(t *testing.T) {
 				case "retry_url_data_uri":
 					retryMedia = `[{"type":"audio/webm","url":"data:audio/webm;base64,YXVkaW8="}]`
 				}
-				message, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv.ID, Role: "user", Media: retryMedia, Audio: "YXVkaW8=", AudioMimeType: "audio/webm", AudioOrigin: database.AttachmentReceived, Source: "wails"})
+				message, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv.ID, Role: "user", Media: retryMedia, Audio: "YXVkaW8=", AudioMimeType: "audio/webm", AudioOrigin: database.AttachmentReceived, Source: storedSource})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -418,6 +425,9 @@ func TestSendMessageUseCase_STTAssincronoUnicoEPersistido(t *testing.T) {
 			release := make(chan struct{})
 			var calls atomic.Int32
 			uc, _ := newMediaTestUseCase(t, mgr, func(ctx context.Context, audio, filename string) (string, error) {
+				if mcp.AllowsInteractiveOAuth(ctx) != (actionSource == "wails") {
+					t.Errorf("interactive consent changed during transcription for %s", scenario)
+				}
 				if audio != "YXVkaW8=" || filename != "audio.webm" {
 					t.Errorf("áudio para STT: %q %q", audio, filename)
 				}
@@ -447,7 +457,7 @@ func TestSendMessageUseCase_STTAssincronoUnicoEPersistido(t *testing.T) {
 					UserMedia:      media,
 					RetryMessageID: retryID,
 					OnFinished:     func() { close(finished) },
-					Source:         "wails",
+					Source:         actionSource,
 				})
 				result <- executeResult{id: got, err: executeErr}
 			}()
