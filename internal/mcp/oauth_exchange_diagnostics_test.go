@@ -27,7 +27,7 @@ func TestPKCECallbackDoesNotClaimSuccessBeforeTokenExchange(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(callback.Close)
-			if err := callback.Start("state", oauthflow.CallbackPage{Success: authCallbackPage("received"), Failure: authCallbackPage("error"), ContentType: "text/html; charset=utf-8", HTMLNonce: true}); err != nil {
+			if err := callback.Start("state", oauthflow.BrowserReturnPage()); err != nil {
 				t.Fatal(err)
 			}
 			query := url.Values{"state": {"state"}, tc.key: {tc.value}}

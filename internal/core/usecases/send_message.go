@@ -230,6 +230,8 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		return "", err
 	}
 
+	// Keep the action origin on req for the asynchronous media continuation.
+	messageSource := req.Source
 	var retryUserMsg *chat.Message
 	if req.RetryMessageID != "" {
 		reused, err := uc.chatInteractor.GetRetryableUserMessage(ctx, req.ConversationID, req.RetryMessageID)
@@ -241,7 +243,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		req.UserContent = reused.Content
 		req.UserMedia = reused.Media
 		if reused.Source != "" {
-			req.Source = reused.Source
+			messageSource = reused.Source
 		}
 	}
 
@@ -254,7 +256,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 			UserContent:    req.UserContent,
 			UserMedia:      req.UserMedia,
 			Params:         req.Params,
-			Source:         req.Source,
+			Source:         messageSource,
 		})
 		if err != nil {
 			return "", err
@@ -291,7 +293,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	mediaRequest := chat.ResolveUserContentRequest{
 		Content:     pctx.UserContent,
 		Media:       req.UserMedia,
-		Source:      req.Source,
+		Source:      messageSource,
 		STTProvider: sttProvider,
 		STTLanguage: sttLanguage,
 	}
@@ -373,7 +375,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		return req.ConversationID, nil
 	}
 	params := pctx.Params
-	params.Source = strings.TrimSpace(req.Source)
+	params.Source = strings.TrimSpace(messageSource)
 	surfaceOrigin := ports.NewChatSurfaceOrigin(
 		req.ConversationID,
 		params.SurfaceSessionKey,
@@ -391,6 +393,13 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	}
 
 	requestStreamer, providerConfig, err := uc.providerSvc.GetChatProviderWithConfigSnapshot(ctx, activeProfile.Chat.LLMProvider)
+	if err == nil && mcpmgr.AllowsInteractiveOAuth(ctx) && providerConfig.Type == llm.ProviderChatGPT {
+		err = uc.providerSvc.PrepareChatGPTForTurn(ctx, providerConfig)
+		if err == nil {
+			// Reconnecting an imported provider can replace its local credential reference.
+			requestStreamer, providerConfig, err = uc.providerSvc.GetChatProviderWithConfigSnapshot(ctx, activeProfile.Chat.LLMProvider)
+		}
+	}
 	if err != nil {
 		errMsg := fmt.Sprintf("Provedor LLM não disponível: %v", err)
 		logging.Errorf(ctx, "core.usecases.send-message", "[SendMessage] ERRO: %s", errMsg)
@@ -533,7 +542,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		}
 		rmsg, err := uc.chatInteractor.ReuseLoadedUserMessage(ctx, chat.RecordUserMessageRequest{
 			ConversationID:       req.ConversationID,
-			Source:               req.Source,
+			Source:               messageSource,
 			ActiveProfile:        activeProfile,
 			MaxContextMessages:   params.MaxContextMessages,
 			ExplicitContinuation: params.AllowAssistantPrefill || params.ContinueViaUserMessage,
@@ -567,7 +576,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		}
 
 		if req.ClearPluginHistory {
-			if req.Source != "subagent" || pctx.PluginAgentGeneration == "" || req.RetryMessageID != "" {
+			if messageSource != "subagent" || pctx.PluginAgentGeneration == "" || req.RetryMessageID != "" {
 				return "", errors.New("limpeza fora de uma delegação de plugin")
 			}
 			var admit func(*gorm.DB) error
@@ -585,7 +594,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 			Media:              req.UserMedia,
 			AudioBase64:        mediaResolution.AudioBase64,
 			AudioMimeType:      mediaResolution.AudioMimeType,
-			Source:             req.Source,
+			Source:             messageSource,
 			SurfaceOrigin:      surfaceOrigin,
 			ActiveProfile:      activeProfile,
 			MaxContextMessages: params.MaxContextMessages,
