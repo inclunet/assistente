@@ -116,7 +116,8 @@ func (s *Service) PrepareChatGPTForTurn(ctx context.Context, provider *llm.Provi
 	}
 	if strings.HasPrefix(current.CredentialPattern, "oauth:") {
 		_, err = s.oauth.Resolve(ctx, store, credentials.OAuthCredentialID(current.CredentialPattern), current.BaseURL, "")
-		if err == nil || !(errors.Is(err, oauthflow.ErrReauthorize) || errors.Is(err, oauthflow.ErrNotFound) || errors.Is(err, oauthflow.ErrPermission)) {
+		needsConsent := errors.Is(err, oauthflow.ErrReauthorize) || errors.Is(err, oauthflow.ErrNotFound) || errors.Is(err, oauthflow.ErrPermission)
+		if !needsConsent {
 			return err
 		}
 	}
