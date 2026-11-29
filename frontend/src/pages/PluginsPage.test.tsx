@@ -66,6 +66,9 @@ describe('PluginsPage', () => {
     move('plugins.tab.next');
     move('plugins.tab.previous');
     expect(selectionCell).toHaveFocus();
+    expect(selectionCell).toHaveAttribute('tabindex', '0');
+    await user.keyboard('{ArrowRight}');
+    expect(within(mcpPanel).getAllByRole('gridcell')[1]).toHaveFocus();
     await user.click(within(form).getByRole('tab',{name:'plugins.builderMCP'}));
     await user.keyboard('{ArrowRight}');
     const providersTab = within(form).getByRole('tab',{name:'plugins.builderProviders'});

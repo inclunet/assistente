@@ -507,7 +507,7 @@ function BuilderResourceGrid({
   );
   const selected = new Set(selection);
   const filteredIds = new Set(filtered.map((row) => row.id));
-  const eligibleIds = filtered.filter(row => !row.unavailableReason).map(row => row.id);
+  const eligibleIds = new Set(filtered.filter(row => !row.unavailableReason).map(row => row.id));
   return (
     <fieldset disabled={disabled} {...(disabled ? { inert: '' } : {})}>
       <legend>{label}</legend>
@@ -523,7 +523,7 @@ function BuilderResourceGrid({
         searchLabel={t('plugins.filterResources')}
         toolbarLabel={label}
         disabled={disabled}
-        showSelectAll={eligibleIds.some(id => !selected.has(id))}
+        showSelectAll={filtered.some(row => !row.unavailableReason && !selected.has(row.id))}
         showDeselectAll={filtered.some((row) => selected.has(row.id))}
         onSelectFiltered={() => onChange([...new Set([...selection, ...eligibleIds])])}
         onDeselectFiltered={() => onChange(selection.filter((id) => !filteredIds.has(id)))}
@@ -546,7 +546,7 @@ function BuilderResourceGrid({
           if (disabled) return;
           const kept = selection.filter((id) => !filteredIds.has(id) || ids.has(id));
           const added = Array.from(ids, String).filter(
-            (id) => eligibleIds.includes(id) && !selected.has(id)
+            (id) => eligibleIds.has(id) && !selected.has(id)
           );
           if (added.length || kept.length !== selection.length) onChange([...kept, ...added]);
         }}

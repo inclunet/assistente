@@ -1125,6 +1125,12 @@ export function DataGrid<T = unknown>({
               style={{ width: column.width }}
               aria-colindex={colIndex + 1}
               aria-label={column.cellLabel?.(item) || column.actionLabel || undefined}
+              onFocus={(event) => {
+                if (event.target === event.currentTarget && !gridRef.current?.contains(event.relatedTarget as Node)
+                    && (focusedRowRef.current !== rowIndex || focusedColRef.current !== colIndex)) {
+                  activateFocus(rowIndex, colIndex);
+                }
+              }}
               onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
               tabIndex={isCellFocused ? 0 : -1}
             >
