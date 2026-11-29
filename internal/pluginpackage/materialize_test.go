@@ -22,7 +22,6 @@ func TestMaterializeCapturedRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
 	got, err := os.ReadFile(filepath.Join(dir, "assets", "data"))
 	if err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("asset: %v %v", got, err)
