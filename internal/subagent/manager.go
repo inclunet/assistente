@@ -65,12 +65,6 @@ const (
 	EventRunFinished = "subagent:run-finished"
 )
 
-// completion carrega o resultado entregue pelo callback in-process do notifier.
-type completion struct {
-	response           string
-	assistantMessageID string
-}
-
 // outcome representa o desfecho da espera por um run.
 type outcome struct {
 	status             string
@@ -403,27 +397,29 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 	//    timeout do run dispare ANTES do backstop de TTL — o caminho normal já
 	//    remove o callback via finalize (Notify no sucesso, notifier.Cancel no
 	//    timeout/cancel), então o TTL aqui é só defesa anti-órfão.
-	done := make(chan completion, 1)
+	done := make(chan outcome, 1)
+	complete := func(o outcome) {
+		m.markCompleting(run.ID, o.status)
+		select {
+		case done <- o:
+		default:
+		}
+	}
 	m.notifier.Register(childConvID, messaging.ResponseCallback{
 		Channel: Source,
 		TraceID: run.ID,
 		ChatID:  childConvID,
 		TTL:     resolveTimeout(p.Timeout, p.Background) + callbackTTLMargin,
 		Callback: func(response, assistantMessageID string) {
-			// Marca o desfecho terminal (sucesso) no tracking ATIVO, sob o mesmo
-			// lock, ANTES de publicar no `done`. A partir daqui um Cancel
-			// concorrente vê terminalStatus != "" e devolve no-op com o status
-			// terminal REAL — nunca cancelled:true (corrida original: cancel após
-			// término) nem status running (janela entre a conclusão e o finish). A
-			// remoção de `active` e a persistência ficam a cargo do ponto central
-			// finalize (markCompleting → finish → unregisterActive), que o waiter
-			// executa ao receber esta conclusão. Isto ocorre após o registerActive
-			// abaixo: o callback só dispara depois do m.send despachar o prompt.
-			m.markCompleting(run.ID, database.SubAgentRunStatusSucceeded)
-			select {
-			case done <- completion{response: response, assistantMessageID: assistantMessageID}:
-			default:
+			complete(outcome{status: StatusSucceeded, summary: response, assistantMessageID: assistantMessageID})
+		},
+		OnFailure: func(reason string) {
+			status := StatusFailed
+			switch reason {
+			case StatusCancelled, StatusTimedOut:
+				status = reason
 			}
+			complete(outcome{status: status, errMsg: reason})
 		},
 	})
 	ar := &activeRun{
@@ -484,7 +480,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 	//   - Background: o base é desacoplado (WithoutCancel) para o run sobreviver
 	//     ao fim do turno-pai; o cancel é disparado na goroutine ao concluir a
 	//     espera (timeout/cancel via wait), alcançando o loop daquele run.
-	sendBase := eventctx.With(ctx, sendProv)
+	sendBase := messaging.WithResponseRun(eventctx.With(ctx, sendProv), run.ID)
 	sendBase = invocationctx.WithDelegatedTools(sendBase, p.Tools)
 	sendBase = toolinvocations.WithParentInvocationID(sendBase, p.ParentInvocationID)
 	if p.Background {
@@ -733,7 +729,7 @@ func resolveTimeout(timeout time.Duration, background bool) time.Duration {
 // cancelamento do ctx. O background distingue o default de timeout (ver
 // resolveTimeout): background:true sem Timeout usa o backstop longo, não o
 // DefaultSyncTimeout.
-func (m *Manager) wait(ctx context.Context, childConvID string, done chan completion, ar *activeRun, timeout time.Duration, background bool) outcome {
+func (m *Manager) wait(ctx context.Context, childConvID string, done chan outcome, ar *activeRun, timeout time.Duration, background bool) outcome {
 	timeout = resolveTimeout(timeout, background)
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -744,22 +740,22 @@ func (m *Manager) wait(ctx context.Context, childConvID string, done chan comple
 	// `done` de forma não-bloqueante e damos prioridade à conclusão bem-sucedida.
 	select {
 	case c := <-done:
-		return successOutcome(c)
+		return c
 	case <-ar.cancelCh:
 		if c, ok := pollDone(done); ok {
-			return successOutcome(c)
+			return c
 		}
 		m.notifier.Cancel(childConvID)
 		return outcome{status: database.SubAgentRunStatusCancelled, errMsg: "cancelado"}
 	case <-timer.C:
 		if c, ok := pollDone(done); ok {
-			return successOutcome(c)
+			return c
 		}
 		m.notifier.Cancel(childConvID)
 		return outcome{status: database.SubAgentRunStatusTimedOut, errMsg: "tempo limite excedido aguardando o sub-agente"}
 	case <-ctx.Done():
 		if c, ok := pollDone(done); ok {
-			return successOutcome(c)
+			return c
 		}
 		m.notifier.Cancel(childConvID)
 		// Distingue timed_out (deadline do executor) de cancelled (cancelamento
@@ -774,12 +770,12 @@ func (m *Manager) wait(ctx context.Context, childConvID string, done chan comple
 // `done` e cancel/timer/ctx ficam prontos quase simultaneamente (evita
 // cancelled/timed_out indevido). Caminhos síncrono e background compartilham
 // este helper via wait().
-func pollDone(done chan completion) (completion, bool) {
+func pollDone(done chan outcome) (outcome, bool) {
 	select {
 	case c := <-done:
 		return c, true
 	default:
-		return completion{}, false
+		return outcome{}, false
 	}
 }
 
@@ -810,11 +806,6 @@ func classifyCtxErr(err error) (status, errMsg string) {
 		return database.SubAgentRunStatusTimedOut, err.Error()
 	}
 	return database.SubAgentRunStatusCancelled, err.Error()
-}
-
-// successOutcome monta o desfecho de sucesso a partir da conclusão recebida.
-func successOutcome(c completion) outcome {
-	return outcome{status: database.SubAgentRunStatusSucceeded, summary: c.response, assistantMessageID: c.assistantMessageID}
 }
 
 // Status retorna o estado atual de um run (prompt omitido). Resolve por run_id
