@@ -106,3 +106,85 @@ func TestSearchFilesNonRecursiveDoesNotAnnounceHiddenContinuation(t *testing.T) 
 		t.Fatalf("entrada sensível gerou continuação falsa: %+v", result.Annotations)
 	}
 }
+
+func TestSearchFilesRecursiveRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"docs/a.go", "src/main.go", "src/deep/pkg/item.go", "src/deep/pkg/skip.md"} {
+		target := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		pattern string
+		want    []string
+	}{
+		{"src/**/*.go", []string{"src/main.go", "src/deep/pkg/item.go"}},
+		{`src\**\*.go`, []string{"src/main.go", "src/deep/pkg/item.go"}},
+		{"./src/./**//*.go", []string{"src/main.go", "src/deep/pkg/item.go"}},
+		{"**/pkg/**/*.go", []string{"src/deep/pkg/item.go"}},
+	} {
+		args, err := json.Marshal(searchFilesArgs{Pattern: tc.pattern})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := NewSearchFiles(dir).Execute(context.Background(), args)
+		if err != nil || result.IsError || result.Metadata["results"] != len(tc.want) {
+			t.Fatalf("%s: %+v, %v", tc.pattern, result, err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(result.Content, want) {
+				t.Errorf("%s: ausente %s", tc.pattern, want)
+			}
+		}
+	}
+}
+
+func TestSearchFilesExplainsBraceAlternativesBeforeTraversal(t *testing.T) {
+	result, err := NewSearchFiles(t.TempDir()).Execute(context.Background(), json.RawMessage(`{"pattern":"**/*{mid,Mid,H1,h1}*","path":"inexistente"}`))
+	if err != nil || !result.IsError || !strings.Contains(result.Content, "uma busca por alternativa") {
+		t.Fatalf("orientação ausente: %+v, %v", result, err)
+	}
+}
+
+func TestSearchBraceAlternatives(t *testing.T) {
+	for _, tc := range []struct {
+		pattern      string
+		escape, want bool
+	}{
+		{"**/{foo,{bar}}", false, true},
+		{`report\{a,b\}.txt`, true, false},
+		{"[{]a,b[}].txt", false, false},
+		{"report{one}.txt", false, false},
+	} {
+		if got := hasSearchAlternatives(tc.pattern, tc.escape); got != tc.want {
+			t.Errorf("padrão %q: alternativas=%t, esperado %t", tc.pattern, got, tc.want)
+		}
+	}
+}
+
+func TestSearchFilesRejectsInvalidRecursiveSuffix(t *testing.T) {
+	result, err := NewSearchFiles(t.TempDir()).Execute(context.Background(), json.RawMessage(`{"pattern":"**/prefix*["}`))
+	if err != nil || !result.IsError || !strings.Contains(result.Content, "glob inválido") {
+		t.Fatalf("padrão malformado sem diagnóstico: %+v, %v", result, err)
+	}
+}
+
+func TestSearchFilesRejectsVolumeInRecursivePattern(t *testing.T) {
+	dir := t.TempDir()
+	volume := filepath.VolumeName(dir)
+	if volume == "" {
+		t.Skip("sistema sem volumes de caminho")
+	}
+	args, err := json.Marshal(searchFilesArgs{Pattern: volume + "/src/**/*.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := NewSearchFiles(dir).Execute(context.Background(), args)
+	if err != nil || !result.IsError || !strings.Contains(result.Content, "diretório base em path") {
+		t.Fatalf("padrão com volume sem orientação: %+v, %v", result, err)
+	}
+}
