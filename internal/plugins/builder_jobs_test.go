@@ -29,7 +29,7 @@ func TestBuilderTransfersJobDefinitionAcrossAccounts(t *testing.T) {
 	if err := repo.SaveJob(source, original); err != nil {
 		t.Fatal(err)
 	}
-	names, err := store.BuilderJobNames(destination)
+	names, err := store.BuilderJobs(destination)
 	if err != nil || len(names) != 0 {
 		t.Fatal(names, err)
 	}
@@ -170,16 +170,22 @@ func TestBuilderPreservesDistinctJobsWithNonportableSlugs(t *testing.T) {
 	portable := builderJobKeys([]string{"con"})["con"]
 	slugs := []string{portable, "con", strings.Repeat("a", 65), strings.Repeat("a", 66)}
 	for _, slug := range slugs {
-		job := &jobs.Job{ID: slug, Name: slug, Tool: "notify", Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}
+		job := &jobs.Job{ID: slug, Name: slug, Description: "Descrição " + slug, Tool: "notify", Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}
 		if err := repo.SaveJob(ctx, job); err != nil {
 			t.Fatal(err)
 		}
 	}
-	names, err := store.BuilderJobNames(ctx)
+	names, err := store.BuilderJobs(ctx)
 	if err != nil || len(names) != len(slugs) {
 		t.Fatal(names, err)
 	}
-	request := BuilderRequest{Name: "jobs", Jobs: names}
+	request := BuilderRequest{Name: "jobs"}
+	for _, option := range names {
+		if option.Name != option.Slug || option.Description != "Descrição "+option.Slug {
+			t.Fatalf("opção de job: %+v", option)
+		}
+		request.Jobs = append(request.Jobs, option.Slug)
+	}
 	_, snap, err := store.BuildPackage(ctx, request)
 	if err != nil {
 		t.Fatal(err)

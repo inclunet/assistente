@@ -18,6 +18,7 @@ import (
 )
 
 type PluginPreview struct {
+	Description        string              `json:"description,omitempty"`
 	Repository         bool                `json:"repository,omitempty"`
 	Authentication     string              `json:"authentication,omitempty"`
 	EditedMCPServers   []string            `json:"editedMcpServers,omitempty"`
@@ -210,7 +211,7 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	if err != nil {
 		return nil, err
 	}
-	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
+	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
 	var matchingInstallation string
 	var affected []plugins.BoundMCPServer
 	for _, row := range list {

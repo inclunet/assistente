@@ -112,7 +112,7 @@ export default function PluginProjects({ session }: { session: string }) {
     announce(t('plugins.projectSaved', { name: saved.selection.name }));
   };
   const filtered = rows.filter((row) =>
-    row.selection.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
+    [row.selection.name, row.selection.description].some(text => text?.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   );
   const focused = filtered.find((row) => row.id === focusedId);
   return (
@@ -133,7 +133,7 @@ export default function PluginProjects({ session }: { session: string }) {
           },
           {
             key: 'edit',
-            label: t('common.edit'),
+            label: t('plugins.editProject'),
             disabled: !focused || loading || failed,
             onClick: () => {
               if (focused) open(focused);
@@ -157,7 +157,7 @@ export default function PluginProjects({ session }: { session: string }) {
           getRowActions={(row, trigger) => [
             {
               id: 'edit',
-              label: t('common.edit'),
+              label: t('plugins.editProject'),
               action: () => {
                 editTrigger.current = trigger ?? null;
                 open(row);
@@ -171,6 +171,7 @@ export default function PluginProjects({ session }: { session: string }) {
               label: t('plugins.packageName'),
               format: (_, row) => row.selection.name,
             },
+            { key: 'description', label: t('common.description'), format: (_, row) => row.selection.description ?? '' },
             {
               key: 'version',
               label: t('plugins.version'),

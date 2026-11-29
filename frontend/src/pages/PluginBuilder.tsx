@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BuilderProviderSlugs,
-  BuilderJobNames,
+  BuilderProviders,
+  BuilderJobs,
   BuilderProfileNames,
   BuilderSkillNames,
   PreviewBuilder,
   SaveBuilder,
 } from '@wailsjs/go/wailsapi/Plugins';
+import { GetProfiles } from '@wailsjs/go/wailsapi/Profiles';
+import { GetSelectableSkills } from '@wailsjs/go/wailsapi/Skills';
 import { GetAllTaskLists } from '@wailsjs/go/wailsapi/Tasklist';
 import { plugins, type database, type wailsapi } from '@wailsjs/go/models';
 import { useAnnouncer } from '../hooks/useAnnouncer';
 import { Button } from '../components/ui/Button';
-import { ResourceSelectionContent } from '../components/profiles/ResourceSelectionSection';
+import { ResourceSelectionContent, resourceSelectionColumn } from '../components/profiles/ResourceSelectionSection';
 import { Checkbox } from '../components/ui/Checkbox';
 import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
+
+interface ResourceOption { id: string; label: string; description?: string }
 
 interface EditorProps {
   initial?: plugins.BuilderRequest;
@@ -37,15 +41,16 @@ export default function PluginBuilder({
   const { t } = useTranslation();
   const { announce } = useAnnouncer();
   const [lists, setLists] = useState<database.TaskList[]>([]);
-  const [providerOptions, setProviderOptions] = useState<string[]>([]);
+  const [providerOptions, setProviderOptions] = useState<ResourceOption[]>([]);
   const [providerSelection, setProviderSelection] = useState<string[]>(initial?.providers ?? []);
-  const [jobNames, setJobNames] = useState<string[]>([]);
+  const [jobOptions, setJobOptions] = useState<ResourceOption[]>([]);
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
-  const [profileOptions, setProfileOptions] = useState<string[]>([]);
+  const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
   const [profileSelection, setProfileSelection] = useState<string[]>(initial?.profiles ?? []);
-  const [skillNames, setSkillNames] = useState<string[]>([]);
+  const [skillOptions, setSkillOptions] = useState<ResourceOption[]>([]);
   const [skillSelection, setSkillSelection] = useState<string[]>(initial?.skills ?? []);
   const [name, setName] = useState(initial?.name ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
   const [version, setVersion] = useState(initial?.version ?? '');
   const [selected, setSelected] = useState<Record<string, plugins.BuilderTaskList>>(() =>
     Object.fromEntries((initial?.tasklists ?? []).map((item) => [item.id, item]))
@@ -64,18 +69,35 @@ export default function PluginBuilder({
       GetAllTaskLists(),
       BuilderSkillNames(),
       BuilderProfileNames(),
-      BuilderJobNames(),
-      BuilderProviderSlugs(),
-    ]).then(([items, names, profileList, jobList, providerList]) => {
+      BuilderJobs(),
+      BuilderProviders(),
+      Promise.resolve().then(GetSelectableSkills),
+      Promise.resolve().then(GetProfiles),
+    ]).then(([items, names, profileList, jobList, providerList, skillDetails, profileDetails]) => {
       if (!mounted.current) return;
       if (items.status === 'fulfilled') setLists(items.value ?? []);
-      if (profileList.status === 'fulfilled') setProfileOptions(profileList.value.names ?? []);
-      if (names.status === 'fulfilled') setSkillNames(names.value.names ?? []);
-      if (jobList.status === 'fulfilled') setJobNames(jobList.value ?? []);
-      if (providerList.status === 'fulfilled') setProviderOptions(providerList.value ?? []);
+      if (profileList.status === 'fulfilled') {
+        const bySlug = new Map((profileDetails.status === 'fulfilled' ? profileDetails.value ?? [] : []).map(item => [item.slug, item]));
+        setProfileOptions((profileList.value.names ?? []).map(id => ({
+          id, label: bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
+        })));
+      }
+      if (names.status === 'fulfilled') {
+        const bySlug = new Map((skillDetails.status === 'fulfilled' ? skillDetails.value ?? [] : []).map(item => [item.slug, item]));
+        setSkillOptions((names.value.names ?? []).map(id => ({
+          id, label: bySlug.get(id)?.displayName || bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
+        })));
+      }
+      if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
+        id: item.slug, label: item.name || item.slug, description: item.description,
+      })));
+      if (providerList.status === 'fulfilled') setProviderOptions((providerList.value ?? []).map(item => ({
+        id: item.slug, label: item.name || item.slug, description: item.type,
+      })));
       setLoadingSources(false);
       setSourcesIncomplete(
-        providerList.status === 'rejected' ||
+        skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
+          providerList.status === 'rejected' ||
           jobList.status === 'rejected' ||
           profileList.status === 'rejected' ||
           profileList.value.partial ||
@@ -119,6 +141,7 @@ export default function PluginBuilder({
     const request = new plugins.BuilderRequest({
       name,
       version,
+      description,
       providers: providerSelection,
       jobs: jobSelection,
       skills: skillSelection,
@@ -223,7 +246,7 @@ export default function PluginBuilder({
     },
     {
       tab: 'builderJobs',
-      options: jobNames,
+      options: jobOptions,
       selection: jobSelection,
       update: setJobSelection,
       hint: 'builderJobInputs',
@@ -237,7 +260,7 @@ export default function PluginBuilder({
     },
     {
       tab: 'builderSkills',
-      options: skillNames,
+      options: skillOptions,
       selection: skillSelection,
       update: setSkillSelection,
     },
@@ -280,6 +303,8 @@ export default function PluginBuilder({
               setName(event.target.value);
             }}
           />
+          <Input label={t('common.description')} value={description} disabled={publishing}
+            onChange={(event) => { invalidate(); setDescription(event.target.value); }} />
           <Input
             label={t('plugins.version')}
             value={version}
@@ -296,10 +321,7 @@ export default function PluginBuilder({
             <BuilderResourceGrid
               label={t('plugins.' + group.tab)}
               disabled={busy}
-              rows={Array.from(new Set([...group.options, ...group.selection]), (id) => ({
-                id,
-                label: id,
-              }))}
+              rows={[...group.options, ...group.selection.filter(id => !group.options.some(option => option.id === id)).map(id => ({ id, label: id }))]}
               selection={group.selection}
               onChange={(ids) => {
                 invalidate();
@@ -430,15 +452,23 @@ function BuilderResourceGrid({
   onChange,
 }: {
   label: string;
-  rows: { id: string; label: string }[];
+  rows: ResourceOption[];
   selection: string[];
   disabled: boolean;
   onChange: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const filtered = rows.filter((row) =>
-    row.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  const labels = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const row of rows) {
+    if (labels.has(row.label)) ambiguous.add(row.label);
+    labels.add(row.label);
+  }
+  const identified = rows.map(row => ambiguous.has(row.label)
+    ? { ...row, label: `${row.label} (${row.id})` } : row);
+  const filtered = identified.filter((row) =>
+    [row.label, row.id, row.description].some(value => value?.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   );
   const selected = new Set(selection);
   const filteredIds = new Set(filtered.map((row) => row.id));
@@ -465,7 +495,12 @@ function BuilderResourceGrid({
         deselectAllLabel={t('plugins.excludeFiltered')}
         noResultsMessage={t('plugins.emptyResources')}
         emptyMessage={t('plugins.emptyResources')}
-        columns={[{ key: 'label', label: t('plugins.name') }]}
+        columns={[
+          resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
+            row => t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label })),
+          { key: 'label', label: t('plugins.name') },
+          { key: 'description', label: t('common.description') },
+        ]}
         selectedIds={selected}
         onSelectionChange={(ids) => {
           if (disabled) return;

@@ -23,6 +23,7 @@ export interface DataGridColumn<T = unknown> {
   /** Render the cell value as a button that activates its row. */
   activatesRow?: (item: T) => boolean;
   actionIcon?: string;
+  cellLabel?: (item: T) => string;
   actionLabel?: string; // Texto acessível para leitores de tela (ex: "Abrir", "Editar", "Excluir")
   editable?: boolean;
   selectionToggle?: boolean;
@@ -1115,7 +1116,7 @@ export function DataGrid<T = unknown>({
               role="gridcell"
               style={{ width: column.width }}
               aria-colindex={colIndex + 1}
-              aria-label={column.actionLabel || undefined}
+              aria-label={column.cellLabel?.(item) || column.actionLabel || undefined}
               onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
               tabIndex={isCellFocused ? 0 : -1}
             >

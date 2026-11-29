@@ -26,8 +26,8 @@ export function AddReviewedRepository(arg1) {
   return window['go']['wailsapi']['Plugins']['AddReviewedRepository'](arg1);
 }
 
-export function BuilderJobNames() {
-  return window['go']['wailsapi']['Plugins']['BuilderJobNames']();
+export function BuilderJobs() {
+  return window['go']['wailsapi']['Plugins']['BuilderJobs']();
 }
 
 export function BuilderProfileNames() {
@@ -38,8 +38,8 @@ export function BuilderProjects(arg1) {
   return window['go']['wailsapi']['Plugins']['BuilderProjects'](arg1);
 }
 
-export function BuilderProviderSlugs() {
-  return window['go']['wailsapi']['Plugins']['BuilderProviderSlugs']();
+export function BuilderProviders() {
+  return window['go']['wailsapi']['Plugins']['BuilderProviders']();
 }
 
 export function BuilderSkillNames() {

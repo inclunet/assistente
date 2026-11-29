@@ -498,6 +498,7 @@ var schemaMigrations = []migration{
 		}
 		return db.Exec("DROP INDEX IF EXISTS idx_plugin_mcp_bindings_server_id").Error
 	}},
+	{Version: 52, Name: "plugin_manifest_descriptions", Phase: phasePostAutoMigrate, Run: backfillPluginDescriptions},
 }
 
 // runMigrations aplica, na ordem de Version, todas as migrações da fase

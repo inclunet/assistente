@@ -4,7 +4,7 @@ import { skills } from '@wailsjs/go/models';
 import { useTranslation } from 'react-i18next';
 import { type DataGridColumn } from '../ui/DataGrid';
 import { Combobox, type ComboboxItem } from '../pickers/Combobox';
-import { ResourceSelectionSection } from './ResourceSelectionSection';
+import { ResourceSelectionSection, resourceSelectionColumn } from './ResourceSelectionSection';
 
 export type SkillFilter = 'all' | 'exe' | 'home' | 'workdir';
 
@@ -199,14 +199,8 @@ export function ProfileSkillsSection({
   const canMoveDown = focusedIsEnabled && focusedEnabledIdx >= 0 && focusedEnabledIdx < effectiveEnabledSkills.length - 1;
 
   const columns: DataGridColumn<SkillRow>[] = [
-    {
-      key: 'checked',
-      label: '',
-      width: '40px',
-      format: (_value: unknown, item: SkillRow) => {
-        const idx = effectiveEnabledSkills.indexOf(item.slug);
-        const checked = idx >= 0;
-        const effectivelyEnabled = checked;
+    resourceSelectionColumn<SkillRow>('', item => enabledSet.has(item.slug), item => {
+        const effectivelyEnabled = enabledSet.has(item.slug);
         const effectivelyOnDemand = effectivelyEnabled && item.slug !== effectiveBaseSlug && !disableOnDemand;
         const legacyOnDemand = !hasExplicitEnabledSkills && !disableOnDemand && !item.autoLoad;
         const modeLabel = item.slug === effectiveBaseSlug
@@ -214,18 +208,8 @@ export function ProfileSkillsSection({
           : effectivelyOnDemand || legacyOnDemand
             ? t('profiles.skillModeOnDemand', 'sob demanda')
             : t('profiles.skillModeDisabled', 'desabilitada');
-        return (
-          <input
-            type="checkbox"
-            checked={checked}
-            readOnly
-            tabIndex={-1}
-            aria-label={t('profiles.skillModeAria', `${item.name}: ${modeLabel}`, { name: item.name, mode: modeLabel })}
-            style={{ pointerEvents: 'none' }}
-          />
-        );
-      },
-    },
+        return t('profiles.skillModeAria', `${item.name}: ${modeLabel}`, { name: item.name, mode: modeLabel });
+    }),
     {
       key: 'order',
       label: t('profiles.skillColMode', 'Modo'),

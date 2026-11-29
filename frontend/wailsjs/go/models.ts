@@ -5640,6 +5640,7 @@ export namespace database {
 	    name: string;
 	    digest: string;
 	    version: string;
+	    description?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new PluginInstallation(source);
@@ -5656,6 +5657,7 @@ export namespace database {
 	        this.name = source["name"];
 	        this.digest = source["digest"];
 	        this.version = source["version"];
+	        this.description = source["description"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -8121,6 +8123,24 @@ export namespace plugincatalog {
 
 export namespace plugins {
 	
+	export class BuilderOption {
+	    slug: string;
+	    name: string;
+	    description?: string;
+	    type?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BuilderOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.slug = source["slug"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.type = source["type"];
+	    }
+	}
 	export class BuilderTaskList {
 	    id: string;
 	    key: string;
@@ -8138,6 +8158,7 @@ export namespace plugins {
 	    }
 	}
 	export class BuilderRequest {
+	    description?: string;
 	    providers?: string[];
 	    jobs?: string[];
 	    profiles?: string[];
@@ -8152,6 +8173,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.description = source["description"];
 	        this.providers = source["providers"];
 	        this.jobs = source["jobs"];
 	        this.profiles = source["profiles"];
@@ -10397,6 +10419,7 @@ export namespace wailsapi {
 		}
 	}
 	export class PluginPreview {
+	    description?: string;
 	    repository?: boolean;
 	    authentication?: string;
 	    editedMcpServers?: string[];
@@ -10417,6 +10440,7 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.description = source["description"];
 	        this.repository = source["repository"];
 	        this.authentication = source["authentication"];
 	        this.editedMcpServers = source["editedMcpServers"];

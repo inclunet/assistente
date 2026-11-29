@@ -27,7 +27,7 @@ import { useAuthStore } from '../store/authStore';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { DecideToolHook } from '@wailsjs/go/wailsapi/Plugins';
 
-type InstallationRow = Pick<database.PluginInstallation, 'id' | 'origin' | 'name' | 'version' | 'digest' | 'disabled'>;
+type InstallationRow = Pick<database.PluginInstallation, 'id' | 'origin' | 'name' | 'version' | 'digest' | 'disabled' | 'description'>;
 
 function triggerParameter(trigger: jobs.Trigger) {
   switch (trigger.type) {
@@ -629,11 +629,11 @@ function InstalledPlugins({ session }: { session: string }) {
       <TabPanel value="installed">{section === 'installed' && <>
     <Toolbar ariaLabel={t('plugins.installed')} left={<h2>{t('plugins.installed')}</h2>}
       right={<><Button ref={chooseButton} onClick={() => request('plugins.create.open')} disabled={busy}>{t('plugins.choose')}</Button>
-        <Button disabled={busy || !focused} onClick={() => { if (focused) void openDetails(focused); }}>{t('common.open')}</Button>{!details && !preview && syncAction}
+        <Button disabled={busy || !focused} onClick={() => { if (focused) void openDetails(focused); }}>{t('plugins.pluginDetails')}</Button>{!details && !preview && syncAction}
         {listError && <Button ref={reloadButton} disabled={busy} onClick={() => void reloadList()}>{t('plugins.reloadList')}</Button>}</>} />
     {items && items.length > 0 ? <DataGrid items={items} autoFocusOnMount={false} onFocusChange={row => setFocusedId(row?.id ?? '')}
-      getRowActions={(row, trigger) => [{id: 'open', label: t('common.open'), disabled: busy, action: () => void openDetails(row, trigger)}]} onActivate={row => void openDetails(row)} getItemId={row => row.id} label={t('plugins.installed')}
-      columns={[{ key: 'name', label: t('plugins.name') }, { key: 'version', label: t('plugins.version') }, { key: 'origin', label: t('plugins.origin') }]} />
+      getRowActions={(row, trigger) => [{id: 'open', label: t('plugins.pluginDetails'), disabled: busy, action: () => void openDetails(row, trigger)}]} onActivate={row => void openDetails(row)} getItemId={row => row.id} label={t('plugins.installed')}
+      columns={[{ key: 'name', label: t('plugins.name') }, { key: 'description', label: t('common.description') }, { key: 'version', label: t('plugins.version') }, { key: 'origin', label: t('plugins.origin') }]} />
       : items && !busy && !error && !listError && <p>{t('plugins.empty')}</p>}
       </>}</TabPanel>
       {['catalog','repositories'].map(value => <TabPanel key={value} value={value}>{section === value && <PluginRepositories onFormOpenChange={setStoreFormOpen} key={value} session={session} parentBusy={busy} catalog={value === 'catalog'} onPreview={(selection, opener) => { catalogOpener.current = opener; openToken.current = selection.token; setError(''); setPreview(selection); }} />}</TabPanel>)}
@@ -755,6 +755,7 @@ function InstalledPlugins({ session }: { session: string }) {
       {error && <p>{errorText}</p>}
       <dl>
         <dt>{t('plugins.origin')}</dt><dd>{preview.origin}</dd>
+        {preview.description && <><dt>{t('common.description')}</dt><dd>{preview.description}</dd></>}
         {preview.version && <><dt>{t('plugins.version')}</dt><dd>{preview.version}</dd></>}
         {preview.previousDigest && <><dt>{t('plugins.previous')}</dt><dd>{preview.previousDigest}</dd></>}
         {preview.authentication && <><dt>{t('plugins.authentication')}</dt><dd>{preview.authentication}</dd></>}

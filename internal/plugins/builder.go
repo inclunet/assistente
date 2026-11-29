@@ -30,13 +30,14 @@ type BuilderTaskList struct {
 }
 
 type BuilderRequest struct {
-	Providers []string          `json:"providers,omitempty"`
-	Jobs      []string          `json:"jobs,omitempty"`
-	Profiles  []string          `json:"profiles,omitempty"`
-	Skills    []string          `json:"skills,omitempty"`
-	Name      string            `json:"name"`
-	Version   string            `json:"version"`
-	TaskLists []BuilderTaskList `json:"tasklists"`
+	Description string            `json:"description,omitempty"`
+	Providers   []string          `json:"providers,omitempty"`
+	Jobs        []string          `json:"jobs,omitempty"`
+	Profiles    []string          `json:"profiles,omitempty"`
+	Skills      []string          `json:"skills,omitempty"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	TaskLists   []BuilderTaskList `json:"tasklists"`
 }
 
 // Windows reserves device names even when they are followed by an extension.
@@ -293,6 +294,9 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 	if len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs) > 0 {
 		manifest["extensions"] = map[string]nativeResources{nativeExtension: extension}
 	}
+	if request.Description != "" {
+		manifest["description"] = request.Description
+	}
 	if request.Version != "" {
 		manifest["version"] = request.Version
 	}
@@ -354,23 +358,31 @@ func (i *Inventory) BuilderProfileNames() BuilderResourceCatalog {
 	return catalog
 }
 
-func (i *Inventory) BuilderJobNames(ctx context.Context) ([]string, error) {
+// BuilderOption contém apenas os campos públicos de apresentação do seletor.
+type BuilderOption struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Type        string `json:"type,omitempty"`
+}
+
+func (i *Inventory) BuilderJobs(ctx context.Context) ([]BuilderOption, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	err = i.db.WithContext(ctx).Model(&database.Job{}).Where("user_id=?", owner).Order("slug").Pluck("slug", &names).Error
+	var names []BuilderOption
+	err = i.db.WithContext(ctx).Model(&database.Job{}).Select("slug", "name", "description").Where("user_id=?", owner).Order("slug").Scan(&names).Error
 	return names, err
 }
 
-// BuilderProviderSlugs lista apenas as identidades que a conta pode distribuir.
-func (i *Inventory) BuilderProviderSlugs(ctx context.Context) ([]string, error) {
+// BuilderProviders lista apenas os campos públicos dos provedores que a conta pode distribuir.
+func (i *Inventory) BuilderProviders(ctx context.Context) ([]BuilderOption, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var slugs []string
-	err = i.db.WithContext(ctx).Model(&database.LLMProvider{}).Where("user_id = ? AND slug <> ''", owner).Order("slug").Pluck("slug", &slugs).Error
+	var slugs []BuilderOption
+	err = i.db.WithContext(ctx).Model(&database.LLMProvider{}).Select("slug", "name", "type").Where("user_id = ? AND slug <> ''", owner).Order("slug").Scan(&slugs).Error
 	return slugs, err
 }
