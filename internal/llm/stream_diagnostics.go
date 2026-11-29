@@ -6,11 +6,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptrace"
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"assistente/internal/logging"
@@ -182,17 +180,10 @@ func (t streamDiagnosticTransport) RoundTrip(req *http.Request) (*http.Response,
 	if !ok {
 		return t.base.RoundTrip(req)
 	}
-	var written atomic.Bool
-	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-		written.Store(info.Err == nil)
-	}}
 	start := time.Now()
-	resp, err := t.base.RoundTrip(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	resp, err := t.base.RoundTrip(req)
 	if err != nil {
-		phase := "sending_request"
-		if written.Load() {
-			phase = "waiting_headers"
-		}
+		phase := "before_response_headers"
 		cause := "transport_error"
 		var networkErr net.Error
 		switch {
@@ -202,6 +193,12 @@ func (t streamDiagnosticTransport) RoundTrip(req *http.Request) (*http.Response,
 			cause = "context_cancelled"
 		case errors.As(err, &networkErr) && networkErr.Timeout():
 			cause = "transport_timeout"
+			// net/http não exporta os erros específicos do prazo dos cabeçalhos.
+			// Outros timeouts (dial, TLS, escrita) permanecem sem atribuição.
+			switch networkErr.Error() {
+			case "net/http: timeout awaiting response headers", "http2: timeout awaiting response headers":
+				phase = "waiting_headers"
+			}
 		}
 		logging.Warnf(ctx, "llm.stream-diagnostics", "stream_http_failure phase=%s cause=%s elapsed_ms=%d", phase, cause, time.Since(start).Milliseconds())
 		return resp, err

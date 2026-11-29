@@ -219,13 +219,15 @@ func TestDiagnosticRouteLabelOmitsCredentialShapes(t *testing.T) {
 func TestStreamDiagnosticHTTPFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
+		http2  bool
 		status int
 		cancel bool
 		want   string
 	}{
-		{"prazo do transporte antes dos cabeçalhos", 0, false, "phase=waiting_headers cause=transport_timeout"},
-		{"contexto cancelado após envio", 0, true, "phase=waiting_headers cause=context_cancelled"},
-		{"gateway devolveu timeout", http.StatusGatewayTimeout, false, "phase=response_headers status=504"},
+		{"prazo do transporte antes dos cabeçalhos", false, 0, false, "phase=waiting_headers cause=transport_timeout"},
+		{"prazo HTTP2 antes dos cabeçalhos", true, 0, false, "phase=waiting_headers cause=transport_timeout"},
+		{"contexto cancelado após envio", false, 0, true, "phase=before_response_headers cause=context_cancelled"},
+		{"gateway devolveu timeout", false, http.StatusGatewayTimeout, false, "phase=response_headers status=504"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := &logCaptureHandler{}
@@ -234,7 +236,7 @@ func TestStreamDiagnosticHTTPFailure(t *testing.T) {
 			defer slog.SetDefault(old)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tc.status != 0 {
 					w.WriteHeader(tc.status)
 					return
@@ -244,6 +246,12 @@ func TestStreamDiagnosticHTTPFailure(t *testing.T) {
 				}
 				<-r.Context().Done()
 			}))
+			server.EnableHTTP2 = tc.http2
+			if tc.http2 {
+				server.StartTLS()
+			} else {
+				server.Start()
+			}
 			defer server.Close()
 			base := server.Client().Transport.(*http.Transport).Clone()
 			defer base.CloseIdleConnections()
