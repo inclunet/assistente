@@ -385,6 +385,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       keepConfirm: 'Unlink {{name}} from the plugin and keep its native configuration?',
       removeConfirm: 'Disconnect and remove {{name}} from the MCP servers for this account?',
       serverChanged: 'Updated MCP configuration for {{name}}.',
+      packagedStdioRequired: 'This server requires a local process (stdio). Assistente can inspect its files. Connecting a packaged process is still unavailable.',
       mcpConfigRequired: 'This server requires additional connection configuration.',
       editedServers: 'Locally edited MCP servers',
       editedServersNotice: 'To update, cancel the preview, keep these servers as independent servers in the plugin details, then open the folder again.',

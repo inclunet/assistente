@@ -384,6 +384,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       keepConfirm: '¿Desvincular {{name}} del plugin y conservar su configuración nativa?',
       removeConfirm: '¿Desconectar y eliminar {{name}} de los servidores MCP de esta cuenta?',
       serverChanged: 'Se actualizó la configuración MCP de {{name}}.',
+      packagedStdioRequired: 'Este servidor requiere un proceso local (stdio). Assistente puede inspeccionar sus archivos. La conexión de un proceso empaquetado aún no está disponible.',
       mcpConfigRequired: 'Este servidor requiere configuración adicional de conexión.',
       editedServers: 'Servidores MCP con cambios locales',
       editedServersNotice: 'Para actualizar, cancela la vista previa, conserva estos servidores como independientes en los detalles del plugin y vuelve a abrir la carpeta.',

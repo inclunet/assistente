@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"assistente/internal/pluginpackage"
 	"encoding/json"
 	"golang.org/x/net/http/httpguts"
 	"io/fs"
@@ -12,7 +13,7 @@ import (
 
 // mcpTransport validates the transport-specific 1.0.0 shape before offering
 // a component. A valid declaration may still require an unavailable runtime.
-func mcpTransport(raw json.RawMessage, vendor bool) (string, bool) {
+func mcpTransport(raw json.RawMessage, format string) (string, bool) {
 	var fields map[string]any
 	if json.Unmarshal(raw, &fields) != nil {
 		return "", false
@@ -20,12 +21,12 @@ func mcpTransport(raw json.RawMessage, vendor bool) (string, bool) {
 	transport, _ := fields["type"].(string)
 	switch transport {
 	case "stdio":
-		if command, _ := fields["command"].(string); !validExecutableToken(command) {
+		if command, _ := fields["command"].(string); !validExecutableToken(packageCommand(command, format)) {
 			return "", false
 		}
 	case "sse", "streamable-http":
 		endpoint, _ := fields["url"].(string)
-		templated := vendor && strings.Contains(endpoint, "${")
+		templated := format != "" && format != pluginpackage.AgentPlugins && strings.Contains(endpoint, "${")
 		if !templated && !validMCPEndpoint(endpoint) {
 			return "", false
 		}
@@ -75,7 +76,7 @@ func mcpTransport(raw json.RawMessage, vendor bool) (string, bool) {
 			}
 		case "cwd":
 			dir, ok := value.(string)
-			if transport != "stdio" || !ok || !validWorkingDirectory(dir) {
+			if transport != "stdio" || !ok || !validWorkingDirectory(normalizePackageRoot(dir, format)) {
 				return "", false
 			}
 		default:
@@ -91,6 +92,30 @@ func validMCPEndpoint(address string) bool {
 		return false
 	}
 	return u.Scheme == "https" || u.Scheme == "http" && (strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback())
+}
+
+// Normalize only an entire root segment; a similarly named variable or prefix
+// in a filename is literal. Discovery never consults the host environment.
+func normalizePackageRoot(value, format string) string {
+	root, rest, _ := strings.Cut(value, "/")
+	if root == "${CLAUDE_PLUGIN_ROOT}" && (format == pluginpackage.ClaudeCode || format == pluginpackage.Cursor) ||
+		root == "${CURSOR_PLUGIN_ROOT}" && format == pluginpackage.Cursor {
+		if value == root {
+			return "${PLUGIN_ROOT}"
+		}
+		return "${PLUGIN_ROOT}/" + rest
+	}
+	return value
+}
+
+// Portable commands use ./ for bundled executables. Claude Code and Cursor
+// also allow their platform variables in the command field.
+func packageCommand(token, format string) string {
+	value := normalizePackageRoot(token, format)
+	if value != token && strings.HasPrefix(value, "${PLUGIN_ROOT}/") {
+		return "./" + strings.TrimPrefix(value, "${PLUGIN_ROOT}/")
+	}
+	return token
 }
 
 func validExecutableToken(token string) bool {
