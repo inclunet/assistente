@@ -202,6 +202,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       builderSelectionError: 'Select 1 to 100 resources to generate the ZIP.',
       packageName: 'Plugin name',
       builderNamedProfileError: 'Could not include profile {{name}}. Review the selection and check that its definition is accessible and valid.',
+      builderDocumentedSkill: '{{name}} will be exported with its documentation. This skill cannot be activated in Assistente in this revision.',
       reviewSkillSelection: 'Review selected skills',
       builderNamedSkillError: 'Could not include {{name}}. Check that the skill is accessible and contains only portable instructions.',
       builderSkillError: 'A selected skill requires supporting files or runtime features that this package cannot provide. Review the selection.',

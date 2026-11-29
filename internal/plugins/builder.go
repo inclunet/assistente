@@ -58,6 +58,12 @@ func (i *Inventory) WithProfileDefinitions(discover func() (profiles.PortableDef
 	return &copy
 }
 
+func (i *Inventory) WithBuilderSkillFiles(read func([]string, int) (map[string][]byte, error)) *Inventory {
+	copy := *i
+	copy.builderSkillFiles = read
+	return &copy
+}
+
 func (i *Inventory) WithSkillDefinitions(discover func() (skills.PortableDefinitions, error)) *Inventory {
 	copy := *i
 	copy.skillDefinitions = discover
@@ -160,32 +166,23 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 		extension.Profiles = append(extension.Profiles, key)
 	}
 	sort.Strings(extension.Profiles)
-	var definitions skills.PortableDefinitions
-	if len(request.Skills) > 0 && i.skillDefinitions != nil {
-		// An unrelated root can fail while the selected names are available.
-		definitions, _ = i.skillDefinitions()
-	}
-	for _, key := range request.Skills {
-		if !validBuilderSkill(key) {
+	if len(request.Skills) > 0 {
+		if i.builderSkillFiles == nil {
 			return nil, nil, errors.New("PLUGIN_BUILDER_SKILL_UNAVAILABLE")
 		}
-		file := path.Join("skills", key, "SKILL.md")
-		if _, exists := files[file]; exists {
-			return nil, nil, errors.New("PLUGIN_BUILDER_KEY")
+		for _, key := range request.Skills {
+			if !validBuilderSkill(key) {
+				return nil, nil, errors.New("PLUGIN_BUILDER_SKILL_UNAVAILABLE")
+			}
 		}
-		read := definitions[key]
-		if read == nil {
-			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
-		}
-		raw, err := read()
+		bundle, err := i.builderSkillFiles(request.Skills, 31<<20-total)
 		if err != nil {
-			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
+			return nil, nil, err
 		}
-		total += len(raw)
-		if total > 31<<20 {
-			return nil, nil, errors.New("PLUGIN_BUILDER_SIZE")
+		for name, data := range bundle {
+			files[path.Join("skills", name)] = data
+			total += len(data)
 		}
-		files[file] = raw
 	}
 	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if len(request.MCPServers) > 0 {
@@ -352,7 +349,22 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 	if err != nil {
 		return nil, nil, err
 	}
+	// Every ZIP entry must be covered by the digest used to authorize saving.
+	if len(snapshot.Files) != len(files) {
+		return nil, nil, errors.New("PLUGIN_BUILDER_KEY")
+	}
+	for name, contents := range files {
+		captured, ok := snapshot.Files[name]
+		if !ok || !bytes.Equal(captured, contents) {
+			return nil, nil, errors.New("PLUGIN_BUILDER_KEY")
+		}
+	}
 	for _, c := range DiscoverComponents(snapshot) {
+		// A document-bearing skill can be distributed unchanged even when this
+		// runtime cannot activate it. Installation keeps its existing reason.
+		if c.Kind == "skill" && c.Reason == "supportingFiles" {
+			continue
+		}
 		if (c.Kind == "skill" && c.Reason != "") || c.Kind == "invalidSkill" {
 			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", strings.TrimPrefix(c.Key, "skills/"))
 		}

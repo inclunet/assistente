@@ -28,16 +28,17 @@ type LocalSnapshot struct {
 }
 
 const (
-	maxEntries      = 2048
-	maxDepth        = 32
-	maxFileBytes    = 8 << 20
+	maxEntries = 2048
+	maxDepth   = 32
+	// MaxFileBytes bounds the uncompressed size of one packaged file.
+	MaxFileBytes    = 8 << 20
 	maxPackageBytes = 32 << 20
 )
 
 // InspectLocal captures package data without running it. Relative file names
 // and lengths are part of the content hash, so moves change the revision.
 func InspectLocal(dir string) (*LocalSnapshot, error) {
-	return inspectLocal(dir, maxEntries, maxDepth, maxFileBytes, maxPackageBytes)
+	return inspectLocal(dir, maxEntries, maxDepth, MaxFileBytes, maxPackageBytes)
 }
 
 func inspectLocal(dir string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {
@@ -81,7 +82,7 @@ func InspectRepositoryPackage(directory, expectedRoot, relative string) (*LocalS
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, maxFileBytes, maxPackageBytes)
+	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, MaxFileBytes, maxPackageBytes)
 }
 
 func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {

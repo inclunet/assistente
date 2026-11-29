@@ -50,8 +50,8 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := NewInventory(db).WithSkillDefinitions(func() (skills.PortableDefinitions, error) {
-		return skills.PortableDefinitions{"notes": func() ([]byte, error) { return []byte(skill), nil }}, os.ErrPermission
+	store := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte(skill)}, nil
 	})
 
 	ctx := database.WithUserID(context.Background(), "author")
@@ -76,13 +76,37 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 		t.Fatal("exportou MCP de outra conta")
 	}
 	req := BuilderRequest{Name: "Release Kit", Description: "Pacote de lançamento", Version: "1", TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release"}}}
-	restricted := NewInventory(db).WithSkillDefinitions(func() (skills.PortableDefinitions, error) {
-		return skills.PortableDefinitions{"notes": func() ([]byte, error) {
-			return []byte("---\nname: notes\nversion: 1.0.0\ndescription: Summarize\nallowed-tools: Read\n---\nRead"), nil
-		}}, nil
+	restricted := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\nversion: 1.0.0\ndescription: Summarize\nallowed-tools: Read\n---\nRead")}, nil
 	})
 	if _, _, err := restricted.BuildPackage(ctx, BuilderRequest{Name: "notes", Skills: []string{"notes"}}); err == nil || !strings.Contains(err.Error(), "PLUGIN_BUILDER_SKILL_UNAVAILABLE:notes") {
 		t.Fatal("lost tool restriction")
+	}
+	documented := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("Reference")}, nil
+	})
+	documentedRequest := BuilderRequest{Name: "Documented", Skills: []string{"notes"}}
+	data, snapDocs, err := documented.BuildPackage(ctx, documentedRequest)
+	if err != nil || len(data) == 0 || string(snapDocs.Files["skills/notes/README.md"]) != "Reference" {
+		t.Fatal("incomplete archive", err)
+	}
+	documentedComponents := DiscoverComponents(snapDocs)
+	if len(documentedComponents) != 1 || documentedComponents[0].Reason != "supportingFiles" {
+		t.Fatal(documentedComponents)
+	}
+	archiveDocs, err := pluginpackage.OpenArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowDocs := commandsecurity.Admission(func(_ *gorm.DB, fn func() error) error { return fn() })
+	installedDocs, err := documented.InstallSource(reader, snapDocs.Manifest.Name, snapDocs.Digest, "", nil, allowDocs, func() (*pluginpackage.LocalSnapshot, error) {
+		return archiveDocs.Package(snapDocs.Manifest.Name, ".")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := documented.SetSkillActive(reader, installedDocs.ID, installedDocs.Digest, documentedComponents[0].Key, true, allowDocs); !errors.Is(err, ErrComponentUnavailable) {
+		t.Fatalf("skill arquivada com configuração pendente: %v", err)
 	}
 	for _, name := range []string{"con", "NUL.txt", "LPT2"} {
 		invalid := req

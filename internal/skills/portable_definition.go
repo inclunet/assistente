@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"assistente/internal/pluginpackage"
@@ -25,13 +28,101 @@ func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 	return definitions, err
 }
 
-func readPortableDefinition(item discoveredSkill) ([]byte, error) {
+// ReadBuilderSkillFiles captures the selected native instruction files and their
+// Markdown documentation with the same source precedence as the native catalog.
+func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[string][]byte, error) {
+	items, _ := m.discoverNative()
+	bySlug := make(map[string]discoveredSkill, len(items))
+	for _, item := range items {
+		bySlug[item.slug] = item
+	}
+	files := map[string][]byte{}
+	remainingEntries := 4096
+	for _, key := range selected {
+		if _, exists := files[path.Join(key, skillFile)]; exists {
+			return nil, errors.New("PLUGIN_BUILDER_KEY")
+		}
+		item, ok := bySlug[key]
+		if !ok {
+			return nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
+		}
+		root, err := openPortableSkillRoot(item)
+		if err == nil {
+			err = collectSkillDocuments(root, key, ".", 0, &remainingEntries, &budget, files)
+			_ = root.Close()
+		}
+		if errors.Is(err, pluginpackage.ErrTooLarge) {
+			return nil, errors.New("PLUGIN_BUILDER_SIZE")
+		}
+		if err != nil || files[path.Join(key, skillFile)] == nil {
+			return nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
+		}
+	}
+	return files, nil
+}
+
+func collectSkillDocuments(root *os.Root, slug, dir string, depth int, entriesLeft, budget *int, files map[string][]byte) error {
+	if depth > 16 {
+		return pluginpackage.ErrTooLarge
+	}
+	folder, err := root.Open(filepath.FromSlash(dir))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folder.Close() }()
+	for {
+		entries, readErr := folder.ReadDir(64)
+		if readErr != nil && readErr != io.EOF {
+			return readErr
+		}
+		for _, entry := range entries {
+			*entriesLeft--
+			if *entriesLeft < 0 {
+				return pluginpackage.ErrTooLarge
+			}
+			if strings.EqualFold(entry.Name(), ".git") {
+				continue
+			}
+			name := path.Join(dir, entry.Name())
+			if entry.Type()&os.ModeSymlink != 0 {
+				return os.ErrInvalid
+			}
+			if entry.IsDir() {
+				if err := collectSkillDocuments(root, slug, name, depth+1, entriesLeft, budget, files); err != nil {
+					return err
+				}
+				continue
+			}
+			if !strings.EqualFold(path.Ext(name), ".md") || !entry.Type().IsRegular() {
+				return os.ErrInvalid
+			}
+			data, err := pluginpackage.ReadFile(root, name, int64(min(*budget, 1<<20)))
+			if err != nil {
+				return err
+			}
+			if !utf8.Valid(data) {
+				return os.ErrInvalid
+			}
+			*budget -= len(data)
+			files[path.Join(slug, name)] = data
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+	}
+}
+
+func openPortableSkillRoot(item discoveredSkill) (*os.Root, error) {
 	base, err := os.OpenRoot(filepath.Dir(filepath.Dir(item.path)))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = base.Close() }()
-	root, err := base.OpenRoot(item.slug)
+	return base.OpenRoot(item.slug)
+}
+
+func readPortableDefinition(item discoveredSkill) ([]byte, error) {
+	root, err := openPortableSkillRoot(item)
 	if err != nil {
 		return nil, err
 	}

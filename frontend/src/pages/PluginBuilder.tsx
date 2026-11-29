@@ -440,6 +440,9 @@ export default function PluginBuilder({
                 {t('plugins.builderContents')}
               </h3>
               <p>{preview.name}</p>
+              {preview.components?.filter(item => item.kind === 'skill' && item.reason === 'supportingFiles').map(item =>
+                <p key={item.key}>{t('plugins.builderDocumentedSkill', {name: item.name})}</p>
+              )}
               <p>SHA-256 · {preview.digest}</p>
               <ul>
                 {preview.files.map((file) => (

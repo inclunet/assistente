@@ -36,10 +36,10 @@ func ExportTaskListTemplate(ctx context.Context, tx *gorm.DB, id string, initial
 		return template, nil
 	}
 	var rows []database.Task
-	if err := tx.Select("id", "parent_id", "title", "description", "link", "code").Where("task_list_id=?", list.ID).Order("`order`, created_at, id").Limit(1001).Find(&rows).Error; err != nil {
+	if err := tx.Select("id", "parent_id", "title", "description", "link", "code").Where("task_list_id=?", list.ID).Order("`order`, created_at, id").Limit(maxTemplateTasks + 1).Find(&rows).Error; err != nil {
 		return template, err
 	}
-	if len(rows) > 1000 {
+	if len(rows) > maxTemplateTasks {
 		return template, errors.New("too many initial tasks")
 	}
 	children := map[string][]database.Task{}

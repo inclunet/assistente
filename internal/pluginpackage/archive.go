@@ -256,7 +256,7 @@ files:
 		if len(snap.Files) >= maxEntries || strings.Count(rel, "/") > maxDepth {
 			return nil, fs.ErrInvalid
 		}
-		data, err := a.Read(path.Join(dir, rel), min(maxFileBytes, maxPackageBytes-total))
+		data, err := a.Read(path.Join(dir, rel), min(MaxFileBytes, maxPackageBytes-total))
 		if err != nil {
 			return nil, fmt.Errorf("package archive: %w", err)
 		}

@@ -302,6 +302,9 @@ func TestNativeSkillLinkNeverPublishesAPackageFallback(t *testing.T) {
 		}
 		return files, discoveryErr
 	})
+	store = store.WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte(raw)}, nil
+	})
 	_, snap, err := store.BuildPackage(ctx, BuilderRequest{Name: "example", Skills: []string{"notes"}})
 	if err != nil {
 		t.Fatal(err)

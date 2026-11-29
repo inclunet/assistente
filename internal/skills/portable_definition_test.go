@@ -66,6 +66,45 @@ func TestPortableDefinitionReadsOnlySelectedNativeSkill(t *testing.T) {
 	}
 }
 
+func TestBuilderSkillFilesPreserveMarkdownTree(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "notes")
+	if err := os.MkdirAll(filepath.Join(folder, "references"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(folder, ".GIT"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, ".GIT", "private.md"), []byte("excluded"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"SKILL.md": "instructions", "README.md": "guide", "references/example.md": "example"} {
+		if err := os.WriteFile(filepath.Join(folder, filepath.FromSlash(name)), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manager := &Manager{resolver: configdir.NewResolverWithBase(root)}
+	files, err := manager.ReadBuilderSkillFiles([]string{"notes"}, 24)
+	if err != nil || len(files) != 3 || string(files["notes/references/example.md"]) != "example" {
+		t.Fatal(files, err)
+	}
+	if _, err := manager.ReadBuilderSkillFiles([]string{"notes"}, 16); err == nil {
+		t.Fatal("byte budget ignored")
+	}
+	if _, err := manager.ReadBuilderSkillFiles([]string{"notes", "notes"}, 128); err == nil {
+		t.Fatal("duplicate selection")
+	}
+	if _, err := readSelected(manager, "notes"); err == nil {
+		t.Fatal("documented definition accepted for native linking")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "private.env"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ReadBuilderSkillFiles([]string{"notes"}, 128); err == nil {
+		t.Fatal("non-document file accepted")
+	}
+}
+
 func TestBuilderDistinguishesAbsentAndUnreadableRoots(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "skills")
 	m := &Manager{resolver: configdir.NewResolverWithBase(root)}

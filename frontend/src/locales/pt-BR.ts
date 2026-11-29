@@ -202,6 +202,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       builderSelectionError: 'Selecione de 1 a 100 recursos para gerar o ZIP.',
       packageName: 'Nome do plugin',
       builderNamedProfileError: 'Não foi possível incluir o perfil {{name}}. Revise a seleção e confira se a definição está acessível e válida.',
+      builderDocumentedSkill: '{{name}} será exportada com a documentação. A ativação desta skill pelo Assistente está indisponível nesta revisão.',
       reviewSkillSelection: 'Revisar as skills selecionadas',
       builderNamedSkillError: 'Não foi possível incluir {{name}}. Confira se a skill está acessível e se contém apenas instruções portáveis.',
       builderSkillError: 'Uma skill selecionada exige arquivos auxiliares ou recursos de execução sem suporte no pacote. Revise a seleção.',
