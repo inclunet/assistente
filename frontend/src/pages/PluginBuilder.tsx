@@ -15,6 +15,7 @@ import { GetSelectableSkills } from '@wailsjs/go/wailsapi/Skills';
 import { GetAllTaskLists } from '@wailsjs/go/wailsapi/Tasklist';
 import { plugins, type database, type wailsapi } from '@wailsjs/go/models';
 import { useAnnouncer } from '../hooks/useAnnouncer';
+import { DocumentReadingRegion, DocumentReadingRegionGroup } from '../components/ui/DocumentReadingRegion';
 import { Modal } from '../components/ui/Modal';
 import { DataGrid } from '../components/ui/DataGrid';
 import { Button } from '../components/ui/Button';
@@ -48,6 +49,16 @@ export default function PluginBuilder({
   const focusPluginPanel = usePluginTabCommands(formRoot, tabList, tab, true);
   const needsPreview = useRef(true);
   const [readingFile, setReadingFile] = useState('');
+  const fileOpener = useRef<HTMLElement | null>(null);
+  const openFile = (file: string, opener = document.activeElement) => {
+    fileOpener.current = opener instanceof HTMLElement ? opener : null;
+    setReadingFile(file);
+  };
+  const closeFile = () => {
+    const opener = fileOpener.current;
+    setReadingFile('');
+    requestAnimationFrame(() => { if (opener?.isConnected && document.activeElement === document.body) opener.focus(); });
+  };
   const { t } = useTranslation();
   const { announce } = useAnnouncer();
   const [lists, setLists] = useState<database.TaskList[]>([]);
@@ -515,9 +526,9 @@ export default function PluginBuilder({
             columns={[{key:'name', label:t('plugins.name')}, {key:'category', label:t('plugins.resourceType')},
               {key:'file', label:t('plugins.packageFile'), activatesRow:row => !!row.file},
               {key:'actions', label:t('common.actions')}]}
-            onActivate={row => { if (row.file) setReadingFile(row.file); }}
-            getRowActions={({name, remove, file}) => [
-              ...(file ? [{id:'read', label:t('plugins.inspectFile'), action:() => setReadingFile(file)}] : []),
+            onActivate={row => { if (row.file) openFile(row.file); }}
+            getRowActions={({name, remove, file}, trigger) => [
+              ...(file ? [{id:'read', label:t('plugins.inspectFile'), action:() => openFile(file, trigger ?? document.activeElement)}] : []),
               ...(remove ? [{id:'remove', label:t('plugins.removeFromPackage', {name}),
                 disabled:busy, action:() => removeIncluded(remove)}] : []),
             ]} />
@@ -533,10 +544,14 @@ export default function PluginBuilder({
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}
               <p>SHA-256 · {preview.digest}</p>
-              {readingFile && <Modal isOpen readingMode title={readingFile} onClose={() => setReadingFile('')}>
-                {typeof preview.contents[readingFile] === 'string'
-                  ? <pre>{preview.contents[readingFile]}</pre>
-                  : <p>{t('plugins.binaryIncluded')}</p>}
+              {readingFile && <Modal isOpen title={readingFile} initialFocusSelector="[data-document-reading-anchor]" onClose={closeFile}>
+                <DocumentReadingRegionGroup>
+                  <DocumentReadingRegion id="package-file" label={readingFile}>
+                    {typeof preview.contents[readingFile] === 'string'
+                      ? <pre>{preview.contents[readingFile]}</pre>
+                      : <p>{t('plugins.binaryIncluded')}</p>}
+                  </DocumentReadingRegion>
+                </DocumentReadingRegionGroup>
               </Modal>}
             </section>
           )}

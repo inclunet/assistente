@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { plugins } from '@wailsjs/go/models';
@@ -91,6 +91,10 @@ describe('PluginBuilder', () => {
   });
 
   it('abre a prévia do projeto salvo e exporta somente o digest revisado', async () => {
+    const layout = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('[hidden], [aria-hidden="true"]') ? null : this.parentElement;
+    });
+    onTestFinished(() => layout.mockRestore());
     mock.list.mockResolvedValue([]);
     mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:['skills/notes/SKILL.md','skills/notes/README.md', 'skills/notes/model.bin'],contents:{'skills/notes/README.md':'Guia'}, components:[{kind:'skill',key:'skills/notes',entry:'skills/notes/SKILL.md',name:'notes',reason:'supportingFiles'}]});
     const user = userEvent.setup();
@@ -101,8 +105,11 @@ describe('PluginBuilder', () => {
     expect(within(resource as HTMLElement).getByRole('button', {name:'skills/notes/SKILL.md'})).toBeVisible();
     expect(screen.getByText('skills/notes/README.md')).toBeVisible();
     await user.click(screen.getByText('skills/notes/model.bin'));
-    expect(within(screen.getByRole('dialog')).getByText('plugins.binaryIncluded')).toBeVisible();
+    const dialog = within(screen.getByRole('dialog'));
+    await waitFor(() => expect(dialog.getByRole('document', {name:'skills/notes/model.bin'})).toHaveFocus());
+    expect(dialog.getByText('plugins.binaryIncluded')).toBeVisible();
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('gridcell', {name:'skills/notes/model.bin'})).toHaveFocus());
     await user.click(await screen.findByRole('button',{name:'plugins.builderSave'}));
     expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'Meu Kit',jobs:['reminder']}),'sha');
   });
