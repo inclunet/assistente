@@ -2,7 +2,9 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -173,13 +175,42 @@ func (t streamDiagnosticTransport) CloseIdleConnections() {
 }
 
 func (t streamDiagnosticTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
+	d, ok := ctx.Value(streamDiagnosticsKey{}).(*streamDiagnostics)
+	if !ok {
+		return t.base.RoundTrip(req)
+	}
+	start := time.Now()
 	resp, err := t.base.RoundTrip(req)
-	if err != nil || resp == nil || resp.Body == nil {
+	if err != nil {
+		phase := "before_response_headers"
+		cause := "transport_error"
+		var networkErr net.Error
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			cause = "context_deadline"
+		case ctx.Err() != nil:
+			cause = "context_cancelled"
+		case errors.As(err, &networkErr) && networkErr.Timeout():
+			cause = "transport_timeout"
+			// net/http não exporta os erros específicos do prazo dos cabeçalhos.
+			// Outros timeouts (dial, TLS, escrita) permanecem sem atribuição.
+			switch networkErr.Error() {
+			case "net/http: timeout awaiting response headers", "http2: timeout awaiting response headers":
+				phase = "waiting_headers"
+			}
+		}
+		logging.Warnf(ctx, "llm.stream-diagnostics", "stream_http_failure phase=%s cause=%s elapsed_ms=%d", phase, cause, time.Since(start).Milliseconds())
 		return resp, err
 	}
-	if d, ok := req.Context().Value(streamDiagnosticsKey{}).(*streamDiagnostics); ok {
-		logStreamCorrelation(req.Context(), resp.Header)
-		resp.Body = &streamDiagnosticBody{ReadCloser: resp.Body, diagnostics: d}
+	if resp != nil {
+		logStreamCorrelation(ctx, resp.Header)
+		if resp.StatusCode >= 400 {
+			logging.Warnf(ctx, "llm.stream-diagnostics", "stream_http_failure phase=response_headers status=%d elapsed_ms=%d", resp.StatusCode, time.Since(start).Milliseconds())
+		}
+		if resp.Body != nil {
+			resp.Body = &streamDiagnosticBody{ReadCloser: resp.Body, diagnostics: d}
+		}
 	}
 	return resp, err
 }

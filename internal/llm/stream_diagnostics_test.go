@@ -163,7 +163,7 @@ func TestResponsesAttemptLogsWireModelAndGatewayIDs(t *testing.T) {
 	if strings.Contains(output.String(), "private-header-value") || strings.Contains(output.String(), "private-prompt-value") {
 		t.Fatal("conteúdo privado nos logs")
 	}
-	var started, correlated bool
+	var started, correlated, httpFailure bool
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
 		var record map[string]any
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
@@ -176,12 +176,15 @@ func TestResponsesAttemptLogsWireModelAndGatewayIDs(t *testing.T) {
 		if strings.Contains(msg, "Responses API:") {
 			started = true
 		}
+		if strings.Contains(msg, "stream_http_failure phase=response_headers status=400") {
+			httpFailure = true
+		}
 		if msg == "stream_response_ids" && record["x-litellm-call-id"] == gatewayID && record["x-request-id"] == requestID {
 			correlated = true
 		}
 	}
-	if !started || !correlated {
-		t.Fatalf("início=%v resposta correlacionada=%v", started, correlated)
+	if !started || !correlated || !httpFailure {
+		t.Fatalf("início=%v resposta correlacionada=%v falha HTTP=%v", started, correlated, httpFailure)
 	}
 }
 
@@ -210,5 +213,75 @@ func TestDiagnosticRouteLabelOmitsCredentialShapes(t *testing.T) {
 		if got := diagnosticRouteLabel(label); got != label {
 			t.Errorf("rótulo válido omitido: %q", label)
 		}
+	}
+}
+
+func TestStreamDiagnosticHTTPFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		http2  bool
+		status int
+		cancel bool
+		want   string
+	}{
+		{"prazo do transporte antes dos cabeçalhos", false, 0, false, "phase=waiting_headers cause=transport_timeout"},
+		{"prazo HTTP2 antes dos cabeçalhos", true, 0, false, "phase=waiting_headers cause=transport_timeout"},
+		{"contexto cancelado após envio", false, 0, true, "phase=before_response_headers cause=context_cancelled"},
+		{"gateway devolveu timeout", false, http.StatusGatewayTimeout, false, "phase=response_headers status=504"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &logCaptureHandler{}
+			old := slog.Default()
+			slog.SetDefault(slog.New(logs))
+			defer slog.SetDefault(old)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.status != 0 {
+					w.WriteHeader(tc.status)
+					return
+				}
+				if tc.cancel {
+					cancel()
+				}
+				<-r.Context().Done()
+			}))
+			server.EnableHTTP2 = tc.http2
+			if tc.http2 {
+				server.StartTLS()
+			} else {
+				server.Start()
+			}
+			defer server.Close()
+			base := server.Client().Transport.(*http.Transport).Clone()
+			defer base.CloseIdleConnections()
+			if tc.status == 0 && !tc.cancel {
+				base.ResponseHeaderTimeout = 250 * time.Millisecond
+			}
+			client := &http.Client{Transport: streamDiagnosticTransport{base}}
+			ctx = context.WithValue(ctx, streamDiagnosticsKey{}, newStreamDiagnostics())
+			req, err := http.NewRequestWithContext(ctx, "GET", server.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := client.Do(req)
+			if tc.status != 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := resp.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if resp.StatusCode != tc.status {
+					t.Fatal(resp.StatusCode)
+				}
+			} else if err == nil {
+				_ = resp.Body.Close()
+				t.Fatal("esperava erro de transporte")
+			}
+			if logs.find(slog.LevelWarn, "stream_http_failure "+tc.want) == nil {
+				t.Fatalf("diagnóstico ausente: %+v", logs.snapshot())
+			}
+		})
 	}
 }
