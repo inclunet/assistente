@@ -20,8 +20,9 @@ async function controller(map = structuredClone(wire) as unknown as LocalCommand
 }
 
 function press(code: string, modifiers: KeyboardEventInit) {
-  window.dispatchEvent(new KeyboardEvent('keydown', { code, ...modifiers, cancelable: true }));
+  const unconsumed = window.dispatchEvent(new KeyboardEvent('keydown', { code, ...modifiers, cancelable: true }));
   window.dispatchEvent(new KeyboardEvent('keyup', { code, ...modifiers, cancelable: true }));
+  return unconsumed;
 }
 
 it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctrl+N', async () => {
@@ -49,10 +50,35 @@ it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctr
       press(code, { ctrlKey: true, shiftKey });
       expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({commandId: 'plugins.tab.' + expected}));
     }
+    const beforePreview = onDown.mock.calls.length;
+    expect(press('Enter', { ctrlKey: true })).toBe(true);
+    expect(onDown).toHaveBeenCalledTimes(beforePreview);
+    context.surfaceType = 'plugin-details';
+    press('Enter', { ctrlKey: true });
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'plugins.details.preview' }));
+    press('Tab', { ctrlKey: true, shiftKey: true });
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'plugins.tab.previous' }));
+    context.surfaceType = 'toolbar';
     const before = onDown.mock.calls.length;
     context.appPage = 'workspace';
     press('KeyN', { ctrlKey: true });
     expect(onDown).toHaveBeenCalledTimes(before); // Não executa a ação de configurações fora da página.
+  } finally { keyboard.dispose(); }
+});
+
+it('remapear a prévia para cancelamento no modal preserva o gesto de edição do chat', async () => {
+  const map = structuredClone(wire) as unknown as LocalCommandKeyboardMap;
+  const entry = map.contextualBindings!.find(item => 'code' in item.shortcut && item.shortcut.code === 'Enter')!;
+  const branch = entry.byPage!.plugins.bySurface['plugin-details']!;
+  branch.commandId = 'plugins.details.cancel';
+  const { keyboard, onDown, context } = await controller(map);
+  try {
+    context.appPage = 'plugins'; context.surfaceType = 'plugin-details';
+    expect(press('Enter', {ctrlKey:true})).toBe(false);
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({commandId:'plugins.details.cancel'}));
+    context.appPage = 'workspace'; context.surfaceType = 'chat';
+    expect(press('Enter', {ctrlKey:true})).toBe(true);
+    expect(onDown).toHaveBeenCalledTimes(1);
   } finally { keyboard.dispose(); }
 });
 
