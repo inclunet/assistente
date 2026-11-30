@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"sort"
@@ -52,7 +53,7 @@ func logBuilderFailure(ctx context.Context, operation string, err error) {
 func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPreview, error) {
 	var preview *BuilderPreview
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
-		_, snap, err := i.BuildPackage(ctx, request)
+		_, snap, err := i.BuildPackageWithDistributions(ctx, request, api.builderDistributions(ctx, request))
 		if err != nil {
 			logBuilderFailure(ctx, "preview", err)
 			return err
@@ -79,7 +80,7 @@ func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPrev
 func (api *Plugins) SaveBuilder(request plugins.BuilderRequest, expectedDigest string) (bool, error) {
 	saved := false
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
-		data, snap, err := i.BuildPackage(ctx, request)
+		data, snap, err := i.BuildPackageWithDistributions(ctx, request, api.builderDistributions(ctx, request))
 		if err != nil {
 			logBuilderFailure(ctx, "export", err)
 			return err
@@ -205,4 +206,74 @@ func (api *Plugins) SaveBuilderProject(expectedSession string, project plugins.B
 		return err
 	})
 	return saved, err
+}
+
+type builderDistribution struct {
+	token, owner string
+	root         plugins.MCPDistribution
+}
+
+func (api *Plugins) ChooseBuilderMCPDistribution(slug string) (string, error) {
+	var token string
+	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, choose func() (string, error), admit commandsecurity.Admission) error {
+		session, ok := userctx.SessionIDFromContext(ctx)
+		owner, err := database.RequireUserID(ctx)
+		if err != nil || !ok || choose == nil {
+			return database.ErrUserScopeRequired
+		}
+		options, err := i.BuilderMCPServers(ctx)
+		if err != nil {
+			return err
+		}
+		eligible := false
+		for _, opt := range options {
+			if opt.Slug == slug && opt.Type == "stdio" {
+				eligible = true
+				break
+			}
+		}
+		if !eligible {
+			return errors.New("PLUGIN_BUILDER_MCP_UNAVAILABLE:" + slug)
+		}
+		if err := admit.Check(); err != nil {
+			return err
+		}
+		dir, err := choose()
+		if err != nil || dir == "" {
+			return err
+		}
+		root, err := plugins.CaptureMCPDistribution(dir)
+		if err != nil {
+			return errors.New("PLUGIN_BUILDER_MCP_UNAVAILABLE:" + slug)
+		}
+		return admit(nil, func() error {
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			if api.distributionSession != session || api.distributions == nil {
+				api.distributions = make(map[string]builderDistribution)
+				api.distributionSession = session
+			}
+			token = uuid.NewString()
+			api.distributions[slug] = builderDistribution{token, owner, root}
+			return nil
+		})
+	})
+	return token, err
+}
+
+func (api *Plugins) builderDistributions(ctx context.Context, request plugins.BuilderRequest) map[string]plugins.MCPDistribution {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	roots := map[string]plugins.MCPDistribution{}
+	session, ok := userctx.SessionIDFromContext(ctx)
+	owner, err := database.RequireUserID(ctx)
+	if err != nil || !ok || session != api.distributionSession {
+		return roots
+	}
+	for slug, token := range request.MCPDistributionTokens {
+		if d, ok := api.distributions[slug]; ok && d.owner == owner && d.token == token {
+			roots[slug] = d.root
+		}
+	}
+	return roots
 }

@@ -31,15 +31,16 @@ type BuilderTaskList struct {
 }
 
 type BuilderRequest struct {
-	MCPServers  []string          `json:"mcpServers,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Providers   []string          `json:"providers,omitempty"`
-	Jobs        []string          `json:"jobs,omitempty"`
-	Profiles    []string          `json:"profiles,omitempty"`
-	Skills      []string          `json:"skills,omitempty"`
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	TaskLists   []BuilderTaskList `json:"tasklists"`
+	MCPDistributionTokens map[string]string `json:"mcpDistributionTokens,omitempty"`
+	MCPServers            []string          `json:"mcpServers,omitempty"`
+	Description           string            `json:"description,omitempty"`
+	Providers             []string          `json:"providers,omitempty"`
+	Jobs                  []string          `json:"jobs,omitempty"`
+	Profiles              []string          `json:"profiles,omitempty"`
+	Skills                []string          `json:"skills,omitempty"`
+	Name                  string            `json:"name"`
+	Version               string            `json:"version"`
+	TaskLists             []BuilderTaskList `json:"tasklists"`
 }
 
 // Windows reserves device names even when they are followed by an extension.
@@ -95,7 +96,7 @@ func validBuilderSkill(key string) bool {
 }
 
 // Keep existing portable slugs, even when one is also a generated key.
-func builderJobKeys(slugs []string) map[string]string {
+func builderResourceKeys(slugs []string, prefix string) map[string]string {
 	keys := make(map[string]string, len(slugs))
 	used := make(map[string]bool, len(slugs))
 	for _, slug := range slugs {
@@ -109,7 +110,7 @@ func builderJobKeys(slugs []string) map[string]string {
 			continue
 		}
 		digest := sha256.Sum256([]byte(slug))
-		base := fmt.Sprintf("job-%x", digest[:16])
+		base := fmt.Sprintf("%s-%x", prefix, digest[:16])
 		key := base
 		for suffix := 2; used[key]; suffix++ {
 			key = fmt.Sprintf("%s-%d", base, suffix)
@@ -121,6 +122,10 @@ func builderJobKeys(slugs []string) map[string]string {
 }
 
 func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([]byte, *pluginpackage.LocalSnapshot, error) {
+	return i.BuildPackageWithDistributions(ctx, request, nil)
+}
+
+func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request BuilderRequest, sources map[string]MCPDistribution) ([]byte, *pluginpackage.LocalSnapshot, error) {
 	if _, err := database.RequireUserID(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -184,18 +189,18 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 			total += len(data)
 		}
 	}
-	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if len(request.MCPServers) > 0 {
-			raw, err := buildMCPFile(ctx, tx, request.MCPServers)
-			if err != nil {
-				return err
-			}
-			total += len(raw)
-			if total > 31<<20 {
-				return errors.New("PLUGIN_BUILDER_SIZE")
-			}
-			files["mcp.json"] = raw
+	if len(request.MCPServers) > 0 {
+		raw, err := buildMCPFile(ctx, i.db.WithContext(ctx), request.MCPServers, sources, files, &total)
+		if err != nil {
+			return nil, nil, err
 		}
+		total += len(raw)
+		if total > 31<<20 {
+			return nil, nil, errors.New("PLUGIN_BUILDER_SIZE")
+		}
+		files["mcp.json"] = raw
+	}
+	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, key := range extension.Profiles {
 			file := path.Join(nativeExtension, "profiles", key+".json")
 			p, err := readPackageProfile(files[file])
@@ -249,7 +254,7 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 			extension.Providers = append(extension.Providers, slug)
 		}
 		sort.Strings(extension.Providers)
-		jobKeys := builderJobKeys(request.Jobs)
+		jobKeys := builderResourceKeys(request.Jobs, "job")
 		for _, slug := range request.Jobs {
 			key := jobKeys[slug]
 			file := path.Join(nativeExtension, "jobs", key+".yaml")

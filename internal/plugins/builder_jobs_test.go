@@ -167,7 +167,7 @@ func TestBuilderPreservesDistinctJobsWithNonportableSlugs(t *testing.T) {
 	store := NewInventory(db)
 	repo := jobs.NewDBRepository(db)
 	// A real portable slug can equal the fallback for another job.
-	portable := builderJobKeys([]string{"con"})["con"]
+	portable := builderResourceKeys([]string{"con"}, "job")["con"]
 	slugs := []string{portable, "con", strings.Repeat("a", 65), strings.Repeat("a", 66)}
 	for _, slug := range slugs {
 		job := &jobs.Job{ID: slug, Name: slug, Description: "Descrição " + slug, Tool: "notify", Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}

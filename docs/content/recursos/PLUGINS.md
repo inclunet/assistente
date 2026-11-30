@@ -164,6 +164,12 @@ Em **Instalados**, Ctrl+N inicia a instalação. Em **Lojas**, abre o cadastro c
 
 Os comandos de próxima aba e aba anterior levam o foco ao conteúdo da aba escolhida, inclusive no editor de projetos. Dentro da lista de abas, use as setas para percorrer os nomes e Enter para entrar no painel. Nas abas de recursos com itens, a entrada é a célula de seleção da grade.
 
+### Distribuir um servidor MCP local
+
+Em **Meus plugins**, abra o projeto e selecione o servidor na aba **MCP**. Escolha **Escolher pasta de distribuição** para esse servidor. Inclua nessa pasta o programa ou script e os arquivos necessários para executá-lo. Um interpretador como Node deve estar disponível no computador de destino. O projeto guarda a seleção dos servidores. Ao reabrir o editor para exportar, escolha as pastas novamente.
+
+Na aba de conteúdo, confira a declaração e os arquivos antes de baixar o ZIP. A exportação relê a pasta e pede uma nova prévia se os arquivos mudaram. O pacote usa caminhos relativos. Servidores configurados com credenciais ou variáveis de ambiente locais exigem configuração própria no destino.
+
 ### Dados gravados por um servidor MCP do plugin
 
 O servidor recebe em `PLUGIN_DATA` uma pasta persistente da conta. Um índice ou banco de dados gravado nessa pasta sobrevive à desconexão, à atualização e à desativação do plugin. O servidor também pode usar `${PLUGIN_DATA}` nos argumentos e como diretório de trabalho. A pasta da revisão continua temporária.

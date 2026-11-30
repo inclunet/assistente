@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,8 +66,57 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, err := store.BuilderMCPServers(ctx)
-	if err != nil || len(opts) != 2 || opts[0].Slug != server.Slug || opts[0].UnavailableReason != "" || opts[1].Slug != blocked.Slug || opts[1].UnavailableReason != "transport" {
+	if err != nil || len(opts) != 2 || opts[0].Slug != server.Slug || opts[0].UnavailableReason != "" || opts[1].Slug != blocked.Slug || opts[1].Type != "stdio" || opts[1].UnavailableReason != "" {
 		t.Fatalf("opções: %+v, %v", opts, err)
+	}
+	dist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dist, "server.js"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := CaptureMCPDistribution(dist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localRequest := BuilderRequest{Name: "local-kit", MCPServers: []string{"local"}}
+	if _, _, err := store.BuildPackage(ctx, localRequest); err == nil {
+		t.Fatal("leu o servidor sem seleção de pasta")
+	}
+	if err := os.WriteFile(filepath.Join(dist, "prod"), []byte("asset"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&blocked).Update("args", fmt.Sprintf("[%q,%q,%q,%q]", "--mode=prod", "--root="+dist, "--require="+filepath.Join(dist, "server.js"), `.\server.js`)).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, localSnap, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(localSnap.Files["mcp.json"]), `"--mode=prod"`) || !strings.Contains(string(localSnap.Files["mcp.json"]), `"--root=."`) || (!strings.Contains(string(localSnap.Files["mcp.json"]), "--require=./server.js") || !strings.Contains(string(localSnap.Files["mcp.json"]), `"./server.js"`)) || string(localSnap.Files["servers/local/server.js"]) != "fixture" || strings.Contains(string(localSnap.Files["mcp.json"]), dist) {
+		t.Fatal("arquivos da distribuição", localSnap.Files)
+	}
+	if components := DiscoverComponents(localSnap); len(components) != 1 || components[0].Reason != "" {
+		t.Fatalf("prévia local: %+v", components)
+	}
+	if err := os.WriteFile(filepath.Join(dist, "server.js"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, updated, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
+	if err != nil || updated.Digest == localSnap.Digest {
+		t.Fatal("prévia antiga reutilizada", err)
+	}
+	for _, dir := range []string{dist, t.TempDir()} {
+		if err := db.Model(&blocked).Update("args", fmt.Sprintf("[%q]", "-I"+filepath.Join(dir, "lib"))).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source}); err == nil {
+			t.Fatal("exportou caminho local dentro de opção composta")
+		}
+	}
+	if err := db.Model(&blocked).Update("args", fmt.Sprintf("[%q]", filepath.Join(dist, "absent.js"))).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source}); err == nil {
+		t.Fatal("aceitou script ausente")
 	}
 	data, snapMCP, err := store.BuildPackage(ctx, BuilderRequest{Name: "Minha Seleção", MCPServers: []string{server.Slug}})
 	if err != nil || len(data) == 0 || snapMCP.Manifest.Name != "minha-selecao" || !strings.Contains(string(snapMCP.Files["mcp.json"]), `"aux"`) {
