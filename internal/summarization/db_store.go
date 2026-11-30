@@ -48,9 +48,9 @@ func (s *DBSummarizationStore) SetSummarizingInProgress(ctx context.Context, con
 	return database.SetSummarizingInProgressWithContext(ctx, conversationID, inProgress)
 }
 
-func (s *DBSummarizationStore) CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID, previousSummary string, sourceIDs []string) error {
+func (s *DBSummarizationStore) CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID string, previous database.SummaryCheckpoint, sourceIDs []string) error {
 	if _, err := database.RequireUserID(ctx); err != nil {
 		return err
 	}
-	return database.NewSummarizationRepository(database.DB()).CommitConversationSummary(ctx, conversationID, summary, upToMessageID, previousSummary, sourceIDs)
+	return database.NewSummarizationRepository(database.DB()).CommitConversationSummary(ctx, conversationID, summary, upToMessageID, previous, sourceIDs)
 }

@@ -3582,6 +3582,8 @@ confirma que suas mensagens-fonte continuam selecionadas, sob o writer lock.
 Resumo obsoleto é descartado sem anúncio falso de conclusão; não há contador
 paralelo nem coluna nova para resolver essa corrida.
 
+Se o marco salvo deixou de pertencer à raiz vigente, a próxima sumarização elegível reconstrói o resumo com as mensagens remanescentes. O commit compara texto, ID e presença do marco com a leitura usada para preparar o pedido, além de validar as fontes. Os testes `TestRebuildOrphanedSummary` e `TestSummaryCheckpointRejectsChangedBoundary` cobrem a recuperação e o descarte em caso de mudança.
+
 Evidências: `TestExecutionWritersPreserveRetryHistoryAndRejectStaleSummary`,
 `TestInvocationWriterScopesAttemptsAndAllowsLateResult`,
 `TestExecutionWriterNativeCallsRetryAndReferencedMedia`,
