@@ -328,7 +328,11 @@ export default function PluginBuilder({
       update: setSkillSelection,
     },
   ];
-  const componentEntries = new Map(preview?.components?.map(component => [component.key, component.entry]));
+  const componentEntries = new Map(preview?.components?.map(component => {
+    const key = component.slug && (component.kind === 'job' || component.kind === 'mcp')
+      ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
+    return [key, component.entry] as const;
+  }));
   const included = [
     ...groups.flatMap(group => {
       const names = new Map(identifyResourceOptions(group.options).map(row => [row.id,row.label]));

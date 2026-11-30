@@ -190,14 +190,14 @@ func TestBuilderPreservesDistinctJobsWithNonportableSlugs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	components := DiscoverComponents(snap)
+	components := request.PreviewComponents(snap)
 	if len(components) != len(slugs) {
 		t.Fatal(components)
 	}
 	seen := map[string]bool{}
 	for _, component := range components {
 		key := strings.TrimPrefix(component.Key, "jobs/")
-		if component.Reason != "" || !validBuilderSkill(key) || seen[component.Name] || !slices.Contains(slugs, component.Name) || (component.Name == portable && key != portable) {
+		if component.Slug != component.Name || component.Reason != "" || !validBuilderSkill(key) || seen[component.Name] || !slices.Contains(slugs, component.Name) || (component.Name == portable && key != portable) {
 			t.Fatalf("job incorreto: %+v", component)
 		}
 		seen[component.Name] = true

@@ -58,7 +58,7 @@ func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPrev
 			logBuilderFailure(ctx, "preview", err)
 			return err
 		}
-		p := &BuilderPreview{Contents: make(map[string]string, len(snap.Files)), Name: snap.Manifest.Name, Digest: snap.Digest, Components: plugins.DiscoverComponents(snap)}
+		p := &BuilderPreview{Contents: make(map[string]string, len(snap.Files)), Name: snap.Manifest.Name, Digest: snap.Digest, Components: request.PreviewComponents(snap)}
 		for file, contents := range snap.Files {
 			if utf8.Valid(contents) && bytes.IndexFunc(contents, func(r rune) bool {
 				return unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n'
