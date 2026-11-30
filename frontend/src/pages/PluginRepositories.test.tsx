@@ -166,7 +166,7 @@ describe('PluginRepositories', () => {
     await user.click(toolbar.getByRole('button',{name:'plugins.pluginDetails'}));
     expect(within(screen.getByRole('dialog')).getAllByText(entry.description).length).toBeGreaterThan(0);
     expect(mocks.preview).not.toHaveBeenCalled();
-    run('plugins.details.cancel');
+    await user.keyboard('{Escape}');
     if (entrance === 'toolbar') {
       await user.click(toolbar.getByRole('button',{name:'plugins.installFromCatalog'}));
     } else {
