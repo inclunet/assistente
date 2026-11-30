@@ -35,7 +35,7 @@ func localMCP(snap *pluginpackage.LocalSnapshot, raw json.RawMessage) (localMCPD
 		}
 	}
 	def.CWD = normalizePackageRoot(def.CWD, snap.Manifest.Format)
-	if _, err := def.process("package-root", snap.Manifest.Format); err != nil {
+	if _, err := def.process("package-root", "package-data", snap.Manifest.Format); err != nil {
 		return def, "configuration"
 	}
 	return def, ""
@@ -85,7 +85,20 @@ func (i *Inventory) PrepareLocalMCP(ctx context.Context, cfg mcp.ServerConfig, c
 		return mcp.LocalProcess{}, err
 	}
 	clean := func() error { return os.RemoveAll(root) }
-	launch, err := def.process(root, snap.Manifest.Format)
+	var dataDir string
+	err = database.WithSQLiteImmediateTransaction(ctx, i.db, "plugins.mcp.data.open", func(tx *gorm.DB) error {
+		var volume database.PluginMCPData
+		if err := tx.Where("user_id=? AND installation_id=? AND component_key=? AND state='bound'", owner, row.InstallationID, row.ComponentKey).Take(&volume).Error; err != nil {
+			return err
+		}
+		var err error
+		dataDir, err = mcpDataDirectory(volume.VolumeID, true)
+		return err
+	})
+	if err != nil {
+		return mcp.LocalProcess{}, errors.Join(err, clean())
+	}
+	launch, err := def.process(root, dataDir, snap.Manifest.Format)
 	if err != nil {
 		return mcp.LocalProcess{}, errors.Join(err, clean())
 	}
@@ -105,9 +118,13 @@ func (i *Inventory) PrepareLocalMCP(ctx context.Context, cfg mcp.ServerConfig, c
 	launch.Cleanup = clean
 	return launch, nil
 }
-func (d localMCPDefinition) process(root, format string) (mcp.LocalProcess, error) {
+func (d localMCPDefinition) process(root, dataDir, format string) (mcp.LocalProcess, error) {
 	expand := func(s string) (string, error) {
 		s = strings.ReplaceAll(s, "${PLUGIN_ROOT}", root)
+		s = strings.ReplaceAll(s, "${PLUGIN_DATA}", dataDir)
+		if format == pluginpackage.ClaudeCode {
+			s = strings.ReplaceAll(s, "${CLAUDE_PLUGIN_DATA}", dataDir)
+		}
 		if format == pluginpackage.ClaudeCode || format == pluginpackage.Cursor {
 			s = strings.ReplaceAll(s, "${CLAUDE_PLUGIN_ROOT}", root)
 		}
@@ -119,7 +136,10 @@ func (d localMCPDefinition) process(root, format string) (mcp.LocalProcess, erro
 		}
 		return s, nil
 	}
-	launch := mcp.LocalProcess{Command: d.Command, Directory: root, Env: map[string]string{"PLUGIN_ROOT": root}}
+	launch := mcp.LocalProcess{Command: d.Command, Directory: root, Env: map[string]string{"PLUGIN_ROOT": root, "PLUGIN_DATA": dataDir}}
+	if format == pluginpackage.ClaudeCode {
+		launch.Env["CLAUDE_PLUGIN_DATA"] = dataDir
+	}
 	if format == pluginpackage.Cursor || format == pluginpackage.ClaudeCode {
 		launch.Env["CLAUDE_PLUGIN_ROOT"] = root
 	}

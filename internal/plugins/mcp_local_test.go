@@ -52,6 +52,8 @@ func TestLocalMCPFromInstalledRevision(t *testing.T) {
 			ctx := database.WithUserID(t.Context(), "alice")
 			dir := t.TempDir()
 			cache := t.TempDir()
+			t.Setenv("APPDATA", cache)
+			t.Setenv("XDG_CONFIG_HOME", cache)
 			t.Setenv("LOCALAPPDATA", cache)
 			t.Setenv("XDG_CACHE_HOME", cache)
 			t.Setenv("HOME", cache)

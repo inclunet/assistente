@@ -336,6 +336,11 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 				return ErrInstallationChanged
 			}
 
+			if cfg.Transport == mcp.TransportPackageStdio {
+				if err := bindMCPData(tx, install, key, candidate.ID, true); err != nil {
+					return err
+				}
+			}
 			return tx.Create(&database.PluginMCPBinding{InstallationID: id, ComponentKey: key, Digest: digest, ServerID: candidate.ID, Slug: candidate.Slug, ConfigDigest: current, ConsumerOnly: true}).Error
 		}
 		if len(candidates) > 0 {
@@ -352,6 +357,11 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		fingerprint, err := mcpConfigDigest(saved)
 		if err != nil {
 			return err
+		}
+		if cfg.Transport == mcp.TransportPackageStdio {
+			if err := bindMCPData(tx, install, key, serverID, false); err != nil {
+				return err
+			}
 		}
 		return tx.Create(&database.PluginMCPBinding{InstallationID: id, ComponentKey: key, Digest: digest, ServerID: serverID, Slug: cfg.Slug, ConfigDigest: fingerprint}).Error
 	}, admit)

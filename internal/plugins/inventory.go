@@ -23,6 +23,8 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
+	chooseMCPData func(context.Context, []string) (string, error)
+
 	removeProviders    func(func() ([]string, error)) error
 	refreshProvider    func(context.Context, string, commandsecurity.Admission) error
 	refreshJob         func(context.Context, string, commandsecurity.Admission) error
@@ -50,10 +52,26 @@ func (i *Inventory) SyncMCP(ctx context.Context, admit commandsecurity.Admission
 	if err := admit.Check(); err != nil {
 		return errors.Join(ErrMCPSyncPending, err)
 	}
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return err
+	}
+	// Only retire volumes already pending before this runtime reload. A later
+	// commit may still have a process writing to its directory.
+	pending, err := i.pendingMCPData(ctx, owner)
+	if err != nil {
+		return errors.Join(ErrMCPSyncPending, err)
+	}
+	if len(pending) > 0 && i.syncMCP == nil {
+		return ErrMCPSyncPending
+	}
 	if i.syncMCP != nil {
 		if err := i.syncMCP(ctx); err != nil {
 			return errors.Join(ErrMCPSyncPending, err)
 		}
+	}
+	if err := i.purgeRemovedMCPData(ctx, owner, pending); err != nil {
+		return errors.Join(ErrMCPSyncPending, err)
 	}
 	return nil
 }

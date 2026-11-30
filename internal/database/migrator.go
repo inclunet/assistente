@@ -499,6 +499,15 @@ var schemaMigrations = []migration{
 		return db.Exec("DROP INDEX IF EXISTS idx_plugin_mcp_bindings_server_id").Error
 	}},
 	{Version: 52, Name: "plugin_manifest_descriptions", Phase: phasePostAutoMigrate, Run: backfillPluginDescriptions},
+	{Version: 53, Name: "plugin_mcp_data", Phase: phasePostAutoMigrate, Run: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&PluginMCPData{}) || !db.Migrator().HasTable(&PluginMCPBinding{}) || !db.Migrator().HasTable(&MCPServer{}) || !db.Migrator().HasTable(&PluginInstallation{}) {
+			return errMigrationDeferred
+		}
+		return db.Exec(`INSERT INTO plugin_mcp_data (installation_id,component_key,user_id,origin,package_name,volume_id,state)
+			SELECT b.installation_id,b.component_key,p.user_id,p.origin,p.name,s.id,'bound'
+			FROM plugin_mcp_bindings b JOIN plugin_installations p ON p.id=b.installation_id JOIN mcp_servers s ON s.id=b.server_id AND s.user_id=p.user_id
+			WHERE s.transport='plugin-stdio' ON CONFLICT(installation_id,component_key) DO NOTHING`).Error
+	}},
 }
 
 // runMigrations aplica, na ordem de Version, todas as migrações da fase

@@ -54,7 +54,7 @@ func (a *App) wirePlugins() {
 			// Repository requests originate in the desktop manager, outside a conversation.
 			authorizer = a.repositoryNetworkAuthorizer()
 		}
-		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithMCPSync(func(ctx context.Context) error {
+		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
 			// Serialize runtime publication with login/logout; ReloadPackagedConfigs
 			// verifies the captured account and session after acquiring this lock.
 			a.authSessionMu.Lock()

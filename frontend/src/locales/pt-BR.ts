@@ -5222,7 +5222,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           'deny-global': 'Negar — Todos os meus workspaces e perfis',
           deny: 'Negar',
         },
-        packageMcp: { title: 'Executar servidor MCP do plugin?', prompt: 'O plugin {{plugin}} solicita executar o servidor {{server}}. Uma decisão lembrada vale para esta revisão.' },
+        packageMcp: { dataTitle: 'Dados dos servidores MCP', dataPrompt: 'Este é o último plugin que usa os dados destes servidores. Deseja mantê-los para uma reinstalação ou apagá-los?', keep: 'Manter dados', delete: 'Apagar dados', title: 'Executar servidor MCP do plugin?', prompt: 'O plugin {{plugin}} solicita executar o servidor {{server}}. Uma decisão lembrada vale para esta revisão.' },
         shell: {
           title: 'Confirmar execução de comando',
           description: 'O assistente quer executar:\n\n{{command}}\n\nem: {{workDir}}',

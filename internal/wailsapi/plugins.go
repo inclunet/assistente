@@ -489,6 +489,16 @@ func (api *Plugins) SyncPendingJobs(expectedSession string) error {
 	})
 }
 
+// RecoverMCPData retries a previously confirmed cleanup for the current session.
+func (api *Plugins) RecoverMCPData(expectedSession string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		if session, ok := userctx.SessionIDFromContext(ctx); !ok || session != expectedSession {
+			return database.ErrUserScopeRequired
+		}
+		return i.RecoverMCPData(ctx, admit)
+	})
+}
+
 func (api *Plugins) SyncMCP(expectedSession string) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		if session, ok := userctx.SessionIDFromContext(ctx); !ok || session != expectedSession {

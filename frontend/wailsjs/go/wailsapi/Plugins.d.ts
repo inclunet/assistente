@@ -58,6 +58,8 @@ export function PreviewRepositoryEntry(arg1:string,arg2:string,arg3:string,arg4:
 
 export function ProviderRemovalPreview(arg1:string,arg2:string):Promise<Array<wailsapi.ProviderRemovalEntry>>;
 
+export function RecoverMCPData(arg1:string):Promise<void>;
+
 export function RefreshRepository(arg1:string,arg2:string):Promise<void>;
 
 export function RegisterMCP(arg1:string,arg2:string,arg3:string):Promise<void>;

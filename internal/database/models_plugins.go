@@ -108,3 +108,17 @@ type PluginRepository struct {
 	Indices  []byte `gorm:"not null" json:"-"`
 	Revision string `gorm:"not null" json:"revision"`
 }
+
+// PluginMCPData retains the data identity independently of an active runtime binding.
+// A disabled or updated installation still owns its files.
+type PluginMCPData struct {
+	InstallationID string `gorm:"primaryKey"`
+	ComponentKey   string `gorm:"primaryKey"`
+	UserID         string `gorm:"not null;index:idx_mcp_data_owner"`
+	Origin         string `gorm:"not null"`
+	PackageName    string `gorm:"not null"`
+	VolumeID       string `gorm:"not null;index"`
+	State          string `gorm:"not null"`
+}
+
+func (PluginMCPData) TableName() string { return "plugin_mcp_data" }
