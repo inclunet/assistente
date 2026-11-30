@@ -27,6 +27,8 @@ type Message struct {
 	// ContinuationBase identifica apenas a cauda montada pelo backend para uma continuação.
 	ContinuationBase  bool `json:"-"`
 	TurnContextTarget bool `json:"-"`
+	// TurnCompactionSummary identifica as mensagens sintéticas de um resumo deste turno.
+	TurnCompactionSummary bool `json:"-"`
 	// SystemCacheControlPrefixLen marca quantos bytes iniciais do system prompt
 	// formam o prefixo estável elegível a cache_control explícito. É metadado
 	// interno do backend e só providers com suporte físico devem consumi-lo.
