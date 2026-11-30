@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -125,6 +125,7 @@ function JobRequirements({component}: {component: plugins.Component}) {
 
 function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
+  if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
   if (message.includes('PLUGIN_PROVIDER_SLUG_TAKEN')) return 'plugins.providerSlugTaken';
   if (message.includes('PLUGIN_PROVIDER_SYNC_PENDING')) return 'plugins.providerSyncPending';
@@ -148,7 +149,7 @@ const publications = new Map<string, Promise<void>>();
 type SyncDomain = 'mcp' | 'jobs';
 const domains: SyncDomain[] = ['mcp', 'jobs'];
 const pendingCode = {mcp: 'PLUGIN_MCP_SYNC_PENDING', jobs: 'PLUGIN_JOB_SYNC_PENDING'};
-const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean}>>(() => new Map());
+const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean}>>(() => new Map());
 
 function syncKey(session: string, domain: SyncDomain) {
   return session + '/' + domain;
@@ -159,7 +160,7 @@ function rememberPending(session: string, cause: unknown, discovery = false) {
   for (const domain of domains) {
     const key = syncKey(session, domain);
     if (String(cause).includes(pendingCode[domain]) && !(discovery && next.has(key))) {
-      next.set(key, {generation: Symbol(), deferred: false});
+      next.set(key, {generation: Symbol(), deferred: false, dataRecovery: discovery && domain === 'mcp'});
     }
   }
   usePendingLifecycleSync.setState(next, true);
@@ -317,7 +318,7 @@ function InstalledPlugins({ session }: { session: string }) {
       try {
         await pending;
       } catch (cause) {
-        if (mounted.current && !(cause === 'plugins.syncPending' && domains.some(domain => usePendingLifecycleSync.getState().has(syncKey(session, domain))))) setError(String(cause));
+        if (mounted.current && cause !== 'plugins.dataRemovalCanceled' && !(cause === 'plugins.syncPending' && domains.some(domain => usePendingLifecycleSync.getState().has(syncKey(session, domain))))) setError(String(cause));
       }
     }
     if (!mounted.current) return false;
@@ -332,6 +333,13 @@ function InstalledPlugins({ session }: { session: string }) {
   }, [session]);
   useEffect(() => {
     mounted.current = true;
+    const previousCleanup = usePendingLifecycleSync.getState().get(syncKey(session, 'mcp'))?.dataRecovery;
+    const cleanup = RecoverMCPData(session);
+    // Recovery alone can clear an outstanding data purge. Other MCP changes
+    // require full runtime synchronization, even when there is no data to purge.
+    void (previousCleanup ? reconcile(session, 'mcp', cleanup) : cleanup).catch(cause => {
+      if (String(cause).includes(pendingCode.mcp)) rememberPending(session, cause, true);
+    });
     void reconcile(session, 'jobs', SyncPendingJobs(session)).catch(() => {
       rememberPending(session, pendingCode.jobs, true);
       if (mounted.current) setError('plugins.syncPending');
@@ -578,6 +586,10 @@ function InstalledPlugins({ session }: { session: string }) {
       await refresh();
     } catch (cause) {
       if (!mounted.current) return;
+      if (cause === 'plugins.dataRemovalCanceled') {
+        requestAnimationFrame(() => { if (mounted.current && opener.isConnected) opener.focus(); });
+        return;
+      }
       if (cause === 'plugins.edited') {
         try {
           await refreshDetails(installation);

@@ -36,6 +36,14 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 	if admit == nil {
 		return database.ErrUserScopeRequired
 	}
+	var dataPlan []mcpDataRemoval
+	var dataChoice string
+	if action == "uninstall" {
+		dataPlan, dataChoice, err = i.reviewMCPDataRemoval(ctx, owner, id, digest)
+		if err != nil {
+			return err
+		}
+	}
 	publishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var removedProviders []string
@@ -88,6 +96,12 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 			}
 			if action == "disable" {
 				return tx.Model(&row).Where("disabled = ?", false).Updates(map[string]any{"disabled": true, "hook_generation": gorm.Expr("hook_generation + 1")}).Error
+			}
+			if err := applyMCPDataRemoval(tx, owner, id, dataChoice, dataPlan); err != nil {
+				return err
+			}
+			if len(dataPlan) > 0 {
+				syncNeeded = true
 			}
 			removedProviders, err = i.applyProviderRemoval(tx, publishCtx, owner, id, choice, reviewed, refs, complete)
 			if err != nil {

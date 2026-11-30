@@ -35,7 +35,7 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&database.PluginRepository{}, &database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.Job{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPBinding{}, &database.MCPServer{}, &database.MCPServerLog{}, &database.ToolCatalog{}); err != nil {
+	if err := db.AutoMigrate(&database.PluginRepository{}, &database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.Job{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.MCPServer{}, &database.MCPServerLog{}, &database.ToolCatalog{}); err != nil {
 		t.Fatal(err)
 	}
 	var syncErr error
@@ -211,6 +211,9 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 
 	syncErr = errors.New("runtime unavailable")
 	for _, wrongSession := range []string{"", "previous"} {
+		if err := api.RecoverMCPData(wrongSession); !errors.Is(err, database.ErrUserScopeRequired) {
+			t.Fatalf("recovery in another session: %v", err)
+		}
 		if err := api.SyncMCP(wrongSession); !errors.Is(err, database.ErrUserScopeRequired) {
 			t.Fatalf("unexpected sync in another session: %v", err)
 		}
@@ -308,6 +311,21 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Digest != p.Digest {
 		t.Fatal(rows, err)
 	}
+	t.Run("falha na limpeza preserva o inventario", func(t *testing.T) {
+		pending := database.PluginMCPData{UserID: "owner", InstallationID: "removed", ComponentKey: "mcp/index", VolumeID: "removed-volume", State: "purge"}
+		if err := db.Create(&pending).Error; err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { syncErr = nil; db.Delete(&pending) })
+		syncErr = errors.New("offline")
+		if err := api.RecoverMCPData("session"); !errors.Is(err, plugins.ErrMCPSyncPending) {
+			t.Fatal(err)
+		}
+		rows, err := api.ListInstalled()
+		if err != nil || len(rows) != 1 || rows[0].Digest != p.Digest {
+			t.Fatal(rows, err)
+		}
+	})
 	if notifications != 0 {
 		t.Fatalf("unexpected catalog event before any activation: %d", notifications)
 	}
@@ -425,7 +443,7 @@ func TestSkillCatalogNotifiedWhenOnlyJobSyncFails(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = conn.Close() })
-			if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPBinding{}, &database.MCPServer{}, &database.Job{}); err != nil {
+			if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.MCPServer{}, &database.Job{}); err != nil {
 				t.Fatal(err)
 			}
 			inventory := plugins.NewInventory(db)
@@ -492,7 +510,7 @@ func TestLocalCatalogSurvivesFailedRefreshAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&database.PluginRepository{}, &database.PluginInstallation{}, &database.PluginRevision{}); err != nil {
+	if err := db.AutoMigrate(&database.PluginRepository{}, &database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginMCPData{}); err != nil {
 		t.Fatal(err)
 	}
 	inventory := plugins.NewInventory(db)

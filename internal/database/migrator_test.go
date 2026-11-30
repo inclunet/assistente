@@ -404,7 +404,7 @@ func fullAutoMigrate(t *testing.T, database *gorm.DB) {
 	t.Helper()
 	if err := database.AutoMigrate(
 		&User{}, &Session{}, &Conversation{}, &ChatMessage{}, &MemoryRecord{},
-		&CredentialEntry{}, &CredentialKeyWrap{}, &LLMProvider{}, &PluginInstallation{}, &PluginRevision{}, &PluginProviderBinding{}, &PluginMCPBinding{}, &ACPSession{}, &TaskListWorkflow{},
+		&CredentialEntry{}, &CredentialKeyWrap{}, &LLMProvider{}, &PluginInstallation{}, &PluginRevision{}, &PluginProviderBinding{}, &PluginMCPBinding{}, &PluginMCPData{}, &ACPSession{}, &TaskListWorkflow{},
 		&TaskList{}, &Task{}, &TaskNote{}, &MCPServer{}, &MCPServerLog{}, &ToolCatalog{},
 		&Tag{}, &TagAssignment{}, &JobPipeline{}, &Job{}, &JobProfileGrant{}, &JobProfileGrantEpoch{}, &ProfileGrantRevocationIntent{}, &JobTrigger{}, &JobRun{},
 		&JobEvent{}, &JobRunEvent{}, &ToolInvocation{}, &ToolLedgerMigrationState{}, &SubAgentRun{},
@@ -621,5 +621,47 @@ func TestRealRegistry_PreStampedMigrationDoesNotRerun(t *testing.T) {
 	}
 	if ran {
 		t.Fatal("migração pré-carimbada não deveria reexecutar")
+	}
+}
+
+func TestMigration53PreservesSharedPackagedServerData(t *testing.T) {
+	db := newMigratorTestDB(t)
+	if err := db.AutoMigrate(&PluginMCPData{}, &PluginMCPBinding{}, &MCPServer{}, &PluginInstallation{}); err != nil {
+		t.Fatal(err)
+	}
+	server := MCPServer{UserID: "owner", Slug: "index", Transport: "plugin-stdio"}
+	if err := db.Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+	for idx, name := range []string{"source", "consumer"} {
+		plugin := PluginInstallation{UserID: "owner", Origin: "catalog", Name: name}
+		if err := db.Create(&plugin).Error; err != nil {
+			t.Fatal(err)
+		}
+		binding := PluginMCPBinding{InstallationID: plugin.ID, ComponentKey: "mcp/index", ServerID: server.ID, ConsumerOnly: idx > 0}
+		if err := db.Create(&binding).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range schemaMigrations {
+		if step.Version == 53 {
+			for range 2 {
+				if err := step.Run(db); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	var rows []PluginMCPData
+	if err := db.Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("vínculos migrados: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.VolumeID != server.ID || row.UserID != "owner" || row.State != "bound" {
+			t.Fatalf("volume migrado: %+v", row)
+		}
 	}
 }

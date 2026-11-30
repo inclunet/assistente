@@ -98,6 +98,12 @@ func validMCPEndpoint(address string) bool {
 // in a filename is literal. Discovery never consults the host environment.
 func normalizePackageRoot(value, format string) string {
 	root, rest, _ := strings.Cut(value, "/")
+	if root == "${CLAUDE_PLUGIN_DATA}" && format == pluginpackage.ClaudeCode {
+		if value == root {
+			return "${PLUGIN_DATA}"
+		}
+		return "${PLUGIN_DATA}/" + rest
+	}
 	if root == "${CLAUDE_PLUGIN_ROOT}" && (format == pluginpackage.ClaudeCode || format == pluginpackage.Cursor) ||
 		root == "${CURSOR_PLUGIN_ROOT}" && format == pluginpackage.Cursor {
 		if value == root {

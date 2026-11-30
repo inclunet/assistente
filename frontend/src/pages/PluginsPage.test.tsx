@@ -8,9 +8,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -29,6 +29,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, opti
 describe('PluginsPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.recoverMCPData.mockResolvedValue(undefined);
     mocks.projects.mockResolvedValue([]);
     mocks.providerRemovalPreview.mockResolvedValue([]);
     mocks.lifecycle.mockResolvedValue(undefined);
@@ -704,6 +705,23 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(screen.getByRole('gridcell', {name:/Demo/})).toHaveFocus());
   });
 
+  it('mantém os detalhes e devolve o foco ao cancelar a decisão sobre os dados MCP', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
+    mocks.components.mockResolvedValue([]);
+    mocks.confirm.mockResolvedValue(true);
+    mocks.lifecycle.mockRejectedValueOnce(new Error('PLUGIN_MCP_DATA_CANCELED'));
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell', {name: /Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const uninstall = await screen.findByRole('button', {name: 'plugins.uninstall'});
+    await user.click(uninstall);
+    await waitFor(() => expect(uninstall).toHaveFocus());
+    expect(mocks.lifecycle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('plugins.componentError')).toBeNull();
+    expect(mocks.announce).not.toHaveBeenCalledWith('plugins.uninstallDone');
+  });
+
   it.each(['cancel','detach','remove'] as const)('respeita a escolha %s ao desinstalar com provedor', async choice => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
@@ -886,6 +904,31 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(cell).toHaveFocus());
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'plugins.enable' })).toBeEnabled();
+  });
+
+  it('mantém os plugins instalados acessíveis quando uma exclusão de dados continua pendente', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id: 'other', name: 'Outro plugin', digest: 'sha'}]);
+    mocks.recoverMCPData.mockRejectedValueOnce(new Error('PLUGIN_MCP_SYNC_PENDING'));
+    mocks.sync.mockResolvedValue(undefined);
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.syncLater'}));
+    expect(screen.getByRole('gridcell', {name: /Outro plugin/})).toBeVisible();
+    expect(screen.queryByText('plugins.listError')).toBeNull();
+    await user.click(screen.getByRole('button', {name: 'plugins.retrySync'}));
+    await waitFor(() => expect(screen.queryByText('plugins.syncPending')).toBeNull());
+  });
+
+  it('conclui a limpeza adiada ao reabrir a lista de plugins', async () => {
+    const user = userEvent.setup();
+    mocks.recoverMCPData.mockRejectedValueOnce(new Error('PLUGIN_MCP_SYNC_PENDING'));
+    const first = render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.syncLater'}));
+    first.unmount();
+    render(<PluginsPage />);
+    await waitFor(() => expect(mocks.recoverMCPData).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('plugins.syncPending')).toBeNull());
+    expect(screen.queryByRole('button', {name: 'plugins.retrySync'})).toBeNull();
   });
 
   it('waits for a removal across navigation and retains its sync warning until reconciliation', async () => {

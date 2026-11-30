@@ -102,3 +102,25 @@ func (a *App) preparePackagedMCP(ctx context.Context, cfg mcp.ServerConfig, desk
 	}
 	return proc, nil
 }
+
+func (a *App) chooseMCPDataRemoval(ctx context.Context, names []string) (string, error) {
+	resp, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), questionnaire.RequestPayload{
+		Kind:        questionnaire.KindDecision,
+		Title:       questionnaire.Keyed("app.questionnaire.packageMcp.dataTitle", "Dados dos servidores MCP"),
+		Description: questionnaire.Keyed("app.questionnaire.packageMcp.dataPrompt", "Este é o último plugin que usa os dados destes servidores. Deseja mantê-los para uma reinstalação ou apagá-los?"),
+		Body:        strings.Join(names, "\n"), AllowCancel: true,
+		Actions: []questionnaire.DecisionAction{
+			{ID: "keep", Label: questionnaire.Keyed("app.questionnaire.packageMcp.keep", "Manter dados"), Primary: true, Variant: "primary"},
+			{ID: "delete", Label: questionnaire.Keyed("app.questionnaire.packageMcp.delete", "Apagar dados"), Variant: "danger"},
+			{ID: "cancel", Label: questionnaire.Keyed("common.cancel", "Cancelar"), Variant: "secondary"},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	action, ok := questionnaire.DecisionActionID(resp)
+	if !ok || action == "cancel" {
+		return "", plugins.ErrMCPDataCanceled
+	}
+	return action, nil
+}

@@ -114,6 +114,10 @@ export function ProviderRemovalPreview(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['ProviderRemovalPreview'](arg1, arg2);
 }
 
+export function RecoverMCPData(arg1) {
+  return window['go']['wailsapi']['Plugins']['RecoverMCPData'](arg1);
+}
+
 export function RefreshRepository(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['RefreshRepository'](arg1, arg2);
 }
