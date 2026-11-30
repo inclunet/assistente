@@ -36,6 +36,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 	}
 	var elapsed time.Duration
 	attempts, applied, failures, summarized := 0, 0, 0, 0
+	skippedSummaries := 0
 	before := budget
 	defer func() {
 		outcome := "context_exhausted"
@@ -52,7 +53,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 			"context_limit_tokens", r.params.ContextWindow, "output_reserve_tokens", r.params.OutputTokenLimit(),
 			"tool_result_tokens_estimate", before.OriginalTokens,
 			"available_tokens_before", before.AvailableTokens, "available_tokens_after", budget.AvailableTokens,
-			"summary_attempts", attempts, "summaries_applied", applied, "summary_failures", failures, "messages_summarized", summarized,
+			"summary_only_spans_skipped", skippedSummaries, "summary_attempts", attempts, "summaries_applied", applied, "summary_failures", failures, "messages_summarized", summarized,
 			"compaction_ms", elapsed.Milliseconds())
 	}()
 	if r.compaction != nil && r.compaction.Summarize != nil {
@@ -60,6 +61,10 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 		for i, span := range spans {
 			if budget.OriginalTokens <= budget.AvailableTokens || ctx.Err() != nil {
 				break
+			}
+			if !slices.ContainsFunc(r.messages[span.start:span.end], func(m llm.Message) bool { return !m.TurnCompactionSummary }) {
+				skippedSummaries++
+				continue
 			}
 			start := time.Now()
 			attempts++
@@ -115,9 +120,9 @@ func (r *agenticLoopRunner) compactToolHistory(ctx context.Context, span history
 	var replacement []llm.Message
 	if history[0].Role == "user" {
 		// Preserve a alternância dos protocolos que exigem uma primeira mensagem de usuário.
-		replacement = append(replacement, llm.Message{Role: "user", Content: "Resumo da conversa anterior?"})
+		replacement = append(replacement, llm.Message{Role: "user", TurnCompactionSummary: true, Content: "Resumo da conversa anterior?"})
 	}
-	replacement = append(replacement, llm.Message{Role: "assistant", Content: "Resumo do histórico anterior:\n" + summary})
+	replacement = append(replacement, llm.Message{Role: "assistant", TurnCompactionSummary: true, Content: "Resumo do histórico anterior:\n" + summary})
 	if estimateMessageTokens(replacement, reasoning) >= estimateMessageTokens(r.messages[start:end], reasoning) {
 		return nil, false
 	}

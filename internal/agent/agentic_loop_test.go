@@ -1063,11 +1063,78 @@ func TestToolContextNeedsBothEligibleSpans(t *testing.T) {
 	history := []llm.Message{{Role: "user", Content: strings.Repeat("a", 850)}, {Role: "assistant", Content: "anterior"},
 		{Role: "user", Content: "pedido", TurnContextTarget: true}, {Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "antiga"}}},
 		{Role: "tool", ToolCallID: "antiga", Content: strings.Repeat("b", 800)}, {Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "pendente"}}}}
-	calls := 0
-	r := &agenticLoopRunner{messages: history, params: llm.ChatParams{ContextWindow: 190}, compaction: &TurnCompaction{MinKeep: 1, Summarize: func(context.Context, string, string, string) (string, error) { calls++; return "resumo", nil }}}
+	var sources []string
+	r := &agenticLoopRunner{messages: history, params: llm.ChatParams{ContextWindow: 190}, compaction: &TurnCompaction{MinKeep: 1, Summarize: func(_ context.Context, _, _, source string) (string, error) {
+		sources = append(sources, source)
+		return "resumo", nil
+	}}}
 	results := []tools.ToolExecutionResult{{Result: tools.ToolResult{Content: "resultado integral"}}}
 	contents := []string{"resultado integral"}
-	if !r.prepareToolContext(context.Background(), 1, results, contents) || calls != 2 || contents[0] != "resultado integral" || r.messages[len(r.messages)-1].ToolCalls[0].ID != "pendente" {
-		t.Fatalf("chamadas=%d resultados=%v", calls, contents)
+	if !r.prepareToolContext(context.Background(), 1, results, contents) || len(sources) != 2 || contents[0] != "resultado integral" || r.messages[len(r.messages)-1].ToolCalls[0].ID != "pendente" {
+		t.Fatalf("chamadas=%d resultados=%v", len(sources), contents)
+	}
+
+	// O lote pendente cresceu. Ambas as faixas contêm apenas o que a primeira
+	// compactação produziu (par user/assistant e resumo assistant isolado).
+	raw := strings.Repeat("novo resultado ", 100)
+	batch := []tools.ToolExecutionResult{{Result: tools.ToolResult{Content: raw, RawExact: true}}}
+	contents = []string{raw}
+	if !r.prepareToolContext(t.Context(), 2, batch, contents) || contents[0] == raw || contents[0] == "" {
+		t.Fatal("esperava o diagnóstico do resultado exato que não coube")
+	}
+	if len(sources) != 2 || batch[0].Result.Content != raw {
+		t.Fatalf("resumo isolado reprocessado ou resultado original alterado: chamadas=%d", len(sources))
+	}
+
+	// Um resultado consumido passa a integrar a faixa junto ao resumo anterior.
+	r.messages = append(r.messages, llm.Message{Role: "tool", ToolCallID: "pendente", Content: contents[0]},
+		llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "atual"}}})
+	// Escolhe um lote que só cabe depois de liberar as mensagens já consumidas.
+	result := strings.Repeat("x", 360)
+	results[0].Result.Content = result
+	contents = []string{result}
+	if !r.prepareToolContext(t.Context(), 3, results, contents) || len(sources) != 3 ||
+		!strings.Contains(sources[2], "pendente") || !strings.Contains(sources[2], "Resumo do histórico anterior") ||
+		strings.Contains(sources[2], "pedido") || strings.Contains(sources[2], "atual") ||
+		contents[0] != result || r.messages[len(r.messages)-1].ToolCalls[0].ID != "atual" {
+		t.Fatalf("faixa mista ou lote atual incorreto: chamadas=%d resultado=%v", len(sources), contents)
+	}
+}
+
+// A mesma ferramenta produz resultados que cabem individualmente, mas pressionam
+// a janela quando a rodada anterior ainda faz parte do mínimo protegido.
+type compactionTool struct{ okTool }
+
+func (compactionTool) Execute(context.Context, json.RawMessage) (tools.ToolResult, error) {
+	return tools.ToolResult{Content: strings.Repeat("resultado ", 100)}, nil
+}
+
+func TestToolContextSkipsIsolatedSummaryAcrossToolIterations(t *testing.T) {
+	em := &captureEmitter{}
+	reg := tools.NewRegistry()
+	reg.MustRegister(compactionTool{})
+	svc := newTestAgentService(ServiceConfig{Emitter: em, MsgRepo: &toolMsgRepo{conversationID: "c1"},
+		ToolExecutor: tools.NewExecutor(reg, tools.DefaultExecutorConfig()), ToolInvocations: newAgentTestToolInvocations(reg)})
+	r := newSeamRunner(svc, "c1", "t1")
+	r.assistantMessageID = "a1"
+	r.maxIterations = 3
+	r.params.ContextWindow = 450
+	r.messages = []llm.Message{{Role: "user", Content: "antigo"}, {Role: "assistant", Content: strings.Repeat("x", 2000)},
+		{Role: "user", Content: "intermediário"}, {Role: "assistant", Content: "entendido"}, {Role: "user", Content: "pedido atual"}}
+	var calls int
+	r.compaction = &TurnCompaction{MinKeep: 3, Summarize: func(context.Context, string, string, string) (string, error) { calls++; return "contexto", nil }}
+	streamer := &multiIterToolStreamer{toolIters: 2}
+	r.activeStreamer = streamer
+	r.newHandler = func(string, int) IterationHandler { return &testIterationHandler{} }
+	r.run(t.Context())
+	done := em.find("chat:done")
+	if len(done) != 1 || done[0].data.(ports.DoneEvent).Reason != "completed" || calls != 1 || streamer.calls != 3 || len(em.find("chat:tool_end")) != 2 {
+		t.Fatalf("término=%v resumos=%d chamadas ao modelo=%d", done, calls, streamer.calls)
+	}
+	msgs := streamer.lastMessages
+	last := len(msgs) - 1
+	if last < 4 || msgs[last-4].Content != "pedido atual" || msgs[last-2].ToolCallID != "call-0" || msgs[last].ToolCallID != "call-1" ||
+		msgs[last-2].Content != strings.Repeat("resultado ", 100) || msgs[last].Content == msgs[last-2].Content || msgs[last].Content == "" {
+		t.Fatal("pedido, vínculos das ferramentas ou redução do segundo resultado incorretos")
 	}
 }
