@@ -88,6 +88,13 @@ JSON e não ofereciam retomada exata.
     exatidão raw consideram somente o trecho solicitado; com `limit` positivo,
     o streaming encerra assim que esse recorte e seu separador forem conhecidos,
     e aplica o teto de linhas à quantidade efetivamente encontrada.
+   Na recusa por tamanho de uma página de `read_tool_result`, o backend pode
+   orientar uma nova leitura exata do mesmo offset com limite menor. O cálculo
+   considera o primeiro caractere UTF-8, envelope com proveniência, limite do
+   executor e, no chat, o orçamento estimado da próxima iteração. A orientação
+   é produzida a partir de uma leitura já autorizada. Cada nova chamada valida
+   o dono e a disponibilidade do resultado novamente. Evidência em
+   `TestReadToolResultRetryFitsNextIteration`.
 20. `http_request` oferece materialização explícita em artefato local por
     `extract_mode=file`: o download usa streaming, o modelo recebe somente
     metadados pequenos e a pasta controlada é limpa por TTL ou no encerramento

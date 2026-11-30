@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -343,5 +345,93 @@ func TestReconcileToolContentsKeepsMCPPreviewDelimited(t *testing.T) {
 	if !strings.Contains(contents[0], "INÍCIO DA PRÉVIA MCP") ||
 		!strings.Contains(contents[0], "FIM DA PRÉVIA MCP") {
 		t.Fatalf("pre-check perdeu delimitação MCP: %q", contents[0])
+	}
+}
+
+func TestReadToolResultRetryFitsNextIteration(t *testing.T) {
+	const offset = 132002
+	source := strings.Repeat("x", offset) + "😀" + strings.Repeat("abcdefgh", 5000)
+	ctx := userctx.WithUserID(t.Context(), "reread-test")
+	ctx = buildAgenticInvocationContext(ctx, llm.ChatParams{}, "conversation", "turn")
+	stored, ok := tools.ProtectModelResult(ctx, tools.ToolResult{Content: source, Annotations: &tools.ResultAnnotations{
+		HTTPResponse: &tools.HTTPResponseAnnotation{Method: "GET", URL: "https://example.test/" + strings.Repeat("p", 180), Status: 200},
+	}}, 2048)
+	if !ok {
+		t.Fatal("resultado não foi preservado")
+	}
+	id := stored.Annotations.OutputWindow.ResultID
+	for _, tc := range []struct {
+		name                  string
+		executorBytes, window int
+		wantRetry             bool
+	}{
+		{"contexto após execução", 65536, 3900, true},
+		{"executor e contexto", 18000, 3900, true},
+		{"lote com duas páginas", 65536, 3900, true},
+		{"executor comporta apenas código", 25, 3900, false},
+		{"sem espaço para envelope", 65536, 145, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := tools.NewRegistry()
+			reg.MustRegister(tools.NewReadToolResult())
+			cfg := tools.DefaultExecutorConfig()
+			cfg.MaxResultSize = tc.executorBytes
+			executor := tools.NewExecutor(reg, cfg)
+			r := &agenticLoopRunner{params: llm.ChatParams{ContextWindow: tc.window}, messages: []llm.Message{{Role: "user", Content: "pedido", TurnContextTarget: true}}}
+			read := func(iter, limit int) (tools.ToolExecutionResult, string) {
+				args := fmt.Sprintf(`{"result_id":%q,"offset":%d,"limit":%d}`, id, offset, limit)
+				if iter == 2 {
+					var pretty bytes.Buffer
+					if err := json.Indent(&pretty, []byte(args), "", "    "); err != nil {
+						t.Fatal(err)
+					}
+					args = pretty.String()
+				}
+				call := fmt.Sprintf("call-%d", iter)
+				calls := []llm.ToolCall{{ID: call, Type: "function", Function: llm.FunctionCall{Name: "read_tool_result", Arguments: args}}}
+				if tc.name == "lote com duas páginas" && iter == 1 {
+					calls = append(calls, llm.ToolCall{ID: "irmã", Type: "function", Function: llm.FunctionCall{Name: "read_tool_result", Arguments: fmt.Sprintf(`{"result_id":%q,"offset":0,"limit":25000}`, id)}})
+				}
+				r.messages = append(r.messages, llm.Message{Role: "assistant", ToolCalls: calls})
+				batch := make([]tools.ToolExecutionResult, len(calls))
+				contents := make([]string, len(calls))
+				for i, c := range calls {
+					batch[i] = executor.ExecuteOne(ctx, tools.ToolCall{ID: c.ID, Type: c.Type, Function: tools.FunctionCall{Name: c.Function.Name, Arguments: c.Function.Arguments}})
+					contents[i] = tools.ContentForModel(batch[i].Result)
+				}
+				if !r.prepareToolContext(ctx, iter, batch, contents) {
+					t.Fatal("diagnóstico ou página não coube")
+				}
+				for i, c := range calls {
+					r.messages = append(r.messages, llm.Message{Role: "tool", ToolCallID: c.ID, Content: contents[i]})
+				}
+				return batch[0], contents[0]
+			}
+			first, hint := read(1, 34200)
+			if (first.ErrorCode == "raw_result_too_large") != (tc.executorBytes < 34200) {
+				t.Fatalf("barreira inicial incorreta: %s", first.ErrorCode)
+			}
+			if !tc.wantRetry {
+				if (!strings.Contains(hint, "Sem espaço") && hint != "[raw_result_too_large]") || strings.Contains(hint, "limit=") {
+					t.Fatalf("orientação inesperada: %s", hint)
+				}
+				return
+			}
+			if _, body, ok := strings.Cut(hint, "Conteúdo da tool:\n"); ok {
+				hint = body
+			}
+			var gotOffset, limit int
+			if _, err := fmt.Sscanf(hint, "[raw_result_too_large] read_tool_result: mesmo result_id, offset=%d, limit=%d.", &gotOffset, &limit); err != nil || gotOffset != offset || limit < 4 || limit >= 34200 {
+				t.Fatalf("orientação inválida: %q", hint)
+			}
+			second, modelPage := read(2, limit)
+			if second.Result.IsError || modelPage != tools.ContentForModel(second.Result) {
+				t.Fatal("segunda leitura não entregou a página exata")
+			}
+			win := second.Result.Annotations.OutputWindow
+			if win.NextOffset <= offset || second.Result.Content != source[offset:win.NextOffset] || win.ResultID != id || second.Result.Annotations.HTTPResponse == nil {
+				t.Fatal("cursor, conteúdo ou proveniência incoerente")
+			}
+		})
 	}
 }
