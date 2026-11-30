@@ -9,8 +9,10 @@ import (
 
 	"assistente/internal/authorization"
 	"assistente/internal/commandsecurity"
+	"assistente/internal/credentials"
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/portability"
 	"assistente/internal/profiles"
 	"assistente/internal/skills"
 	"gorm.io/gorm"
@@ -23,7 +25,10 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
-	chooseMCPData func(context.Context, []string) (string, error)
+	vault              *credentials.Manager
+	projectOAuth       func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
+	chooseOAuthRemoval func(context.Context, []string) (string, error)
+	chooseMCPData      func(context.Context, []string) (string, error)
 
 	removeProviders    func(func() ([]string, error)) error
 	refreshProvider    func(context.Context, string, commandsecurity.Admission) error
@@ -42,6 +47,14 @@ type Inventory struct {
 }
 
 func NewInventory(db *gorm.DB) *Inventory { return &Inventory{db: db, queries: &repositoryQueries{}} }
+
+func (i *Inventory) WithOAuthProjection(vault *credentials.Manager, project func(context.Context, database.MCPServer) (portability.MCPServerExport, error), choose func(context.Context, []string) (string, error)) *Inventory {
+	copy := *i
+	copy.projectOAuth = project
+	copy.chooseOAuthRemoval = choose
+	copy.vault = vault
+	return &copy
+}
 
 func (i *Inventory) WithMCPSync(sync func(context.Context) error) *Inventory {
 	copy := *i
@@ -128,9 +141,21 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 	}
 	var revokedJobs []string
 	mcpChanged := false
+	var oauthPlan oauthRemovalPlan
+	if previousDigest != "" && snapshot.Digest != previousDigest {
+		var previous database.PluginInstallation
+		if err := i.db.WithContext(ctx).Where("user_id=? AND name=? AND origin=? AND digest=?", owner, snapshot.Manifest.Name, snapshot.Origin, previousDigest).Take(&previous).Error; err == nil {
+			oauthPlan, err = i.reviewOAuthRemoval(ctx, owner, previous.ID, "")
+			if err != nil {
+				return database.PluginInstallation{}, err
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return database.PluginInstallation{}, err
+		}
+	}
 	publishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err = database.WithSQLiteAdmittedCommit(publishCtx, i.db, "plugins.install", func(tx *gorm.DB) error {
+	err = i.commitWithOAuthRemoval(publishCtx, "plugins.install", oauthPlan, admit, func(tx *gorm.DB, deleteGrants func(*gorm.DB) error) error {
 		if snapshot.DiscoveryRepositoryID != "" {
 			var repo database.PluginRepository
 			if err := tx.Select("id").Where("user_id=? AND id=? AND revision=?", owner, snapshot.DiscoveryRepositoryID, snapshot.DiscoveryRepositoryRevision).Take(&repo).Error; err != nil {
@@ -187,6 +212,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			}
 			revokedJobs = revoked
 			mcpChanged = count > 0
+			if err := oauthPlan.apply(publishCtx, tx, owner, installed.ID, "", deleteGrants); err != nil {
+				return err
+			}
 			if err := removeMCPBindings(publishCtx, tx, installed.ID, "", false); err != nil {
 				return err
 			}
@@ -205,7 +233,8 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 		}
 		revision := database.PluginRevision{InstallationID: installed.ID, Digest: snapshot.Digest, Files: files, ProviderRequirements: requirements}
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&revision).Error
-	}, admit)
+
+	})
 	if err != nil {
 		return database.PluginInstallation{}, err
 	}

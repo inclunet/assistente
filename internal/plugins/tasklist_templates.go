@@ -25,11 +25,20 @@ const nativeVersion = 1
 const nativeExtension = "br.com.inclunet.assistente"
 
 type nativeResources struct {
-	Providers []string `json:"providers,omitempty"`
-	Version   int      `json:"version"`
-	Jobs      []string `json:"jobs,omitempty"`
-	Profiles  []string `json:"profiles,omitempty"`
-	TaskLists []string `json:"tasklists,omitempty"`
+	MCPOAuth  map[string]portability.MCPServerExport `json:"mcpOAuth,omitempty"`
+	Providers []string                               `json:"providers,omitempty"`
+	Version   int                                    `json:"version"`
+	Jobs      []string                               `json:"jobs,omitempty"`
+	Profiles  []string                               `json:"profiles,omitempty"`
+	TaskLists []string                               `json:"tasklists,omitempty"`
+}
+
+func readNativeResources(raw json.RawMessage) (nativeResources, bool) {
+	var def nativeResources
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&def)
+	return def, err == nil && def.Version == nativeVersion && len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs)+len(def.MCPOAuth) <= 2048
 }
 
 func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {
@@ -37,10 +46,8 @@ func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {
 	if !ok {
 		return nil
 	}
-	var def nativeResources
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&def) != nil || def.Version != nativeVersion || len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs) > 2048 {
+	def, valid := readNativeResources(raw)
+	if !valid {
 		return []Component{{Kind: "invalidNative", Key: nativeExtension, Name: nativeExtension, Reason: "manifestConfiguration"}}
 	}
 	var result []Component

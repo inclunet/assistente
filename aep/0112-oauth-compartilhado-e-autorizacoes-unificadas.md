@@ -297,6 +297,8 @@ transitória. `invalid_grant`/revogação sinaliza reconexão; timeout de rede p
 o registro. Desconectar localmente e revogar remotamente são ações distintas;
 a UI informa quando a revogação remota não for suportada ou não concluir.
 
+Na remoção da última conexão MCP pertencente a plugins, o gerenciador oferece conservar a conexão na conta ou apagar o cadastro e a autorização local na mesma transação. A revogação remota continua separada. O ciclo de propriedade e os testes estão no [AEP-0119](0119-plugins-e-repositorios.md).
+
 ### D4 — Autorização interativa e callback pertencem ao OAuth
 
 Nos fluxos Authorization Code com redirecionamento, o cadastro OAuth possui URI registrada (scheme, host, porta, path) e política de

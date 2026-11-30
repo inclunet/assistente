@@ -104,7 +104,7 @@ func (a *App) preparePackagedMCP(ctx context.Context, cfg mcp.ServerConfig, desk
 }
 
 func (a *App) chooseMCPDataRemoval(ctx context.Context, names []string) (string, error) {
-	resp, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), questionnaire.RequestPayload{
+	return a.askMCPRemoval(ctx, questionnaire.RequestPayload{
 		Kind:        questionnaire.KindDecision,
 		Title:       questionnaire.Keyed("app.questionnaire.packageMcp.dataTitle", "Dados dos servidores MCP"),
 		Description: questionnaire.Keyed("app.questionnaire.packageMcp.dataPrompt", "Este é o último plugin que usa os dados destes servidores. Deseja mantê-los para uma reinstalação ou apagá-los?"),
@@ -115,6 +115,24 @@ func (a *App) chooseMCPDataRemoval(ctx context.Context, names []string) (string,
 			{ID: "cancel", Label: questionnaire.Keyed("common.cancel", "Cancelar"), Variant: "secondary"},
 		},
 	})
+}
+
+func (a *App) chooseOAuthRemoval(ctx context.Context, names []string) (string, error) {
+	return a.askMCPRemoval(ctx, questionnaire.RequestPayload{
+		Kind:        questionnaire.KindDecision,
+		Title:       questionnaire.Keyed("app.questionnaire.packageMcp.oauthTitle", "Conexões OAuth dos plugins"),
+		Description: questionnaire.Keyed("app.questionnaire.packageMcp.oauthPrompt", "Este é o último plugin que usa estas conexões. Deseja mantê-las na conta ou remover as conexões e o acesso salvo no Assistente? A revogação no serviço externo é uma ação separada."),
+		Body:        strings.Join(names, "\n"), AllowCancel: true,
+		Actions: []questionnaire.DecisionAction{
+			{ID: "keep", Label: questionnaire.Keyed("app.questionnaire.packageMcp.keepOAuth", "Manter conexões"), Primary: true, Variant: "primary"},
+			{ID: "delete", Label: questionnaire.Keyed("app.questionnaire.packageMcp.removeOAuth", "Remover conexões e acesso local"), Variant: "danger"},
+			{ID: "cancel", Label: questionnaire.Keyed("common.cancel", "Cancelar"), Variant: "secondary"},
+		},
+	})
+}
+
+func (a *App) askMCPRemoval(ctx context.Context, payload questionnaire.RequestPayload) (string, error) {
+	resp, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), payload)
 	if err != nil {
 		return "", err
 	}

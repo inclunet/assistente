@@ -13,6 +13,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/mcp"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/portability"
 	"gorm.io/gorm"
 )
 
@@ -40,10 +41,77 @@ func localMCP(snap *pluginpackage.LocalSnapshot, raw json.RawMessage) (localMCPD
 	}
 	return def, ""
 }
-func packagedConfig(snap *pluginpackage.LocalSnapshot, raw json.RawMessage) (mcp.ServerConfig, string) {
+
+// Decode once per catalog; a malformed OAuth declaration cannot fall back to
+// an anonymous connection.
+func packagedOAuth(snap *pluginpackage.LocalSnapshot) (map[string]portability.MCPServerExport, bool) {
+	raw := snap.Manifest.Extensions[nativeExtension]
+	if len(raw) == 0 {
+		return nil, true
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields["mcpOAuth"] == nil {
+		return nil, true
+	}
+	def, valid := readNativeResources(raw)
+	if valid && def.MCPOAuth != nil {
+		return def.MCPOAuth, true
+	}
+	// Decode only the affected names when the contract is rejected. A partial
+	// typed decode must not silently turn an invalid declaration into AuthNone.
+	var affected map[string]json.RawMessage
+	if json.Unmarshal(fields["mcpOAuth"], &affected) != nil || affected == nil {
+		return nil, false
+	}
+	clients := make(map[string]portability.MCPServerExport, len(affected))
+	for name := range affected {
+		clients[name] = portability.MCPServerExport{}
+	}
+	return clients, false
+}
+
+func packagedConfig(snap *pluginpackage.LocalSnapshot, raw json.RawMessage, name string, clients map[string]portability.MCPServerExport, validClients bool) (mcp.ServerConfig, string) {
 	transport, _ := mcpTransport(raw, snap.Manifest.Format)
+	client, hasClient := clients[name]
+	if (!validClients && (clients == nil || hasClient)) || (transport == "stdio" && hasClient) {
+		return mcp.ServerConfig{}, "configuration"
+	}
 	if transport != "stdio" {
-		return portableMCP(raw)
+		if snap.Manifest.Format == pluginpackage.ClaudeCode {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &fields) == nil && fields["oauth"] != nil {
+				if hasClient {
+					return mcp.ServerConfig{}, "configuration"
+				}
+				var external struct {
+					ClientID     string `json:"clientId"`
+					CallbackPort int    `json:"callbackPort"`
+					Scopes       string `json:"scopes"`
+				}
+				decoder := json.NewDecoder(strings.NewReader(string(fields["oauth"])))
+				decoder.DisallowUnknownFields()
+				if decoder.Decode(&external) != nil {
+					return mcp.ServerConfig{}, "configuration"
+				}
+				delete(fields, "oauth")
+				raw, _ = json.Marshal(fields)
+				cfg, reason := portableMCP(raw)
+				if reason != "" || cfg.AuthType != mcp.AuthNone {
+					return cfg, "configuration"
+				}
+				client = portability.MCPServerExport{Slug: name, Transport: string(cfg.Transport), URL: cfg.URL, AuthType: string(mcp.AuthOAuth2PKCE), OAuth2ClientID: external.ClientID, OAuth2CallbackHost: "localhost", OAuth2CallbackPort: external.CallbackPort, OAuth2Scopes: strings.Fields(external.Scopes)}
+				hasClient = true
+			}
+		}
+		cfg, reason := portableMCP(raw)
+		if reason != "" || !hasClient {
+			return cfg, reason
+		}
+		if cfg.AuthType != mcp.AuthNone || cfg.URL != client.URL || cfg.Transport != mcp.TransportType(client.Transport) || name != client.Slug || mcp.ValidatePortableOAuth(client) != nil {
+			return cfg, "configuration"
+		}
+		applyPublicOAuth(&cfg, client)
+		return cfg, ""
 	}
 	def, reason := localMCP(snap, raw)
 	if reason != "" {
@@ -182,4 +250,14 @@ func (d localMCPDefinition) process(root, dataDir, format string) (mcp.LocalProc
 		launch.Directory = cwd
 	}
 	return launch, nil
+}
+
+func applyPublicOAuth(cfg *mcp.ServerConfig, client portability.MCPServerExport) {
+	cfg.AuthType = mcp.AuthOAuth2PKCE
+	cfg.OAuthManaged = true
+	cfg.OAuth2ClientID = client.OAuth2ClientID
+	cfg.OAuth2TokenURL, cfg.OAuth2AuthURL = client.OAuth2TokenURL, client.OAuth2AuthURL
+	cfg.OAuth2RegistrationURL, cfg.OAuth2DeviceAuthURL = client.OAuth2RegistrationURL, client.OAuth2DeviceAuthURL
+	cfg.OAuth2CallbackHost, cfg.OAuth2CallbackPort = client.OAuth2CallbackHost, client.OAuth2CallbackPort
+	cfg.OAuth2Scopes = client.OAuth2Scopes
 }

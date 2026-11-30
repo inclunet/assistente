@@ -26,7 +26,10 @@ O Builder inclui a distribuição de servidores stdio escolhida pelo autor no se
 
 Na página de plugins, entrar no painel durante a carga mantém o foco no painel até a grade estar disponível. A conclusão da carga respeita qualquer mudança de foco feita pela pessoa. No estado vazio de Meus plugins, a ação inicial é Novo plugin.
 
-Na portabilidade OAuth, o pacote poderá declarar um identificador público de cliente reutilizável. O destino obtém sua própria autorização. A conta preserva conexões que já existiam e conexões com outros consumidores. Na última remoção de uma conexão OAuth criada pelo plugin, a pessoa escolhe mantê-la na conta ou remover a conexão e sua autorização. Essa etapa de autoria e desinstalação está pendente.
+O builder inclui o endpoint do MCP remoto na declaração compartilhada. Para OAuth por código de autorização com PKCE, a extensão nativa conserva a configuração pública de registro e callback. A declaração do Claude Code também pode fornecer `oauth.clientId`, `oauth.callbackPort` e `oauth.scopes`. O destino cria sua própria autorização pendente junto ao cadastro. Um registro dinâmico é feito novamente no destino. O pacote não carrega tokens nem segredos de cliente. A primeira conexão interativa usa o fluxo nativo do AEP-0105.
+
+Uma conexão equivalente que já pertencia à conta continua independente. Quando o plugin criou a conexão e outros plugins a usam, o vínculo de origem passa para um consumidor remanescente. Quando desinstalar, desativar, atualizar ou remover o componente retirar o último vínculo de origem, a pessoa escolhe manter a conexão na conta ou remover a conexão e o acesso local. Cancelar mantém a instalação. A remoção local não chama o endpoint de revogação do serviço externo. `TestPluginOAuthSharedConnectionRemoval` cobre a escolha nos dois sentidos, o cancelamento e o compartilhamento entre slugs diferentes.
+
 
 Para OAuth interativo, vale o [AEP-0105](0105-reautorizacao-oauth-mcp-nativo.md). A ação em curso reutiliza a autorização da conta e tenta a renovação silenciosa. Quando a pessoa precisa entrar, o Assistente anuncia e abre o navegador no fluxo existente. Cancelar encerra a tentativa daquele turno. O retorno continua a operação que ainda aguardava envio. Uma operação já enviada não é repetida automaticamente. Atualizar o catálogo e iniciar o aplicativo não abrem o navegador.
 

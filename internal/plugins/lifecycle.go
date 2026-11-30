@@ -38,6 +38,13 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 	}
 	var dataPlan []mcpDataRemoval
 	var dataChoice string
+	var oauthPlan oauthRemovalPlan
+	if action != "enable" {
+		oauthPlan, err = i.reviewOAuthRemoval(ctx, owner, id, "")
+		if err != nil {
+			return err
+		}
+	}
 	if action == "uninstall" {
 		dataPlan, dataChoice, err = i.reviewMCPDataRemoval(ctx, owner, id, digest)
 		if err != nil {
@@ -50,7 +57,7 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 	var revokedJobs []string
 	var syncNeeded bool
 	commit := func(refs map[string][]string, complete bool) error {
-		return database.WithSQLiteAdmittedCommit(publishCtx, i.db, "plugins.lifecycle", func(tx *gorm.DB) error {
+		return i.commitWithOAuthRemoval(publishCtx, "plugins.lifecycle", oauthPlan, admit, func(tx *gorm.DB, deleteGrants func(*gorm.DB) error) error {
 			var row database.PluginInstallation
 			err := tx.Where("user_id=? AND id=? AND digest=?", owner, id, digest).Take(&row).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) && action == "uninstall" {
@@ -82,6 +89,11 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 				return err
 			}
 			syncNeeded = bindings > 0
+			if action != "enable" {
+				if err := oauthPlan.apply(publishCtx, tx, owner, id, "", deleteGrants); err != nil {
+					return err
+				}
+			}
 			if err := removeMCPBindings(publishCtx, tx, id, "", false); err != nil {
 				return err
 			}
@@ -112,7 +124,8 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 				return err
 			}
 			return tx.Delete(&row).Error
-		}, admit)
+
+		})
 	}
 	if action == "uninstall" && choice == "remove" {
 		if i.removeProviders == nil {
