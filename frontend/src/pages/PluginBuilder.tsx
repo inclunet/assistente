@@ -3,7 +3,7 @@ import { usePluginTabCommands } from './usePluginTabCommands';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BuilderProviders, BuilderMCPServers,
+  BuilderProviders, BuilderMCPServers, ChooseBuilderMCPDistribution,
   BuilderJobs,
   BuilderProfileNames,
   BuilderSkillNames,
@@ -22,7 +22,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
 interface EditorProps {
   forExport?: boolean;
@@ -52,6 +52,9 @@ export default function PluginBuilder({
   const [providerSelection, setProviderSelection] = useState<string[]>(initial?.providers ?? []);
   const [mcpOptions, setMCPOptions] = useState<ResourceOption[]>([]);
   const [mcpSelection, setMCPSelection] = useState<string[]>(initial?.mcpServers ?? []);
+  const [distributionTokens, setDistributionTokens] = useState<Record<string,string>>({});
+  const [focusDistribution, setFocusDistribution] = useState('');
+  const distributionButtons = useRef(new Map<string,HTMLButtonElement>());
   const [jobOptions, setJobOptions] = useState<ResourceOption[]>([]);
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
   const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
@@ -98,7 +101,7 @@ export default function PluginBuilder({
         })));
       }
       if (mcpList.status === 'fulfilled') setMCPOptions((mcpList.value ?? []).map(item => ({
-        id: item.slug, label: item.name || item.slug, description: item.description, unavailableReason: item.unavailableReason,
+        id: item.slug, label: item.name || item.slug, description: item.description, unavailableReason: item.unavailableReason, localMCP: item.type === 'stdio',
       })));
       if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
         id: item.slug, label: item.name || item.slug, description: item.description,
@@ -145,8 +148,21 @@ export default function PluginBuilder({
       return next;
     });
   };
+  useEffect(() => {
+    if (focusDistribution && !busy && tab === 'builderMCP') {
+      distributionButtons.current.get(focusDistribution)?.focus();
+      setFocusDistribution('');
+    }
+  }, [focusDistribution, busy, tab]);
   const run = async (action: 'save' | 'preview' | 'export') => {
     if (busy) return;
+    const missing = mcpOptions.find(o => o.localMCP && mcpSelection.includes(o.id) && !distributionTokens[o.id]);
+    if (action !== 'save' && missing) {
+      setFocusDistribution(missing.id);
+      setTab('builderMCP');
+      setStatus('plugins.distributionRequired');
+      return;
+    }
     setPublishing(true);
     onBusy(true);
     setStatus('');
@@ -156,6 +172,7 @@ export default function PluginBuilder({
       description,
       providers: providerSelection,
       mcpServers: mcpSelection,
+      mcpDistributionTokens: action === 'save' ? undefined : distributionTokens,
       jobs: jobSelection,
       skills: skillSelection,
       profiles: profileSelection,
@@ -190,7 +207,11 @@ export default function PluginBuilder({
         setPreview(null);
         if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
         else if (message.includes('PLUGIN_BUILDER_NAME')) setStatus('plugins.invalidPackageName');
-        else if (message.includes('PLUGIN_BUILDER_MCP_UNAVAILABLE:')) {
+        else if (message.includes('PLUGIN_BUILDER_DISTRIBUTION:')) {
+          setFocusDistribution(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
+          setTab('builderMCP');
+          setStatus('plugins.distributionRequired');
+        } else if (message.includes('PLUGIN_BUILDER_MCP_UNAVAILABLE:')) {
           setFailedResource(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
           setStatus('plugins.builderMCPUnavailable');
         } else if (message.includes('PLUGIN_BUILDER_CHANGED')) setStatus('plugins.builderChanged');
@@ -358,6 +379,24 @@ export default function PluginBuilder({
                 group.update(ids);
               }}
             />
+            {group.tab === 'builderMCP' && mcpOptions.filter(o => o.localMCP && mcpSelection.includes(o.id)).map(o => (
+              <Button key={o.id} ref={el => { if (el) distributionButtons.current.set(o.id,el); else distributionButtons.current.delete(o.id); }} type="button" disabled={busy} onClick={async () => {
+                setPublishing(true);
+                onBusy(true);
+                try {
+                  const token = await ChooseBuilderMCPDistribution(o.id);
+                  if (token && mounted.current) {
+                    setDistributionTokens(previous => ({...previous,[o.id]:token}));
+                    setPreview(null);
+                    setStatus('plugins.distributionSelected');
+                  }
+                } catch {
+                  if (mounted.current) setStatus('plugins.distributionRequired');
+                } finally {
+                  if (mounted.current) { setPublishing(false); onBusy(false); }
+                }
+              }}>{t(distributionTokens[o.id] ? 'plugins.replaceDistribution' : 'plugins.chooseDistribution', { name:mcpOptions.filter(other => other.label === o.label).length > 1 ? o.label + " (" + o.id + ")" : o.label })}</Button>
+            ))}
           </TabPanel>
         ))}
         <TabPanel value="builderLists">

@@ -30,6 +30,8 @@ export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
 
 export function ChangeInstallation(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ChooseBuilderMCPDistribution(arg1:string):Promise<string>;
+
 export function CopyJob(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
 
 export function CreateListFromTemplate(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;

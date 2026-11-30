@@ -163,3 +163,10 @@ Ao entrar em Plugins, o foco vai para a grade de instalados. Se ela estiver vazi
 Em **Instalados**, Ctrl+N inicia a instalação. Em **Lojas**, abre o cadastro com foco na origem. Em **Meus plugins**, Ctrl+N abre um projeto com o foco no nome. Nas abas de recursos, filtre a grade e use Espaço para marcar ou desmarcar a linha. A primeira célula informa o nome do recurso e se ele está incluído no plugin. Use a seta para a direita para ler o nome e a descrição, quando disponível. Para provedores, a grade mostra o tipo. A pesquisa aceita nome, identificador e descrição. Os botões de seleção em lote incluem ou retiram apenas os itens exibidos pelo filtro. Na aba Geral você também pode descrever o plugin. A descrição acompanha o pacote exportado e aparece nas grades de projetos, catálogo e instalados quando fornecida. Ao incluir uma lista de tarefas, você também pode editar sua chave e escolher se as tarefas entram no pacote.
 
 Os comandos de próxima aba e aba anterior levam o foco ao conteúdo da aba escolhida, inclusive no editor de projetos. Dentro da lista de abas, use as setas para percorrer os nomes e Enter para entrar no painel. Nas abas de recursos com itens, a entrada é a célula de seleção da grade.
+
+
+### Distribuir um servidor MCP local
+
+Em **Meus plugins**, abra o projeto e selecione o servidor na aba **MCP**. Escolha **Escolher pasta de distribuição** para esse servidor. Inclua nessa pasta o programa ou script e os arquivos necessários para executá-lo. Um interpretador como Node deve estar disponível no computador de destino. O projeto guarda a seleção dos servidores. Ao reabrir o editor para exportar, escolha as pastas novamente.
+
+Na aba de conteúdo, confira a declaração e os arquivos antes de baixar o ZIP. A exportação relê a pasta e pede uma nova prévia se os arquivos mudaram. O pacote usa caminhos relativos. Servidores configurados com credenciais ou variáveis de ambiente locais exigem configuração própria no destino.

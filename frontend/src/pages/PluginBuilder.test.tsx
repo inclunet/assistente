@@ -9,7 +9,7 @@ const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['w
 vi.mock('@wailsjs/go/wailsapi/Skills', () => ({GetSelectableSkills: async () => [{slug:'notes',name:'notes',description:'Anotações da reunião'}]}));
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderMCPServers: async () => [{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({useAnnouncer:()=>({announce:mock.announce})}));
 vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
 
@@ -31,7 +31,7 @@ describe('PluginBuilder', () => {
     expect(blocked).toHaveAttribute('aria-label',expect.stringContaining('excludedRow'));
     await user.click(screen.getByRole('button',{name:'plugins.includeFiltered'}));
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({mcpServers:['remoto']}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({mcpServers:['assets','remoto']}));
   });
 
   it('orienta a seleção ao exportar um rascunho vazio', async () => {
@@ -40,6 +40,17 @@ describe('PluginBuilder', () => {
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     expect(await screen.findByText('plugins.builderSelectionError')).toBeVisible();
     expect(mock.preview).not.toHaveBeenCalled();
+  });
+
+  it('solicita a pasta do servidor local antes da prévia de um projeto salvo', async () => {
+    mock.list.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Com arquivos',mcpServers:['assets'],tasklists:[]})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.distributionRequired')).toBeVisible();
+    await user.click(screen.getByRole('button',{name:'plugins.chooseDistribution'}));
+    expect(await screen.findByText('plugins.distributionSelected')).toBeVisible();
+    expect(screen.getByRole('button',{name:'plugins.replaceDistribution'})).toBeEnabled();
   });
 
   it('abre a prévia do projeto salvo e exporta somente o digest revisado', async () => {

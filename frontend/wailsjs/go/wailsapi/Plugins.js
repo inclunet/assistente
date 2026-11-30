@@ -54,6 +54,10 @@ export function ChangeInstallation(arg1, arg2, arg3) {
   return window['go']['wailsapi']['Plugins']['ChangeInstallation'](arg1, arg2, arg3);
 }
 
+export function ChooseBuilderMCPDistribution(arg1) {
+  return window['go']['wailsapi']['Plugins']['ChooseBuilderMCPDistribution'](arg1);
+}
+
 export function CopyJob(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['CopyJob'](arg1, arg2, arg3, arg4);
 }

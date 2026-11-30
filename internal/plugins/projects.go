@@ -49,6 +49,8 @@ func (i *Inventory) SaveProject(ctx context.Context, project BuilderProject, adm
 	if strings.TrimSpace(project.Selection.Name) == "" || project.Revision < 0 || (project.ID == "") != (project.Revision == 0) {
 		return BuilderProject{}, errors.New("PLUGIN_PROJECT_INVALID")
 	}
+	// A distribuição é escolhida para uma exportação na sessão atual.
+	project.Selection.MCPDistributionTokens = nil
 	body, err := json.Marshal(project.Selection)
 	if err != nil {
 		return BuilderProject{}, err

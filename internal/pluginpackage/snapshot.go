@@ -94,7 +94,22 @@ func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, f
 		return nil, err
 	}
 	snapshot.Files[manifestPath] = manifest
-	remaining := byteLimit - int64(len(manifest))
+	if err := collectFiles(root, snapshot, absolute, manifestPath, entryLimit, depthLimit, fileLimit, byteLimit-int64(len(manifest))); err != nil {
+		return nil, err
+	}
+	return finishSnapshot(snapshot, manifestPath)
+}
+
+// DistributionFiles reads a user-selected distribution using the same limits
+// and root confinement as an installed package. No plugin manifest is required.
+func DistributionFiles(root *os.Root, budget int64) (map[string][]byte, error) {
+	snapshot := &LocalSnapshot{Files: make(map[string][]byte)}
+	err := collectFiles(root, snapshot, root.Name(), "", maxEntries, maxDepth, MaxFileBytes, min(budget, int64(maxPackageBytes)))
+	return snapshot.Files, err
+}
+
+func collectFiles(root *os.Root, snapshot *LocalSnapshot, absolute, manifestPath string, entryLimit, depthLimit int, fileLimit, byteLimit int64) error {
+	remaining := byteLimit
 	entriesLeft := entryLimit
 	foundManifest := false
 	var collect func(string, int) error
@@ -168,12 +183,12 @@ func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, f
 		return nil
 	}
 	if err := collect(".", 0); err != nil {
-		return nil, err
+		return err
 	}
-	if !foundManifest {
-		return nil, fmt.Errorf("%s disappeared during inspection: %w", manifestPath, fs.ErrNotExist)
+	if manifestPath != "" && !foundManifest {
+		return fmt.Errorf("%s disappeared during inspection: %w", manifestPath, fs.ErrNotExist)
 	}
-	return finishSnapshot(snapshot, manifestPath)
+	return nil
 }
 
 func finishSnapshot(snapshot *LocalSnapshot, manifestPath string) (*LocalSnapshot, error) {
