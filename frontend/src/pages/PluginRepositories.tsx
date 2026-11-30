@@ -76,7 +76,7 @@ function CatalogVariantDetails({ row, busy, install }: {
   const variant = row.variants[Number(index)];
   const platform = platformName(variant.format);
   const description = useMemo(() => readingMarkdownToHtml(variant.description ?? ''), [variant.description]);
-  const content = <>
+  const content = <DocumentReadingRegionGroup key={index}>
     <DocumentReadingRegion id={`variant-${index}`} label={platform}>
       {description && <div dangerouslySetInnerHTML={{ __html: description }} />}
       <dl>
@@ -90,10 +90,10 @@ function CatalogVariantDetails({ row, busy, install }: {
     <Button disabled={busy || !!variant.diagnostic} onClick={() => install(variant)}>
       {t('plugins.installFromCatalog')} · {platform}
     </Button>
-  </>;
+  </DocumentReadingRegionGroup>;
+  if (row.variants.length === 1) return content;
   return <div ref={root}>
-    <DocumentReadingRegionGroup>
-      {row.variants.length === 1 ? content : <Tabs value={index} onValueChange={setIndex} onActivate={() => {
+    <Tabs value={index} onValueChange={setIndex} onActivate={() => {
         root.current?.querySelector<HTMLElement>('[data-document-reading-anchor]')?.focus();
         return true;
       }}>
@@ -103,8 +103,7 @@ function CatalogVariantDetails({ row, busy, install }: {
         {row.variants.map((_, i) => <TabPanel key={i} value={String(i)}>
           {String(i) === index && content}
         </TabPanel>)}
-      </Tabs>}
-    </DocumentReadingRegionGroup>
+    </Tabs>
   </div>;
 }
 
