@@ -170,7 +170,7 @@ func InvokeContext(ctx context.Context, userContent string, mgr InvokerManager, 
 
 func invocationFiles(mgr InvokerManager, skill *Skill) ([]string, error) {
 	if skill.Source == "plugin" {
-		return nil, nil
+		return skill.PackageFilePaths(), nil
 	}
 	slug, manifestPath := skill.Slug, skill.Path
 	if source, ok := mgr.(supportingFileLister); ok && manifestPath != "" {

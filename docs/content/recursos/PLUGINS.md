@@ -87,7 +87,7 @@ A prévia e os detalhes identificam skills que pedem execução de comandos. Ao 
 
 A ferramenta `load_skill` entrega ao modelo o texto da definição, com os comandos literais. A execução automática das diretivas ocorre na preparação da base ou na invocação pela barra.
 
-A compatibilidade depende dos recursos usados pelo pacote. Os detalhes indicam requisitos que impedem a ativação, como arquivos auxiliares ou restrições de execução que o Assistente ainda não consegue aplicar.
+A compatibilidade depende dos recursos usados pelo pacote. Os detalhes indicam requisitos que impedem a ativação, como a combinação de arquivos auxiliares com comandos embutidos ou restrições de execução que o Assistente ainda não consegue aplicar.
 
 ## Adicionar uma loja remota
 
@@ -155,6 +155,10 @@ Ao desinstalar um plugin com provedores cadastrados, confira os slugs no diálog
 Ao ativar um perfil que usa uma skill do próprio pacote, ative ou vincule primeiro a skill nesta instalação. Se você desativar a skill depois, o perfil fica indisponível até que suas dependências sejam atendidas novamente. Se a skill mudar enquanto o Assistente prepara uma mensagem, ele interrompe o turno. Abra os detalhes do plugin para conferir o vínculo antes de tentar novamente.
 
 Um perfil que já estava ativo antes do compartilhamento continua usando sua seleção original de skills. Nos detalhes do plugin, um aviso identifica essa situação quando o pacote inclui uma skill de mesmo nome.
+
+### Arquivos da skill na conversa
+
+Ao ativar uma skill compatível, você permite consultar o README, os modelos e os demais arquivos incluídos na pasta dessa skill. Na conversa, o Assistente lê o arquivo quando precisa dele. A desativação ou troca de revisão invalida o acesso anterior. A leitura usa os formatos aceitos pela ferramenta de leitura do Assistente. Executar scripts ou acessar arquivos externos continua seguindo as permissões da conta. Confira na prévia se a skill exige recursos adicionais para a ativação.
 
 ### Uso pelo teclado
 

@@ -11,6 +11,25 @@ import (
 	"assistente/internal/tools"
 )
 
+func TestReadFileConsultsPackageOnlyThroughSelectedGrant(t *testing.T) {
+	const resource = "skill-file://plugin:grant:manual:rev/guia.md"
+	read := NewReadFile(t.TempDir()).WithPackageFiles(func(_ context.Context, reference string) ([]byte, error) {
+		if reference != resource {
+			return nil, os.ErrPermission
+		}
+		return []byte("primeira\nmanual-23\n"), nil
+	})
+	for _, tc := range []struct {
+		path      string
+		wantError bool
+	}{{resource, false}, {resource + "/outro", true}} {
+		result, err := read.Execute(context.Background(), mustJSON(t, map[string]any{"path": tc.path, "offset": 2, "limit": 1, "raw": true}))
+		if err != nil || result.IsError != tc.wantError || !result.IsError && !strings.Contains(result.Content, "manual-23") {
+			t.Fatalf("%s: %+v, %v", tc.path, result, err)
+		}
+	}
+}
+
 func TestReadFileDefaultCapsLinesAndProvidesExactResume(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "8203.txt")

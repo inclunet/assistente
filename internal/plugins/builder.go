@@ -367,7 +367,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	for _, c := range DiscoverComponents(snapshot) {
 		// A document-bearing skill can be distributed unchanged even when this
 		// runtime cannot activate it. Installation keeps its existing reason.
-		if c.Kind == "skill" && c.Reason == "supportingFiles" {
+		if c.Kind == "skill" && (c.Reason == "supportingFiles" || c.Reason == "supportingFilesFrontmatter") {
 			continue
 		}
 		if (c.Kind == "skill" && c.Reason != "") || c.Kind == "invalidSkill" {

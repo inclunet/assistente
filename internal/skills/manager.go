@@ -470,6 +470,9 @@ func FilterByNamesOrdered(allSkills []Skill, names []string) ([]Skill, error) {
 			scoped := s
 			scoped.selectedByGrant = true
 			scoped.CheckCommandActivation = guard
+			if scoped.PackageFileSelector != "" {
+				scoped.PackageFileSelector = selector
+			}
 			skillMap[selector] = scoped
 		}
 	}

@@ -37,7 +37,7 @@ Os dados produzidos pelo MCP pertencem à conta e à identidade do servidor comp
 
 A leitura de MCP aceita o envelope com o schema Agent Plugins também em manifestos externos e identifica caminhos de comando e diretório relativos à raiz do pacote. `TestPlatformMCPWithSchemaAndPackageRoot` testa a descoberta independente do servidor remoto no mesmo arquivo.
 
-O ciclo completo de MCP local com arquivos e a ativação de skills instaladas com arquivos de apoio permanecem em implementação. A evidência do empacotamento de assets cobre somente a etapa de distribuição.
+Ativar uma skill compatível cobre a leitura sob demanda de arquivos da sua própria pasta na revisão instalada. A base, a invocação por barra e o carregamento sob demanda anunciam referências para a ferramenta nativa `read_file`. A consulta identifica conta, perfil e geração. Revogar a ativação invalida a referência. Leituras de caminhos externos e execução de scripts conservam suas autorizações próprias. O teste `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount` cobre o ZIP, a abertura em outra conta e a revogação. A validação de MCP local em consumidores externos continua pendente.
 
 ### Aceite por plataforma e sentido da distribuição
 

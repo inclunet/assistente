@@ -145,7 +145,9 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			component.Reason = runtimeRequirement
 		} else if snapshot.Manifest.Format != pluginpackage.ClaudeCode && skills.ContainsShellCommands(body) {
 			component.Reason = "shellCommands"
-		} else if supplemental[name] || (claude && hasExecutables && requestsShell) {
+		} else if supplemental[name] && requirement == "frontmatter" {
+			component.Reason = "supportingFilesFrontmatter"
+		} else if (supplemental[name] || claude && hasExecutables) && requestsShell {
 			component.Reason = "supportingFiles"
 		} else {
 			component.Reason = requirement

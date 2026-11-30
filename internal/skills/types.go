@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,8 +211,10 @@ type MCPToolDef struct {
 
 // Skill representa um skill completo com metadados, conteúdo e localização.
 type Skill struct {
-	selectedByGrant  bool
-	DefinitionDigest string `json:"-"`
+	PackageFileSelector string   `json:"-"`
+	PackageFileNames    []string `json:"-"`
+	selectedByGrant     bool
+	DefinitionDigest    string `json:"-"`
 	// SelectionGrants maps an installation-specific selector to its dispatch-time check.
 	SelectionGrants        map[string]func(context.Context) error `json:"-"`
 	CheckCommandActivation func(context.Context) error            `json:"-"`
@@ -221,6 +224,19 @@ type Skill struct {
 	Source  string `json:"source"`  // "exe", "home", "workdir"
 	Content string `json:"content"` // corpo Markdown (sem frontmatter)
 	Path    string `json:"path"`    // caminho absoluto do SKILL.md
+}
+
+// PackageFilePrefix identifica leituras do snapshot instalado no read_file.
+const PackageFilePrefix = "skill-file://"
+
+// PackageFilePaths devolve referências à geração selecionada. O escape impede
+// que nomes no pacote introduzam quebras de linha ou marcação no prompt.
+func (s Skill) PackageFilePaths() []string {
+	paths := make([]string, 0, len(s.PackageFileNames))
+	for _, name := range s.PackageFileNames {
+		paths = append(paths, PackageFilePrefix+s.PackageFileSelector+"/"+url.PathEscape(name))
+	}
+	return paths
 }
 
 // SkillInfo é um resumo leve de um skill para listagem (sem conteúdo).
