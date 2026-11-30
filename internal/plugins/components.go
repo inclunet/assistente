@@ -157,7 +157,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			components = append(components, Component{Key: filename, Kind: "invalidMcp", Entry: filename, Name: filename})
 		} else {
 			for name, value := range servers {
-				transport, valid := mcpTransport(value, snapshot.Manifest.Format != "" && snapshot.Manifest.Format != pluginpackage.AgentPlugins)
+				transport, valid := mcpTransport(value, snapshot.Manifest.Format)
 				component := Component{Kind: "mcp", Name: name, Entry: filename, Key: "mcp/" + name}
 				if !valid {
 					component.Kind = "invalidMcp"

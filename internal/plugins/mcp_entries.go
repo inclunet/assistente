@@ -37,10 +37,19 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 	} else if json.Unmarshal(fields["mcpServers"], &servers) != nil || servers == nil {
 		return name, nil, true
 	}
-	if !vendor {
+	if _, declaresSchema := fields["$schema"]; !vendor || declaresSchema {
 		var schema string
-		if len(fields) != 2 || json.Unmarshal(fields["$schema"], &schema) != nil || schema != mcpPackageSchema {
+		if len(fields) != 2 || !wrapped || json.Unmarshal(fields["$schema"], &schema) != nil || schema != mcpPackageSchema {
 			return name, nil, true
+		}
+		// An explicit schema selects portable validation even in an ecosystem
+		// manifest. Keep the server name for a precise per-component diagnostic.
+		if vendor {
+			for id, raw := range servers {
+				if _, valid := mcpTransport(raw, pluginpackage.AgentPlugins); !valid {
+					servers[id] = nil
+				}
+			}
 		}
 		return name, servers, true
 	}
