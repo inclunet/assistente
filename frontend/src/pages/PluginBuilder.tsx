@@ -449,7 +449,7 @@ export default function PluginBuilder({
                   <li key={file}>
                     <details>
                       <summary>{file}</summary>
-                      <pre>{preview.contents[file]}</pre>
+                      {typeof preview.contents[file] === 'string' ? <pre>{preview.contents[file]}</pre> : <p>{t('plugins.binaryIncluded')}</p>}
                     </details>
                   </li>
                 ))}

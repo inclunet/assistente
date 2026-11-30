@@ -1,12 +1,15 @@
 package wailsapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/core/ports"
@@ -56,7 +59,11 @@ func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPrev
 		}
 		p := &BuilderPreview{Contents: make(map[string]string, len(snap.Files)), Name: snap.Manifest.Name, Digest: snap.Digest, Components: plugins.DiscoverComponents(snap)}
 		for file, contents := range snap.Files {
-			p.Contents[file] = string(contents)
+			if utf8.Valid(contents) && bytes.IndexFunc(contents, func(r rune) bool {
+				return unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n'
+			}) < 0 {
+				p.Contents[file] = string(contents)
+			}
 			p.Files = append(p.Files, file)
 		}
 		sort.Strings(p.Files)
