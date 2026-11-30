@@ -24,7 +24,7 @@ A autorização lembrada de um MCP local identifica a conta, a instalação, o c
 
 O Builder inclui a distribuição de servidores stdio escolhida pelo autor no seletor nativo. O projeto guarda o slug. A sessão vincula a escolha da pasta ao servidor; a gravação relê os arquivos e exige o digest da prévia. `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount` verifica a descoberta do pacote gerado e a mudança de digest após edição.
 
-Na página de plugins, entrar no painel durante a carga mantém o foco no painel até a grade estar disponível. A conclusão da carga respeita qualquer mudança de foco feita pela pessoa. No estado vazio de Meus plugins, a ação inicial é Novo plugin.
+Na página de plugins, entrar no painel durante a carga mantém o foco no painel até a grade estar disponível. O catálogo usa a entrada de foco do DataGrid também quando as linhas virtualizadas ainda não foram montadas. A conclusão da carga respeita qualquer mudança de foco feita pela pessoa. No estado vazio de Meus plugins, a ação inicial é Novo plugin.
 
 O builder inclui o endpoint do MCP remoto na declaração compartilhada. Para OAuth por código de autorização com PKCE, a extensão nativa conserva a configuração pública de registro e callback. A declaração do Claude Code também pode fornecer `oauth.clientId`, `oauth.callbackPort` e `oauth.scopes`. O destino cria sua própria autorização pendente junto ao cadastro. Um registro dinâmico é feito novamente no destino. O pacote não carrega tokens nem segredos de cliente. A primeira conexão interativa usa o fluxo nativo do AEP-0105.
 

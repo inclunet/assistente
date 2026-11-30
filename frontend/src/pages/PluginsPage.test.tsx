@@ -82,9 +82,12 @@ describe('PluginsPage', () => {
     expect(screen.getByRole('button',{name:'plugins.choose'})).toHaveFocus();
   });
 
-  it.each([false, true])('entra na grade ao carregar o catálogo e respeita foco movido para a busca (%s)', async moved => {
+  it.each([
+    { count: 1, moved: false }, { count: 1, moved: true },
+    { count: 60, moved: false }, { count: 60, moved: true },
+  ])('entra no catálogo com $count plugins e preserva a busca quando escolhida ($moved)', async ({count, moved}) => {
     const repo = { id: 'loja', origin: 'local', revision: 'r', indices: [
-      { format: 'cursor', name: 'loja', entries: [{ name: 'agenda' }] },
+      { format: 'cursor', name: 'loja', entries: Array.from({length: count}, (_, index) => ({ name: index ? 'plugin-' + index : 'agenda' })) },
     ] };
     let finish!: (value: typeof repo[]) => void;
     mocks.repos.mockReturnValue(new Promise<typeof repo[]>(resolve => { finish = resolve; }));
@@ -97,8 +100,13 @@ describe('PluginsPage', () => {
     const search = screen.getByRole('textbox', { name: 'plugins.searchCatalog' });
     if (moved) await user.click(search);
     await act(async () => finish([repo]));
-    const cell = await screen.findByRole('gridcell', { name: 'agenda' });
-    expect(moved ? search : cell).toHaveFocus();
+    if (moved) {
+      expect(screen.getByRole('grid', {name:'plugins.catalog'})).toBeInTheDocument();
+      expect(search).toHaveFocus();
+    } else {
+      const cell = await screen.findByRole('gridcell', { name: 'agenda' });
+      await waitFor(() => expect(cell).toHaveFocus());
+    }
   });
 
   it('encaminha o comando Novo à seção ativa e o recusa no catálogo ou atrás de modal', async () => {
