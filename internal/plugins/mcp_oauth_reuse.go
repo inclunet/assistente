@@ -88,6 +88,9 @@ func matchRemoteMCP(db *gorm.DB, row database.MCPServer, wanted mcp.ServerConfig
 	applyPublicOAuth(&cfg, projected.public)
 	// Omissão de metadados delega a escolha ao discovery. O login pode
 	// materializar esses valores sem alterar a declaração do consumidor.
+	if wanted.OAuth2CallbackPort == 0 {
+		cfg.OAuth2CallbackPort = 0
+	}
 	if wanted.OAuth2CallbackHost == "" {
 		cfg.OAuth2CallbackHost = ""
 	}

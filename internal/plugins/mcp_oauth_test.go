@@ -48,6 +48,9 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 				t.Helper()
 				dir := t.TempDir()
 				reg := portability.MCPServerExport{Slug: slug, Name: slug, URL: "https://calendar.example/mcp", Transport: "streamable", AuthType: "oauth2_pkce", OAuth2ClientID: "shared-public-client", Enabled: true}
+				if tc.action == "remove" {
+					reg.OAuth2ClientID = ""
+				}
 				if tc.action == "disable" {
 					reg.OAuth2ClientID = ""
 					reg.OAuth2CallbackHost = "localhost"
@@ -97,7 +100,12 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.action == "disable" {
+			if tc.action == "remove" {
+				r.Callback.Host = "localhost"
+				r.Callback.Port = 54931
+				r.Callback.PortPolicy = "fixed"
+			}
+			if tc.action == "disable" || tc.action == "remove" {
 				r.Client.Method = "dcr"
 				r.Client.ID = "destination-registration"
 			}
@@ -168,6 +176,10 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 			if tc.action == "disable" {
 				if bytes.Contains(exported.Files["plugin.json"], []byte("destination-registration")) || public.OAuth2CallbackHost != "localhost" || public.OAuth2CallbackPort != 8765 {
 					t.Fatal("registrou o ID dinâmico ou perdeu o callback fixo")
+				}
+			} else if tc.action == "remove" {
+				if public.OAuth2ClientID != "" {
+					t.Fatal("ID dinâmico exportado")
 				}
 			} else if !bytes.Contains(exported.Files["plugin.json"], []byte("shared-public-client")) {
 				t.Fatal("ID público ausente do pacote")
