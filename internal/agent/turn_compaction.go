@@ -32,6 +32,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 	}
 	budget := check(r.messages)
 	if budget.OriginalTokens <= budget.AvailableTokens {
+		guideReadPageRetries(executions, original, contents, budget.AvailableTokens-budget.OriginalTokens)
 		return true
 	}
 	var elapsed time.Duration
@@ -122,7 +123,61 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 		}
 		used += estimateTokens(content)
 	}
-	return used <= budget.AvailableTokens
+	if used > budget.AvailableTokens {
+		return false
+	}
+	guideReadPageRetries(executions, original, contents, budget.AvailableTokens-used)
+	return true
+}
+
+// O lote atual, a reserva de saída e o overhead de seus resultados já foram
+// descontados. Modelamos uma releitura isolada na iteração seguinte.
+func guideReadPageRetries(executions []tools.ToolExecutionResult, original, contents []string, freeTokens int) {
+	type candidate struct {
+		index, quota int
+		render       func(string) string
+	}
+	var candidates []candidate
+	for i, execution := range executions {
+		if execution.ReadPageRetry == nil || (original[i] == contents[i] && execution.ErrorCode != "raw_result_too_large") {
+			continue
+		}
+		preserveAnnotations := execution.Result.IsError && original[i] == contents[i]
+		render := func(hint string) string {
+			if !preserveAnnotations {
+				return hint
+			}
+			failure := execution.Result
+			failure.Content = hint
+			return tools.ContentForModel(failure)
+		}
+		oldCost := estimateTokens(contents[i])
+		// Reserve espaço para todas as dicas antes de prometer a próxima
+		// página. Isso impede que uma segunda dica gaste a folga da primeira.
+		upper := estimateTokens(render(execution.ReadPageRetry.Guidance(nil)))
+		growth := min(freeTokens, max(0, upper-oldCost))
+		freeTokens -= growth
+		candidates = append(candidates, candidate{i, oldCost + growth, render})
+	}
+	for _, c := range candidates {
+		execution := executions[c.index]
+		hint := execution.ReadPageRetry.Guidance(func(hint, args string, pageBytes int) bool {
+			hintCost := estimateTokens(c.render(hint))
+			if hintCost > c.quota {
+				return false
+			}
+			call := llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.FunctionCall{Name: "read_tool_result", Arguments: args}}}}
+			// Um byte custa no máximo um caractere no estimador atual.
+			pageTokens := (pageBytes + charsPerToken - 1) / charsPerToken
+			return hintCost+estimateMessageTokens([]llm.Message{call}, false)+4+pageTokens <= freeTokens+c.quota
+		})
+		rendered := c.render(hint)
+		if estimateTokens(rendered) <= c.quota && (!execution.Result.IsError || len(rendered) <= len(original[c.index])) {
+			contents[c.index] = rendered
+		} else if marker := "[raw_result_too_large]"; len(marker) <= len(contents[c.index]) {
+			contents[c.index] = marker
+		}
+	}
 }
 
 type historySpan struct{ start, end int }

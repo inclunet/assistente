@@ -74,6 +74,15 @@ de comandos, páginas web e tools MCP via bridge. O identificador só pode ser
 usado pelo mesmo usuário e, quando aplicável, na mesma conversa; ele expira com
 reinício ou pressão do armazenamento.
 
+Quando uma página solicitada não cabe, o diagnóstico pode indicar o mesmo
+`offset` e um `limit` menor. Repita uma única leitura com esses valores e com
+o mesmo `result_id`. Avance para o `next_offset` somente depois de receber a
+página. No chat, a sugestão considera o espaço estimado para uma próxima
+chamada isolada, incluindo instrução e anotações da página. Se houver mais
+mensagens, raciocínio ou ferramentas, o orçamento pode mudar. Um aviso de
+espaço insuficiente indica que o backend não encontrou uma releitura segura
+no orçamento atual.
+
 Se a janela de contexto reduzir uma página que já tinha continuação própria, o
 envelope mantém esse cursor de origem em `source_window`: conclua primeiro a
 leitura por bytes e depois retome a consulta original conforme esse campo.

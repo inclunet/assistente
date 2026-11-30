@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -413,6 +415,55 @@ func (t *ReadToolResult) Description() string {
 
 func (t *ReadToolResult) CatalogMetadata() CatalogMetadata {
 	return CatalogMetadata{Category: "system", Class: "read_context", Package: "coding_readonly", Risk: "read"}
+}
+
+// ReadPageRetry guarda somente as medidas de uma página que a ferramenta já
+// autorizou e leu. Não transporta o corpo nem substitui a validação do LRU.
+type ReadPageRetry struct {
+	id                                                        string
+	offset, firstRune, returned, envelopeBytes, executorBytes int
+}
+
+func newReadPageRetry(page ToolResult, executorBytes int) *ReadPageRetry {
+	w := outputWindowOf(page)
+	if page.IsError || !page.RawExact || w == nil || w.ResultID == "" || len(page.Content) == 0 {
+		return nil
+	}
+	_, first := utf8.DecodeRuneInString(page.Content)
+	annotations, window := *page.Annotations, *w
+	// Uma releitura menor é intermediária. O tamanho dos dois inteiros
+	// variáveis do JSON será somado para o limite efetivamente sugerido.
+	window.HasMore, window.Returned, window.NextOffset = true, 1, 1
+	annotations.OutputWindow = &window
+	return &ReadPageRetry{id: w.ResultID, offset: w.Offset, firstRune: first, returned: w.Returned,
+		envelopeBytes: ContentForModelSize(0, &annotations, true) - 2, executorBytes: executorBytes}
+}
+
+// Guidance sugere uma única releitura no mesmo offset. O executor limita os
+// bytes model-facing; o agente também verifica o espaço da próxima iteração.
+func (p *ReadPageRetry) Guidance(fits func(hint, args string, pageBytes int) bool) string {
+	hint := func(limit int) string {
+		return fmt.Sprintf("[raw_result_too_large] read_tool_result: mesmo result_id, offset=%d, limit=%d.", p.offset, limit)
+	}
+	// Acima do limite escolhido, corpo, envelope e instrução só crescem.
+	// No meio de um caractere, a ferramenta recua até o UTF-8 completo.
+	firstTooLarge := sort.Search(max(0, p.returned-p.firstRune), func(i int) bool {
+		n := p.firstRune + i
+		size := p.envelopeBytes + n + len(strconv.Itoa(n)) + len(strconv.Itoa(p.offset+n))
+		if size > p.executorBytes {
+			return true
+		}
+		if fits == nil {
+			return false
+		}
+		// Inclui a formatação indentada dos argumentos no orçamento de replay.
+		args := fmt.Sprintf("{\n    \"result_id\": %q,\n    \"offset\": %d,\n    \"limit\": %d\n}", p.id, p.offset, n)
+		return !fits(hint(n), args, size)
+	})
+	if firstTooLarge == 0 {
+		return "[raw_result_too_large] Sem espaço para reler agora."
+	}
+	return hint(p.firstRune + firstTooLarge - 1)
 }
 
 func (t *ReadToolResult) Parameters() json.RawMessage {
