@@ -8160,6 +8160,7 @@ export namespace plugins {
 	    }
 	}
 	export class BuilderRequest {
+	    mcpDistributionTokens?: Record<string, string>;
 	    mcpServers?: string[];
 	    description?: string;
 	    providers?: string[];
@@ -8176,6 +8177,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mcpDistributionTokens = source["mcpDistributionTokens"];
 	        this.mcpServers = source["mcpServers"];
 	        this.description = source["description"];
 	        this.providers = source["providers"];

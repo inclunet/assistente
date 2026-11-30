@@ -43,16 +43,18 @@ type pluginSelection struct {
 }
 
 type Plugins struct {
-	chooseArchive     func(ports.OpenFileOptions) (string, error)
-	savePackage       func(ports.SaveFileOptions) (string, error)
-	mu                sync.Mutex
-	session           Session
-	inventory         *plugins.Inventory
-	choose            func() (string, error)
-	capture           func(context.Context) (commandsecurity.Admission, error)
-	selection         *pluginSelection
-	previewGeneration uint64
-	skillsChanged     func()
+	distributionSession string
+	distributions       map[string]builderDistribution
+	chooseArchive       func(ports.OpenFileOptions) (string, error)
+	savePackage         func(ports.SaveFileOptions) (string, error)
+	mu                  sync.Mutex
+	session             Session
+	inventory           *plugins.Inventory
+	choose              func() (string, error)
+	capture             func(context.Context) (commandsecurity.Admission, error)
+	selection           *pluginSelection
+	previewGeneration   uint64
+	skillsChanged       func()
 }
 
 func NewPlugins() *Plugins { return &Plugins{} }
@@ -82,6 +84,7 @@ func AttachPlugins(api *Plugins, session Session, inventory *plugins.Inventory, 
 	api.session, api.inventory, api.choose, api.capture = session, inventory, choose, capture
 	api.skillsChanged = skillsChanged
 	api.selection = nil
+	api.distributions = nil
 	api.previewGeneration++
 }
 
