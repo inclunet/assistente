@@ -61,8 +61,9 @@ const (
 	// Issue #744: sondagem SSE sem suporte e standalone desabilitado passam
 	// de Infof para Debugf, preservando os 688 formatos inventariados.
 	// O desfecho estruturado tool_context_outcome substitui três formatos [Agent] do pre-check.
-	expectedLegacyFormatCount  = 684
-	expectedLegacyFormatDigest = "117aa90ef6c43e45e79d6673ec097e8ce708c1bb451a6b4ff47ca786c5b7f5c5"
+	// A recuperação de marco órfão remove dois formatos [Summary]: sem fontes novas e resumo salvo.
+	expectedLegacyFormatCount  = 682
+	expectedLegacyFormatDigest = "f5ee5198b4e7e76900c90e7d46c6e3beeba6a5534f58e805b4de348c67839085"
 )
 
 // TestLegacyLoggingInventory mantém reproduzível o inventário da issue #675.

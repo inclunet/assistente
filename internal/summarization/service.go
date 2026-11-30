@@ -609,7 +609,7 @@ func (s *Service) summarize(
 	// A hidratação e a estimativa podem se sobrepor ao commit de outro turno.
 	currentText, currentID, err := s.cfg.Repo.GetConversationSummary(ctx, conversationID)
 	if err != nil {
-		logging.Errorf(ctx, "summarization.service", "[Summary] Erro ao revalidar resumo: %v", err)
+		logging.Errorf(ctx, "summarization.service", "Erro ao revalidar resumo: %v", err)
 		return
 	}
 	if currentText != previous.Text || currentID != previous.MessageID {
@@ -749,7 +749,7 @@ func (s *Service) executeSummarization(
 		return
 	}
 
-	logging.Infof(ctx, "summarization.service", "[Summary] Resumo salvo: conversa=%s, até msgID=%s, %d chars, rebuilt_missing_boundary=%t",
+	logging.Infof(ctx, "summarization.service", "Resumo salvo: conversa=%s, até msgID=%s, %d chars, rebuilt_missing_boundary=%t",
 		conversationID, upToMessageID, len(summary), previous.BoundaryMissing)
 
 	s.cfg.Emitter.Emit("chat:summary_completed", ports.SummaryCompletedEvent{
