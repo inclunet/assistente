@@ -59,7 +59,7 @@ describe('PluginRepositories', () => {
     expect(dialog.queryByText('plugins.catalogAvailable')).toBeNull();
     await waitFor(() => expect(dialog.getByRole('document', { name: 'Cursor' })).toHaveFocus());
     await user.tab();
-    expect(dialog.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();
+    expect(dialog.getByRole('button', { name: 'plugins.reviewPlatform · Cursor' })).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(opener).toHaveFocus());
   });
@@ -116,7 +116,7 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(details.getByRole('document', { name: 'Cursor' })).toHaveFocus());
     await user.tab();
-    expect(details.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();
+    expect(details.getByRole('button', { name: 'plugins.reviewPlatform · Cursor' })).toHaveFocus();
     expect(details.queryByRole('button', { name: / · Codex$/ })).toBeNull();
     expect(mocks.preview).not.toHaveBeenCalled();
     run('plugins.details.cancel');
