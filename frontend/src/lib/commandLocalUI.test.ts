@@ -3,7 +3,9 @@ import { LOCAL_UI_COMMAND_IDS, isLocalUICommand } from './commandLocalUI';
 
 describe('local_ui command projection', () => {
   it('mantém a allowlist fechada de navegação e efeitos locais', () => {
-    expect(LOCAL_UI_COMMAND_IDS).toHaveLength(73);
+    expect(LOCAL_UI_COMMAND_IDS).toHaveLength(75);
+    expect(isLocalUICommand('plugins.details.preview')).toBe(true);
+    expect(isLocalUICommand('plugins.details.cancel')).toBe(true);
     expect(isLocalUICommand('plugins.tab.next')).toBe(true);
     expect(isLocalUICommand('plugins.tab.previous')).toBe(true);
     expect(isLocalUICommand('plugins.create.open')).toBe(true);

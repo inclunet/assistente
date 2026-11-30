@@ -121,6 +121,7 @@ describe('PluginRepositories', () => {
     await waitFor(() => expect(cell).toHaveFocus());
     await user.keyboard('{Enter}');
     const variants = within(screen.getByRole('dialog'));
+    await waitFor(() => expect(variants.getByRole('tab', {name:'claude', selected:true})).toHaveFocus());
     run('plugins.tab.previous');
     await waitFor(() => expect(variants.getByRole('document', {name:'Codex'})).toHaveFocus());
     expect(target('plugins.details.preview')).toBeUndefined();
