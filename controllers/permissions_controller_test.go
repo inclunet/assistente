@@ -138,3 +138,62 @@ func TestPermissionsManagePluginHookAlongsideNetwork(t *testing.T) {
 		t.Fatalf("outra instalação: %v, %v", ok, err)
 	}
 }
+
+func TestPermissionsManagePackagedMCPAlongsideNetwork(t *testing.T) {
+	repo, db := authorizationfixture.Open(t, t.TempDir())
+	ctx := authorizationfixture.Context()
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.MCPServer{}, &database.PluginMCPBinding{}); err != nil {
+		t.Fatal(err)
+	}
+	user := database.User{UUIDModel: database.UUIDModel{ID: owner}, Username: "tester"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	pkg := database.PluginInstallation{UserID: owner, Name: "docs", Digest: "revision", Origin: "catalogo"}
+	server := database.MCPServer{UserID: owner, Slug: "docs", Enabled: true}
+	if err := db.Create(&pkg).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+	binding := database.PluginMCPBinding{InstallationID: pkg.ID, ServerID: server.ID, Digest: pkg.Digest, ComponentKey: "mcp/docs", Slug: server.Slug}
+	if err := db.Create(&binding).Error; err != nil {
+		t.Fatal(err)
+	}
+	id := authorization.PluginMCP{InstallationID: pkg.ID, ServerID: server.ID, Digest: pkg.Digest, Component: binding.ComponentKey}
+	if err := repo.RememberPackagedMCP(ctx, id, "allow", func(_ *gorm.DB, commit func() error) error { return commit() }); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Upsert(ctx, database.AuthorizationRule{Domain: "network", Scope: "global", Effect: "allow", Origin: "consent", SelectorKey: "known", SelectorVersion: 1, Selector: `{"host":"example.test"}`}); err != nil {
+		t.Fatal(err)
+	}
+	c := PermissionsController{Repository: repo}
+	before, err := c.List(ctx)
+	if err != nil || len(before.Rules) != 2 {
+		t.Fatalf("lista: %+v %v", before, err)
+	}
+	for _, r := range before.Rules {
+		if r.Domain == authorization.PluginMCPDomain {
+			if r.Resource != "mcp/docs" || r.ResourceKind != "revision" {
+				t.Fatalf("recurso: %+v", r)
+			}
+			if err := c.Revoke(ctx, r.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	after, err := c.List(ctx)
+	if err != nil || len(after.Rules) != 2 {
+		t.Fatalf("histórico: %+v %v", after, err)
+	}
+	for _, r := range after.Rules {
+		if (r.Domain == authorization.PluginMCPDomain) != (r.RevokedAt != "") {
+			t.Fatalf("revogação: %+v", r)
+		}
+	}
+}

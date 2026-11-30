@@ -112,6 +112,7 @@ type reconnectAttempt struct {
 // Manager gerencia servidores MCP: configuração, conexão, discovery de tools.
 // Thread-safe para uso concorrente.
 type Manager struct {
+	preparePackage         func(context.Context, ServerConfig, bool) (LocalProcess, error)
 	configReloadMu         sync.Mutex      // serializes snapshots read by configuration reloads
 	retiringLegacy         map[string]bool // blocks Connect until legacy cleanup effects finish
 	snapshotRoot           string          // optional test root; production stays outside exported config
@@ -921,7 +922,26 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 	}
 
 	// Cria o transport com base no tipo (inclui autenticação se configurada)
-	transport, err := m.createTransport(sessionCtx, slug, cfg)
+	var transport mcpsdk.Transport
+	var err error
+	if cfg.Transport == TransportPackageStdio {
+		if m.preparePackage == nil {
+			err = errors.New("runtime de MCP empacotado indisponível")
+		} else {
+			actionCtx, cancel := context.WithCancel(identityCtx)
+			stop := context.AfterFunc(sessionCtx, cancel)
+			desktop, _ := parentCtx.Value(packageDesktopAction{}).(bool)
+			var proc LocalProcess
+			proc, err = m.preparePackage(actionCtx, cfg, desktop)
+			defer stop()
+			defer cancel()
+			if err == nil {
+				transport = proc.transport(sessionCtx)
+			}
+		}
+	} else {
+		transport, err = m.createTransport(sessionCtx, slug, cfg)
+	}
 	if err != nil {
 		if sessionCtx.Err() != nil {
 			m.resetConnectingStatus(slug)
@@ -934,6 +954,9 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 
 	session, err := m.connectClientSessionWithTimeout(parentCtx, sessionCtx, sessionCancel, client, transport)
 	if err != nil {
+		if packaged, ok := transport.(*revisionTransport); ok {
+			err = errors.Join(err, packaged.cleanup())
+		}
 		// SSE failure: auto-fallback to polling (disable SSE and retry once)
 		if sessionCtx.Err() == nil && parentCtx.Err() == nil &&
 			!cfg.DisableSSE && cfg.Transport == TransportStreamable &&

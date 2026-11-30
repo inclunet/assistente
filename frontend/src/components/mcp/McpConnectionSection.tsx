@@ -167,11 +167,12 @@ export function McpConnectionSection({
       <h3 id="mcp-section-connection">{t('mcp.connection.title')}</h3>
       <div className="mcp-fields">
         {/* === stdio === */}
-        {transport === 'stdio' && (
+        {(transport === 'stdio' || transport === 'plugin-stdio') && (
           <>
             <Input
               label={t('mcp.connection.command')}
               type="text"
+              readOnly={transport === 'plugin-stdio'}
               value={command}
               onChange={(e) => onCommandChange(e.target.value)}
               placeholder={t('mcp.connection.commandPlaceholder')}
@@ -181,6 +182,7 @@ export function McpConnectionSection({
             <Input
               label={t('mcp.connection.args')}
               type="text"
+              readOnly={transport === 'plugin-stdio'}
               value={args}
               onChange={(e) => onArgsChange(e.target.value)}
               placeholder={t('mcp.connection.argsPlaceholder')}
@@ -190,6 +192,7 @@ export function McpConnectionSection({
             <Textarea
               label={t('mcp.connection.envVars')}
               rows={4}
+              readOnly={transport === 'plugin-stdio'}
               value={envText}
               onChange={(e) => onEnvTextChange(e.target.value)}
               placeholder={t('mcp.connection.envExample')}

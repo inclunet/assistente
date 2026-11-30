@@ -58,7 +58,7 @@ func TestPlatformMCPWithSchemaAndPackageRoot(t *testing.T) {
 			config := `{"$schema":"` + mcpPackageSchema + `","mcpServers":{"bundled":{"type":"stdio","command":"./bin/server","cwd":"${PLUGIN_ROOT}"},"remote":{"type":"streamable-http","url":"https://example.org/mcp"}}}`
 			snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: tc.format}, Files: map[string][]byte{tc.filename: []byte(config), "bin/server": []byte("server")}}
 			got := DiscoverComponents(snap)
-			if len(got) != 2 || got[0].Transport != "stdio" || got[0].Reason != "transport" || got[1].Reason != "" || got[1].Endpoint != "https://example.org/mcp" {
+			if len(got) != 2 || got[0].Transport != "stdio" || got[0].Reason != "" || got[1].Reason != "" || got[1].Endpoint != "https://example.org/mcp" {
 				t.Fatal(got)
 			}
 			snap.Files[tc.filename] = []byte(strings.Replace(config, "./bin/server", "${PLUGIN_ROOT}/bin/server", 1))

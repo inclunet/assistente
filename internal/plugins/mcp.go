@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 
+	"assistente/internal/authorization"
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
@@ -85,6 +86,22 @@ func matchMCP(row database.MCPServer, wanted mcp.ServerConfig) (string, error) {
 	return token, nil
 }
 
+// A local program can read every packaged file. Matching only command and argv
+// would share code or assets from a different revision.
+func matchPackagedMCP(ctx context.Context, db *gorm.DB, candidate database.MCPServer, cfg mcp.ServerConfig, snap *pluginpackage.LocalSnapshot, key string) (string, error) {
+	token, err := matchMCP(candidate, cfg)
+	if err != nil || token == "" || cfg.Transport != mcp.TransportPackageStdio {
+		return token, err
+	}
+	var count int64
+	err = db.WithContext(ctx).Model(&database.PluginMCPBinding{}).Joins("JOIN plugin_installations p ON p.id=plugin_mcp_bindings.installation_id AND p.digest=plugin_mcp_bindings.digest").
+		Where("p.user_id=? AND p.disabled=? AND server_id=? AND component_key=? AND plugin_mcp_bindings.digest=?", candidate.UserID, false, candidate.ID, key, snap.Digest).Count(&count).Error
+	if err != nil || count == 0 {
+		return "", err
+	}
+	return token, nil
+}
+
 func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Component, snap *pluginpackage.LocalSnapshot, installation string, retiring []string) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
@@ -115,12 +132,12 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 		if len(rows) != 1 {
 			continue
 		}
-		cfg, _ := portableMCP(servers[c.Name])
+		cfg, _ := packagedConfig(snap, servers[c.Name])
 		var candidate database.MCPServer
 		for _, row := range rows {
 			candidate = row
 		}
-		revision, err := matchMCP(candidate, cfg)
+		revision, err := matchPackagedMCP(ctx, i.db, candidate, cfg, snap, c.Key)
 		if err != nil {
 			return err
 		}
@@ -197,7 +214,7 @@ func boundMCPServers(ctx context.Context, db *gorm.DB, owner, id, digest string)
 		ConfigDigest, ComponentKey string
 		Preserved                  bool
 	}
-	err := db.WithContext(ctx).Table("plugin_mcp_bindings AS b").Select("s.*, b.config_digest, b.component_key, (b.consumer_only OR EXISTS (SELECT 1 FROM plugin_mcp_bindings other WHERE other.server_id=b.server_id AND (other.installation_id<>b.installation_id OR other.component_key<>b.component_key))) AS preserved").
+	err := db.WithContext(ctx).Table("plugin_mcp_bindings AS b").Select("s.*, b.config_digest, b.component_key, ((b.consumer_only AND s.transport <> 'plugin-stdio') OR EXISTS (SELECT 1 FROM plugin_mcp_bindings other WHERE other.server_id=b.server_id AND (other.installation_id<>b.installation_id OR other.component_key<>b.component_key))) AS preserved").
 		Joins("JOIN plugin_installations p ON p.id = b.installation_id AND p.digest = b.digest").
 		Joins("JOIN mcp_servers s ON s.id = b.server_id AND s.user_id = p.user_id").
 		Where("p.id = ? AND p.user_id = ? AND p.digest = ?", id, owner, digest).Order("s.name, s.id").Scan(&rows).Error
@@ -214,7 +231,7 @@ func boundMCPServers(ctx context.Context, db *gorm.DB, owner, id, digest string)
 		if err != nil {
 			return nil, err
 		}
-		servers = append(servers, BoundMCPServer{ID: cfg.ID, Name: cfg.Name, Slug: cfg.Slug, ComponentKey: row.ComponentKey, Preserved: row.Preserved, Edited: !row.Preserved && digest != row.ConfigDigest})
+		servers = append(servers, BoundMCPServer{ID: cfg.ID, Name: cfg.Name, Slug: cfg.Slug, ComponentKey: row.ComponentKey, Preserved: row.Preserved, Edited: cfg.Transport != mcp.TransportPackageStdio && !row.Preserved && digest != row.ConfigDigest})
 	}
 	return servers, nil
 }
@@ -253,7 +270,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 	for _, component := range DiscoverComponents(snap) {
 		if component.Key == key && component.Kind == "mcp" && component.Reason == "" {
 			var reason string
-			cfg, reason = portableMCP(servers[component.Name])
+			cfg, reason = packagedConfig(snap, servers[component.Name])
 			if reason != "" {
 				return ErrComponentUnavailable
 			}
@@ -261,7 +278,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 			break
 		}
 	}
-	if cfg.URL == "" {
+	if cfg.URL == "" && cfg.Transport != mcp.TransportPackageStdio {
 		return ErrComponentUnavailable
 	}
 	cfg.Slug = "plugin-" + strings.ToLower(rand.Text())
@@ -311,7 +328,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 			for _, row := range candidates {
 				candidate = row
 			}
-			current, err := matchMCP(candidate, cfg)
+			current, err := matchPackagedMCP(ctx, tx, candidate, cfg, snap, key)
 			if err != nil {
 				return err
 			}
@@ -368,17 +385,28 @@ func removeMCPBindings(ctx context.Context, tx *gorm.DB, id, key string, preserv
 		if err := tx.Model(&database.PluginMCPBinding{}).Where("server_id=? AND (installation_id<>? OR component_key<>?)", row.ServerID, row.InstallationID, row.ComponentKey).Count(&others).Error; err != nil {
 			return err
 		}
-		if err == nil && !preserve && !row.ConsumerOnly && others == 0 {
+		packaged := err == nil && cfg.Transport == mcp.TransportPackageStdio
+		if packaged && preserve && others == 0 {
+			return ErrComponentUnavailable
+		}
+		if err == nil && !preserve && (!row.ConsumerOnly || packaged) && others == 0 {
 			current, err := mcpConfigDigest(cfg)
 			if err != nil {
 				return err
 			}
-			if current != row.ConfigDigest {
+			if !packaged && current != row.ConfigDigest {
 				return ErrComponentEdited
 			}
 			if err := mcp.DeletePackagedServer(ctx, tx, row.ServerID, row.Slug); err != nil {
 				return err
 			}
+		}
+		owner, err := database.RequireUserID(ctx)
+		if err != nil {
+			return err
+		}
+		if err := authorization.DeletePackagedMCPRule(tx, owner, authorization.PluginMCP{InstallationID: row.InstallationID, Digest: row.Digest, ServerID: row.ServerID, Component: row.ComponentKey}); err != nil {
+			return err
 		}
 		if err := tx.Delete(&row).Error; err != nil {
 			return err

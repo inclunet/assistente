@@ -125,7 +125,7 @@ func (m *MCP) ConnectMCPServer(slug string) error {
 		return err
 	}
 	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, ctrl.ConnectMCPServer(slug)
+		return struct{}{}, ctrl.ConnectMCPFromDesktop(ctx, slug, false)
 	})
 	return err
 }
@@ -149,7 +149,7 @@ func (m *MCP) ReconnectMCPServer(slug string) error {
 		return err
 	}
 	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, ctrl.ReconnectMCPServer(slug)
+		return struct{}{}, ctrl.ConnectMCPFromDesktop(ctx, slug, true)
 	})
 	return err
 }

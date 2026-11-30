@@ -167,6 +167,13 @@ func permissionView(row database.AuthorizationRule) (PermissionView, error) {
 		if !entry.CreatedAt.IsZero() {
 			created = entry.CreatedAt
 		}
+	case authorization.PluginMCPDomain:
+		var server authorization.PluginMCP
+		if err := json.Unmarshal([]byte(row.Selector), &server); err != nil {
+			return view, err
+		}
+		view.Resource = server.Component
+		view.ResourceKind = server.Digest
 	case authorization.PluginHookDomain:
 		var hook authorization.PluginHook
 		if err := json.Unmarshal([]byte(row.Selector), &hook); err != nil {

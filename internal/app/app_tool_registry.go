@@ -397,30 +397,7 @@ func (a *App) initToolRegistry() {
 	a.toolRegistry.MustRegister(feedReadTool)
 
 	// Registra ferramenta de shell (run_command)
-	getAllowlistFn := func(ctx context.Context) (*allowlist.Allowlist, error) {
-		if err := a.allowlistMgr.EnsureDefaults(ctx); err != nil {
-			return nil, err
-		}
-		inv, _ := invocationctx.Get(ctx)
-		slug := inv.ProfileSlug
-		if slug == "" {
-			slug = a.profileManager.GetActiveSlug()
-		}
-		if slug == "" {
-			return a.allowlistMgr.Get(ctx, "padrao")
-		}
-		profile, err := a.profileManager.GetForContext(ctx, slug)
-		if err != nil {
-			return nil, err
-		}
-		policy := profile.Chat.CommandAllowlist
-		if policy == "" {
-			policy = "padrao"
-		}
-		inv.ProfileSlug = slug
-		ctx = invocationctx.With(ctx, inv)
-		return a.allowlistMgr.Get(ctx, policy)
-	}
+	getAllowlistFn := a.shellCommandPolicy
 	surfaceForOperation := func(ctx context.Context) questionnaire.Surface {
 		inv, _ := invocationctx.Get(ctx)
 		return resolveProfileAccessSurface(ctx, inv.Source, inv.ConversationID, database.GetConversationInfoWithContext)
@@ -497,4 +474,29 @@ func (a *App) newNetworkAuthorizer(prompter *appNetworkPrompter) *nettrust.Autho
 	netAuthorizer := nettrust.NewAuthorizer(a.netTrustMgr, prompter)
 	netAuthorizer.PersistenceFailed = a.authorizationPersistenceFailed
 	return netAuthorizer
+}
+
+func (a *App) shellCommandPolicy(ctx context.Context) (*allowlist.Allowlist, error) {
+	if err := a.allowlistMgr.EnsureDefaults(ctx); err != nil {
+		return nil, err
+	}
+	inv, _ := invocationctx.Get(ctx)
+	slug := inv.ProfileSlug
+	if slug == "" {
+		slug = a.profileManager.GetActiveSlug()
+	}
+	if slug == "" {
+		return a.allowlistMgr.Get(ctx, "padrao")
+	}
+	profile, err := a.profileManager.GetForContext(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	policy := profile.Chat.CommandAllowlist
+	if policy == "" {
+		policy = "padrao"
+	}
+	inv.ProfileSlug = slug
+	ctx = invocationctx.With(ctx, inv)
+	return a.allowlistMgr.Get(ctx, policy)
 }

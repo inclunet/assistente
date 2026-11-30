@@ -90,6 +90,13 @@ func (c *MCPController) ConnectMCPServer(slug string) error {
 	return c.mcpMgr.Connect(slug)
 }
 
+func (c *MCPController) ConnectMCPFromDesktop(ctx context.Context, slug string, reconnect bool) error {
+	if err := c.guardMgr(); err != nil {
+		return err
+	}
+	return c.mcpMgr.ConnectFromDesktop(ctx, slug, reconnect)
+}
+
 func (c *MCPController) DisconnectMCPServer(slug string) error {
 	if err := c.guardMgr(); err != nil {
 		return err
