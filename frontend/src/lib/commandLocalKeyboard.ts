@@ -844,8 +844,9 @@ export function createLocalCommandKeyboard(options: LocalCommandKeyboardOptions)
     const sequenceFallback = contextualNoMatch && !contextualBarrier && !!surfaceType && flatSequenceCandidates.length > 0;
     // The plugin preview shares its gesture with native form actions outside the dialog.
     // Existing sequence barriers still own their keys, even with no available sequence.
-    const previewInDetails = contextual?.byPage?.plugins?.bySurface['plugin-details']?.commandId === 'plugins.details.preview';
-    if (previewInDetails && contextualNoMatch && !contextualBarrier && !contextualLeaseInvalid &&
+    const detailsSurfaces = contextual?.byPage?.plugins?.bySurface;
+    const hasDetailsBinding = detailsSurfaces && Object.prototype.hasOwnProperty.call(detailsSurfaces, 'plugin-details');
+    if (hasDetailsBinding && surfaceType !== 'plugin-details' && contextualNoMatch && !contextualBarrier && !contextualLeaseInvalid &&
         allSequenceCandidates.length === 0 && contextualSequenceEntries.length === 0) return;
     if (contextualLeaseInvalid || contextCommandDenied || contextualBarrier ||
         (contextual && !mapped && contextualSequenceCandidates.length === 0 && contextualSequenceEntries.length === 0 && !sequenceFallback) ||

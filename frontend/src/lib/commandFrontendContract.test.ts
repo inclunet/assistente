@@ -66,6 +66,22 @@ it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctr
   } finally { keyboard.dispose(); }
 });
 
+it('remapear a prévia para cancelamento no modal preserva o gesto de edição do chat', async () => {
+  const map = structuredClone(wire) as unknown as LocalCommandKeyboardMap;
+  const entry = map.contextualBindings!.find(item => 'code' in item.shortcut && item.shortcut.code === 'Enter')!;
+  const branch = entry.byPage!.plugins.bySurface['plugin-details']!;
+  branch.commandId = 'plugins.details.cancel';
+  const { keyboard, onDown, context } = await controller(map);
+  try {
+    context.appPage = 'plugins'; context.surfaceType = 'plugin-details';
+    expect(press('Enter', {ctrlKey:true})).toBe(false);
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({commandId:'plugins.details.cancel'}));
+    context.appPage = 'workspace'; context.surfaceType = 'chat';
+    expect(press('Enter', {ctrlKey:true})).toBe(true);
+    expect(onDown).toHaveBeenCalledTimes(1);
+  } finally { keyboard.dispose(); }
+});
+
 it('aceita folha vazia de perfil dentro da página sem habilitar ação inexistente', async () => {
   const map = structuredClone(wire) as unknown as LocalCommandKeyboardMap;
   const branch = map.contextualBindings!.find(entry => entry.byPage)!.byPage!.workspace;
