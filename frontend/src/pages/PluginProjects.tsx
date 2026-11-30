@@ -1,3 +1,4 @@
+import { useLoadedPluginGrid } from './usePluginTabCommands';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BuilderProjects, SaveBuilderProject } from '@wailsjs/go/wailsapi/Plugins';
@@ -33,6 +34,7 @@ export default function PluginProjects({ session }: { session: string }) {
   }, [editor]);
   const dirty = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  useLoadedPluginGrid(root, loading);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -118,7 +120,7 @@ export default function PluginProjects({ session }: { session: string }) {
   );
   const focused = filtered.find((row) => row.id === focusedId);
   return (
-    <div ref={root}>
+    <div ref={root} aria-busy={loading}>
       <Toolbar
         ariaLabel={t('plugins.builder')}
         left={<h2>{t('plugins.builder')}</h2>}
@@ -128,6 +130,7 @@ export default function PluginProjects({ session }: { session: string }) {
         actions={[
           {
             key: 'new-plugin',
+            ...(!rows.length && { 'data-content-entry': true }),
             label: t('plugins.newProject'),
             variant: 'primary',
             disabled: loading || failed,
@@ -153,7 +156,7 @@ export default function PluginProjects({ session }: { session: string }) {
       ) : loading ? (
         <p>{t('common.loading')}</p>
       ) : (
-        <DataGrid
+        <DataGrid autoFocusOnMount={false}
           items={filtered}
           getItemId={(row) => row.id}
           onActivate={row => open(row)}

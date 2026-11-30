@@ -22,9 +22,9 @@ type packageDesktopAction struct{}
 
 // ConnectFromDesktop carries the authenticated action through an initial or renewed connection.
 func (m *Manager) ConnectFromDesktop(ctx context.Context, slug string, reconnect bool) error {
-	ctx = context.WithValue(ctx, packageDesktopAction{}, true)
+	ctx = WithInteractiveOAuth(context.WithValue(ctx, packageDesktopAction{}, true))
 	if reconnect {
-		return m.reconnectWithContext(ctx, slug)
+		_ = m.Disconnect(slug)
 	}
 	return m.connectWithParentContext(ctx, slug, true, 0, false)
 }

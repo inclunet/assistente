@@ -23,7 +23,14 @@ func builderMCPDeclaration(row database.MCPServer) (json.RawMessage, bool) {
 	if transport == string(mcp.TransportStreamable) {
 		transport = "streamable-http"
 	}
-	raw, err := json.Marshal(map[string]string{"type": transport, "url": row.URL})
+	fields := map[string]any{"type": transport, "url": row.URL}
+	switch mcp.AuthType(row.AuthType) {
+	case mcp.AuthBasic:
+		fields["headers"] = map[string]string{"Authorization": packageBasicHeader}
+	case mcp.AuthBearer:
+		fields["headers"] = map[string]string{"Authorization": packageBearerHeader}
+	}
+	raw, err := json.Marshal(fields)
 	if err != nil || strings.TrimSpace(row.Slug) == "" || strings.EqualFold(strings.TrimSpace(row.Slug), "native") {
 		return nil, false
 	}
@@ -58,6 +65,9 @@ func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, err
 			default:
 				option.UnavailableReason = "configuration"
 			}
+		}
+		if option.UnavailableReason == "" && (row.AuthType == string(mcp.AuthBasic) || row.AuthType == string(mcp.AuthBearer)) {
+			option.Type = row.AuthType
 		}
 		options = append(options, option)
 	}

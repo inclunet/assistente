@@ -1,3 +1,4 @@
+import { useLoadedPluginGrid } from './usePluginTabCommands';
 import { repositoryError } from './pluginRepositoryError';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -170,6 +171,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     else { setError(''); setChoice({ row, opener }); }
   };
   const root = useRef<HTMLDivElement>(null);
+  useLoadedPluginGrid(root, busy);
   const canAdd = () => !catalog && !formOpen && !busy && !parentBusy;
   const {request} = usePagePresentationCommands({
     root, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,
@@ -196,7 +198,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     id: action, label: t(action === 'refresh' ? 'plugins.refreshRepo' : 'plugins.removeRepoNamed', {origin: repo.origin}),
     disabled: busy || parentBusy, onClick: () => void change(action, repo),
   }));
-  return <div ref={root}>
+  return <div ref={root} aria-busy={busy}>
     <Toolbar ariaLabel={t(catalog ? 'plugins.catalog' : 'plugins.repositories')} left={<h2>{t(catalog ? 'plugins.catalog' : 'plugins.repositories')}</h2>}
       actions={catalog ? [{key: 'open', label: t('plugins.pluginDetails'), disabled: !focusedEntry || busy || parentBusy,
         onClick: () => { if (focusedEntry) showDetails(focusedEntry, document.activeElement as HTMLElement); }}]

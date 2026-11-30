@@ -1,7 +1,9 @@
 package app
 
 import (
+	"assistente/internal/credentials"
 	"assistente/internal/logging"
+	"assistente/internal/questionnaire"
 	"context"
 	"time"
 
@@ -30,6 +32,7 @@ func (a *App) initMCP() {
 	// Escritores reais dentro do MCP manager seguem usando RequireUserID.
 	a.mcpMgr.SetAuthContextProvider(a.internalBootstrapCtx)
 	a.mcpMgr.SetPackagedLauncher(a.preparePackagedMCP)
+	a.mcpMgr.SetCredentialPrompt(a.askRemoteMCPCredential)
 	if a.netTrustMgr != nil {
 		authorizer := nettrust.NewAuthorizer(a.netTrustMgr, &appNetworkPrompter{ask: a.questionnaireMgr.RequestQuestionnaire})
 		authorizer.PersistenceFailed = a.authorizationPersistenceFailed
@@ -60,4 +63,53 @@ func (a *App) initMCP() {
 	}
 
 	logging.Infof(context.Background(), "app.app-mcp", "[MCP] Manager inicializado")
+}
+
+func (a *App) askRemoteMCPCredential(ctx context.Context, cfg mcpmgr.ServerConfig) (*credentials.AuthConfig, error) {
+	gate, err := a.captureDialogAdmission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resource, err := mcpmgr.RemoteCredentialURL(cfg.URL)
+	if err != nil {
+		return nil, credentials.ErrCredentialResolution
+	}
+	questions := []questionnaire.Question{}
+	if cfg.AuthType == mcpmgr.AuthBasic {
+		questions = append(questions, questionnaire.Question{ID: "username", Type: "text", Required: true, Prompt: questionnaire.Keyed("plugins.credentialUser", "Usuário")})
+	}
+	label := questionnaire.Keyed("plugins.credentialToken", "Token de acesso")
+	if cfg.AuthType == mcpmgr.AuthBasic {
+		label = questionnaire.Keyed("plugins.credentialPassword", "Senha")
+	}
+	questions = append(questions, questionnaire.Question{ID: "secret", Type: "password", Prompt: label, Required: true})
+	response, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), questionnaire.RequestPayload{
+		Title: questionnaire.Keyed("plugins.credentialTitle", "Conectar servidor MCP"), AllowCancel: true,
+		Description: questionnaire.KeyedWith("plugins.credentialHost", map[string]any{"host": resource.Hostname()}, "A credencial será salva no cofre da conta para "+resource.Hostname()+"."),
+		Body:        cfg.Name + "\n" + resource.Scheme + "://" + resource.Host, Questions: questions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if response.Cancelled {
+		return nil, context.Canceled
+	}
+	if err := gate.Check(); err != nil {
+		return nil, err
+	}
+	secret, _ := response.Answers["secret"].(string)
+	if secret == "" {
+		return nil, credentials.ErrCredentialResolution
+	}
+	auth := &credentials.AuthConfig{Type: string(cfg.AuthType), Source: "static"}
+	if cfg.AuthType == mcpmgr.AuthBearer {
+		auth.Token = secret
+	} else {
+		auth.Username, _ = response.Answers["username"].(string)
+		if auth.Username == "" {
+			return nil, credentials.ErrCredentialResolution
+		}
+		auth.Password = secret
+	}
+	return auth, nil
 }

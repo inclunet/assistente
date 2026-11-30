@@ -40,9 +40,9 @@ function triggerParameter(trigger: jobs.Trigger) {
   }
 }
 
-function connectionLabel(component: plugins.Component) {
+function connectionLabel(component: plugins.Component, authenticationLabel: string) {
   const endpoint = component.processArgs?.length ? JSON.stringify([component.endpoint, ...component.processArgs]) : component.endpoint;
-  return [component.transport, endpoint].filter(Boolean).join(' · ');
+  return [component.transport, endpoint, component.requiresAuthentication && authenticationLabel].filter(Boolean).join(' · ');
 }
 
 function componentLabel(kind: string) {
@@ -217,7 +217,6 @@ function InstalledPlugins({ session }: { session: string }) {
   const [hookDecision, setHookDecision] = useState<{component: plugins.Component; installation: InstallationRow; workspaceId: string; workspaceName: string} | null>(null);
   const { t } = useTranslation();
   const [section, setSection] = useState('installed');
-  useGridPageLandmarks({ pageClass: 'plugins-page' });
   const { announce } = useAnnouncer();
   const confirm = useConfirm();
   const catalogOpener = useRef<HTMLElement | null>(null);
@@ -453,7 +452,7 @@ function InstalledPlugins({ session }: { session: string }) {
       if (component.kind === 'mcp') {
         if (component.reason === 'mcpAlreadyAvailable') {
           const title = t('plugins.reuseMcp', {name:component.name});
-          const accepted = await confirm({title,message:connectionLabel(component),confirmText:title,cancelText:t('common.cancel')});
+          const accepted = await confirm({title,message:connectionLabel(component,t('plugins.destinationSignIn')),confirmText:title,cancelText:t('common.cancel')});
           if (!accepted || !mounted.current) return;
           await ReuseMCP(installation.id, installation.digest, component.key, component.mcpRevision ?? '');
         } else if (component.active) {
@@ -467,7 +466,7 @@ function InstalledPlugins({ session }: { session: string }) {
       } else if (component.kind === 'provider') {
         const reuse = component.reason === 'providerAlreadyAvailable';
         const title = t(reuse ? 'plugins.reuseProvider' : component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name });
-        const accepted = await confirm({ title, message: component.active ? t('plugins.syncLocalProvider', { name: component.name }) : connectionLabel(component), confirmText: title, cancelText: t('common.cancel') });
+        const accepted = await confirm({ title, message: component.active ? t('plugins.syncLocalProvider', { name: component.name }) : connectionLabel(component,t('plugins.destinationSignIn')), confirmText: title, cancelText: t('common.cancel') });
         if (!accepted || !mounted.current) return;
         if (reuse) await ReuseProvider(installation.id, installation.digest, component.key, component.providerRevision ?? '');
         else await RegisterProvider(installation.id, installation.digest, component.key);
@@ -627,6 +626,23 @@ function InstalledPlugins({ session }: { session: string }) {
   };
   const pageRoot = useRef<HTMLElement>(null);
   const focusPluginPanel = usePluginTabCommands(pageRoot, tabList, section);
+  useGridPageLandmarks({
+    pageClass: 'plugins-page',
+    contentLandmark: {
+      id: 'grid', label: t('landmarks.grid'),
+      focus: () => {
+        const previous = document.activeElement;
+        if (!focusPluginPanel()) return false;
+        // Sem linhas, a ação inicial pertence à barra. Permita que F6 avance
+        // para a próxima região quando a pessoa já está nessa ação.
+        return previous !== document.activeElement || !previous?.closest('[role="toolbar"]');
+      },
+      contains: () => {
+        const focus = document.activeElement;
+        return !!focus?.closest('.plugins-page [role="tabpanel"]') && !focus.closest('[role="toolbar"]');
+      },
+    },
+  });
   const canInstall = () => section === 'installed' && !busy && !details && !choosingSource && !preview && !syncDialogOpen;
   const {request} = usePagePresentationCommands({
     root: pageRoot, pathname: '/plugins', allowedCommands: ['plugins.create.open'], readTarget: () => session,
@@ -671,7 +687,7 @@ function InstalledPlugins({ session }: { session: string }) {
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
         {component.editedServer && <p>{t('plugins.editedServer', { name: component.editedServer })}</p>}
-        {component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component)}</p>}
+        {component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}
         {component.kind === 'skill' && component.requestsShell && <p>{t('plugins.commandPolicy')}</p>}
         {component.kind === 'hook' && component.hookScript && !component.reason ?
           <Button disabled={busy || details.installation.disabled || !workspace} onClick={() => workspace && setHookDecision({component,installation:details.installation,workspaceId:workspace.id,workspaceName:workspace.name})}>{t('plugins.hookPermission')}</Button>
@@ -777,7 +793,7 @@ function InstalledPlugins({ session }: { session: string }) {
         {preview.authentication && <><dt>{t('plugins.authentication')}</dt><dd>{preview.authentication}</dd></>}
         <dt>SHA-256</dt><dd>{preview.digest}</dd>
       </dl>
-      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component)}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
+      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
       {(preview.diagnostics ?? []).length > 0 && <details>
         <summary>{t('plugins.warnings', { count: preview.diagnostics.length })}</summary>
         <ul>{preview.diagnostics.map(warning => {

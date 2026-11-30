@@ -112,6 +112,7 @@ type reconnectAttempt struct {
 // Manager gerencia servidores MCP: configuração, conexão, discovery de tools.
 // Thread-safe para uso concorrente.
 type Manager struct {
+	promptCredential       func(context.Context, ServerConfig) (*credentials.AuthConfig, error)
 	preparePackage         func(context.Context, ServerConfig, bool) (LocalProcess, error)
 	configReloadMu         sync.Mutex      // serializes snapshots read by configuration reloads
 	retiringLegacy         map[string]bool // blocks Connect until legacy cleanup effects finish
@@ -632,6 +633,11 @@ func (m *Manager) connectWithParentContext(parentCtx context.Context, slug strin
 	cfg, err := m.GetConfig(slug)
 	if err != nil {
 		return err
+	}
+	if cfg.Enabled && AllowsInteractiveOAuth(parentCtx) && (cfg.AuthType == AuthBearer || cfg.AuthType == AuthBasic) {
+		if err := m.ensureInteractiveCredential(parentCtx, *cfg); err != nil {
+			return err
+		}
 	}
 	if err := oauthRuntimeError(*cfg); err != nil {
 		m.setError(slug, err.Error())

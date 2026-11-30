@@ -224,17 +224,23 @@ func (m *Manager) ResolveForURLWithContext(ctx context.Context, urlStr string) (
 // PatternForURLWithContext selects the existing URL binding without resolving
 // its source. Editors and HTTP transports never execute commands during lookup.
 func (m *Manager) PatternForURLWithContext(ctx context.Context, urlStr string) (string, error) {
+	pattern, _, err := m.BindingForURL(ctx, urlStr)
+	return pattern, err
+}
+
+// BindingForURL reports the selected pattern and declared type without resolving its source.
+func (m *Manager) BindingForURL(ctx context.Context, urlStr string) (string, string, error) {
 	u, err := url.Parse(urlStr)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	selected, err := m.matchURLLocked(ctx, u.Hostname())
 	if err != nil || selected == nil {
-		return "", err
+		return "", "", err
 	}
-	return selected.Pattern, nil
+	return selected.Pattern, selected.Auth.Type, nil
 }
 
 // Caller holds m.mu for reading. Keep identical precedence and ambiguity

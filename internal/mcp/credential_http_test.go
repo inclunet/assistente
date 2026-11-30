@@ -278,3 +278,70 @@ func TestMCPCredentialOriginDefaultPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationPromptsOnlyOnceForMissingMCPCredential(t *testing.T) {
+	manager, _, ctx := managedFixture(t)
+	cfg := ServerConfig{Slug: "remote", Name: "Remote", Transport: TransportStreamable, URL: "https://remote.example/mcp", AuthType: AuthBearer, Enabled: true}
+	if err := manager.SaveConfig(cfg.Slug, cfg); err != nil {
+		t.Fatal(err)
+	}
+	server, err := manager.GetConfig(cfg.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompts := 0
+	manager.SetCredentialPrompt(func(context.Context, ServerConfig) (*credentials.AuthConfig, error) {
+		prompts++
+		if prompts == 1 {
+			return nil, context.Canceled
+		}
+		return &credentials.AuthConfig{Source: "static", Type: "bearer", Token: "test-only"}, nil
+	})
+	turn := WithInteractiveOAuth(ctx)
+	for range 2 {
+		if err := manager.ConnectWithContext(turn, cfg.Slug); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelamento: %v", err)
+		}
+	}
+	if prompts != 1 {
+		t.Fatalf("perguntas após cancelamento: %d", prompts)
+	}
+	invalid := *server
+	invalid.URL = "https://*.example/mcp"
+	if err := manager.ensureInteractiveCredential(WithInteractiveOAuth(ctx), invalid); !errors.Is(err, credentials.ErrCredentialResolution) || prompts != 1 {
+		t.Fatalf("host sem vínculo literal: %v, perguntas=%d", err, prompts)
+	}
+	next := WithInteractiveOAuth(ctx)
+	if err := manager.ensureInteractiveCredential(next, *server); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.ensureInteractiveCredential(next, *server); err != nil || prompts != 2 {
+		t.Fatalf("reutilização: %v, perguntas=%d", err, prompts)
+	}
+	server.AuthType = AuthBasic
+	if err := manager.ensureInteractiveCredential(next, *server); !errors.Is(err, credentials.ErrCredentialResolution) || prompts != 2 {
+		t.Fatalf("credencial de outro tipo: %v, perguntas=%d", err, prompts)
+	}
+
+}
+
+func TestDesktopAsksBeforeConnectingToProtectedMCP(t *testing.T) {
+	manager, _, ctx := managedFixture(t)
+	cfg := ServerConfig{Slug: "remote", Name: "Remote", Transport: TransportStreamable, URL: "https://remote.example/mcp", AuthType: AuthBasic, Enabled: true}
+	if err := manager.SaveConfig(cfg.Slug, cfg); err != nil {
+		t.Fatal(err)
+	}
+	prompts := 0
+	manager.SetCredentialPrompt(func(context.Context, ServerConfig) (*credentials.AuthConfig, error) {
+		prompts++
+		return nil, context.Canceled
+	})
+	for _, reconnect := range []bool{false, true} {
+		if err := manager.ConnectFromDesktop(ctx, cfg.Slug, reconnect); !errors.Is(err, context.Canceled) {
+			t.Fatalf("reconnect=%v: %v", reconnect, err)
+		}
+	}
+	if prompts != 2 {
+		t.Fatalf("perguntas: %d", prompts)
+	}
+}

@@ -38,19 +38,20 @@ type Component struct {
 	ProcessArgs           []string  `json:"processArgs,omitempty"`
 	Tool                  string    `json:"tool,omitempty"`
 
-	JobMaxRunsPerHour int            `json:"jobMaxRunsPerHour,omitempty"`
-	JobTriggers       []jobs.Trigger `json:"jobTriggers,omitempty"`
-	RequestsShell     bool           `json:"requestsShell,omitempty"`
-	EditedServer      string         `json:"editedServer,omitempty"`
-	Endpoint          string         `json:"endpoint,omitempty"`
-	Active            bool           `json:"active"`
-	Slug              string         `json:"slug,omitempty"`
-	Key               string         `json:"key"`
-	Kind              string         `json:"kind"`
-	Name              string         `json:"name"`
-	Entry             string         `json:"entry"`
-	Reason            string         `json:"reason,omitempty"`
-	Transport         string         `json:"transport,omitempty"`
+	JobMaxRunsPerHour      int            `json:"jobMaxRunsPerHour,omitempty"`
+	JobTriggers            []jobs.Trigger `json:"jobTriggers,omitempty"`
+	RequestsShell          bool           `json:"requestsShell,omitempty"`
+	EditedServer           string         `json:"editedServer,omitempty"`
+	RequiresAuthentication bool           `json:"requiresAuthentication,omitempty"`
+	Endpoint               string         `json:"endpoint,omitempty"`
+	Active                 bool           `json:"active"`
+	Slug                   string         `json:"slug,omitempty"`
+	Key                    string         `json:"key"`
+	Kind                   string         `json:"kind"`
+	Name                   string         `json:"name"`
+	Entry                  string         `json:"entry"`
+	Reason                 string         `json:"reason,omitempty"`
+	Transport              string         `json:"transport,omitempty"`
 }
 
 // DiscoverComponents identifies components using the files retained in the revision.
@@ -166,6 +167,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 					cfg, reason := packagedConfig(snapshot, value)
 					component.Reason = reason
 					component.Endpoint = cfg.URL
+					component.RequiresAuthentication = cfg.AuthType != "" && cfg.AuthType != "none"
 					// Claude merges additional declarations after the default file.
 					if customMCP && reason == "" {
 						component.Reason = "manifestConfiguration"

@@ -54,7 +54,7 @@ describe('PluginsPage', () => {
     render(<PluginsPage />);
     await user.click(screen.getByRole('tab',{name:'plugins.installed'}));
     move('plugins.tab.previous');
-    expect(screen.getByRole('textbox',{name:'plugins.searchProjects'})).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button',{name:'plugins.newProject'})).toHaveFocus());
     await user.click(await screen.findByRole('button',{name:'plugins.newProject'}));
     const form = await screen.findByRole('dialog');
     await user.click(within(form).getByRole('textbox',{name:'plugins.packageName'}));
@@ -80,6 +80,25 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     move('plugins.tab.next');
     expect(screen.getByRole('button',{name:'plugins.choose'})).toHaveFocus();
+  });
+
+  it.each([false, true])('entra na grade ao carregar o catálogo e respeita foco movido para a busca (%s)', async moved => {
+    const repo = { id: 'loja', origin: 'local', revision: 'r', indices: [
+      { format: 'cursor', name: 'loja', entries: [{ name: 'agenda' }] },
+    ] };
+    let finish!: (value: typeof repo[]) => void;
+    mocks.repos.mockReturnValue(new Promise<typeof repo[]>(resolve => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    const tab = await screen.findByRole('tab', { name: 'plugins.catalog' });
+    await user.click(tab);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('tabpanel', { name: 'plugins.catalog' })).toHaveFocus();
+    const search = screen.getByRole('textbox', { name: 'plugins.searchCatalog' });
+    if (moved) await user.click(search);
+    await act(async () => finish([repo]));
+    const cell = await screen.findByRole('gridcell', { name: 'agenda' });
+    expect(moved ? search : cell).toHaveFocus();
   });
 
   it('encaminha o comando Novo à seção ativa e o recusa no catálogo ou atrás de modal', async () => {
@@ -179,7 +198,7 @@ describe('PluginsPage', () => {
       next();
       expect(name).toHaveFocus();
       next();
-      expect(screen.getByRole('textbox',{name:'plugins.searchProjects'})).toHaveFocus();
+      expect(screen.getByRole('button',{name:'Topbar'})).toHaveFocus();
       await user.click(screen.getByRole('tab', {name:'plugins.installed'}));
       expect(name.isConnected).toBe(false);
     } finally { focused.mockRestore(); useAuthStore.setState(auth, true); useWorkspaceStore.setState({workspace:ws}); }

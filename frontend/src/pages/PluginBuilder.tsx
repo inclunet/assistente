@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { usePluginTabCommands } from './usePluginTabCommands';
+import { useLoadedPluginGrid, usePluginTabCommands } from './usePluginTabCommands';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,6 +15,7 @@ import { GetSelectableSkills } from '@wailsjs/go/wailsapi/Skills';
 import { GetAllTaskLists } from '@wailsjs/go/wailsapi/Tasklist';
 import { plugins, type database, type wailsapi } from '@wailsjs/go/models';
 import { useAnnouncer } from '../hooks/useAnnouncer';
+import { DataGrid } from '../components/ui/DataGrid';
 import { Button } from '../components/ui/Button';
 import { ResourceSelectionContent, resourceSelectionColumn } from '../components/profiles/ResourceSelectionSection';
 import { Checkbox } from '../components/ui/Checkbox';
@@ -22,7 +23,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
 interface EditorProps {
   forExport?: boolean;
@@ -73,6 +74,7 @@ export default function PluginBuilder({
   const [status, setStatus] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [loadingSources, setLoadingSources] = useState(true);
+  useLoadedPluginGrid(formRoot, loadingSources, true);
   const busy = publishing || loadingSources;
   const mounted = useRef(false);
   useEffect(() => {
@@ -101,7 +103,7 @@ export default function PluginBuilder({
         })));
       }
       if (mcpList.status === 'fulfilled') setMCPOptions((mcpList.value ?? []).map(item => ({
-        id: item.slug, label: item.name || item.slug, description: item.description, unavailableReason: item.unavailableReason, localMCP: item.type === 'stdio',
+        id: item.slug, label: item.name || item.slug, description: item.description, requiresAuthentication: item.type === 'basic' || item.type === 'bearer', unavailableReason: item.unavailableReason, localMCP: item.type === 'stdio',
       })));
       if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
         id: item.slug, label: item.name || item.slug, description: item.description,
@@ -294,7 +296,7 @@ export default function PluginBuilder({
       : list.title,
   }));
   const groups = [
-    { tab: 'builderMCP', options: mcpOptions, selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
+    { tab: 'builderMCP', options: mcpOptions.map(option => option.requiresAuthentication ? { ...option, description: [option.description, t('plugins.destinationSignIn')].filter(Boolean).join(' · ') } : option), selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
     {
       tab: 'builderProviders',
       options: providerOptions,
@@ -322,9 +324,33 @@ export default function PluginBuilder({
       update: setSkillSelection,
     },
   ];
+  const included = [
+    ...groups.flatMap(group => {
+      const names = new Map(identifyResourceOptions(group.options).map(row => [row.id,row.label]));
+      return group.selection.map(id => ({
+      id: group.tab + '/' + id,
+      name: names.get(id) || id,
+      category: t('plugins.' + group.tab),
+      remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
+      }));
+    }),
+    ...Object.values(selected).map(item => ({
+      id: 'builderLists/' + item.id,
+      name: listOptions.find(list => list.id === item.id)?.label || item.key || item.id,
+      category: t('plugins.builderLists'),
+      remove: () => change(item.id),
+    })),
+  ];
+  const removeIncluded = (row: typeof included[number]) => {
+    flushSync(row.remove);
+    if (included.length === 1) {
+      setStatus('plugins.builderSelectionError');
+      tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    }
+  };
   const resources = [...groups.map((group) => group.tab), 'builderLists'];
   return (
-    <form ref={formRoot}
+    <form ref={formRoot} aria-busy={loadingSources}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -465,6 +491,12 @@ export default function PluginBuilder({
           )}
         </TabPanel>
         <TabPanel value="contents">
+          <DataGrid items={included} getItemId={row => row.id} label={t('plugins.components')}
+            autoFocusOnMount={false}
+            columns={[{key:'name', label:t('plugins.name')}, {key:'category', label:t('plugins.resourceType')},
+              {key:'actions', label:t('common.actions')}]}
+            getRowActions={row => [{id:'remove', label:t('plugins.removeFromPackage', {name:row.name}),
+              disabled:busy, action:() => removeIncluded(row)}]} />
           <Button
             id="plugin-export-review"
             type="button"
@@ -521,6 +553,17 @@ export default function PluginBuilder({
   );
 }
 
+function identifyResourceOptions(rows: ResourceOption[]) {
+  const labels = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const row of rows) {
+    if (labels.has(row.label)) ambiguous.add(row.label);
+    labels.add(row.label);
+  }
+  return rows.map(row => ambiguous.has(row.label)
+    ? { ...row, label: `${row.label} (${row.id})` } : row);
+}
+
 function BuilderResourceGrid({
   label,
   rows,
@@ -536,14 +579,7 @@ function BuilderResourceGrid({
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const labels = new Set<string>();
-  const ambiguous = new Set<string>();
-  for (const row of rows) {
-    if (labels.has(row.label)) ambiguous.add(row.label);
-    labels.add(row.label);
-  }
-  const identified = rows.map(row => ambiguous.has(row.label)
-    ? { ...row, label: `${row.label} (${row.id})` } : row);
+  const identified = identifyResourceOptions(rows);
   const filtered = identified.filter((row) =>
     [row.label, row.id, row.description].some(value => value?.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   );

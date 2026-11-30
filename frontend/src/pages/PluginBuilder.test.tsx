@@ -53,6 +53,38 @@ describe('PluginBuilder', () => {
     expect(screen.getByRole('button',{name:'plugins.replaceDistribution'})).toBeEnabled();
   });
 
+  it('remove o recurso na verificação e invalida a prévia antes de exportar', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.jobs.mockResolvedValueOnce(['diario','semanal'].map(slug => ({slug,name:'Relatório',description:''})));
+    mock.preview.mockResolvedValueOnce({name:'kit', digest:'anterior', files:[], contents:{}, components:[]});
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'kit', jobs:['diario','semanal'], skills:['notes']})}
+      saveProject={save} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByRole('button',{name:'plugins.builderSave'})).toBeEnabled();
+    const cell = screen.getByRole('gridcell',{name:'Relatório (diario)'});
+    cell.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem',{name:/plugins.removeFromPackage/}));
+    expect(screen.queryByRole('button',{name:'plugins.builderSave'})).toBeNull();
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal'], skills:['notes']}));
+  });
+
+  it('devolve o foco à aba de verificação ao remover o último recurso', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.preview.mockResolvedValueOnce({name:'kit', digest:'anterior', files:[], contents:{}, components:[]});
+    const user = userEvent.setup();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'kit',skills:['notes']})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await screen.findByRole('button',{name:'plugins.builderSave'});
+    screen.getByRole('gridcell',{name:'notes'}).focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem',{name:/plugins.removeFromPackage/}));
+    expect(await screen.findByText('plugins.builderSelectionError')).toBeVisible();
+    expect(screen.getByRole('tab',{name:'plugins.builderContents'})).toHaveFocus();
+  });
+
   it('abre a prévia do projeto salvo e exporta somente o digest revisado', async () => {
     mock.list.mockResolvedValue([]);
     mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:['skills/notes/README.md', 'skills/notes/model.bin'],contents:{'skills/notes/README.md':'Guia'}, components:[{kind:'skill',key:'skills/notes',name:'notes',reason:'supportingFiles'}]});

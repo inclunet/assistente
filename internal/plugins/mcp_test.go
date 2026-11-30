@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -318,5 +319,37 @@ func TestPackagedMCPRejectsUnmappedEnvelope(t *testing.T) {
 		if len(components) != 1 || components[0].Kind != "invalidMcp" {
 			t.Fatal(components)
 		}
+	}
+}
+
+func TestAuthenticatedRemotePackageReusesDestinationConnection(t *testing.T) {
+	if _, reason := portableMCP(json.RawMessage(`{"type":"streamable-http","url":"https://*.example/mcp"}`)); reason == "" {
+		t.Fatal("servidor com host curinga foi aceito")
+	}
+
+	for _, scheme := range []string{"basic", "bearer"} {
+		t.Run(scheme, func(t *testing.T) {
+			row := database.MCPServer{UserID: "source", Name: "Source", Slug: "source", URL: "https://example.org/mcp", Transport: "streamable", AuthType: scheme}
+			declaration, ok := builderMCPDeclaration(row)
+			if !ok {
+				t.Fatal("servidor indisponível")
+			}
+			if _, valid := mcpTransport(declaration, ""); !valid {
+				t.Fatal("declaração inválida", string(declaration))
+			}
+			cfg, reason := portableMCP(declaration)
+			if reason != "" || string(cfg.AuthType) != scheme || cfg.AutoConnect {
+				t.Fatalf("configuração importada: %+v %s", cfg, reason)
+			}
+			db := managedJobTestDB(t)
+			row.UserID, row.Slug, row.Name = "destination", "outro-slug", "Outro nome"
+			if err := db.Create(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := mcpCandidates(t.Context(), db, row.UserID, []string{"source"}, map[string]mcp.ServerConfig{"source": cfg}, nil, "", "")
+			if err != nil || len(got["source"]) != 1 || got["source"][row.ID].ID != row.ID {
+				t.Fatalf("candidatos=%v erro=%v", got, err)
+			}
+		})
 	}
 }
