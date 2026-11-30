@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { BuilderProjects, SaveBuilderProject } from '@wailsjs/go/wailsapi/Plugins';
 import { plugins } from '@wailsjs/go/models';
 import { Toolbar } from '../components/ui/Toolbar';
-import { DataGrid } from '../components/ui/DataGrid';
+import { DataGrid, DATAGRID_ENTRY_SELECTOR } from '../components/ui/DataGrid';
 import { Modal } from '../components/ui/Modal';
 import { Button } from '../components/ui/Button';
 import { useAnnouncer } from '../hooks/useAnnouncer';
@@ -196,7 +196,7 @@ export default function PluginProjects({ session }: { session: string }) {
         isOpen={editor !== null}
         title={editor === 'new' ? t('plugins.newProject') : (editor?.selection.name ?? '')}
         size="xl"
-        initialFocusSelector={exporting ? '#plugin-export-review' : '#plugin-project-name'}
+        initialFocusSelector={exporting ? '[role="tabpanel"]:not([hidden]) :is(' + DATAGRID_ENTRY_SELECTOR + ')' : '#plugin-project-name'}
         returnFocusOnClose={!editTrigger.current}
         allowClose={!busy}
         onClose={() => void close()}

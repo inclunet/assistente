@@ -15,6 +15,7 @@ import { GetSelectableSkills } from '@wailsjs/go/wailsapi/Skills';
 import { GetAllTaskLists } from '@wailsjs/go/wailsapi/Tasklist';
 import { plugins, type database, type wailsapi } from '@wailsjs/go/models';
 import { useAnnouncer } from '../hooks/useAnnouncer';
+import { Modal } from '../components/ui/Modal';
 import { DataGrid } from '../components/ui/DataGrid';
 import { Button } from '../components/ui/Button';
 import { ResourceSelectionContent, resourceSelectionColumn } from '../components/profiles/ResourceSelectionSection';
@@ -45,7 +46,8 @@ export default function PluginBuilder({
   const formRoot = useRef<HTMLFormElement>(null);
   const tabList = useRef<HTMLDivElement>(null);
   const focusPluginPanel = usePluginTabCommands(formRoot, tabList, tab, true);
-  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const needsPreview = useRef(true);
+  const [readingFile, setReadingFile] = useState('');
   const { t } = useTranslation();
   const { announce } = useAnnouncer();
   const [lists, setLists] = useState<database.TaskList[]>([]);
@@ -133,11 +135,10 @@ export default function PluginBuilder({
   useEffect(() => {
     if (status) announce(t(status, { name: failedResource }));
   }, [status, failedResource, t, announce]);
-  useEffect(() => {
-    if (preview) previewHeading.current?.focus();
-  }, [preview]);
+
   const invalidate = () => {
     onDirty();
+    needsPreview.current = true;
     setPreview(null);
     setStatus('');
   };
@@ -183,13 +184,13 @@ export default function PluginBuilder({
     try {
       if (action === 'save') {
         await saveProject(request);
-      } else if (action === 'export' && preview) {
+      } else if (action === 'export') {
+        if (!preview) return;
         const saved = await SaveBuilder(request, preview.digest);
         if (mounted.current && saved) setStatus('plugins.builderSaved');
       } else {
         const next = await PreviewBuilder(request);
         if (mounted.current) {
-          setTab('contents');
           setPreview(next);
           setStatus('plugins.builderReady');
         }
@@ -211,7 +212,7 @@ export default function PluginBuilder({
         else if (message.includes('PLUGIN_BUILDER_NAME')) setStatus('plugins.invalidPackageName');
         else if (message.includes('PLUGIN_BUILDER_DISTRIBUTION:')) {
           setFocusDistribution(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
-          setTab('builderMCP');
+          setTab(current => current === 'contents' ? 'builderMCP' : current);
           setStatus('plugins.distributionRequired');
         } else if (message.includes('PLUGIN_BUILDER_MCP_UNAVAILABLE:')) {
           setFailedResource(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
@@ -258,13 +259,16 @@ export default function PluginBuilder({
     jobSelection.length;
   const pendingExport = useRef(forExport);
   useEffect(() => {
-    if (!pendingExport.current || busy) return;
-    pendingExport.current = false;
-    if (!count) {
+    if (tab !== 'contents' || busy) return;
+    if (pendingExport.current && !count) {
+      pendingExport.current = false;
       setTab('builderMCP');
       setStatus('plugins.builderSelectionError');
       return;
     }
+    pendingExport.current = false;
+    if (!needsPreview.current || !name.trim() || !count) return;
+    needsPreview.current = false;
     void run('preview');
   });
   const titles = new Set<string>();
@@ -296,39 +300,41 @@ export default function PluginBuilder({
       : list.title,
   }));
   const groups = [
-    { tab: 'builderMCP', options: mcpOptions.map(option => option.requiresAuthentication ? { ...option, description: [option.description, t('plugins.destinationSignIn')].filter(Boolean).join(' · ') } : option), selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
+    { tab: 'builderMCP', packagePrefix: 'mcp', options: mcpOptions.map(option => option.requiresAuthentication ? { ...option, description: [option.description, t('plugins.destinationSignIn')].filter(Boolean).join(' · ') } : option), selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
     {
-      tab: 'builderProviders',
+      tab: 'builderProviders', packagePrefix: 'providers',
       options: providerOptions,
       selection: providerSelection,
       update: setProviderSelection,
     },
     {
-      tab: 'builderJobs',
+      tab: 'builderJobs', packagePrefix: 'jobs',
       options: jobOptions,
       selection: jobSelection,
       update: setJobSelection,
       hint: 'builderJobInputs',
     },
     {
-      tab: 'builderProfiles',
+      tab: 'builderProfiles', packagePrefix: 'profiles',
       options: profileOptions,
       selection: profileSelection,
       update: setProfileSelection,
       hint: 'builderProfileFields',
     },
     {
-      tab: 'builderSkills',
+      tab: 'builderSkills', packagePrefix: 'skills',
       options: skillOptions,
       selection: skillSelection,
       update: setSkillSelection,
     },
   ];
+  const componentEntries = new Map(preview?.components?.map(component => [component.key, component.entry]));
   const included = [
     ...groups.flatMap(group => {
       const names = new Map(identifyResourceOptions(group.options).map(row => [row.id,row.label]));
       return group.selection.map(id => ({
       id: group.tab + '/' + id,
+      file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || id,
       category: t('plugins.' + group.tab),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
@@ -336,13 +342,21 @@ export default function PluginBuilder({
     }),
     ...Object.values(selected).map(item => ({
       id: 'builderLists/' + item.id,
+      file: componentEntries.get('tasklists/' + item.key) ?? '',
       name: listOptions.find(list => list.id === item.id)?.label || item.key || item.id,
       category: t('plugins.builderLists'),
       remove: () => change(item.id),
     })),
   ];
-  const removeIncluded = (row: typeof included[number]) => {
-    flushSync(row.remove);
+  const componentFiles = new Set(included.map(row => row.file));
+  const packageRows = [
+    ...included,
+    ...(preview?.files ?? []).filter(file => !componentFiles.has(file)).map(file => ({
+      id: 'file/' + file, name: file.split('/').pop() ?? file, file, category: t('plugins.packageFile'), remove: undefined,
+    })),
+  ];
+  const removeIncluded = (remove: () => void) => {
+    flushSync(remove);
     if (included.length === 1) {
       setStatus('plugins.builderSelectionError');
       tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
@@ -413,6 +427,7 @@ export default function PluginBuilder({
                   const token = await ChooseBuilderMCPDistribution(o.id);
                   if (token && mounted.current) {
                     setDistributionTokens(previous => ({...previous,[o.id]:token}));
+                    needsPreview.current = true;
                     setPreview(null);
                     setStatus('plugins.distributionSelected');
                   }
@@ -491,43 +506,34 @@ export default function PluginBuilder({
           )}
         </TabPanel>
         <TabPanel value="contents">
-          <DataGrid items={included} getItemId={row => row.id} label={t('plugins.components')}
+          <DataGrid items={packageRows} getItemId={row => row.id} label={t('plugins.components')}
             autoFocusOnMount={false}
             columns={[{key:'name', label:t('plugins.name')}, {key:'category', label:t('plugins.resourceType')},
+              {key:'file', label:t('plugins.packageFile'), activatesRow:row => !!row.file},
               {key:'actions', label:t('common.actions')}]}
-            getRowActions={row => [{id:'remove', label:t('plugins.removeFromPackage', {name:row.name}),
-              disabled:busy, action:() => removeIncluded(row)}]} />
-          <Button
-            id="plugin-export-review"
-            type="button"
-            onClick={() => void run('preview')}
-            disabled={busy || !name.trim() || !count}
-          >
-            {t('plugins.builderReview')}
+            onActivate={row => { if (row.file) setReadingFile(row.file); }}
+            getRowActions={({name, remove, file}) => [
+              ...(file ? [{id:'read', label:t('plugins.inspectFile'), action:() => setReadingFile(file)}] : []),
+              ...(remove ? [{id:'remove', label:t('plugins.removeFromPackage', {name}),
+                disabled:busy, action:() => removeIncluded(remove)}] : []),
+            ]} />
+          <Button type="button" onClick={() => void run('export')} disabled={busy || !preview}>
+            {t('plugins.builderSave')}
           </Button>
+          {!preview && !busy && !needsPreview.current && !!count && !!name.trim() &&
+            <Button type="button" onClick={() => void run('preview')}>{t('plugins.retryPreview')}</Button>}
           {preview && (
             <section aria-label={t('plugins.builderContents')}>
-              <h3 ref={previewHeading} tabIndex={-1}>
-                {t('plugins.builderContents')}
-              </h3>
               <p>{preview.name}</p>
               {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}
               <p>SHA-256 · {preview.digest}</p>
-              <ul>
-                {preview.files.map((file) => (
-                  <li key={file}>
-                    <details>
-                      <summary>{file}</summary>
-                      {typeof preview.contents[file] === 'string' ? <pre>{preview.contents[file]}</pre> : <p>{t('plugins.binaryIncluded')}</p>}
-                    </details>
-                  </li>
-                ))}
-              </ul>
-              <Button type="button" onClick={() => void run('export')} disabled={busy}>
-                {t('plugins.builderSave')}
-              </Button>
+              {readingFile && <Modal isOpen readingMode title={readingFile} onClose={() => setReadingFile('')}>
+                {typeof preview.contents[readingFile] === 'string'
+                  ? <pre>{preview.contents[readingFile]}</pre>
+                  : <p>{t('plugins.binaryIncluded')}</p>}
+              </Modal>}
             </section>
           )}
         </TabPanel>

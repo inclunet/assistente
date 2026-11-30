@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { plugins } from '@wailsjs/go/models';
 import PluginBuilder from './PluginBuilder';
@@ -61,12 +61,17 @@ describe('PluginBuilder', () => {
     const save = vi.fn();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'kit', jobs:['diario','semanal'], skills:['notes']})}
       saveProject={save} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
-    expect(await screen.findByRole('button',{name:'plugins.builderSave'})).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeEnabled());
+    let finish!: (value: unknown) => void;
+    mock.preview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const cell = screen.getByRole('gridcell',{name:'Relatório (diario)'});
     cell.focus();
     await user.keyboard('{Shift>}{F10}{/Shift}');
     await user.click(await screen.findByRole('menuitem',{name:/plugins.removeFromPackage/}));
-    expect(screen.queryByRole('button',{name:'plugins.builderSave'})).toBeNull();
+    expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeDisabled();
+    await act(async () => finish({name:'kit', digest:'nova', files:[], contents:{}, components:[]}));
+    await user.click(screen.getByRole('button',{name:'plugins.builderSave'}));
+    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal']}), 'nova');
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
     expect(save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal'], skills:['notes']}));
   });
@@ -77,7 +82,7 @@ describe('PluginBuilder', () => {
     const user = userEvent.setup();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'kit',skills:['notes']})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
-    await screen.findByRole('button',{name:'plugins.builderSave'});
+    await waitFor(() => expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeEnabled());
     screen.getByRole('gridcell',{name:'notes'}).focus();
     await user.keyboard('{Shift>}{F10}{/Shift}');
     await user.click(await screen.findByRole('menuitem',{name:/plugins.removeFromPackage/}));
@@ -87,14 +92,17 @@ describe('PluginBuilder', () => {
 
   it('abre a prévia do projeto salvo e exporta somente o digest revisado', async () => {
     mock.list.mockResolvedValue([]);
-    mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:['skills/notes/README.md', 'skills/notes/model.bin'],contents:{'skills/notes/README.md':'Guia'}, components:[{kind:'skill',key:'skills/notes',name:'notes',reason:'supportingFiles'}]});
+    mock.preview.mockResolvedValueOnce({name:'meu-kit',digest:'sha',files:['skills/notes/SKILL.md','skills/notes/README.md', 'skills/notes/model.bin'],contents:{'skills/notes/README.md':'Guia'}, components:[{kind:'skill',key:'skills/notes',entry:'skills/notes/SKILL.md',name:'notes',reason:'supportingFiles'}]});
     const user = userEvent.setup();
-    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Meu Kit',version:'',jobs:['reminder'],tasklists:[]})}
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Meu Kit',version:'',jobs:['reminder'],skills:['notes'],tasklists:[]})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     expect(await screen.findByText('plugins.builderDocumentedSkill')).toBeVisible();
+    const resource = screen.getByRole('gridcell', { name:'notes' }).closest('[role="row"]')!;
+    expect(within(resource as HTMLElement).getByRole('button', {name:'skills/notes/SKILL.md'})).toBeVisible();
     expect(screen.getByText('skills/notes/README.md')).toBeVisible();
     await user.click(screen.getByText('skills/notes/model.bin'));
-    expect(screen.getByText('plugins.binaryIncluded')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByText('plugins.binaryIncluded')).toBeVisible();
+    await user.keyboard('{Escape}');
     await user.click(await screen.findByRole('button',{name:'plugins.builderSave'}));
     expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'Meu Kit',jobs:['reminder']}),'sha');
   });
@@ -138,7 +146,6 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
     await user.click(await screen.findByRole('gridcell',{name:'equipe'}));
     await user.click(screen.getByRole('tab',{name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button',{name:'plugins.builderReview'}));
     await user.click(screen.getByRole('tab',{name:'plugins.builderProviders'}));
     const cell = screen.getByRole('gridcell',{name:'equipe'});
     expect(cell.closest('fieldset')).toHaveAttribute('inert');
@@ -175,7 +182,6 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('tab', {name:'plugins.builderProviders'}));
     await user.click(await screen.findByRole('gridcell', {name: 'equipe'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button', {name: 'plugins.builderReview'}));
     expect(mock.preview).toHaveBeenCalledWith(expect.objectContaining({providers: ['equipe']}));
     mock.preview.mockClear();
   });
@@ -222,7 +228,6 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('tab', {name:'plugins.builderSkills'}));
     await user.click(await screen.findByRole('gridcell', {name:'notes'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button', {name:'plugins.builderReview'}));
     expect(await screen.findByText('plugins.builderNamedSkillError: notes')).toBeVisible();
     await user.click(screen.getByRole('button',{name:'plugins.reviewSkillSelection'}));
     expect(screen.getByRole('gridcell',{name:'plugins.includedRow notes'})).toHaveFocus();
@@ -239,7 +244,6 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('tab', {name:'plugins.builderProfiles'}));
     await user.click(await screen.findByRole('gridcell', {name:'writer'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button', {name:'plugins.builderReview'}));
     expect(await screen.findByText('plugins.builderNamedProfileError: writer')).toBeVisible();
     mock.preview.mockClear();
   });
@@ -261,9 +265,9 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('tab', {name:'plugins.builderLists'}));
     await user.click(screen.getByRole('gridcell',{name:'Release'}));
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button',{name:'plugins.builderReview'}));
-    await user.click(await screen.findByText('plugin.json'));
-    expect(screen.getByText('Release template content')).toBeVisible();
+    await user.click(await screen.findByRole('button', {name:'plugin.json'}));
+    expect(within(screen.getByRole('dialog')).getByText('Release template content')).toBeVisible();
+    await user.keyboard('{Escape}');
     expect(mock.preview.mock.calls[0][0].profiles).toEqual(['writer']);
     expect(mock.preview.mock.calls[0][0].skills).toEqual(['notes']);
     expect(mock.preview.mock.calls[0][0].tasklists[0].includeTasks).toBe(false);
@@ -271,7 +275,6 @@ describe('PluginBuilder', () => {
     await user.click(screen.getByRole('checkbox',{name:'plugins.builderTasks'}));
     expect(screen.queryByRole('button',{name:'plugins.builderSave'})).toBeNull();
     await user.click(screen.getByRole('tab', {name:'plugins.builderContents'}));
-    await user.click(screen.getByRole('button',{name:'plugins.builderReview'}));
     await user.click(await screen.findByRole('button',{name:'plugins.builderSave'}));
     await screen.findByText('plugins.builderDestination');
     await user.click(screen.getByRole('button',{name:'plugins.builderSave'}));
@@ -279,7 +282,9 @@ describe('PluginBuilder', () => {
     mock.save.mockRejectedValueOnce('PLUGIN_BUILDER_CHANGED');
     await user.click(screen.getByRole('button',{name:'plugins.builderSave'}));
     await screen.findByText('plugins.builderChanged');
-    expect(screen.queryByRole('button',{name:'plugins.builderSave'})).toBeNull();
+    expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeDisabled();
+    await user.click(screen.getByRole('button',{name:'plugins.retryPreview'}));
+    await waitFor(() => expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeEnabled());
     expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'release-kit',jobs:['reminder'],tasklists:[expect.objectContaining({id:'source',includeTasks:true})]}),'digest');
   });
 });
