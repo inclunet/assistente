@@ -9,25 +9,50 @@ import (
 
 var ErrSummarySourceChanged = errors.New("conteúdo resumido foi substituído; resumo descartado")
 
+// SummaryCheckpoint é a base observada pela sumarização antes de chamar o modelo.
+type SummaryCheckpoint struct {
+	Text            string
+	MessageID       string
+	BoundaryMissing bool
+}
+
+// PromptText omite um resumo cuja origem já não pertence ao histórico vigente.
+func (c SummaryCheckpoint) PromptText() string {
+	if c.BoundaryMissing {
+		return ""
+	}
+	return c.Text
+}
+
 // CommitConversationSummary confirma as fontes sob o mesmo writer lock do commit.
 // Retry pode invalidar um resumo anterior mesmo quando seu boundary é um turno
 // posterior; comparar só o último ID permitiria reintroduzir conteúdo substituído.
-func (r *SummarizationRepository) CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID, previousSummary string, sourceIDs []string) error {
+func (r *SummarizationRepository) CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID string, previous SummaryCheckpoint, sourceIDs []string) error {
 	if _, err := RequireUserID(ctx); err != nil {
 		return err
 	}
 	return withSQLiteImmediateTransaction(ctx, r.db, "chat.summary_commit", func(tx *gorm.DB) error {
 		var conversation Conversation
-		if err := ScopeByUser(ctx, tx, "user_id").Select("id,summary").First(&conversation, "id=?", conversationID).Error; err != nil {
+		if err := ScopeByUser(ctx, tx, "user_id").Select("id,summary,summary_up_to_message_id").First(&conversation, "id=?", conversationID).Error; err != nil {
 			return err
 		}
-		if conversation.Summary != previousSummary || len(sourceIDs) == 0 {
+		if conversation.Summary != previous.Text || conversation.SummaryUpToMessageID != previous.MessageID || len(sourceIDs) == 0 {
 			return ErrSummarySourceChanged
+		}
+		current := tx.Model(&ChatMessage{}).Where("conversation_id=? AND parent_id IS NULL", conversationID).Where(CurrentChatMessageSQL("chat_messages"))
+		if previous.MessageID != "" {
+			var count int64
+			if err := current.Session(&gorm.Session{}).Where("id=?", previous.MessageID).Count(&count).Error; err != nil {
+				return err
+			}
+			if (count == 0) != previous.BoundaryMissing {
+				return ErrSummarySourceChanged
+			}
 		}
 		for start := 0; start < len(sourceIDs); start += 400 {
 			ids := sourceIDs[start:min(start+400, len(sourceIDs))]
 			var count int64
-			if err := tx.Model(&ChatMessage{}).Where("conversation_id=? AND parent_id IS NULL AND id IN ?", conversationID, ids).Where(CurrentChatMessageSQL("chat_messages")).Count(&count).Error; err != nil {
+			if err := current.Session(&gorm.Session{}).Where("id IN ?", ids).Count(&count).Error; err != nil {
 				return err
 			}
 			if count != int64(len(ids)) {

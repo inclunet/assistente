@@ -45,14 +45,14 @@ func TestExecutionWritersPreserveRetryHistoryAndRejectStaleSummary(t *testing.T)
 	if summary, boundary, err := summaries.GetConversationSummaryWithContext(ctx, "conv"); err != nil || summary != "" || boundary != "" {
 		t.Fatalf("resumo antigo mantido: %q %q %v", summary, boundary, err)
 	}
-	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", "later-response", "resumo anterior", []string{"later", "later-response"}); !errors.Is(err, ErrSummarySourceChanged) {
+	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", "later-response", SummaryCheckpoint{Text: "resumo anterior", MessageID: "later-response"}, []string{"later", "later-response"}); !errors.Is(err, ErrSummarySourceChanged) {
 		t.Fatalf("resumo sobre base invalidada aceito: %v", err)
 	}
-	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", "later-response", "", []string{response, "later", "later-response"}); !errors.Is(err, ErrSummarySourceChanged) {
+	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", "later-response", SummaryCheckpoint{}, []string{response, "later", "later-response"}); !errors.Is(err, ErrSummarySourceChanged) {
 		t.Fatalf("fonte substituída antes do boundary foi aceita: %v", err)
 	}
 
-	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", response, "", []string{response}); !errors.Is(err, ErrSummarySourceChanged) {
+	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo atrasado", response, SummaryCheckpoint{}, []string{response}); !errors.Is(err, ErrSummarySourceChanged) {
 		t.Fatalf("resposta substituída no resumo: %v", err)
 	}
 	nextResponse, err := repo.EnsureResponse(ctx, "conv", "turn", next.ExecutionID)
@@ -81,7 +81,7 @@ func TestExecutionWritersPreserveRetryHistoryAndRejectStaleSummary(t *testing.T)
 	if old.Content != "resposta anterior" || old.TotalTokens != 7 {
 		t.Fatal("conteúdo anterior sobrescrito")
 	}
-	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo válido", nextResponse, "", []string{"turn", nextResponse}); err != nil {
+	if err := summaries.CommitConversationSummary(ctx, "conv", "resumo válido", nextResponse, SummaryCheckpoint{}, []string{"turn", nextResponse}); err != nil {
 		t.Fatal(err)
 	}
 	continuation, err := repo.Begin(ctx, "conv", "turn", "", TurnModeContinue)
@@ -105,5 +105,48 @@ func TestExecutionWritersPreserveRetryHistoryAndRejectStaleSummary(t *testing.T)
 	continued = ChatMessage{}
 	if err := db.First(&continued, "id=?", continuedResponse).Error; err != nil || continued.Content != "resposta atual" {
 		t.Fatalf("prefixo alterado: %+v %v", continued, err)
+	}
+}
+
+func TestSummaryCheckpointRejectsChangedBoundary(t *testing.T) {
+	db := newChatTurnTestDB(t, false)
+	seedChatTurnTestMessages(t, db, "conv", "turn", "answer")
+	if err := MigrateChatTurns(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateChatExecutionContent(db); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSummarizationRepository(db)
+	ctx := WithUserID(t.Context(), "user")
+	for _, tc := range []struct {
+		name, storedID, observedID string
+		missing, wantChanged       bool
+	}{
+		{"marco mudou mas texto igual", "turn", "gone", true, true},
+		{"marco voltou", "turn", "turn", true, true},
+		{"marco desapareceu", "gone", "gone", false, true},
+		{"reparo", "gone", "gone", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := repo.UpdateConversationSummaryWithContext(ctx, "conv", "old", tc.storedID); err != nil {
+				t.Fatal(err)
+			}
+			err := repo.CommitConversationSummary(ctx, "conv", "new", "answer", SummaryCheckpoint{Text: "old", MessageID: tc.observedID, BoundaryMissing: tc.missing}, []string{"answer"})
+			if tc.wantChanged {
+				if !errors.Is(err, ErrSummarySourceChanged) {
+					t.Fatalf("commit: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			text, id, err := repo.GetConversationSummaryWithContext(ctx, "conv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantChanged && (text != "old" || id != tc.storedID) || !tc.wantChanged && (text != "new" || id != "answer") {
+				t.Fatalf("estado após commit: %q %q", text, id)
+			}
+		})
 	}
 }
