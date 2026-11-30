@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"assistente/internal/credentials"
@@ -79,6 +80,11 @@ func newOpenAIProviderBase(provider *ProviderConfig, credMgr *credentials.Manage
 	streamHTTPClient := newStreamingHTTPClientForProvider(provider, credMgr)
 	// Cada envio HTTP tem diagnóstico próprio, inclusive após renovar a credencial.
 	credentialTransport := streamHTTPClient.Transport.(*credentials.CredentialTransport)
+	if useResponses {
+		// O watchdog de cada tentativa já cobre a espera pelos cabeçalhos.
+		// Este transporte é um clone exclusivo do cliente de streaming.
+		credentialTransport.Base.(*http.Transport).ResponseHeaderTimeout = 0
+	}
 	credentialTransport.Base = streamDiagnosticTransport{base: credentialTransport.Base}
 
 	opts := []option.RequestOption{

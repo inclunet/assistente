@@ -2,9 +2,13 @@ package llm
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"assistente/internal/credentials"
 )
@@ -382,4 +386,61 @@ func slicesEqual(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+func TestResponsesAguardaCabecalhosPeloPrazoDoPerfil(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		select {
+		case <-time.After(31 * time.Second): // Acima do antigo limite fixo do transporte.
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n")
+	}))
+	defer server.Close()
+	p := NewOpenAIResponsesProvider(&ProviderConfig{BaseURL: server.URL, AuthMode: AuthModeNone, StreamIdleTimeoutSeconds: 1}, nil)
+	h := &spyHandler{}
+	p.StreamChat(t.Context(), []Message{{Role: "user", Content: "oi"}}, ChatParams{Model: "m", ResponseTimeout: 60, StreamAttempts: NewStreamAttemptBudget(1)}, h)
+	if h.err != "" || h.done != "ok" || calls.Load() != 1 {
+		t.Fatalf("resposta=%q erro=%q chamadas=%d", h.done, h.err, calls.Load())
+	}
+}
+
+func TestResponsesInterrompeEsperaSemCabecalhos(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		cancelOnRequest bool
+		wantCalls       int32
+	}{
+		{"inatividade usa orçamento de duas tentativas", false, 2},
+		{"cancelamento impede nova tentativa", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Errorf("leitura do pedido: %v", err)
+					return
+				}
+				if tc.cancelOnRequest {
+					cancel()
+				}
+				<-r.Context().Done()
+			}))
+			defer server.Close()
+			p := NewOpenAIResponsesProvider(&ProviderConfig{BaseURL: server.URL, AuthMode: AuthModeNone, StreamIdleTimeoutSeconds: 1}, nil)
+			h := &spyHandler{}
+			p.StreamChat(ctx, []Message{{Role: "user", Content: "oi"}}, ChatParams{Model: "m", StreamAttempts: NewStreamAttemptBudget(2)}, h)
+			if h.err == "" || calls.Load() != tc.wantCalls || ctx.Err() == context.DeadlineExceeded {
+				t.Fatalf("erro=%q chamadas=%d contexto=%v", h.err, calls.Load(), ctx.Err())
+			}
+		})
+	}
 }
