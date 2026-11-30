@@ -391,6 +391,15 @@ func TestHookDeclarationsAppearWithoutActivation(t *testing.T) {
 	}
 }
 
+func TestUnsupportedRequiredCursorHookInPreview(t *testing.T) {
+	snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Cursor},
+		Files: map[string][]byte{"hooks/hooks.json": []byte(`{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./missing.sh","failClosed":true}]}}`)}}
+	got := DiscoverComponents(snap)
+	if len(got) != 1 || got[0].Reason != "requiredHookUnavailable" || got[0].HookScript != "" || got[0].Active {
+		t.Fatal(got)
+	}
+}
+
 func TestHookInspectionSizeBoundary(t *testing.T) {
 	const doc = `{"hooks":{"PreToolUse":[{}]}}`
 	raw := []byte(doc + strings.Repeat(" ", (64<<10)-len(doc)))
@@ -401,7 +410,7 @@ func TestHookInspectionSizeBoundary(t *testing.T) {
 		{raw, "hookExecutionPending"}, {append(raw, ' '), "hookInspectionLimit"},
 		{[]byte(`{"hooks":{"":[],"` + strings.Repeat("a", 81) + `":[]}}`), "hookInspectionLimit"},
 	} {
-		got := hookFileComponents("hooks/hooks.json", tc.data)
+		got := hookFileComponents("hooks/hooks.json", tc.data, pluginpackage.Cursor)
 		if len(got) != 1 || got[0].Reason != tc.reason {
 			t.Fatalf("tamanho %d: %+v", len(tc.data), got)
 		}

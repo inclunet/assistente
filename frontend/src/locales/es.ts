@@ -168,6 +168,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       hookDenyHere: 'Bloquear en este espacio de trabajo',
       hookSaved: 'Permiso del hook guardado.',
       hookSaveFailed: 'No se pudo guardar el permiso. Abre de nuevo el plugin y comprueba el espacio de trabajo.',
+      requiredHookUnavailable: 'El hook obligatorio previo a la ejecución de {{path}} no se puede activar con esta configuración.',
       hookExecutionPending: 'Evento declarado en {{path}}. La ejecución de hooks de este archivo no está disponible.',
       hookInspectionLimit: 'El archivo {{path}} supera el límite de inspección de hooks.',
       hookConfiguration: 'No se pudo interpretar la configuración de hooks en {{path}}.',

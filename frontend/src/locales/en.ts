@@ -169,6 +169,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       hookDenyHere: 'Block in this workspace',
       hookSaved: 'Hook permission saved.',
       hookSaveFailed: 'Could not save the permission. Reopen the plugin and check the workspace.',
+      requiredHookUnavailable: 'The required pre-execution hook in {{path}} cannot be activated with this configuration.',
       hookExecutionPending: 'Event declared in {{path}}. Running hooks from this file is unavailable.',
       hookInspectionLimit: 'The file {{path}} exceeds the hook inspection limit.',
       hookConfiguration: 'The hook configuration in {{path}} could not be interpreted.',

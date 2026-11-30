@@ -84,7 +84,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		parts := strings.Split(entry, "/")
 		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && entry == "hooks/hooks.json" ||
 			snapshot.Manifest.Format == pluginpackage.Cursor && entry == ".cursor/hooks.json" {
-			components = append(components, hookFileComponents(entry, snapshot.Files[entry])...)
+			components = append(components, hookFileComponents(entry, snapshot.Files[entry], snapshot.Manifest.Format)...)
 		}
 		if claude && parts[0] == "agents" && len(parts) > 1 && path.Ext(entry) == ".md" {
 			c := Component{Key: entry, Entry: entry, Name: strings.TrimPrefix(entry, "agents/"), Kind: "agent"}
@@ -204,7 +204,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 
 // Describe event declarations without interpreting or executing their handlers.
 // Unmapped configurations keep the same package-wide activation guard.
-func hookFileComponents(entry string, raw []byte) []Component {
+func hookFileComponents(entry string, raw []byte, format string) []Component {
 	file := Component{Key: entry, Name: entry, Entry: entry, Kind: "hook", Reason: "hookConfiguration"}
 	var declared struct {
 		Hooks map[string]json.RawMessage
@@ -237,6 +237,17 @@ func hookFileComponents(entry string, raw []byte) []Component {
 		var handlers []json.RawMessage
 		if json.Unmarshal(group, &handlers) == nil && len(handlers) > 0 {
 			component.Reason = "hookExecutionPending"
+			if format == pluginpackage.Cursor && event == "preToolUse" {
+				for _, rawHandler := range handlers {
+					var handler struct {
+						FailClosed bool `json:"failClosed"`
+					}
+					if json.Unmarshal(rawHandler, &handler) == nil && handler.FailClosed {
+						component.Reason = "requiredHookUnavailable"
+						break
+					}
+				}
+			}
 		}
 		events = append(events, component)
 	}

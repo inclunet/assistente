@@ -1207,16 +1207,16 @@ describe('PluginsPage', () => {
     } finally { useWorkspaceStore.setState({workspace:old}); }
   });
 
-  it('describes a hook event in the passive preview', async () => {
+  it.each(['hookExecutionPending', 'requiredHookUnavailable'])('describes %s in the passive hook preview', async (reason) => {
     const user = userEvent.setup();
     mocks.preview.mockResolvedValueOnce({token: 'hooks', name: 'demo', digest: 'new', files: [], components: [
-      {key: 'hooks/hooks.json#PreToolUse', entry: 'hooks/hooks.json', name: 'PreToolUse', kind: 'hook', reason: 'hookExecutionPending'},
+      {key: 'hooks/hooks.json#PreToolUse', entry: 'hooks/hooks.json', name: 'PreToolUse', kind: 'hook', reason},
     ]});
     render(<PluginsPage />);
     await user.click(await screen.findByRole('button', {name: 'plugins.choose'}));
     await user.click(screen.getByRole('button', {name: 'plugins.folderSource'}));
     const item = (await screen.findByText(/PreToolUse.*plugins.hook/)).closest('li')!;
-    expect(within(item).getByText('plugins.hookExecutionPending')).toBeVisible();
+    expect(within(item).getByText(`plugins.${reason}`)).toBeVisible();
     expect(within(item).queryByRole('button')).toBeNull();
   });
 
