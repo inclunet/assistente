@@ -24,6 +24,7 @@ func TestToolContextOutcome(t *testing.T) {
 		{"cancelamento", "cancelled", 120, 1, true},
 		{"arredondamento de duas ferramentas", "context_exhausted", 120, 10, false},
 		{"resumo indisponível", "context_exhausted", 120, 1, false},
+		{"somente resumo anterior", "context_exhausted", 120, 1, false},
 		{"sem pressão", "", 2000, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,6 +65,10 @@ func TestToolContextOutcome(t *testing.T) {
 				batch = []tools.ToolExecutionResult{{Result: tools.ToolResult{Content: "a"}}, {Result: tools.ToolResult{Content: "b"}}}
 				contents = []string{"a", "b"}
 			}
+			if tc.name == "somente resumo anterior" {
+				r.messages[0].TurnCompactionSummary = true
+				r.messages[1].TurnCompactionSummary = true
+			}
 			ready := r.prepareToolContext(ctx, 7, batch, contents)
 			raw, err := os.ReadFile(f.Name())
 			if err != nil {
@@ -90,6 +95,9 @@ func TestToolContextOutcome(t *testing.T) {
 				count++
 				if entry["outcome"] != tc.outcome || entry["conversation_id"] != "conversa-1" || entry["turn_id"] != "turno-1" || entry["iteration"] != float64(7) {
 					t.Fatalf("diagnóstico incorreto: %v", entry)
+				}
+				if tc.name == "somente resumo anterior" && (entry["summary_only_spans_skipped"] != float64(1) || entry["summary_attempts"] != float64(0)) {
+					t.Fatalf("faixa ignorada contabilizada incorretamente: %v", entry)
 				}
 				if tc.name == "resumo indisponível" && entry["summary_failures"] != float64(1) {
 					t.Fatalf("falha não identificada: %v", entry)
