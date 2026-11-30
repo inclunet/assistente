@@ -387,10 +387,15 @@ func assistantMessageForToolIteration(result AgenticResult) llm.Message {
 	}
 }
 
-func reconcileToolContentsWithContracts(ctx context.Context, results []tools.ToolExecutionResult, contents []string) {
+type toolReductionStats struct {
+	pages, pageBytes, diagnostics int
+}
+
+func reconcileToolContentsWithContracts(ctx context.Context, results []tools.ToolExecutionResult, contents []string) toolReductionStats {
+	var stats toolReductionStats
 	for i, execution := range results {
 		if i >= len(contents) {
-			return
+			break
 		}
 		original := tools.ContentForModel(execution.Result)
 		if contents[i] == original {
@@ -404,8 +409,16 @@ func reconcileToolContentsWithContracts(ctx context.Context, results []tools.Too
 		// O pre-check legado calcula a quota de cada resultado. Reaplicamos essa
 		// quota ao contrato da tool para não cortar JSON/raw nem deixar
 		// output_window apontar além dos bytes realmente enviados.
-		contents[i] = tools.ContentForModelWithinLimit(ctx, execution.Result, len(contents[i]), execution.MCPIdentity != nil)
+		content, window := tools.ContentForModelWithinLimit(ctx, execution.Result, len(contents[i]), execution.MCPIdentity != nil)
+		contents[i] = content
+		if window != nil {
+			stats.pages++
+			stats.pageBytes += window.Returned
+		} else if content != "" && content != original {
+			stats.diagnostics++
+		}
 	}
+	return stats
 }
 
 // executeToolIteration trata o caminho finish_reason="tool_calls": persiste MCP
