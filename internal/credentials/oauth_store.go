@@ -90,6 +90,19 @@ func (s *oauthStore) CreateWithConsumer(ctx context.Context, r oauthflow.Record,
 // CreateWithConsumerAndPublish publishes after commit, before releasing the vault
 // lock. The callback must be non-failing, local and non-reentrant.
 func (s *oauthStore) CreateWithConsumerAndPublish(ctx context.Context, r oauthflow.Record, createConsumer func(*gorm.DB) error, publish func()) error {
+	return s.createWithConsumer(ctx, r, createConsumer, publish, nil)
+}
+
+// CreateWithAdmittedConsumer commits the encrypted record and consumer only
+// while the caller's captured session still authorizes publication.
+func (s *oauthStore) CreateWithAdmittedConsumer(ctx context.Context, r oauthflow.Record, createConsumer func(*gorm.DB) error, admit func(*gorm.DB, func() error) error) error {
+	if createConsumer == nil || admit == nil {
+		return oauthflow.ErrConflict
+	}
+	return s.createWithConsumer(ctx, r, createConsumer, nil, admit)
+}
+
+func (s *oauthStore) createWithConsumer(ctx context.Context, r oauthflow.Record, createConsumer func(*gorm.DB) error, publish func(), admit func(*gorm.DB, func() error) error) error {
 	m := s.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -118,13 +131,18 @@ func (s *oauthStore) CreateWithConsumerAndPublish(ctx context.Context, r oauthfl
 		if dbErr != nil {
 			return dbErr
 		}
-		err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		write := func(tx *gorm.DB) error {
 			entry := database.CredentialEntry{UUIDModel: database.UUIDModel{ID: r.ID}, UserID: s.userID, Pattern: "oauth:" + r.ID, Source: "oauth", AuthType: "bearer", OAuthEnc: enc}
 			if err := tx.Create(&entry).Error; err != nil {
 				return err
 			}
 			return createConsumer(tx)
-		})
+		}
+		if admit != nil {
+			err = database.WithSQLiteAdmittedCommit(ctx, db, "mcp.oauth.register", write, admit)
+		} else {
+			err = db.WithContext(ctx).Transaction(write)
+		}
 	}
 	if err != nil {
 		return err
@@ -350,6 +368,42 @@ func (m *Manager) deleteOAuthAuthorization(ctx context.Context, id string, expec
 	if err != nil {
 		return err
 	}
+	m.forgetOAuthEntry(user, id)
+	return nil
+}
+
+// RemoveLocalOAuthWithConsumers removes reviewed grants in the consumer's
+// transaction and publishes cache changes only after a successful commit.
+func (s *oauthStore) RemoveLocalOAuthWithConsumers(ctx context.Context, revisions map[string]uint64, commit func(func(*gorm.DB) error) error) error {
+	m := s.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	applied := false
+	err := commit(func(tx *gorm.DB) error {
+		for id, revision := range revisions {
+			if err := m.deleteOAuthEntryTx(ctx, tx, s.userID, id, &revision); err != nil {
+				return err
+			}
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !applied {
+		return nil
+	}
+	for id := range revisions {
+		m.forgetOAuthEntry(s.userID, id)
+	}
+	return nil
+}
+
+func (m *Manager) forgetOAuthEntry(user, id string) {
 	for index, dc := range m.credentials {
 		if dc.ID == id && dc.UserID == user {
 			m.credentials = append(m.credentials[:index], m.credentials[index+1:]...)
@@ -360,7 +414,6 @@ func (m *Manager) deleteOAuthAuthorization(ctx context.Context, id string, expec
 		cancel()
 	}
 	delete(m.oauthRequests, id)
-	return nil
 }
 
 // WithAuthorization validates a live envelope and changes its consumer in the

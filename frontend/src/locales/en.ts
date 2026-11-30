@@ -5232,7 +5232,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           'deny-global': 'Deny — All my workspaces and profiles',
           deny: 'Deny',
         },
-        packageMcp: { dataTitle: 'MCP server data', dataPrompt: 'This is the last plugin using data from these servers. Keep it for reinstallation or delete it?', keep: 'Keep data', delete: 'Delete data', title: 'Run the plugin’s MCP server?', prompt: 'The plugin {{plugin}} requests permission to run server {{server}}. A remembered decision applies to this revision.' },
+        packageMcp: { oauthTitle: 'Plugin OAuth connections', oauthPrompt: 'This is the last plugin using these connections. Keep them in your account or remove the connections and access stored in the Assistant? Revoking access at the external service is a separate action.', keepOAuth: 'Keep connections', removeOAuth: 'Remove connections and local access', dataTitle: 'MCP server data', dataPrompt: 'This is the last plugin using data from these servers. Keep it for reinstallation or delete it?', keep: 'Keep data', delete: 'Delete data', title: 'Run the plugin’s MCP server?', prompt: 'The plugin {{plugin}} requests permission to run server {{server}}. A remembered decision applies to this revision.' },
         shell: {
           title: 'Confirm command execution',
           description: 'The assistant wants to run:\n\n{{command}}\n\nin: {{workDir}}',

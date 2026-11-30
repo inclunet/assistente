@@ -13,7 +13,10 @@ import (
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
+	"assistente/internal/oauthflow"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/portability"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -26,7 +29,7 @@ type mcpCandidate struct {
 
 // Limit the number of bind variables per query even for large external manifests.
 // A renamed packaged server is still identified by its reviewed component key.
-func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, endpoints map[string]mcp.ServerConfig, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
+func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, endpoints map[string]mcp.ServerConfig, oauth map[string]oauthCandidate, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
 	matches := make(map[string]map[string]database.MCPServer, len(names))
 	installed := map[string]bool{}
 	for _, name := range names {
@@ -63,7 +66,7 @@ func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []strin
 			}
 			candidateNames := []string{row.Slug, row.Name, strings.TrimPrefix(row.BindingKey, "mcp/")}
 			for _, name := range addresses[row.URL] {
-				if token, err := matchMCP(row.MCPServer, endpoints[name]); err != nil {
+				if token, err := matchRemoteMCP(db, row.MCPServer, endpoints[name], oauth); err != nil {
 					return nil, nil, err
 				} else if token != "" {
 					candidateNames = append(candidateNames, name)
@@ -104,8 +107,8 @@ func matchMCP(row database.MCPServer, wanted mcp.ServerConfig) (string, error) {
 
 // A local program can read every packaged file. Matching only command and argv
 // would share code or assets from a different revision.
-func matchPackagedMCP(ctx context.Context, db *gorm.DB, candidate database.MCPServer, cfg mcp.ServerConfig, snap *pluginpackage.LocalSnapshot, key string) (string, error) {
-	token, err := matchMCP(candidate, cfg)
+func matchPackagedMCP(ctx context.Context, db *gorm.DB, candidate database.MCPServer, cfg mcp.ServerConfig, snap *pluginpackage.LocalSnapshot, key string, oauth map[string]oauthCandidate) (string, error) {
+	token, err := matchRemoteMCP(db, candidate, cfg, oauth)
 	if err != nil || token == "" || cfg.Transport != mcp.TransportPackageStdio {
 		return token, err
 	}
@@ -124,19 +127,24 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 		return err
 	}
 	_, servers, _ := mcpEntries(snap)
+	clients, validClients := packagedOAuth(snap)
 	var names []string
 	endpoints := map[string]mcp.ServerConfig{}
 	for _, c := range components {
 		if c.Kind == "mcp" && c.Reason == "" && !c.Active {
 			names = append(names, c.Name)
-			endpoints[c.Name], _ = packagedConfig(snap, servers[c.Name])
+			endpoints[c.Name], _ = packagedConfig(snap, servers[c.Name], c.Name, clients, validClients)
 		}
 	}
 	excluded := make(map[string]bool, len(retiring))
 	for _, id := range retiring {
 		excluded[id] = true
 	}
-	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, endpoints, excluded, installation, snap.Digest)
+	oauth, err := i.oauthCandidates(ctx, owner, endpoints)
+	if err != nil {
+		return err
+	}
+	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, endpoints, oauth, excluded, installation, snap.Digest)
 	if err != nil {
 		return err
 	}
@@ -150,12 +158,12 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 		if len(rows) != 1 {
 			continue
 		}
-		cfg, _ := packagedConfig(snap, servers[c.Name])
+		cfg, _ := packagedConfig(snap, servers[c.Name], c.Name, clients, validClients)
 		var candidate database.MCPServer
 		for _, row := range rows {
 			candidate = row
 		}
-		revision, err := matchPackagedMCP(ctx, i.db, candidate, cfg, snap, c.Key)
+		revision, err := matchPackagedMCP(ctx, i.db, candidate, cfg, snap, c.Key, oauth)
 		if err != nil {
 			return err
 		}
@@ -300,11 +308,12 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		return err
 	}
 	_, servers, _ := mcpEntries(snap)
+	clients, validClients := packagedOAuth(snap)
 	var cfg mcp.ServerConfig
 	for _, component := range DiscoverComponents(snap) {
 		if component.Key == key && component.Kind == "mcp" && component.Reason == "" {
 			var reason string
-			cfg, reason = packagedConfig(snap, servers[component.Name])
+			cfg, reason = packagedConfig(snap, servers[component.Name], component.Name, clients, validClients)
 			if reason != "" {
 				return ErrComponentUnavailable
 			}
@@ -316,7 +325,13 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		return ErrComponentUnavailable
 	}
 	cfg.Slug = "plugin-" + strings.ToLower(rand.Text())
-	err = database.WithSQLiteAdmittedCommit(ctx, i.db, "plugins.mcp.register", func(tx *gorm.DB) error {
+	endpoints := map[string]mcp.ServerConfig{cfg.Name: cfg}
+	oauth, err := i.oauthCandidates(ctx, owner, endpoints)
+	if err != nil {
+		return err
+	}
+	alreadyRegistered := errors.New("plugin MCP binding already exists")
+	write := func(tx *gorm.DB) error {
 		var install database.PluginInstallation
 		if err := tx.Where("user_id=? AND id=? AND digest=?", owner, id, digest).Take(&install).Error; err != nil {
 			return err
@@ -340,6 +355,9 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 					return ErrInstallationChanged
 				}
 			}
+			if lookup == nil {
+				return alreadyRegistered
+			}
 			if !errors.Is(lookup, gorm.ErrRecordNotFound) {
 				return lookup
 			}
@@ -349,7 +367,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, map[string]mcp.ServerConfig{cfg.Name: cfg}, nil, "", "")
+		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, endpoints, oauth, nil, "", "")
 		candidates := byName[cfg.Name]
 		if err != nil {
 			return err
@@ -362,7 +380,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 			for _, row := range candidates {
 				candidate = row
 			}
-			current, err := matchPackagedMCP(ctx, tx, candidate, cfg, snap, key)
+			current, err := matchPackagedMCP(ctx, tx, candidate, cfg, snap, key, oauth)
 			if err != nil {
 				return err
 			}
@@ -398,7 +416,45 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 			}
 		}
 		return tx.Create(&database.PluginMCPBinding{InstallationID: id, ComponentKey: key, Digest: digest, ServerID: serverID, Slug: cfg.Slug, ConfigDigest: fingerprint}).Error
-	}, admit)
+	}
+	if cfg.OAuthManaged && revision == "" {
+		if i.vault == nil {
+			return ErrComponentUnavailable
+		}
+		store, err := i.vault.OAuthStore(ctx)
+		if err != nil {
+			return err
+		}
+		creator, ok := store.(interface {
+			CreateWithAdmittedConsumer(context.Context, oauthflow.Record, func(*gorm.DB) error, func(*gorm.DB, func() error) error) error
+		})
+		if !ok {
+			return ErrComponentUnavailable
+		}
+		serverID, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		grantID, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		cfg.ID, cfg.OAuthAuthorizationID = serverID.String(), grantID.String()
+		row := database.MCPServer{UUIDModel: database.UUIDModel{ID: cfg.ID}, UserID: owner, URL: cfg.URL, OAuthAuthorizationID: cfg.OAuthAuthorizationID}
+		grant, failure := portability.PendingMCPOAuth(row, portability.MCPServerExport{OAuth2ClientID: cfg.OAuth2ClientID, OAuth2AuthURL: cfg.OAuth2AuthURL, OAuth2TokenURL: cfg.OAuth2TokenURL, OAuth2RegistrationURL: cfg.OAuth2RegistrationURL, OAuth2DeviceAuthURL: cfg.OAuth2DeviceAuthURL, OAuth2CallbackHost: cfg.OAuth2CallbackHost, OAuth2CallbackPort: cfg.OAuth2CallbackPort, OAuth2Scopes: cfg.OAuth2Scopes})
+		if failure != nil {
+			return failure
+		}
+		failure = creator.CreateWithAdmittedConsumer(ctx, grant, write, admit)
+		if failure != nil && !errors.Is(failure, alreadyRegistered) {
+			return failure
+		}
+	} else {
+		err = database.WithSQLiteAdmittedCommit(ctx, i.db, "plugins.mcp.register", write, admit)
+	}
+	if errors.Is(err, alreadyRegistered) {
+		err = nil
+	}
 	if err != nil {
 		return err
 	}
@@ -433,7 +489,27 @@ func removeMCPBindings(ctx context.Context, tx *gorm.DB, id, key string, preserv
 		if packaged && preserve && others == 0 {
 			return ErrComponentUnavailable
 		}
-		if err == nil && !preserve && (!row.ConsumerOnly || packaged) && others == 0 {
+		managedOAuth := err == nil && cfg.OAuthManaged && cfg.OAuthAuthorizationID != ""
+		if managedOAuth && !row.ConsumerOnly && others > 0 && !preserve {
+			var successor database.PluginMCPBinding
+			q := tx.Where("server_id=?", row.ServerID)
+			if key == "" {
+				q = q.Where("installation_id<>?", id)
+			} else {
+				q = q.Where("installation_id<>? OR component_key<>?", id, key)
+			}
+			if lookup := q.Order("installation_id,component_key").Take(&successor).Error; lookup == nil {
+				if err := tx.Model(&row).UpdateColumn("consumer_only", true).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&successor).UpdateColumn("consumer_only", false).Error; err != nil {
+					return err
+				}
+			} else if !errors.Is(lookup, gorm.ErrRecordNotFound) {
+				return lookup
+			}
+		}
+		if err == nil && !managedOAuth && !preserve && (!row.ConsumerOnly || packaged) && others == 0 {
 			current, err := mcpConfigDigest(cfg)
 			if err != nil {
 				return err
@@ -467,13 +543,26 @@ func (i *Inventory) RemoveMCP(ctx context.Context, id, digest, key string, prese
 	if key == "" {
 		return ErrComponentUnavailable
 	}
-	err = database.WithSQLiteAdmittedCommit(ctx, i.db, "plugins.mcp.remove", func(tx *gorm.DB) error {
+	var plan oauthRemovalPlan
+	if !preserve {
+		plan, err = i.reviewOAuthRemoval(ctx, owner, id, key)
+		if err != nil {
+			return err
+		}
+	}
+	err = i.commitWithOAuthRemoval(ctx, "plugins.mcp.remove", plan, admit, func(tx *gorm.DB, deleteGrants func(*gorm.DB) error) error {
 		var install database.PluginInstallation
 		if err := tx.Where("user_id=? AND id=? AND digest=?", owner, id, digest).Take(&install).Error; err != nil {
 			return err
 		}
+		if !preserve {
+			if err := plan.apply(ctx, tx, owner, id, key, deleteGrants); err != nil {
+				return err
+			}
+		}
 		return removeMCPBindings(ctx, tx, id, key, preserve)
-	}, admit)
+
+	})
 	if err != nil {
 		return err
 	}

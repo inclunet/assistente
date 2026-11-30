@@ -74,6 +74,13 @@ func mcpTransport(raw json.RawMessage, format string) (string, bool) {
 					return "", false
 				}
 			}
+		case "oauth":
+			if format != pluginpackage.ClaudeCode || transport == "stdio" {
+				return "", false
+			}
+			if _, ok := value.(map[string]any); !ok {
+				return "", false
+			}
 		case "cwd":
 			dir, ok := value.(string)
 			if transport != "stdio" || !ok || !validWorkingDirectory(normalizePackageRoot(dir, format)) {

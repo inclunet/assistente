@@ -5,6 +5,8 @@ expirado no caminho nativo e sinalização `NeedsReauth`), binding Wails, UI de
 reautorização, testes, documentação de usuário e CI verde entregues no PR #771.
 Integração com o ciclo compartilhado do AEP-0112 em andamento; recuperação interativa implementada; confirmação com servidor real e NVDA pendente.
 
+Servidores MCP OAuth instalados por plugins entram como conexões pendentes. A primeira conexão pela conversa ou pelo gerenciador segue o mesmo fluxo interativo deste AEP. O pacote transporta somente a configuração pública do cliente conforme o [AEP-0119](0119-plugins-e-repositorios.md).
+
 ### Propagação de falhas de conexão (13/11/2026)
 
 Falhas retornadas ao reconectar ou desconectar são propagadas pela store para a

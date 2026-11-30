@@ -168,6 +168,10 @@ Os comandos de próxima aba e aba anterior levam o foco ao conteúdo da aba esco
 
 Em **Meus plugins**, abra o projeto e selecione o servidor na aba **MCP**. Escolha **Escolher pasta de distribuição** para esse servidor. Inclua nessa pasta o programa ou script e os arquivos necessários para executá-lo. Um interpretador como Node deve estar disponível no computador de destino. O projeto guarda a seleção dos servidores. Ao reabrir o editor para exportar, escolha as pastas novamente.
 
+Um servidor remoto com OAuth pode usar o identificador público do cliente no pacote. A autorização é feita na conta de destino. Ao conectar pela conversa ou pelo gerenciador, o Assistente abre o fluxo de login quando necessário. Um plugin pode reutilizar uma conexão compatível que já existe na conta.
+
+Ao remover o último plugin que usa uma conexão OAuth criada por um plugin, escolha **Manter conexões** para continuar usando-a na conta ou **Remover conexões e acesso local** para apagar o cadastro e a autorização guardada no cofre do Assistente. Para revogar o acesso também no serviço externo, use a ação de revogação do serviço. A mesma escolha aparece se desativar ou atualizar o pacote retirar seu último vínculo com a conexão. Uma conexão que já pertencia à conta é preservada.
+
 Na aba de conteúdo, a grade lista os recursos selecionados. Use as ações da linha para remover um recurso do projeto em edição. Confira a nova prévia antes de exportar; salvar o projeto conserva a seleção alterada. Na mesma aba, confira a declaração e os arquivos antes de baixar o ZIP. A exportação relê a pasta e pede uma nova prévia se os arquivos mudaram. O pacote usa caminhos relativos. Servidores configurados com credenciais ou variáveis de ambiente locais exigem configuração própria no destino.
 
 ### Dados gravados por um servidor MCP do plugin

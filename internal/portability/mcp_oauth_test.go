@@ -139,3 +139,21 @@ func TestExternalMCPOAuthVaultErrorIsLocalized(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingMCPOAuthUsesDestinationAndPublicRegistration(t *testing.T) {
+	row := database.MCPServer{UUIDModel: database.UUIDModel{ID: "local-server"}, UserID: "destination", OAuthAuthorizationID: "new-grant", URL: "https://calendar.example/mcp"}
+	server := MCPServerExport{ID: "origin-server", URL: "https://other.example/mcp", OAuth2ClientID: "public-client", OAuth2CallbackHost: "localhost", OAuth2CallbackPort: 8765, OAuth2Scopes: []string{"calendar.read"}, BearerToken: "origin-only"}
+	r, err := PendingMCPOAuth(row, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Resource != row.URL || r.ConsumerID != row.ID || r.UserID != row.UserID || r.ID != row.OAuthAuthorizationID || r.State != "pending" {
+		t.Fatal("a autorização pendente perdeu o vínculo com a conexão de destino")
+	}
+	if r.Client.ID != "public-client" || r.Client.AuthMethod != "none" || r.Callback.PortPolicy != "fixed" || r.Callback.Port != 8765 || r.Callback.Host != "localhost" {
+		t.Fatal("o cliente público ou a URI de retorno não foram preservados")
+	}
+	if r.Client.Secret != "" || r.Tokens.Access != "" || r.Tokens.Refresh != "" {
+		t.Fatal("a nova autorização recebeu credenciais da origem")
+	}
+}

@@ -103,7 +103,7 @@ export default function PluginBuilder({
         })));
       }
       if (mcpList.status === 'fulfilled') setMCPOptions((mcpList.value ?? []).map(item => ({
-        id: item.slug, label: item.name || item.slug, description: item.description, requiresAuthentication: item.type === 'basic' || item.type === 'bearer', unavailableReason: item.unavailableReason, localMCP: item.type === 'stdio',
+        id: item.slug, label: item.name || item.slug, description: item.description, requiresAuthentication: item.type === 'basic' || item.type === 'bearer' || item.type === 'oauth2_pkce', unavailableReason: item.unavailableReason, localMCP: item.type === 'stdio',
       })));
       if (jobList.status === 'fulfilled') setJobOptions((jobList.value ?? []).map(item => ({
         id: item.slug, label: item.name || item.slug, description: item.description,

@@ -1119,3 +1119,21 @@ func TestManagedOAuthBackgroundRetryNeverOpensBrowser(t *testing.T) {
 		})
 	}
 }
+
+func TestOAuthWithNonPortableEndpointIsAConfigurationMismatch(t *testing.T) {
+	manager, repo, ctx := managedFixture(t)
+	cfg := managedConfig("https://calendar.example/mcp")
+	cfg.OAuth2TokenAuthMethod = "none"
+	cfg.OAuth2TokenURL = "https://identity.example/token?tenant=team"
+	if err := manager.SaveConfig("calendar", cfg); err != nil {
+		t.Fatal(err)
+	}
+	var row database.MCPServer
+	if err := repo.db.Where("slug=?", "calendar").Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	public, err := manager.PublicOAuthRegistration(ctx, row)
+	if !errors.Is(err, oauthflow.ErrClientConfiguration) || public.OAuth2TokenURL != "" {
+		t.Fatalf("configuração não portável: %v", err)
+	}
+}

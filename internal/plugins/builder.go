@@ -190,7 +190,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		}
 	}
 	if len(request.MCPServers) > 0 {
-		raw, err := buildMCPFile(ctx, i.db.WithContext(ctx), request.MCPServers, sources, files, &total)
+		raw, err := i.buildMCPFile(ctx, i.db.WithContext(ctx), request.MCPServers, sources, files, &total, &extension)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -313,7 +313,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	}
 	sort.Strings(extension.TaskLists)
 	manifest := map[string]any{"$schema": pluginpackage.ManifestSchema, "name": packageName}
-	if len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs) > 0 {
+	if len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs)+len(extension.MCPOAuth) > 0 {
 		manifest["extensions"] = map[string]nativeResources{nativeExtension: extension}
 	}
 	if request.Description != "" {

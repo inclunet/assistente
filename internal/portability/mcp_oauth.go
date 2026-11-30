@@ -55,14 +55,8 @@ func importExternalMCPOAuth(ctx context.Context, manager *credentials.Manager, s
 	row.OAuthManaged, row.OAuthAuthorizationID = true, uuid.NewString()
 	// Import must never trigger an interactive login through startup auto-connect.
 	row.AutoConnect = false
-	r := oauthflow.Record{
-		Version: 1, Revision: 1, ID: row.OAuthAuthorizationID, UserID: user,
-		ConsumerID: row.ID, Integration: "mcp", Resource: row.URL, Audience: row.URL,
-		GrantType: "authorization_code", State: "pending",
-		Client:   oauthflow.ClientRegistration{Method: "manual", AuthMethod: "none"},
-		Callback: oauthflow.CallbackConfig{Path: "/callback", PortPolicy: "ephemeral"},
-	}
-	if _, err := oauthflow.NewConfigured(r, nil); err != nil {
+	r, err := PendingMCPOAuth(row, MCPServerExport{})
+	if err != nil {
 		return false, err
 	}
 	err = atomicStore.CreateWithConsumer(ctx, r, func(tx *gorm.DB) error {
@@ -73,4 +67,23 @@ func importExternalMCPOAuth(ctx context.Context, manager *credentials.Manager, s
 		return tx.Model(&row).UpdateColumn("auto_connect", false).Error
 	})
 	return err == nil, err
+}
+
+// PendingMCPOAuth constructs a new local public-client registration from
+// portable configuration. The destination owns the grant and callback.
+func PendingMCPOAuth(row database.MCPServer, server MCPServerExport) (oauthflow.Record, error) {
+	r := oauthflow.Record{
+		Version: 1, Revision: 1, ID: row.OAuthAuthorizationID, UserID: row.UserID,
+		ConsumerID: row.ID, Integration: "mcp", Resource: row.URL, Audience: row.URL,
+		GrantType: "authorization_code", State: "pending",
+		Client:          oauthflow.ClientRegistration{Method: "manual", AuthMethod: "none", ID: server.OAuth2ClientID},
+		Callback:        oauthflow.CallbackConfig{Host: server.OAuth2CallbackHost, Port: server.OAuth2CallbackPort, Path: "/callback", PortPolicy: "ephemeral"},
+		Endpoints:       oauthflow.Endpoints{Authorization: server.OAuth2AuthURL, Token: server.OAuth2TokenURL, Registration: server.OAuth2RegistrationURL, Device: server.OAuth2DeviceAuthURL},
+		RequestedScopes: append([]string(nil), server.OAuth2Scopes...),
+	}
+	if r.Callback.Port != 0 {
+		r.Callback.PortPolicy = "fixed"
+	}
+	_, err := oauthflow.NewConfigured(r, nil)
+	return r, err
 }

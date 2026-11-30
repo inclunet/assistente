@@ -471,6 +471,12 @@ func CreatePackagedServer(ctx context.Context, tx *gorm.DB, cfg ServerConfig) (s
 	if err := credentials.CheckLegacyOAuthMutation(ctx, tx, owner, cfg.Slug); err != nil {
 		return "", err
 	}
+	if cfg.OAuthManaged {
+		if cfg.OAuthAuthorizationID == "" {
+			return "", errors.New("managed MCP authorization is missing")
+		}
+		clearOAuthConfiguration(&cfg)
+	}
 	cfg.UserID = owner
 	cfg.applyDefaults(cfg.Slug)
 	row, err := serverConfigToModel(cfg)

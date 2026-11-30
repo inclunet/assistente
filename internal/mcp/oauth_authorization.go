@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"reflect"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/oauthflow"
 	"assistente/internal/oauthintegrations"
+	"assistente/internal/portability"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -264,6 +266,59 @@ func (m *Manager) managedOAuth(ctx context.Context, cfg ServerConfig) (oauthflow
 	}
 	return store, r, service, err
 }
+
+// PublicOAuthRegistration reads only the portable portion of the bound grant.
+func (m *Manager) PublicOAuthRegistration(ctx context.Context, row database.MCPServer) (portability.MCPServerExport, error) {
+	cfg, err := ConfigFromServerRecord(row)
+	if err != nil {
+		return portability.MCPServerExport{}, err
+	}
+	_, record, _, err := m.managedOAuth(ctx, cfg)
+	if err != nil {
+		return portability.MCPServerExport{}, err
+	}
+	if cfg.AuthType != AuthOAuth2PKCE || (record.Client.Method != "dcr" && (record.Client.AuthMethod != "none" || record.Client.Secret != "")) {
+		return portability.MCPServerExport{}, oauthflow.ErrClientConfiguration
+	}
+	public := portability.MCPServerExport{Slug: cfg.Slug, Name: cfg.Name, Transport: string(cfg.Transport), URL: cfg.URL, AuthType: string(cfg.AuthType), Enabled: true,
+		OAuth2Scopes: append([]string(nil), record.RequestedScopes...),
+	}
+	if record.Client.Method != "dcr" {
+		public.OAuth2ClientID = record.Client.ID
+	}
+	public.OAuth2CallbackHost = record.Callback.Host
+	if record.Callback.PortPolicy == "fixed" {
+		public.OAuth2CallbackPort = record.Callback.Port
+	}
+	public.OAuth2TokenURL, public.OAuth2AuthURL = record.Endpoints.Token, record.Endpoints.Authorization
+	public.OAuth2RegistrationURL, public.OAuth2DeviceAuthURL = record.Endpoints.Registration, record.Endpoints.Device
+	if err := ValidatePortableOAuth(public); err != nil {
+		return portability.MCPServerExport{}, errors.Join(oauthflow.ErrClientConfiguration, err)
+	}
+	return public, nil
+}
+
+// ValidatePortableOAuth checks values before export and before importing untrusted metadata.
+func ValidatePortableOAuth(public portability.MCPServerExport) error {
+	if public.AuthType != string(AuthOAuth2PKCE) || public.OAuth2CallbackPort < 0 || public.OAuth2CallbackPort > 65535 {
+		return oauthflow.ErrClientConfiguration
+	}
+	host := public.OAuth2CallbackHost
+	if host != "" && !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
+		return oauthflow.ErrClientConfiguration
+	}
+	for _, endpoint := range []string{public.URL, public.OAuth2TokenURL, public.OAuth2AuthURL, public.OAuth2RegistrationURL, public.OAuth2DeviceAuthURL} {
+		if endpoint == "" {
+			continue
+		}
+		u, err := RemoteCredentialURL(endpoint)
+		if err != nil || u.RawQuery != "" || u.ForceQuery {
+			return oauthflow.ErrResource
+		}
+	}
+	return nil
+}
+
 func (m *Manager) projectManagedOAuth(cfg *ServerConfig) (*ServerConfig, error) {
 	if cfg.OAuthAuthorizationID == "" {
 		return cfg, nil

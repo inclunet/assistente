@@ -157,6 +157,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		if servers == nil {
 			components = append(components, Component{Key: filename, Kind: "invalidMcp", Entry: filename, Name: filename})
 		} else {
+			clients, validClients := packagedOAuth(snapshot)
 			for name, value := range servers {
 				transport, valid := mcpTransport(value, snapshot.Manifest.Format)
 				component := Component{Kind: "mcp", Name: name, Entry: filename, Key: "mcp/" + name}
@@ -164,7 +165,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 					component.Kind = "invalidMcp"
 				} else {
 					component.Transport = transport
-					cfg, reason := packagedConfig(snapshot, value)
+					cfg, reason := packagedConfig(snapshot, value, name, clients, validClients)
 					component.Reason = reason
 					component.Endpoint = cfg.URL
 					component.RequiresAuthentication = cfg.AuthType != "" && cfg.AuthType != "none"

@@ -13,6 +13,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/mcp"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/portability"
 	"gorm.io/gorm"
 )
 
@@ -42,6 +43,20 @@ func builderMCPDeclaration(row database.MCPServer) (json.RawMessage, bool) {
 	return raw, err == nil && token != ""
 }
 
+func (i *Inventory) remoteDeclaration(ctx context.Context, row database.MCPServer) (json.RawMessage, *portability.MCPServerExport, bool) {
+	if !row.OAuthManaged || row.AuthType != string(mcp.AuthOAuth2PKCE) || i.projectOAuth == nil {
+		raw, ok := builderMCPDeclaration(row)
+		return raw, nil, ok
+	}
+	public, err := i.projectOAuth(ctx, row)
+	if err != nil {
+		return nil, nil, false
+	}
+	row.AuthType, row.OAuthManaged, row.OAuthAuthorizationID = string(mcp.AuthNone), false, ""
+	raw, ok := builderMCPDeclaration(row)
+	return raw, &public, ok
+}
+
 func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
@@ -56,7 +71,7 @@ func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, err
 		option := BuilderOption{Slug: row.Slug, Name: row.Name, Description: row.Description}
 		if builderLocalMCP(row) {
 			option.Type = "stdio"
-		} else if _, ok := builderMCPDeclaration(row); !ok {
+		} else if _, _, ok := i.remoteDeclaration(ctx, row); !ok {
 			switch {
 			case row.Transport == string(mcp.TransportStdio) && row.Env != "" && row.Env != "{}" && row.Env != "null":
 				option.UnavailableReason = "environment"
@@ -66,7 +81,7 @@ func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, err
 				option.UnavailableReason = "configuration"
 			}
 		}
-		if option.UnavailableReason == "" && (row.AuthType == string(mcp.AuthBasic) || row.AuthType == string(mcp.AuthBearer)) {
+		if option.UnavailableReason == "" && (row.AuthType == string(mcp.AuthBasic) || row.AuthType == string(mcp.AuthBearer) || row.AuthType == string(mcp.AuthOAuth2PKCE)) {
 			option.Type = row.AuthType
 		}
 		options = append(options, option)
@@ -74,7 +89,7 @@ func (i *Inventory) BuilderMCPServers(ctx context.Context) ([]BuilderOption, err
 	return options, nil
 }
 
-func buildMCPFile(ctx context.Context, tx *gorm.DB, slugs []string, sources map[string]MCPDistribution, files map[string][]byte, total *int) ([]byte, error) {
+func (i *Inventory) buildMCPFile(ctx context.Context, tx *gorm.DB, slugs []string, sources map[string]MCPDistribution, files map[string][]byte, total *int, extension *nativeResources) ([]byte, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return nil, err
@@ -90,7 +105,7 @@ func buildMCPFile(ctx context.Context, tx *gorm.DB, slugs []string, sources map[
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		raw, ok := builderMCPDeclaration(row)
+		raw, public, ok := i.remoteDeclaration(ctx, row)
 		if err == nil && builderLocalMCP(row) {
 			src, found := sources[slug]
 			if !found {
@@ -104,6 +119,12 @@ func buildMCPFile(ctx context.Context, tx *gorm.DB, slugs []string, sources map[
 		}
 		if err != nil || !ok {
 			return nil, fmt.Errorf("PLUGIN_BUILDER_MCP_UNAVAILABLE:%s", slug)
+		}
+		if public != nil {
+			if extension.MCPOAuth == nil {
+				extension.MCPOAuth = make(map[string]portability.MCPServerExport)
+			}
+			extension.MCPOAuth[slug] = *public
 		}
 		servers[slug] = raw
 	}

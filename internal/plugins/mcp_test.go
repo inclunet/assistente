@@ -346,7 +346,7 @@ func TestAuthenticatedRemotePackageReusesDestinationConnection(t *testing.T) {
 			if err := db.Create(&row).Error; err != nil {
 				t.Fatal(err)
 			}
-			got, _, err := mcpCandidates(t.Context(), db, row.UserID, []string{"source"}, map[string]mcp.ServerConfig{"source": cfg}, nil, "", "")
+			got, _, err := mcpCandidates(t.Context(), db, row.UserID, []string{"source"}, map[string]mcp.ServerConfig{"source": cfg}, nil, nil, "", "")
 			if err != nil || len(got["source"]) != 1 || got["source"][row.ID].ID != row.ID {
 				t.Fatalf("candidatos=%v erro=%v", got, err)
 			}
