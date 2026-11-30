@@ -34,7 +34,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 			keyboardLayer = layer
 		}
 	}
-	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 77 {
+	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 78 {
 		t.Fatalf("defaults de teclado = %+v", keyboardLayer)
 	}
 	want := []struct {
@@ -112,6 +112,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 		{"builtin.keyboard.ctrl-shift-tab.plugins.tab.previous", "keyboard.local:Control+Shift+Tab", "plugins.tab.previous"},
 		{"builtin.keyboard.ctrl-page-down.plugins.tab.next", "keyboard.local:Control+PageDown", "plugins.tab.next"},
 		{"builtin.keyboard.ctrl-page-up.plugins.tab.previous", "keyboard.local:Control+PageUp", "plugins.tab.previous"},
+		{"builtin.keyboard.ctrl-enter.plugins.details.preview", "keyboard.local:Control+Enter", "plugins.details.preview"},
 		{"builtin.keyboard.ctrl-n.plugins.create.open", "keyboard.local:Control+KeyN", "plugins.create.open"},
 	}
 	// Current catalog goldens: origins are executable semantics, so a catalog

@@ -56,6 +56,25 @@ func TestCommandPagePresentationSequenceFallbackRequiresNoMatch(t *testing.T) {
 	}
 }
 
+func TestPluginDetailsCustomBindingRequiresItsPageAndSurface(t *testing.T) {
+	a, _ := settingsSecurityFixture(t)
+	const trigger = "keyboard.local:Control+Enter"
+	config, err := commandbindings.NewConfiguration(nil, nil, []commandbindings.Candidate{{
+		ID: "custom", Trigger: trigger, CommandID: "plugins.details.cancel", ArgumentsKey: "{}", ExecutionScopeKey: "global",
+		Scope: commandbindings.Surface, Enabled: true, LayerActive: true,
+		Condition: commandbindings.Facts{commandbindings.AppPage: "plugins", commandbindings.SurfaceType: "plugin-details"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := contextualKeyboardBinding(context.Background(), config, a.commandProduct.Load().registry, trigger,
+		LocalCommandShortcut{Version: 1, Code: "Enter", Modifiers: []string{"Control"}})
+	page := entry.ByPage["plugins"]
+	if !ok || page == nil || page.BySurface["plugin-details"] == nil || page.BySurface["plugin-details"].CommandID != "plugins.details.cancel" || page.BySurface["toolbar"] != nil || page.Fallback != nil {
+		t.Fatalf("binding contextual inesperado: %+v", page)
+	}
+}
+
 func TestCommandPagePresentationClosedLocalCatalog(t *testing.T) {
 	a, _ := settingsSecurityFixture(t)
 	p := a.commandProduct.Load()
@@ -63,7 +82,7 @@ func TestCommandPagePresentationClosedLocalCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.registry.List()) != 161 || len(view.LocalPaletteCommands) != 72 {
+	if len(p.registry.List()) != 163 || len(view.LocalPaletteCommands) != 74 {
 		t.Fatal("catalog counts")
 	}
 	for _, item := range commandProductPagePresentation {

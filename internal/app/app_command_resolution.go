@@ -122,6 +122,7 @@ var commandKeyboardDefaultSpecs = []commandKeyboardDefaultSpec{
 	{ID: "builtin.keyboard.ctrl-shift-tab.plugins.tab.previous", Code: "Tab", CommandID: "plugins.tab.previous", Prefix: "Control+Shift+", Condition: commandbindings.Facts{commandbindings.AppPage: "plugins"}, Scope: commandbindings.Surface, Contextual: true},
 	{ID: "builtin.keyboard.ctrl-page-down.plugins.tab.next", Code: "PageDown", CommandID: "plugins.tab.next", Prefix: "Control+", Condition: commandbindings.Facts{commandbindings.AppPage: "plugins"}, Scope: commandbindings.Surface, Contextual: true},
 	{ID: "builtin.keyboard.ctrl-page-up.plugins.tab.previous", Code: "PageUp", CommandID: "plugins.tab.previous", Prefix: "Control+", Condition: commandbindings.Facts{commandbindings.AppPage: "plugins"}, Scope: commandbindings.Surface, Contextual: true},
+	{ID: "builtin.keyboard.ctrl-enter.plugins.details.preview", Code: "Enter", CommandID: "plugins.details.preview", Prefix: "Control+", Condition: commandbindings.Facts{commandbindings.AppPage: "plugins", commandbindings.SurfaceType: "plugin-details"}, Scope: commandbindings.Surface, Contextual: true},
 	{ID: "builtin.keyboard.ctrl-n.plugins.create.open", Code: "KeyN", CommandID: "plugins.create.open", Prefix: "Control+", Condition: commandbindings.Facts{commandbindings.AppPage: "plugins"}, Scope: commandbindings.Surface, Contextual: true},
 }
 

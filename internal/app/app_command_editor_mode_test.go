@@ -14,8 +14,8 @@ func TestCommandEditorModesCatalogDefaultsAndHandlers(t *testing.T) {
 	if p == nil {
 		t.Fatal("produto de comandos ausente")
 	}
-	if got := len(p.registry.List()); got != 161 {
-		t.Fatalf("catálogo = %d, esperado 161", got)
+	if got := len(p.registry.List()); got != 163 {
+		t.Fatalf("catálogo = %d, esperado 163", got)
 	}
 	for _, item := range []struct {
 		id, mode, trigger string
@@ -60,8 +60,8 @@ func TestCommandEditorModesCatalogDefaultsAndHandlers(t *testing.T) {
 			}
 		}
 	}
-	if keyboardDefaults != 77 {
-		t.Fatalf("defaults de teclado = %d, esperado 77", keyboardDefaults)
+	if keyboardDefaults != 78 {
+		t.Fatalf("defaults de teclado = %d, esperado 78", keyboardDefaults)
 	}
 	payload, err := json.Marshal(workspaceEditorModeChangedEvent{Workspace: p.workspaceMgr.Active(), TabID: "tab-editor", Mode: "markdown"})
 	if err != nil {

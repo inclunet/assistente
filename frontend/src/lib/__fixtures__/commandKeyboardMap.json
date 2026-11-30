@@ -722,6 +722,240 @@
     {
       "shortcut": {
         "version": 1,
+        "code": "Enter",
+        "modifiers": [
+          "Control"
+        ]
+      },
+      "bySurface": {},
+      "byPage": {
+        "about": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "help": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "history": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "history": null
+          },
+          "sequenceFallbacks": {
+            "history": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "jobs": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "memories": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "plugins": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "plugin-details": {
+              "shortcut": {
+                "version": 1,
+                "code": "Enter",
+                "modifiers": [
+                  "Control"
+                ]
+              },
+              "commandId": "plugins.details.preview",
+              "handler": "local_ui"
+            },
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "profiles": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "profiles": null
+          },
+          "sequenceFallbacks": {
+            "profiles": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "settings": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "allowlists": null,
+            "providers": null,
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "allowlists": {
+              "": true
+            },
+            "providers": {
+              "": true
+            },
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "tasklists": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "tasklists": null
+          },
+          "sequenceFallbacks": {
+            "tasklists": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "update": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {
+            "toolbar": null
+          },
+          "sequenceFallbacks": {
+            "toolbar": {
+              "": true
+            }
+          },
+          "fallback": null
+        },
+        "workspace": {
+          "fallbackToSequences": true,
+          "shortcut": {
+            "version": 1,
+            "code": "Enter",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "bySurface": {},
+          "fallback": null
+        }
+      },
+      "fallback": null
+    },
+    {
+      "shortcut": {
+        "version": 1,
         "code": "KeyN",
         "modifiers": [
           "Control"
@@ -2846,6 +3080,8 @@
     "navigation.tasklists.open",
     "navigation.workspace.open",
     "plugins.create.open",
+    "plugins.details.cancel",
+    "plugins.details.preview",
     "plugins.tab.next",
     "plugins.tab.previous",
     "profiles.create.open",

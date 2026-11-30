@@ -22,7 +22,7 @@ func TestCommandChatNavigationLocalPresentation(t *testing.T) {
 			key := LocalCommandShortcut{Version: 1, Code: "KeyJ", Modifiers: []string{"Control", "Shift"}}
 			a, view := localKeyboardRepeatFixture(t, localKeyboardRepeatBinding{tc.id, key})
 			p := a.commandProduct.Load()
-			if len(p.registry.List()) != 161 || len(view.LocalPaletteCommands) != 72 || commandProductRegistryVersion != "product-v48-plugin-tabs" {
+			if len(p.registry.List()) != 163 || len(view.LocalPaletteCommands) != 74 || commandProductRegistryVersion != "product-v49-plugin-details" {
 				t.Fatal("counts/version")
 			}
 			d, ok := p.registry.Lookup(tc.id)
@@ -52,7 +52,7 @@ func TestCommandChatNavigationLocalPresentation(t *testing.T) {
 				if layer.ID != commandKeyboardLayerID {
 					continue
 				}
-				if len(layer.Defaults) != 77 {
+				if len(layer.Defaults) != 78 {
 					t.Fatal("defaults changed")
 				}
 				for _, item := range layer.Defaults {

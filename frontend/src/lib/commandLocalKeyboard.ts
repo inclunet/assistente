@@ -286,6 +286,7 @@ function appPageAllowsSurfaceType(page: import('./commandAppPage').AppPage, surf
   if (surfaceType === 'workspaces') return true;
   switch (page) {
     case 'settings': return surfaceType === 'toolbar' || surfaceType === 'providers';
+    case 'plugins': return surfaceType === 'toolbar' || surfaceType === 'plugin-details';
     case 'profiles': return surfaceType === 'profiles';
     case 'tasklists': return surfaceType === 'tasklists';
     case 'history': return surfaceType === 'history';
@@ -334,7 +335,7 @@ function validateContextualEntry(raw: unknown, allowProfiles: boolean, workspace
   if (allowProfiles && raw.byProfile !== undefined) {
     if (!isRecord(raw.byProfile) || Object.keys(raw.byProfile).length === 0 ||
         Object.keys(bySurface).some((surface) => !PROFILE_SURFACE_TYPES.has(surface) &&
-          !(allowRoutePageSurfaces && ['toolbar', 'profiles', 'tasklists', 'history', 'providers', 'allowlists', 'workspaces'].includes(surface)))) return null;
+          !(allowRoutePageSurfaces && ['toolbar', 'profiles', 'tasklists', 'history', 'providers', 'allowlists', 'workspaces', 'plugin-details'].includes(surface)))) return null;
   }
   if (raw.bySurfaceId !== undefined) {
     if (!isRecord(raw.bySurfaceId)) return null;
@@ -841,6 +842,12 @@ export function createLocalCommandKeyboard(options: LocalCommandKeyboardOptions)
       (candidate) => !allowedCommandIds.includes(candidate.commandId),
     );
     const sequenceFallback = contextualNoMatch && !contextualBarrier && !!surfaceType && flatSequenceCandidates.length > 0;
+    // The plugin preview shares its gesture with native form actions outside the dialog.
+    // Existing sequence barriers still own their keys, even with no available sequence.
+    const detailsSurfaces = contextual?.byPage?.plugins?.bySurface;
+    const hasDetailsBinding = detailsSurfaces && Object.prototype.hasOwnProperty.call(detailsSurfaces, 'plugin-details');
+    if (hasDetailsBinding && surfaceType !== 'plugin-details' && contextualNoMatch && !contextualBarrier && !contextualLeaseInvalid &&
+        allSequenceCandidates.length === 0 && contextualSequenceEntries.length === 0) return;
     if (contextualLeaseInvalid || contextCommandDenied || contextualBarrier ||
         (contextual && !mapped && contextualSequenceCandidates.length === 0 && contextualSequenceEntries.length === 0 && !sequenceFallback) ||
         (contextualSequenceEntries.length > 0 && !mapped && allSequenceCandidates.length === 0)) {

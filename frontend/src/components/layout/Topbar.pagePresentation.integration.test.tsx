@@ -42,6 +42,7 @@ const shortcuts: Record<PagePresentationCommandID, string> = {
   'tasklists.edit.open': 'Ctrl+Shift+I',
   'tasklists.search.focus': 'Ctrl+Shift+K',
   'plugins.create.open': 'Ctrl+N',
+  'plugins.details.preview': 'Ctrl+Enter', 'plugins.details.cancel': '',
   'plugins.tab.next': 'Ctrl+Tab', 'plugins.tab.previous': 'Ctrl+Shift+Tab',
   'profiles.create.open': 'Ctrl+Shift+P, Ctrl+N',
   'profiles.edit.open': 'Ctrl+Shift+E',
