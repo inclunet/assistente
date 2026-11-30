@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -50,6 +52,40 @@ func (a *App) initSkills() {
 	} else {
 		logging.Infof(context.Background(), "app.app-skills", "[Skills] Manager inicializado com %d skills", len(list))
 	}
+}
+
+// readSelectedSkillFile aceita somente referências emitidas para o perfil e
+// a geração atuais. Nenhum caminho dessa origem é aberto no filesystem.
+func (a *App) readSelectedSkillFile(ctx context.Context, reference string) ([]byte, error) {
+	if a.skillMgr == nil || a.profileManager == nil {
+		return nil, plugins.ErrComponentUnavailable
+	}
+	inv, ok := invocationctx.Get(ctx)
+	if !ok || inv.ProfileSlug == "" {
+		return nil, plugins.ErrComponentUnavailable
+	}
+	profile, err := a.profileManager.GetForContext(ctx, inv.ProfileSlug)
+	if err != nil || profile == nil {
+		return nil, plugins.ErrComponentUnavailable
+	}
+	all, err := skills.ListForContext(ctx, a.skillMgr)
+	if err != nil {
+		return nil, err
+	}
+	policy := skills.ResolveSelectionPolicy(all, profile.Chat.EnabledSkills, profile.Chat.DisableSkills, profile.Chat.DisableOnDemandSkills)
+	selector, file, ok := strings.Cut(strings.TrimPrefix(reference, skills.PackageFilePrefix), "/")
+	name, err := url.PathUnescape(file)
+	if !ok || err != nil || policy.Err != nil {
+		return nil, plugins.ErrComponentUnavailable
+	}
+	for _, group := range [][]skills.Skill{policy.Base, policy.OnDemand} {
+		for _, skill := range group {
+			if skill.PackageFileSelector == selector && slices.Contains(skill.PackageFileNames, name) {
+				return plugins.NewInventory(database.DB()).ReadSelectedSkillFile(ctx, selector, name)
+			}
+		}
+	}
+	return nil, plugins.ErrComponentUnavailable
 }
 
 func (a *App) runSkillCommand(ctx context.Context, skill *skills.Skill, command string) (string, error) {

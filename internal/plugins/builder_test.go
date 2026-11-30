@@ -141,7 +141,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 		t.Fatal("incomplete archive", err)
 	}
 	documentedComponents := DiscoverComponents(snapDocs)
-	if len(documentedComponents) != 1 || documentedComponents[0].Reason != "supportingFiles" {
+	if len(documentedComponents) != 1 || documentedComponents[0].Reason != "supportingFilesFrontmatter" {
 		t.Fatal(documentedComponents)
 	}
 	archiveDocs, err := pluginpackage.OpenArchive(data)
@@ -158,6 +158,63 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err := documented.SetSkillActive(reader, installedDocs.ID, installedDocs.Digest, documentedComponents[0].Key, true, allowDocs); !errors.Is(err, ErrComponentUnavailable) {
 		t.Fatalf("skill arquivada com configuração pendente: %v", err)
 	}
+	t.Run("skill de referência instalada em outra conta", func(t *testing.T) {
+		const guide = "Use o identificador do documento: manual-23."
+		definition := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+			return map[string][]byte{
+				"manual/SKILL.md":     []byte("---\nname: manual\ndescription: Consulta o guia\n---\nLeia refs/guia.md."),
+				"manual/refs/guia.md": []byte(guide),
+				"manual/modelo.bin":   {0, 255},
+			}, nil
+		})
+		packed, preview, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Skills: []string{"manual"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive, err := pluginpackage.OpenArchive(packed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installation, err := definition.InstallSource(reader, preview.Manifest.Name, preview.Digest, "", nil, allowDocs, func() (*pluginpackage.LocalSnapshot, error) {
+			return archive.Package(preview.Manifest.Name, ".")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := definition.SetSkillActive(reader, installation.ID, installation.Digest, "skills/manual", true, allowDocs); err != nil {
+			t.Fatal(err)
+		}
+		var grant database.PluginSkillActivation
+		if err := db.Where("installation_id = ? AND component_key = ?", installation.ID, "skills/manual").Take(&grant).Error; err != nil {
+			t.Fatal(err)
+		}
+		live, err := definition.ActiveSkills(reader, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected := skills.ResolveSelectionPolicy(live, []string{profileSkillSelector(grant)}, false, false)
+		if len(selected.Base) != 1 || len(selected.Base[0].PackageFilePaths()) != 2 {
+			t.Fatalf("arquivos da skill no perfil de destino: %+v", selected)
+		}
+		for name, want := range map[string]string{"refs/guia.md": guide, "modelo.bin": "\x00\xff"} {
+			got, err := definition.ReadSelectedSkillFile(reader, selected.Base[0].PackageFileSelector, name)
+			if err != nil || string(got) != want {
+				t.Fatalf("arquivo %s na conta de destino: %q, %v", name, got, err)
+			}
+		}
+		if _, err := definition.ReadSelectedSkillFile(ctx, profileSkillSelector(grant), "refs/guia.md"); err == nil {
+			t.Fatal("outra conta conseguiu ler o arquivo instalado")
+		}
+		if _, err := definition.ReadSelectedSkillFile(reader, profileSkillSelector(grant), "../notes/README.md"); err == nil {
+			t.Fatal("leu um arquivo fora da skill")
+		}
+		if err := definition.SetSkillActive(reader, installation.ID, installation.Digest, grant.ComponentKey, false, allowDocs); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := definition.ReadSelectedSkillFile(reader, profileSkillSelector(grant), "refs/guia.md"); !errors.Is(err, ErrComponentUnavailable) {
+			t.Fatalf("arquivo após a revogação: %v", err)
+		}
+	})
 	for _, name := range []string{"con", "NUL.txt", "LPT2"} {
 		invalid := req
 		invalid.Name = name

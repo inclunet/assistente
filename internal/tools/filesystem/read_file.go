@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"assistente/internal/docextract"
+	"assistente/internal/skills"
 	"assistente/internal/tools"
 )
 
@@ -17,8 +18,9 @@ import (
 // Documentos V1 (AEP-0093) são projetados para Markdown.
 type ReadFile struct {
 	// workDir é o diretório base para caminhos relativos
-	workDir string
-	cache   *docextract.ProjectionCache
+	workDir     string
+	cache       *docextract.ProjectionCache
+	packageFile func(context.Context, string) ([]byte, error)
 }
 
 // NewReadFile cria uma nova instância de ReadFile.
@@ -32,6 +34,12 @@ func NewReadFile(workDir string, caches ...*docextract.ProjectionCache) *ReadFil
 		cache = docextract.NewProjectionCache(docextract.DefaultCacheConfig())
 	}
 	return &ReadFile{workDir: workDir, cache: cache}
+}
+
+// WithPackageFiles conecta a leitura à revisão autorizada no inventário.
+func (t *ReadFile) WithPackageFiles(read func(context.Context, string) ([]byte, error)) *ReadFile {
+	t.packageFile = read
+	return t
 }
 
 func (t *ReadFile) Name() string { return "read_file" }
@@ -121,6 +129,21 @@ func (t *ReadFile) Execute(ctx context.Context, args json.RawMessage) (tools.Too
 		return tools.ToolResult{Content: err.Error(), IsError: true}, nil
 	}
 
+	if strings.HasPrefix(a.Path, skills.PackageFilePrefix) {
+		if t.packageFile == nil {
+			return tools.ToolResult{Content: "Arquivo de skill indisponível", IsError: true}, nil
+		}
+		data, err := t.packageFile(ctx, a.Path)
+		if err != nil {
+			return tools.ToolResult{Content: "Arquivo de skill indisponível", IsError: true}, nil
+		}
+		extracted, err := docextract.ExtractModeContext(ctx, data, a.Path, mode)
+		if err != nil {
+			return tools.ToolResult{Content: documentReadError(err), IsError: true}, nil
+		}
+		return finishFileRead(ctx, a, data, extracted, docextract.OriginLoaded), nil
+	}
+
 	// Resolve caminho
 	fullPath, err := resolveFilePath(ctx, a.Path, t.workDir)
 	if err != nil {
@@ -190,6 +213,10 @@ func (t *ReadFile) Execute(ctx context.Context, args json.RawMessage) (tools.Too
 		}
 		return tools.ToolResult{Content: documentReadError(err), IsError: true}, nil
 	}
+	return finishFileRead(ctx, a, data, extracted, origin), nil
+}
+
+func finishFileRead(ctx context.Context, a readFileArgs, data []byte, extracted *docextract.Result, origin docextract.LoadOrigin) tools.ToolResult {
 	// Source pertence à chamada, não à projeção cacheada: o mesmo arquivo pode
 	// ser aberto por paths relativos diferentes.
 	extracted.Source = a.Path
@@ -227,7 +254,7 @@ func (t *ReadFile) Execute(ctx context.Context, args json.RawMessage) (tools.Too
 		}
 	}
 
-	return formatReadResult(ctx, a.Path, content, int64(len(data)), a.Offset, a.Limit, a.Raw, meta, annotations), nil
+	return formatReadResult(ctx, a.Path, content, int64(len(data)), a.Offset, a.Limit, a.Raw, meta, annotations)
 }
 
 const (
@@ -404,4 +431,3 @@ func rawReadTooManyLines(lines, limit int) tools.ToolResult {
 		Failure: &tools.ToolFailure{Code: "raw_result_too_large", Kind: tools.ErrorKindUnknown, Retryable: false},
 	}
 }
-

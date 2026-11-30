@@ -178,6 +178,10 @@ func formatLoadedSkill(skill skills.Skill, reason string) string {
 	}
 	sb.WriteString("\n\n")
 	sb.WriteString(strings.TrimSpace(skill.Content))
+	for _, path := range skill.PackageFilePaths() {
+		sb.WriteString("\nSupporting file (read_file): ")
+		sb.WriteString(path)
+	}
 	sb.WriteString("\n</loaded_skill>")
 	return sb.String()
 }

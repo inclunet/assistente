@@ -511,8 +511,8 @@ export default function PluginBuilder({
                 {t('plugins.builderContents')}
               </h3>
               <p>{preview.name}</p>
-              {preview.components?.filter(item => item.kind === 'skill' && item.reason === 'supportingFiles').map(item =>
-                <p key={item.key}>{t('plugins.builderDocumentedSkill', {name: item.name})}</p>
+              {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
+                <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}
               <p>SHA-256 · {preview.digest}</p>
               <ul>

@@ -3,13 +3,18 @@ package plugins
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
+	"io/fs"
+
+	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
@@ -175,6 +180,12 @@ func (i *Inventory) setSkillActive(ctx context.Context, id, digest, key string, 
 			}
 			revision := skillRevisions(snap, []string{key})[key]
 			activation = database.PluginSkillActivation{SkillRevision: revision, Generation: uuid.NewString(), PackageFormat: snap.Manifest.Format, InstallationID: id, ComponentKey: key, Digest: digest, Slug: pluginComponentSlug(id, key, component.Name), Definition: string(snap.Files[component.Entry])}
+			for entry := range snap.Files {
+				if name, ok := strings.CutPrefix(entry, key+"/"); ok && name != "SKILL.md" {
+					activation.SupportingFiles = append(activation.SupportingFiles, name)
+				}
+			}
+			sort.Strings(activation.SupportingFiles)
 			break
 		}
 		if activation.Slug == "" {
@@ -290,7 +301,8 @@ func (i *Inventory) ActiveSkills(ctx context.Context, local []skills.Skill) ([]s
 		}
 		meta.DisplayName = meta.Name
 		meta.Name = public
-		result = append(result, skills.Skill{SelectionGrants: map[string]func(context.Context) error{selector: guard}, CheckCommandActivation: guard, SkillMetadata: *meta, Slug: public, Source: "plugin", PackageFormat: row.PackageFormat, Content: body})
+
+		result = append(result, skills.Skill{PackageFileSelector: selector, PackageFileNames: row.SupportingFiles, SelectionGrants: map[string]func(context.Context) error{selector: guard}, CheckCommandActivation: guard, SkillMetadata: *meta, Slug: public, Source: "plugin", PackageFormat: row.PackageFormat, Content: body})
 	}
 	return result, nil
 }
@@ -314,4 +326,35 @@ func (i *Inventory) skillGrantGuard(owner string, row database.PluginSkillActiva
 		}
 		return nil
 	}
+}
+
+// ReadSelectedSkillFile resolve o arquivo da concessão selecionada na conta.
+func (i *Inventory) ReadSelectedSkillFile(ctx context.Context, selector, name string) ([]byte, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !fs.ValidPath(name) || name == "." || name == "SKILL.md" || strings.ContainsAny(name, "\\:") {
+		return nil, fs.ErrInvalid
+	}
+	identity, ok := strings.CutPrefix(selector, skills.PluginGrantPrefix)
+	split := strings.LastIndexByte(identity, ':')
+	if !ok || split < 1 || split == len(identity)-1 {
+		return nil, ErrComponentUnavailable
+	}
+	var encoded []string
+	query := i.db.WithContext(ctx).Table("plugin_skill_activations AS a").
+		Joins("JOIN plugin_installations p ON p.id=a.installation_id AND p.digest=a.digest").
+		Joins("JOIN plugin_revisions r ON r.installation_id=p.id AND r.digest=p.digest").
+		Joins("JOIN json_each(CAST(r.files AS TEXT)) file").
+		Where("p.user_id=? AND p.disabled=? AND a.slug=? AND a.generation=?", owner, false, identity[:split], identity[split+1:]).
+		Where("file.key=(a.component_key || '/' || ?)", name).
+		Select("COALESCE(file.value,'')").Limit(1).Scan(&encoded)
+	if query.Error != nil {
+		return nil, query.Error
+	}
+	if len(encoded) != 1 {
+		return nil, ErrComponentUnavailable
+	}
+	return base64.StdEncoding.DecodeString(encoded[0])
 }

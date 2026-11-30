@@ -28,16 +28,18 @@ type PluginRevision struct {
 
 // PluginSkillActivation belongs to the exact reviewed package revision.
 type PluginSkillActivation struct {
-	AcceptedReuseToken string `json:"-"`
-	SharedSlug         string `json:"-"`
-	SkillRevision      string `json:"-"`
-	Generation         string `gorm:"not null;default:''" json:"-"`
-	PackageFormat      string `json:"-"`
-	InstallationID     string `gorm:"primaryKey"`
-	ComponentKey       string `gorm:"primaryKey"`
-	Digest             string `gorm:"not null"`
-	Slug               string `gorm:"uniqueIndex;not null"`
-	Definition         string `gorm:"not null" json:"-"`
+	// Nomes relativos derivados da revisão no aceite. O conteúdo permanece no snapshot.
+	SupportingFiles    []string `gorm:"serializer:json" json:"-"`
+	AcceptedReuseToken string   `json:"-"`
+	SharedSlug         string   `json:"-"`
+	SkillRevision      string   `json:"-"`
+	Generation         string   `gorm:"not null;default:''" json:"-"`
+	PackageFormat      string   `json:"-"`
+	InstallationID     string   `gorm:"primaryKey"`
+	ComponentKey       string   `gorm:"primaryKey"`
+	Digest             string   `gorm:"not null"`
+	Slug               string   `gorm:"uniqueIndex;not null"`
+	Definition         string   `gorm:"not null" json:"-"`
 }
 
 // PluginAgentActivation grants delegation to one reviewed component and revision.

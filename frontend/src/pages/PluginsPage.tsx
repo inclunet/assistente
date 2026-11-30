@@ -93,7 +93,7 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'agentTooLarge') return 'plugins.agentTooLarge';
   if (component.reason === 'agentConfiguration') return 'plugins.agentConfiguration';
   if (component.reason === 'rootSkill') return 'plugins.rootSkillPending';
-  if (component.reason === 'frontmatter') return 'plugins.fieldsPending';
+  if (component.reason === 'frontmatter' || component.reason === 'supportingFilesFrontmatter') return 'plugins.fieldsPending';
   if (component.kind === 'mcp' && component.transport === 'stdio' && component.reason === 'transport') return 'plugins.packagedStdioRequired';
   if (component.reason === 'configuration') return 'plugins.mcpConfigRequired';
   if ((component.kind === 'agent' || component.kind === 'mcp' || component.kind === 'profile' || component.kind === 'job' || component.kind === 'provider' || component.kind === 'tasklistTemplate') && !component.reason) return undefined;

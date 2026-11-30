@@ -312,7 +312,7 @@ func (a *App) initToolRegistry() {
 
 	// Registra ferramentas de filesystem
 	documentCache := docextract.NewProjectionCache(docextract.DefaultCacheConfig())
-	a.toolRegistry.MustRegister(filesystem.NewReadFile(workDir, documentCache))
+	a.toolRegistry.MustRegister(filesystem.NewReadFile(workDir, documentCache).WithPackageFiles(a.readSelectedSkillFile))
 	a.toolRegistry.MustRegister(filesystem.NewListDirectory(workDir))
 	a.toolRegistry.MustRegister(filesystem.NewSearchFiles(workDir))
 	a.toolRegistry.MustRegister(filesystem.NewGrepSearch(workDir, documentCache))
