@@ -1,5 +1,5 @@
 import { repositoryError } from './pluginRepositoryError';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { plugincatalog, plugins, wailsapi } from '@wailsjs/go/models';
 import { AddGitRepository, AddIndexRepository, AddArchiveRepository, AddRemoteRepository, AddLocalRepository, ListRepositories, PreviewRepositoryEntry, RefreshRepository, RemoveRepository, DiscardPreview } from '@wailsjs/go/wailsapi/Plugins';
@@ -10,8 +10,9 @@ import { Input } from '../components/ui/Input';
 import { usePagePresentationCommands } from '../lib/commandPagePresentation';
 import { MenuButton } from '../components/layout/MenuButton';
 import { Toolbar } from '../components/ui/Toolbar';
-import { DataGrid, DATAGRID_ENTRY_SELECTOR } from '../components/ui/DataGrid';
+import { DataGrid } from '../components/ui/DataGrid';
 
+import { DocumentReadingRegion, DocumentReadingRegionGroup } from '../components/ui/DocumentReadingRegion';
 import { Modal } from '../components/ui/Modal';
 import { DialogActions } from '../components/ui/DialogActions';
 
@@ -48,6 +49,10 @@ function catalogRows(repositories: plugins.Repository[]) {
 
 function variantValues(variants: CatalogVariant[], field: 'description' | 'store' | 'format' | 'category' | 'authentication' | 'version' | 'author' | 'license') {
   return [...new Set(variants.map(variant => variant[field]).filter(Boolean))].join(', ');
+}
+
+function platformName(format: string) {
+  return format === 'claude-code' ? 'Claude Code' : format === 'cursor' ? 'Cursor' : format === 'codex' ? 'Codex' : format;
 }
 
 function catalogStatus(diagnostic?: string) {
@@ -183,7 +188,7 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     setChoice({row, opener});
   };
   const installOptions = (row: typeof entries[number], opener: HTMLElement | null) => row.variants.map(variant => ({
-    id: variant.format, label: [variant.format === 'claude-code' ? 'Claude Code' : variant.format === 'cursor' ? 'Cursor' : variant.format === 'codex' ? 'Codex' : variant.format, variant.version].filter(Boolean).join(' · '),
+    id: variant.format, label: [platformName(variant.format), variant.version].filter(Boolean).join(' · '),
     disabled: busy || parentBusy || Boolean(variant.diagnostic),
     onClick: () => void preview(row.repo, variant, opener),
   }));
@@ -222,27 +227,37 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
         secondary={<Button type="button" disabled={busy} onClick={cancelAdd}>{t('common.cancel')}</Button>} />
     </form></Modal>}
     {offline && <p>{t('plugins.catalogOffline')}</p>}
-    {choice && <Modal isOpen initialFocusSelector={DATAGRID_ENTRY_SELECTOR} title={choice.row.name} allowClose={!busy} onClose={() => {
+    {choice && <Modal isOpen initialFocusSelector='[data-document-reading-anchor="summary"]' title={choice.row.name} allowClose={!busy} onClose={() => {
       setChoice(null);
       setError('');
       const opener = choice.opener;
       requestAnimationFrame(() => opener?.focus());
     }}>
-      <p>{variantValues(choice.row.variants, 'description')}</p>
-      <p>{t('plugins.origin')} · {choice.row.repo.origin}</p>
-      <DataGrid items={choice.row.variants} getItemId={variant => variant.format}
-        label={t('plugins.chooseCatalogFormat', { name: choice.row.name })}
-        onActivate={variant => void preview(choice.row.repo, variant, choice.opener)}
-        columns={[
-          { key: 'format', label: t('plugins.format'), activatesRow: variant => !busy && !parentBusy && !variant.diagnostic },
-          { key: 'diagnostic', label: t('common.status'), format: (_, variant) => t(catalogStatus(variant.diagnostic)) },
-          { key: 'description', label: t('common.description') },
-          { key: 'author', label: t('plugins.author') },
-          { key: 'license', label: t('plugins.license') },
-          { key: 'store', label: t('plugins.store') },
-          { key: 'version', label: t('plugins.version') },
-          { key: 'authentication', label: t('plugins.authentication') },
-        ]} />
+      <DocumentReadingRegionGroup>
+        <DocumentReadingRegion id="summary" label={t('plugins.pluginDetails')}>
+          {choice.row.variants[0].description && choice.row.variants.every(v => v.description === choice.row.variants[0].description) &&
+            <p>{choice.row.variants[0].description}</p>}
+          <p>{t('plugins.origin')} · {choice.row.repo.origin}</p>
+        </DocumentReadingRegion>
+        {choice.row.variants.map(variant => (
+          <Fragment key={variant.format}>
+          <DocumentReadingRegion id={`variant-${variant.format}`} label={platformName(variant.format)}>
+            <dl>
+              {([['description', 'common.description'], ['version', 'plugins.version'], ['author', 'plugins.author'],
+                ['category', 'plugins.category'], ['license', 'plugins.license'], ['store', 'plugins.store'],
+                ['authentication', 'plugins.authentication']] as const).map(([field, label]) =>
+                variant[field] && (field !== 'description' || !choice.row.variants.every(v => v.description === variant.description)) &&
+                <div key={field}><dt>{t(label)}</dt><dd>{variant[field]}</dd></div>)}
+              <div><dt>{t('common.status')}</dt><dd>{t(catalogStatus(variant.diagnostic))}</dd></div>
+            </dl>
+          </DocumentReadingRegion>
+          <Button disabled={busy || parentBusy || !!variant.diagnostic}
+            onClick={() => void preview(choice.row.repo, variant, choice.opener)}>
+            {t('plugins.installFromCatalog')} · {platformName(variant.format)}
+          </Button>
+          </Fragment>
+        ))}
+      </DocumentReadingRegionGroup>
       {error && <p>{t(error)}</p>}
     </Modal>}
     {!choice && !adding && error && <p>{t(error)}</p>}
