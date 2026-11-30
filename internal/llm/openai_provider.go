@@ -77,7 +77,9 @@ func NewOpenAIResponsesProvider(provider *ProviderConfig, credMgr *credentials.M
 func newOpenAIProviderBase(provider *ProviderConfig, credMgr *credentials.Manager, useResponses bool) *OpenAIProvider {
 	httpClient := newHTTPClientForProvider(provider, credMgr)
 	streamHTTPClient := newStreamingHTTPClientForProvider(provider, credMgr)
-	streamHTTPClient.Transport = streamDiagnosticTransport{base: streamHTTPClient.Transport}
+	// Cada envio HTTP tem diagnóstico próprio, inclusive após renovar a credencial.
+	credentialTransport := streamHTTPClient.Transport.(*credentials.CredentialTransport)
+	credentialTransport.Base = streamDiagnosticTransport{base: credentialTransport.Base}
 
 	opts := []option.RequestOption{
 		option.WithHTTPClient(httpClient),
