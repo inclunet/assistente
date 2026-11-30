@@ -1,13 +1,16 @@
+import { DATAGRID_ENTRY_SELECTOR } from '../components/ui/DataGrid';
 import { flushSync } from 'react-dom';
 import { useLayoutEffect, type RefObject } from 'react';
 import { PLUGIN_TAB_COMMAND_IDS, usePagePresentationCommands } from '../lib/commandPagePresentation';
 
 function focusPluginContent(panel: HTMLElement, editor: boolean) {
-  const activeCell = panel.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]');
-  const gridCell = (editor ? activeCell?.closest('[role="row"]')?.querySelector<HTMLElement>('[role="gridcell"]') : activeCell)
-    ?? panel.querySelector<HTMLElement>('[role="gridcell"]');
+  const gridEntry = panel.querySelector<HTMLElement>(DATAGRID_ENTRY_SELECTOR);
+  // No editor, a primeira coluna da linha informa a inclusão do recurso.
+  const selectionCell = editor && gridEntry
+    ? (gridEntry.closest('[role="row"]') ?? gridEntry).querySelector<HTMLElement>('[role="gridcell"]')
+    : null;
   const loading = panel.querySelector('[aria-busy="true"]') || panel.closest('[aria-busy="true"]');
-  const entry = gridCell ?? (loading ? null :
+  const entry = selectionCell ?? gridEntry ?? (loading ? null :
     panel.querySelector<HTMLElement>('[data-content-entry]:not(:disabled)') ??
     panel.querySelector<HTMLElement>('[data-landmark-entry]:not(:disabled)')
       ?? panel.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled), textarea:not(:disabled)'));
