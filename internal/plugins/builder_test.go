@@ -202,16 +202,16 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				t.Fatalf("arquivo %s na conta de destino: %q, %v", name, got, err)
 			}
 		}
-		if _, err := definition.readSkillAsset(ctx, grant, "refs/guia.md"); err == nil {
+		if _, err := definition.ReadSelectedSkillFile(ctx, profileSkillSelector(grant), "refs/guia.md"); err == nil {
 			t.Fatal("outra conta conseguiu ler o arquivo instalado")
 		}
-		if _, err := definition.readSkillAsset(reader, grant, "../notes/README.md"); err == nil {
+		if _, err := definition.ReadSelectedSkillFile(reader, profileSkillSelector(grant), "../notes/README.md"); err == nil {
 			t.Fatal("leu um arquivo fora da skill")
 		}
 		if err := definition.SetSkillActive(reader, installation.ID, installation.Digest, grant.ComponentKey, false, allowDocs); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := definition.readSkillAsset(reader, grant, "refs/guia.md"); !errors.Is(err, ErrComponentUnavailable) {
+		if _, err := definition.ReadSelectedSkillFile(reader, profileSkillSelector(grant), "refs/guia.md"); !errors.Is(err, ErrComponentUnavailable) {
 			t.Fatalf("arquivo após a revogação: %v", err)
 		}
 	})

@@ -334,43 +334,24 @@ func (i *Inventory) ReadSelectedSkillFile(ctx context.Context, selector, name st
 	if err != nil {
 		return nil, err
 	}
-	var row database.PluginSkillActivation
-	slugAndGeneration, ok := strings.CutPrefix(selector, skills.PluginGrantPrefix)
-	split := strings.LastIndexByte(slugAndGeneration, ':')
-	if !ok || split < 1 || split == len(slugAndGeneration)-1 {
-		return nil, ErrComponentUnavailable
-	}
-	slug, generation := slugAndGeneration[:split], slugAndGeneration[split+1:]
-	if err := i.db.WithContext(ctx).Model(&row).
-		Joins("JOIN plugin_installations p ON p.id=plugin_skill_activations.installation_id AND p.digest=plugin_skill_activations.digest").
-		Where("p.user_id=? AND p.disabled=? AND plugin_skill_activations.slug=? AND plugin_skill_activations.generation=?", owner, false, slug, generation).
-		Take(&row).Error; err != nil {
-		return nil, err
-	}
-	return i.readSkillAsset(ctx, row, name)
-}
-
-func (i *Inventory) skillAssetEntries(ctx context.Context, owner string, row database.PluginSkillActivation) *gorm.DB {
-	return i.db.WithContext(ctx).Table("plugin_skill_activations").
-		Joins("JOIN plugin_installations p ON p.id=plugin_skill_activations.installation_id AND p.digest=plugin_skill_activations.digest").
-		Joins("JOIN plugin_revisions r ON r.installation_id=p.id AND r.digest=p.digest").
-		Joins("JOIN json_each(CAST(r.files AS TEXT)) file").
-		Where("p.user_id=? AND p.disabled=? AND p.id=? AND p.digest=? AND plugin_skill_activations.component_key=? AND plugin_skill_activations.generation=?", owner, false, row.InstallationID, row.Digest, row.ComponentKey, row.Generation)
-}
-
-// readSkillAsset lê somente a revisão e a pasta cobertas pela ativação.
-// O acesso ao conteúdo e a conferência da concessão usam a mesma consulta.
-func (i *Inventory) readSkillAsset(ctx context.Context, row database.PluginSkillActivation, relative string) ([]byte, error) {
-	if !fs.ValidPath(relative) || relative == "." || relative == "SKILL.md" || strings.ContainsAny(relative, "\\:") {
+	if !fs.ValidPath(name) || name == "." || name == "SKILL.md" || strings.ContainsAny(name, "\\:") {
 		return nil, fs.ErrInvalid
 	}
-	owner, err := database.RequireUserID(ctx)
-	if err != nil {
-		return nil, err
+	identity, ok := strings.CutPrefix(selector, skills.PluginGrantPrefix)
+	split := strings.LastIndexByte(identity, ':')
+	if !ok || split < 1 || split == len(identity)-1 {
+		return nil, ErrComponentUnavailable
 	}
 	var encoded []string
-	if err := i.skillAssetEntries(ctx, owner, row).Where("file.key=?", row.ComponentKey+"/"+relative).Limit(1).Pluck("file.value", &encoded).Error; err != nil {
-		return nil, err
+	query := i.db.WithContext(ctx).Table("plugin_skill_activations AS a").
+		Joins("JOIN plugin_installations p ON p.id=a.installation_id AND p.digest=a.digest").
+		Joins("JOIN plugin_revisions r ON r.installation_id=p.id AND r.digest=p.digest").
+		Joins("JOIN json_each(CAST(r.files AS TEXT)) file").
+		Where("p.user_id=? AND p.disabled=? AND a.slug=? AND a.generation=?", owner, false, identity[:split], identity[split+1:]).
+		Where("file.key=(a.component_key || '/' || ?)", name).
+		Select("COALESCE(file.value,'')").Limit(1).Scan(&encoded)
+	if query.Error != nil {
+		return nil, query.Error
 	}
 	if len(encoded) != 1 {
 		return nil, ErrComponentUnavailable
