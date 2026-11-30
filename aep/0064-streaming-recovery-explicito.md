@@ -71,6 +71,7 @@ confere o pedido ao agente sem abrir uma sessão ACP real.
 - Na Responses API, timeout registra estágio, tipo do último evento completo (`none` antes do primeiro e `unknown` para tipos não reconhecidos), contagens e tempos de leitura e
   processamento sem incluir conteúdo, credenciais ou payload. O diagnóstico não
   comprova entrega fim a fim nem muda o limite de inatividade.
+- Em falhas de transporte da Responses API, o diagnóstico registra a causa observável (transporte ou contexto) e o tempo decorrido. A espera por cabeçalhos só é identificada quando o transporte HTTP informa esse timeout específico. Uma resposta HTTP de erro registra seu status. Isso distingue um 504 recebido de um timeout local aguardando cabeçalhos.
 
 ### 4) Cancelamento explícito de geração
 
