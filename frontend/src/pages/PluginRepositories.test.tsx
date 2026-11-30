@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ add: vi.fn(), addRemote: vi.fn(), addGit: vi.f
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ AddLocalRepository: mocks.add, AddGitRepository: mocks.addGit, AddRemoteRepository: mocks.addRemote, ListRepositories: mocks.list, RefreshRepository: mocks.refresh, PreviewRepositoryEntry: mocks.preview, RemoveRepository: mocks.remove }));
 vi.mock('../hooks/useAnnouncer', () => ({ announce: mocks.announce, useAnnouncer: () => ({ announce: mocks.announce }) }));
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: { platform?: string }) => options?.platform ? key + ' · ' + options.platform : key, i18n: { language: 'en' } }) }));
 
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
@@ -55,6 +55,8 @@ describe('PluginRepositories', () => {
     await user.click(opener);
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('tablist')).toBeNull();
+    expect(dialog.queryByText('common.status')).toBeNull();
+    expect(dialog.queryByText('plugins.catalogAvailable')).toBeNull();
     await waitFor(() => expect(dialog.getByRole('document', { name: 'Cursor' })).toHaveFocus());
     await user.tab();
     expect(dialog.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();

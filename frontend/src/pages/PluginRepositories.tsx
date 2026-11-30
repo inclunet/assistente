@@ -110,11 +110,11 @@ function CatalogVariantDetails({ row, busy, install, close }: {
         {([['version', 'plugins.version'], ['author', 'plugins.author'], ['category', 'plugins.category'],
           ['license', 'plugins.license'], ['store', 'plugins.store'], ['authentication', 'plugins.authentication']] as const)
           .map(([field, label]) => variant[field] && <div key={field}><dt>{t(label)}</dt><dd>{variant[field]}</dd></div>)}
-        <div><dt>{t('common.status')}</dt><dd>{t(catalogStatus(variant.diagnostic))}</dd></div>
       </dl>
+      {variant.diagnostic && <p>{t(catalogStatus(variant.diagnostic))}</p>}
     </DocumentReadingRegion>
     <Button disabled={busy || !!variant.diagnostic} onClick={() => install(variant)}>
-      {t('plugins.installFromCatalog')} · {platform}
+      {t('plugins.reviewPlatform', { platform })}
     </Button>
   </DocumentReadingRegionGroup>;
   if (row.variants.length === 1) return <div ref={root}>{content}</div>;
