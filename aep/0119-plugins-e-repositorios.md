@@ -18,6 +18,14 @@ Uma capacidade compartilhada usa a implementação nativa do Assistente. Uma dec
 
 A verificação de cada formato deve cobrir a importação, a prévia, a instalação, a ativação, o uso e a remoção. Na autoria, deve cobrir também exportar e abrir o pacote em um consumidor compatível. Recursos exclusivos do Assistente continuam identificados pela extensão nativa. Para MCP local, o autor escolhe a pasta de distribuição e revisa os arquivos junto à declaração de inicialização. O destino resolve os caminhos da revisão instalada. Registrar o servidor e conectar continuam ações separadas. Dependências externas, como o runtime e as credenciais do destino, devem estar identificadas.
 
+A primeira execução do programa da revisão empacotada segue o mecanismo de autorização existente, tanto no gerenciador MCP quanto em uma ação do chat. Uma regra aplicável de aprovação permite seguir. Uma negativa encerra a tentativa. Quando é preciso perguntar, a decisão identifica plugin, servidor e programa; uma chamada sem interlocutor aguarda uma ação interativa. Instalar e inspecionar continuam operações passivas.
+
+Para OAuth interativo, vale o [AEP-0105](0105-reautorizacao-oauth-mcp-nativo.md). A ação em curso reutiliza a autorização da conta e tenta a renovação silenciosa. Quando a pessoa precisa entrar, o Assistente anuncia e abre o navegador no fluxo existente. Cancelar encerra a tentativa daquele turno. O retorno continua a operação que ainda aguardava envio. Uma operação já enviada não é repetida automaticamente. Atualizar o catálogo e iniciar o aplicativo não abrem o navegador.
+
+Os dados produzidos pelo MCP pertencem à conta e à identidade do servidor compartilhado. Uma atualização preserva esses dados. Ao remover um dos plugins consumidores, o Assistente preserva os dados enquanto houver outro consumidor. Na última remoção, apresenta no diálogo de decisão as opções de manter ou apagar e permite cancelar. A confirmação de exclusão exige revalidar os vínculos antes de apagar. O comportamento deve ser testado com dois plugins, em ambas as ordens de remoção, e com uma nova vinculação entre prévia e confirmação.
+
+A leitura de MCP aceita o envelope com o schema Agent Plugins também em manifestos externos e identifica caminhos de comando e diretório relativos à raiz do pacote. `TestPlatformMCPWithSchemaAndPackageRoot` testa a descoberta independente do servidor remoto no mesmo arquivo.
+
 O ciclo completo de MCP local com arquivos e a ativação de skills instaladas com arquivos de apoio permanecem em implementação. A evidência do empacotamento de assets cobre somente a etapa de distribuição.
 
 ## Decisões
