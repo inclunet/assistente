@@ -1,6 +1,7 @@
 package summarization
 
 import (
+	"assistente/internal/database"
 	"context"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func (r *repoDeMentira) SetSummarizingInProgress(_ context.Context, _ string, in
 	return nil
 }
 
-func (r *repoDeMentira) CommitConversationSummary(_ context.Context, _ string, summary string, _ string, _ string, _ []string) error {
+func (r *repoDeMentira) CommitConversationSummary(_ context.Context, _ string, summary string, _ string, _ database.SummaryCheckpoint, _ []string) error {
 	r.resumoSalvo = summary
 	return nil
 }
@@ -184,7 +185,7 @@ func TestExecucaoRecusaResumoQuandoOProvedorEhAgente(t *testing.T) {
 		context.Background(),
 		"conversa-1",
 		perfilDeAgente(profiles.DefaultProviderSentinel),
-		"",
+		database.SummaryCheckpoint{},
 		[]chat.Message{{Role: "user", Content: "oi"}},
 		"msg-1",
 	)

@@ -41,7 +41,7 @@ func TestDBSummarizationStore_UnauthenticatedErrors(t *testing.T) {
 			return store.SetSummarizingInProgress(ctx, "conv-x", true)
 		}},
 		{"CommitConversationSummary", func() error {
-			return store.CommitConversationSummary(ctx, "conv-x", "summary", "msg-y", "", []string{"msg-y"})
+			return store.CommitConversationSummary(ctx, "conv-x", "summary", "msg-y", database.SummaryCheckpoint{}, []string{"msg-y"})
 		}},
 	}
 

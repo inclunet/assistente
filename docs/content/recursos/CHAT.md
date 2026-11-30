@@ -395,6 +395,8 @@ substituída são invalidados. Um resumo que já estava sendo gerado não deve
 restaurar esse conteúdo depois. A integração da identidade lógica da resposta
 com todos os consumidores visuais ainda está em andamento.
 
+Se você excluir a mensagem que marcava até onde a conversa havia sido resumida, o chat passa a usar as mensagens restantes. Quando o histórico voltar a precisar de compactação, o Assistente refaz o resumo a partir dessas mensagens e preserva as mais recentes conforme o perfil.
+
 Quando uma resposta permanece visível após falha de gravação, **Copiar mensagem**
 e **Copiar como Markdown** também podem preservar seu texto. A cópia vale para a
 versão exibida: se a resposta mudar ou a janela for fechada durante a operação,

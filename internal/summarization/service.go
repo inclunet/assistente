@@ -28,7 +28,7 @@ type SummarizationRepository interface {
 	GetConversationSummary(ctx context.Context, conversationID string) (summary string, upToMessageID string, err error)
 	IsSummarizingInProgress(ctx context.Context, conversationID string) (bool, error)
 	SetSummarizingInProgress(ctx context.Context, conversationID string, inProgress bool) error
-	CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID, previousSummary string, sourceIDs []string) error
+	CommitConversationSummary(ctx context.Context, conversationID, summary, upToMessageID string, previous database.SummaryCheckpoint, sourceIDs []string) error
 }
 
 const (
@@ -487,34 +487,19 @@ func (s *Service) CheckAndTriggerSummarization(ctx context.Context, conversation
 		return
 	}
 
-	allRootMessages, err := s.cfg.Repo.GetMessages(ctx, conversationID)
+	previous := database.SummaryCheckpoint{}
+	var err error
+	previous.Text, previous.MessageID, err = s.cfg.Repo.GetConversationSummary(ctx, conversationID)
+	if err != nil {
+		logging.Errorf(ctx, "summarization.service", "[Summary] Erro ao buscar resumo existente: %v", err)
+		return
+	}
+	messages, err := s.cfg.Repo.GetMessages(ctx, conversationID)
 	if err != nil {
 		logging.Errorf(ctx, "summarization.service", "[Summary] Erro ao carregar mensagens para check: %v", err)
 		return
 	}
-
-	existingSummary, summaryUpToID, _ := s.cfg.Repo.GetConversationSummary(ctx, conversationID)
-
-	// Use index-based slicing instead of lexicographic ID comparison.
-	// UUIDv7 ordering within the same millisecond is not guaranteed.
-	var contextMessages []chat.Message
-	if summaryUpToID == "" {
-		contextMessages = allRootMessages
-	} else {
-		startIdx := -1
-		for i, m := range allRootMessages {
-			if m.ID == summaryUpToID {
-				startIdx = i + 1
-				break
-			}
-		}
-		if startIdx >= 0 && startIdx < len(allRootMessages) {
-			contextMessages = allRootMessages[startIdx:]
-		} else {
-			// summaryUpToID not found (deleted?) — treat all as context
-			contextMessages = allRootMessages
-		}
-	}
+	contextMessages, previous := resolveSummaryCheckpoint(messages, previous)
 
 	// Reserve the effective output budget captured by the completed turn,
 	// including catalog defaults, without modifying the saved profile.
@@ -522,8 +507,8 @@ func (s *Service) CheckAndTriggerSummarization(ctx context.Context, conversation
 	resolvedProfile.Chat.MaxTokens = &outputTokenLimit
 	profile = &resolvedProfile
 	invocationResults := loadSummarizationToolInvocationResults(ctx, contextMessages)
-	if shouldTriggerSummarizationWithHydratedToolResults(profile, contextMessages, existingSummary, invocationResults) {
-		s.summarize(ctx, conversationID, profile, allRootMessages)
+	if shouldTriggerSummarizationWithHydratedToolResults(profile, contextMessages, previous.PromptText(), invocationResults) {
+		s.summarize(ctx, conversationID, profile, contextMessages, previous)
 	}
 }
 
@@ -570,12 +555,26 @@ func (s *Service) isAgentDrivenProfile(profile *profiles.Profile) bool {
 	return s.cfg.LLMRegistry.Get(profile.Chat.LLMProvider).IsACP()
 }
 
+// Resolve o marco na ordem canônica, inclusive quando ele é a última mensagem.
+func resolveSummaryCheckpoint(messages []chat.Message, previous database.SummaryCheckpoint) ([]chat.Message, database.SummaryCheckpoint) {
+	if previous.MessageID != "" {
+		for i, message := range messages {
+			if message.ID == previous.MessageID {
+				return messages[i+1:], previous
+			}
+		}
+		previous.BoundaryMissing = true
+	}
+	return messages, previous
+}
+
 // summarize preserva pelo menos MinContextMessages de histórico recente.
 func (s *Service) summarize(
 	ctx context.Context,
 	conversationID string,
 	profile *profiles.Profile,
-	allRootMessages []chat.Message,
+	contextMessages []chat.Message,
+	previous database.SummaryCheckpoint,
 ) {
 	inProgress, err := s.cfg.Repo.IsSummarizingInProgress(ctx, conversationID)
 	if err != nil {
@@ -588,7 +587,7 @@ func (s *Service) summarize(
 	}
 
 	minKeep := profile.GetMinContextMessages()
-	totalMessages := len(allRootMessages)
+	totalMessages := len(contextMessages)
 
 	if totalMessages <= minKeep {
 		logging.Infof(ctx, "summarization.service", "[Summary] Apenas %d mensagens, mínimo é %d — nada a sumarizar", totalMessages, minKeep)
@@ -596,7 +595,7 @@ func (s *Service) summarize(
 	}
 
 	cutIndex := totalMessages - minKeep
-	for cutIndex > 0 && allRootMessages[cutIndex].Role != "user" {
+	for cutIndex > 0 && contextMessages[cutIndex].Role != "user" {
 		cutIndex--
 	}
 	if cutIndex <= 0 {
@@ -604,36 +603,18 @@ func (s *Service) summarize(
 		return
 	}
 
-	messagesToSummarize := allRootMessages[:cutIndex]
-	lastSummarizedMsgID := messagesToSummarize[len(messagesToSummarize)-1].ID
+	newMessages := contextMessages[:cutIndex]
+	lastSummarizedMsgID := newMessages[len(newMessages)-1].ID
 
-	existingSummary, currentUpToID, err := s.cfg.Repo.GetConversationSummary(ctx, conversationID)
+	// A hidratação e a estimativa podem se sobrepor ao commit de outro turno.
+	currentText, currentID, err := s.cfg.Repo.GetConversationSummary(ctx, conversationID)
 	if err != nil {
-		logging.Errorf(ctx, "summarization.service", "[Summary] Erro ao buscar resumo existente: %v", err)
+		logging.Errorf(ctx, "summarization.service", "Erro ao revalidar resumo: %v", err)
 		return
 	}
-
-	var newMessages []chat.Message
-	if currentUpToID == "" {
-		newMessages = messagesToSummarize
-	} else {
-		startIdx := -1
-		for i, m := range messagesToSummarize {
-			if m.ID == currentUpToID {
-				startIdx = i + 1
-				break
-			}
-		}
-		if startIdx >= 0 && startIdx < len(messagesToSummarize) {
-			newMessages = messagesToSummarize[startIdx:]
-		}
-		// If currentUpToID not found, newMessages stays nil → treated as "nothing new"
-	}
-	if len(newMessages) == 0 {
-		logging.Infof(ctx, "summarization.service", "[Summary] Nenhuma mensagem nova para resumir (já resumido até ID %s)", currentUpToID)
+	if currentText != previous.Text || currentID != previous.MessageID {
 		return
 	}
-
 	if err := s.cfg.Repo.SetSummarizingInProgress(ctx, conversationID, true); err != nil {
 		logging.Errorf(ctx, "summarization.service", "[Summary] Erro ao marcar summarizing_in_progress: %v", err)
 		return
@@ -644,7 +625,7 @@ func (s *Service) summarize(
 			logging.Errorf(ctx, "summarization.service", "🔴 [PANIC RECOVERED] executeSummarization (conversa %s): %v", conversationID, r)
 		}
 	}()
-	s.executeSummarization(ctx, conversationID, profile, existingSummary, newMessages, lastSummarizedMsgID)
+	s.executeSummarization(ctx, conversationID, profile, previous, newMessages, lastSummarizedMsgID)
 }
 
 // executeSummarization chama o LLM para gerar o resumo das mensagens fornecidas.
@@ -652,7 +633,7 @@ func (s *Service) executeSummarization(
 	ctx context.Context,
 	conversationID string,
 	profile *profiles.Profile,
-	existingSummary string,
+	previous database.SummaryCheckpoint,
 	newMessages []chat.Message,
 	upToMessageID string,
 ) {
@@ -695,6 +676,7 @@ func (s *Service) executeSummarization(
 	model := profile.Chat.Model
 
 	invocationResults := loadSummarizationToolInvocationResults(ctx, newMessages)
+	existingSummary := previous.PromptText()
 	userPrompt := buildSummarizationUserPrompt(existingSummary, newMessages, invocationResults)
 
 	logging.Infof(ctx, "summarization.service", "[Summary] Iniciando sumarização: conversa=%s, modelo=%s, %d mensagens novas, resumo anterior=%d chars",
@@ -754,7 +736,7 @@ func (s *Service) executeSummarization(
 	for i, message := range newMessages {
 		sourceIDs[i] = message.ID
 	}
-	if err := s.cfg.Repo.CommitConversationSummary(ctx, conversationID, summary, upToMessageID, existingSummary, sourceIDs); err != nil {
+	if err := s.cfg.Repo.CommitConversationSummary(ctx, conversationID, summary, upToMessageID, previous, sourceIDs); err != nil {
 		if errors.Is(err, database.ErrSummarySourceChanged) {
 			logging.Infof(ctx, "summarization.service", "Resumo descartado: fontes substituídas na conversa %s", conversationID)
 			return
@@ -767,8 +749,8 @@ func (s *Service) executeSummarization(
 		return
 	}
 
-	logging.Infof(ctx, "summarization.service", "[Summary] Resumo salvo: conversa=%s, até msgID=%s, %d chars",
-		conversationID, upToMessageID, len(summary))
+	logging.Infof(ctx, "summarization.service", "Resumo salvo: conversa=%s, até msgID=%s, %d chars, rebuilt_missing_boundary=%t",
+		conversationID, upToMessageID, len(summary), previous.BoundaryMissing)
 
 	s.cfg.Emitter.Emit("chat:summary_completed", ports.SummaryCompletedEvent{
 		ConversationID:       conversationID,
