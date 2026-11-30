@@ -94,6 +94,9 @@ type ContextPreCheckResult struct {
 	FinalTokens int
 	// AvailableTokens é o budget disponível para resultados de tools.
 	AvailableTokens int
+	// Saldo antes do piso zero. Preserva o excesso do histórico ao medir quanto
+	// a compactação precisa liberar para acomodar o lote completo.
+	headroomTokens int
 }
 
 // PreCheckContextWindow verifica se os resultados de tools cabem na janela de contexto
@@ -122,9 +125,8 @@ func PreCheckContextWindow(contextLimit, maxResponseTokens int, existingMessages
 	toolMessageOverhead := len(toolResults) * 4
 	availableTokens -= toolMessageOverhead
 
-	if availableTokens < 0 {
-		availableTokens = 0
-	}
+	headroomTokens := availableTokens
+	availableTokens = max(0, availableTokens)
 
 	// Estima tokens dos resultados das tools
 	resultTokens := 0
@@ -136,6 +138,7 @@ func PreCheckContextWindow(contextLimit, maxResponseTokens int, existingMessages
 		OriginalTokens:  resultTokens,
 		FinalTokens:     resultTokens,
 		AvailableTokens: availableTokens,
+		headroomTokens:  headroomTokens,
 	}
 
 	// Se cabem, nada a fazer

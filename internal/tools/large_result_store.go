@@ -137,10 +137,11 @@ func ProtectToolResult(ctx context.Context, result ToolResult, maxContentBytes i
 // ContentForModelWithinLimit recompõe um resultado para um budget de contexto
 // menor que o budget do executor. Resultados exatos nunca são cortados; textos
 // retomáveis recebem uma nova janela coerente com os bytes realmente enviados.
-func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes int, mcpBridge bool) string {
+// A segunda saída identifica a nova janela criada pela redução, quando houver.
+func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes int, mcpBridge bool) (string, *OutputWindowAnnotation) {
 	content := ContentForModel(result)
 	if len(content) <= maxBytes {
-		return content
+		return content, nil
 	}
 	hasWindow := result.Annotations != nil && result.Annotations.OutputWindow != nil
 	if !mcpBridge && (result.RawExact || result.Structured || (!hasWindow && IsCanonicalJSON(result.Content))) {
@@ -155,15 +156,15 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 			code, kind,
 		)
 		if len(failure) <= maxBytes {
-			return failure
+			return failure, nil
 		}
 		if marker := "[" + code + "]"; len(marker) <= maxBytes {
-			return marker
+			return marker, nil
 		}
-		return ""
+		return "", nil
 	}
 	if maxBytes <= 0 {
-		return ""
+		return "", nil
 	}
 
 	var (
@@ -176,13 +177,13 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 		protected, ok = ProtectModelResult(ctx, result, maxBytes)
 	}
 	if ok {
-		return ContentForModel(protected)
+		return ContentForModel(protected), protected.Annotations.OutputWindow
 	}
 	failure := "[result_storage_limit] Resultado retomável indisponível; execute novamente a tool de origem."
 	if len(failure) <= maxBytes {
-		return failure
+		return failure, nil
 	}
-	return ""
+	return "", nil
 }
 
 func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, includeEnvelope bool, redactor func(ToolResult) ToolResult) (ToolResult, bool) {

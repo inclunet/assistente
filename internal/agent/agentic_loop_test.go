@@ -1138,3 +1138,51 @@ func TestToolContextSkipsIsolatedSummaryAcrossToolIterations(t *testing.T) {
 		t.Fatal("pedido, vínculos das ferramentas ou redução do segundo resultado incorretos")
 	}
 }
+
+func TestToolContextGainChangesDeliveredResult(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		gain, missing int
+		raw           bool
+	}{
+		{"um token completa o lote", 1, 1, true},
+		{"ganho parcial amplia a página", 54, 2000, false},
+		{"ganho parcial mantém diagnóstico raw", 54, 2000, true},
+		{"grande ganho completa o lote", 69016, 65000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := database.WithUserID(t.Context(), "teste")
+			// O histórico original ocupa exatamente tc.gain tokens a mais que seu resumo.
+			old := turnSummaryMessages("user", "x")
+			old[0].TurnCompactionSummary, old[1].TurnCompactionSummary = false, false
+			old[1].Content = old[1].Content.(string) + strings.Repeat("a", 4*tc.gain)
+			r := &agenticLoopRunner{params: llm.ChatParams{ContextWindow: 2*tc.gain + 1000}, messages: append(old, llm.Message{Role: "user", TurnContextTarget: true, Content: "pedido"})}
+			room := PreCheckContextWindow(r.params.ContextWindow, 0, r.messages, []string{""}, false).AvailableTokens
+			raw := strings.Repeat("~", 4*(room+tc.missing))
+			batch := []tools.ToolExecutionResult{{Result: tools.ToolResult{Content: raw, RawExact: tc.raw}}}
+			without, with := []string{raw}, []string{raw}
+			if !r.prepareToolContext(ctx, 1, batch, without) || without[0] == raw {
+				t.Fatal("esperava lote reduzido antes da compactação")
+			}
+			calls := 0
+			r.compaction = &TurnCompaction{MinKeep: 1, Summarize: func(context.Context, string, string, string) (string, error) { calls++; return "x", nil }}
+			if !r.prepareToolContext(ctx, 2, batch, with) || calls != 1 || batch[0].Result.Content != raw {
+				t.Fatal("compactação ou preservação do original incorreta")
+			}
+			switch {
+			case tc.gain >= tc.missing:
+				if with[0] != raw {
+					t.Fatal("o lote deveria caber inteiro")
+				}
+			case tc.raw:
+				if with[0] != without[0] || !strings.Contains(with[0], "raw_result_too_large") {
+					t.Fatal("diagnóstico integral inesperado")
+				}
+			default:
+				if strings.Count(with[0], "~") <= strings.Count(without[0], "~") || with[0] == raw {
+					t.Fatal("esperava uma página maior com o ganho parcial")
+				}
+			}
+		})
+	}
+}

@@ -37,6 +37,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 	var elapsed time.Duration
 	attempts, applied, failures, summarized := 0, 0, 0, 0
 	skippedSummaries := 0
+	var reduction toolReductionStats
 	before := budget
 	defer func() {
 		outcome := "context_exhausted"
@@ -54,6 +55,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 			"tool_result_tokens_estimate", before.OriginalTokens,
 			"available_tokens_before", before.AvailableTokens, "available_tokens_after", budget.AvailableTokens,
 			"summary_only_spans_skipped", skippedSummaries, "summary_attempts", attempts, "summaries_applied", applied, "summary_failures", failures, "messages_summarized", summarized,
+			"reduced_pages", reduction.pages, "reduced_page_bytes", reduction.pageBytes, "reduction_diagnostics", reduction.diagnostics,
 			"compaction_ms", elapsed.Milliseconds())
 	}()
 	if r.compaction != nil && r.compaction.Summarize != nil {
@@ -66,15 +68,30 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 				skippedSummaries++
 				continue
 			}
+			history := r.messages[span.start:span.end]
+			sourceTokens := estimateMessageTokens(history, reasoning)
+			// Um único caractere é o menor resumo não vazio aceito pelo estimador.
+			maxGain := max(0, sourceTokens-estimateMessageTokens(turnSummaryMessages(history[0].Role, "x"), reasoning))
+			required := budget.OriginalTokens - budget.headroomTokens
 			start := time.Now()
-			attempts++
-			next, unavailable := r.compactToolHistory(ctx, span, reasoning)
+			var next []llm.Message
+			var unavailable bool
+			status := "no_possible_gain"
+			if maxGain > 0 {
+				attempts++
+				next, unavailable = r.compactToolHistory(ctx, span, reasoning, sourceTokens)
+				status = "no_gain"
+			}
 			if unavailable && ctx.Err() == nil {
 				failures++
+				status = "unavailable"
 			}
-			elapsed += time.Since(start)
+			duration := time.Since(start)
+			elapsed += duration
+			priorHeadroom := budget.headroomTokens
 			if next != nil {
 				applied++
+				status = "applied"
 				summarized += span.end - span.start
 				if i == 0 && len(spans) == 2 && span.end <= spans[1].start {
 					shift := len(next) - len(r.messages)
@@ -84,12 +101,20 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 				r.messages = next
 				budget = check(next)
 			}
+			if ctx.Err() != nil && next == nil {
+				status = "cancelled"
+			}
+			logging.Logger(ctx, "agent.context").InfoContext(ctx, "tool_context_span",
+				"iteration", iteration, "span_order", i+1, "status", status,
+				"required_gain_tokens", required, "max_gain_tokens", maxGain,
+				"freed_tokens", budget.headroomTokens-priorHeadroom, "duration_ms", duration.Milliseconds(),
+				"full_batch_fits", budget.OriginalTokens <= budget.AvailableTokens)
 		}
 		if ctx.Err() != nil {
 			return false
 		}
 	}
-	reconcileToolContentsWithContracts(ctx, executions, contents)
+	reduction = reconcileToolContentsWithContracts(ctx, executions, contents)
 	used := 0
 	for i, content := range contents {
 		if content == "" && original[i] != "" {
@@ -102,7 +127,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 
 type historySpan struct{ start, end int }
 
-func (r *agenticLoopRunner) compactToolHistory(ctx context.Context, span historySpan, reasoning bool) (next []llm.Message, unavailable bool) {
+func (r *agenticLoopRunner) compactToolHistory(ctx context.Context, span historySpan, reasoning bool, sourceTokens int) (next []llm.Message, unavailable bool) {
 	start, end := span.start, span.end
 	history := append([]llm.Message(nil), r.messages[start:end]...)
 	for i := range history {
@@ -117,19 +142,24 @@ func (r *agenticLoopRunner) compactToolHistory(ctx context.Context, span history
 	if err != nil || strings.TrimSpace(summary) == "" {
 		return nil, true
 	}
-	var replacement []llm.Message
-	if history[0].Role == "user" {
-		// Preserve a alternância dos protocolos que exigem uma primeira mensagem de usuário.
-		replacement = append(replacement, llm.Message{Role: "user", TurnCompactionSummary: true, Content: "Resumo da conversa anterior?"})
-	}
-	replacement = append(replacement, llm.Message{Role: "assistant", TurnCompactionSummary: true, Content: "Resumo do histórico anterior:\n" + summary})
-	if estimateMessageTokens(replacement, reasoning) >= estimateMessageTokens(r.messages[start:end], reasoning) {
+	replacement := turnSummaryMessages(history[0].Role, summary)
+	if estimateMessageTokens(replacement, reasoning) >= sourceTokens {
 		return nil, false
 	}
 	next = append([]llm.Message(nil), r.messages[:start]...)
 	next = append(next, replacement...)
 	next = append(next, r.messages[end:]...)
 	return next, false
+}
+
+func turnSummaryMessages(firstRole, summary string) []llm.Message {
+	var replacement []llm.Message
+	if firstRole == "user" {
+		// Preserve a alternância dos protocolos que exigem uma primeira mensagem de usuário.
+		replacement = append(replacement, llm.Message{Role: "user", TurnCompactionSummary: true, Content: "Resumo da conversa anterior?"})
+	}
+	replacement = append(replacement, llm.Message{Role: "assistant", TurnCompactionSummary: true, Content: "Resumo do histórico anterior:\n" + summary})
+	return replacement
 }
 
 func markCompactionTarget(messages []llm.Message) []llm.Message {
