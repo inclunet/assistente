@@ -37,10 +37,30 @@ describe('PluginRepositories', () => {
     expect(onPreview).toHaveBeenCalledWith({ token: 'once' }, cell);
   });
 
+  it('abre a variante única diretamente na leitura e devolve o foco ao fechar', async () => {
+    const layout = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('[hidden], [aria-hidden="true"]') ? null : this.parentElement;
+    });
+    onTestFinished(() => layout.mockRestore());
+    mocks.list.mockResolvedValue([repo]);
+    const user = userEvent.setup();
+    render(<PluginRepositories session="single-details" catalog onPreview={vi.fn()} />);
+    const cell = await screen.findByRole('gridcell', { name: /first/ });
+    act(() => cell.focus());
+    const opener = within(screen.getByRole('toolbar')).getByRole('button', { name: 'plugins.pluginDetails' });
+    await user.click(opener);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('tablist')).toBeNull();
+    await waitFor(() => expect(dialog.getByRole('document', { name: 'Cursor' })).toHaveFocus());
+    await user.tab();
+    expect(dialog.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
   it('groups declarations of one package and previews only the chosen index', async () => {
     // jsdom has no layout. The modal verifies visibility before assigning initial focus.
     const visibleGrid = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.closest('[role="grid"], [data-document-reading-region]') ? this.parentElement : null;
+      return !this.closest('[hidden], [aria-hidden="true"]') && this.closest('[role="grid"], [role="dialog"]') ? this.parentElement : null;
     });
     onTestFinished(() => visibleGrid.mockRestore());
     const entry = { name: 'shared', path: 'plugins/shared' };
@@ -48,7 +68,7 @@ describe('PluginRepositories', () => {
       format, name: format + '-store', entries: [{ ...entry, ...overrides }],
     });
     mocks.list.mockResolvedValue([
-      { ...repo, indices: [index('claude'), index('cursor', { author: 'ana' }), index('codex', { diagnostic: 'policy' })] },
+      { ...repo, indices: [index('claude'), index('cursor', { author: 'ana', description: '## Manual do Cursor\n\n- **Configurar** [conta](https://example.test) ![diagrama](https://example.test/imagem)' }), index('codex', { diagnostic: 'policy' })] },
       { ...repo, id: 'two', indices: [index('claude'), index('cursor', { path: 'other/shared' })] },
     ]);
     mocks.preview.mockClear().mockResolvedValue({ token: 'chosen' });
@@ -67,17 +87,38 @@ describe('PluginRepositories', () => {
     expect(formChanged).toHaveBeenLastCalledWith(true);
     const details = within(screen.getByRole('dialog'));
     expect(details.queryByRole('grid')).toBeNull();
-    await waitFor(() => expect(details.getByRole('document', { name: 'plugins.pluginDetails' })).toHaveFocus());
+    await waitFor(() => expect(details.getByRole('tab', { name: 'claude', selected: true })).toHaveFocus());
     await user.tab();
     await waitFor(() => expect(details.getByRole('document', { name: 'claude' })).toHaveFocus());
-    expect(details.getByText('plugins.catalogPolicy')).toBeVisible();
+    await user.tab({ shift: true });
+    expect(details.getByRole('tab', { name: 'claude' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(details.getByRole('tab', { name: 'Cursor', selected: true })).toHaveFocus();
+    expect(details.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(details.getByRole('heading', { name: 'Manual do Cursor' })).toBeVisible();
+    expect(details.getByRole('listitem')).toHaveTextContent('Configurar conta diagrama');
+    expect(details.queryByRole('link')).toBeNull();
+    expect(details.queryByRole('img')).toBeNull();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(details.getByRole('document', { name: 'Cursor' })).toHaveFocus());
+    await user.tab();
+    expect(details.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();
+    expect(details.queryByRole('button', { name: / · Codex$/ })).toBeNull();
     expect(mocks.preview).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(cell).toHaveFocus());
     await user.keyboard('{Enter}');
     const variants = within(screen.getByRole('dialog'));
+    await user.click(variants.getByRole('tab', {name: 'Codex'}));
+    expect(variants.getByText('plugins.catalogPolicy')).toBeVisible();
     expect(variants.getByRole('button', {name: /Codex/})).toBeDisabled();
+    await user.click(variants.getByRole('tab', {name: 'Cursor'}));
+    let completePreview!: (value: {token: string}) => void;
+    mocks.preview.mockImplementationOnce(() => new Promise(resolve => { completePreview = resolve; }));
     await user.click(variants.getByRole('button', {name: /Cursor/}));
+    expect(variants.getByRole('tab', { name: 'Codex' })).toBeDisabled();
+    expect(variants.getByRole('tab', { name: 'Cursor', selected: true })).toBeVisible();
+    await act(async () => completePreview({ token: 'chosen' }));
     expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(mocks.preview).toHaveBeenCalledWith('one', 'reviewed', 'cursor', 'shared');
     expect(onPreview).toHaveBeenCalledWith({ token: 'chosen' }, cell);

@@ -1,6 +1,6 @@
 import { useLoadedPluginGrid } from './usePluginTabCommands';
 import { repositoryError } from './pluginRepositoryError';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { plugincatalog, plugins, wailsapi } from '@wailsjs/go/models';
 import { AddGitRepository, AddIndexRepository, AddArchiveRepository, AddRemoteRepository, AddLocalRepository, ListRepositories, PreviewRepositoryEntry, RefreshRepository, RemoveRepository, DiscardPreview } from '@wailsjs/go/wailsapi/Plugins';
@@ -15,6 +15,9 @@ import { DataGrid } from '../components/ui/DataGrid';
 
 import { DocumentReadingRegion, DocumentReadingRegionGroup } from '../components/ui/DocumentReadingRegion';
 import { Modal } from '../components/ui/Modal';
+import { Tab, TabList, TabPanel, Tabs } from '../components/ui/tabs/Tabs';
+import { readingMarkdownToHtml } from '../lib/markdownToHtml';
+import '../components/profiles/ProfileEditorTabs.css';
 import { DialogActions } from '../components/ui/DialogActions';
 
 import { pendingRepositoryWrites, trackRepositoryWrite } from './pluginRepositoryWrites';
@@ -60,6 +63,49 @@ function catalogStatus(diagnostic?: string) {
   if (diagnostic === 'policy') return 'plugins.catalogPolicy';
   if (diagnostic === 'configuration') return 'plugins.catalogConfig';
   return diagnostic ? 'plugins.catalogSource' : 'plugins.catalogAvailable';
+}
+
+function CatalogVariantDetails({ row, busy, install }: {
+  row: ReturnType<typeof catalogRows>[number];
+  busy: boolean;
+  install: (variant: CatalogVariant) => void;
+}) {
+  const { t } = useTranslation();
+  const [index, setIndex] = useState('0');
+  const root = useRef<HTMLDivElement>(null);
+  const variant = row.variants[Number(index)];
+  const platform = platformName(variant.format);
+  const description = useMemo(() => readingMarkdownToHtml(variant.description ?? ''), [variant.description]);
+  const content = <>
+    <DocumentReadingRegion id={`variant-${index}`} label={platform}>
+      {description && <div dangerouslySetInnerHTML={{ __html: description }} />}
+      <dl>
+        <div><dt>{t('plugins.origin')}</dt><dd>{row.repo.origin}</dd></div>
+        {([['version', 'plugins.version'], ['author', 'plugins.author'], ['category', 'plugins.category'],
+          ['license', 'plugins.license'], ['store', 'plugins.store'], ['authentication', 'plugins.authentication']] as const)
+          .map(([field, label]) => variant[field] && <div key={field}><dt>{t(label)}</dt><dd>{variant[field]}</dd></div>)}
+        <div><dt>{t('common.status')}</dt><dd>{t(catalogStatus(variant.diagnostic))}</dd></div>
+      </dl>
+    </DocumentReadingRegion>
+    <Button disabled={busy || !!variant.diagnostic} onClick={() => install(variant)}>
+      {t('plugins.installFromCatalog')} · {platform}
+    </Button>
+  </>;
+  return <div ref={root}>
+    <DocumentReadingRegionGroup>
+      {row.variants.length === 1 ? content : <Tabs value={index} onValueChange={setIndex} onActivate={() => {
+        root.current?.querySelector<HTMLElement>('[data-document-reading-anchor]')?.focus();
+        return true;
+      }}>
+        <TabList className="profile-editor-tabs__list" ariaLabel={t('plugins.format')}>
+          {row.variants.map((entry, i) => <Tab key={i} value={String(i)} className="profile-editor-tabs__tab" disabled={busy && String(i) !== index}>{platformName(entry.format)}</Tab>)}
+        </TabList>
+        {row.variants.map((_, i) => <TabPanel key={i} value={String(i)}>
+          {String(i) === index && content}
+        </TabPanel>)}
+      </Tabs>}
+    </DocumentReadingRegionGroup>
+  </div>;
 }
 
 export default function PluginRepositories({ session, catalog, parentBusy, onFormOpenChange, onPreview }: Props) {
@@ -229,37 +275,13 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
         secondary={<Button type="button" disabled={busy} onClick={cancelAdd}>{t('common.cancel')}</Button>} />
     </form></Modal>}
     {offline && <p>{t('plugins.catalogOffline')}</p>}
-    {choice && <Modal isOpen initialFocusSelector='[data-document-reading-anchor="summary"]' title={choice.row.name} allowClose={!busy} onClose={() => {
+    {choice && <Modal isOpen initialFocusSelector={choice.row.variants.length > 1 ? '[role="tab"][aria-selected="true"]' : '[data-document-reading-anchor]'} title={choice.row.name} allowClose={!busy} onClose={() => {
       setChoice(null);
       setError('');
       const opener = choice.opener;
       requestAnimationFrame(() => opener?.focus());
     }}>
-      <DocumentReadingRegionGroup>
-        <DocumentReadingRegion id="summary" label={t('plugins.pluginDetails')}>
-          {choice.row.variants[0].description && choice.row.variants.every(v => v.description === choice.row.variants[0].description) &&
-            <p>{choice.row.variants[0].description}</p>}
-          <p>{t('plugins.origin')} · {choice.row.repo.origin}</p>
-        </DocumentReadingRegion>
-        {choice.row.variants.map(variant => (
-          <Fragment key={variant.format}>
-          <DocumentReadingRegion id={`variant-${variant.format}`} label={platformName(variant.format)}>
-            <dl>
-              {([['description', 'common.description'], ['version', 'plugins.version'], ['author', 'plugins.author'],
-                ['category', 'plugins.category'], ['license', 'plugins.license'], ['store', 'plugins.store'],
-                ['authentication', 'plugins.authentication']] as const).map(([field, label]) =>
-                variant[field] && (field !== 'description' || !choice.row.variants.every(v => v.description === variant.description)) &&
-                <div key={field}><dt>{t(label)}</dt><dd>{variant[field]}</dd></div>)}
-              <div><dt>{t('common.status')}</dt><dd>{t(catalogStatus(variant.diagnostic))}</dd></div>
-            </dl>
-          </DocumentReadingRegion>
-          <Button disabled={busy || parentBusy || !!variant.diagnostic}
-            onClick={() => void preview(choice.row.repo, variant, choice.opener)}>
-            {t('plugins.installFromCatalog')} · {platformName(variant.format)}
-          </Button>
-          </Fragment>
-        ))}
-      </DocumentReadingRegionGroup>
+      <CatalogVariantDetails row={choice.row} busy={busy || !!parentBusy} install={variant => void preview(choice.row.repo, variant, choice.opener)} />
       {error && <p>{t(error)}</p>}
     </Modal>}
     {!choice && !adding && error && <p>{t(error)}</p>}
