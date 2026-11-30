@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { useLoadedPluginGrid } from './usePluginTabCommands';
 import { repositoryError } from './pluginRepositoryError';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { useAnnouncer } from '../hooks/useAnnouncer';
 import { useConfirm } from '../hooks/useConfirm';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { usePagePresentationCommands } from '../lib/commandPagePresentation';
+import { PLUGIN_DETAILS_COMMAND_IDS, usePagePresentationCommands } from '../lib/commandPagePresentation';
 import { MenuButton } from '../components/layout/MenuButton';
 import { Toolbar } from '../components/ui/Toolbar';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -65,10 +66,11 @@ function catalogStatus(diagnostic?: string) {
   return diagnostic ? 'plugins.catalogSource' : 'plugins.catalogAvailable';
 }
 
-function CatalogVariantDetails({ row, busy, install }: {
+function CatalogVariantDetails({ row, busy, install, close }: {
   row: ReturnType<typeof catalogRows>[number];
   busy: boolean;
   install: (variant: CatalogVariant) => void;
+  close: () => void;
 }) {
   const { t } = useTranslation();
   const [index, setIndex] = useState('0');
@@ -76,6 +78,30 @@ function CatalogVariantDetails({ row, busy, install }: {
   const variant = row.variants[Number(index)];
   const platform = platformName(variant.format);
   const description = useMemo(() => readingMarkdownToHtml(variant.description ?? ''), [variant.description]);
+  const focusReading = () => {
+    root.current?.querySelector<HTMLElement>('[data-document-reading-anchor]')?.focus();
+    return true;
+  };
+  usePagePresentationCommands({
+    root, pathname: '/plugins', pluginDetails: true, allowedCommands: PLUGIN_DETAILS_COMMAND_IDS,
+    isCurrent: () => true, readTarget: () => variant,
+    canOpen: command => !busy && (command === 'plugins.details.cancel' ||
+      (command === 'plugins.details.preview' ? !variant.diagnostic : row.variants.length > 1)),
+    open: command => {
+      if (busy) return false;
+      if (command === 'plugins.details.cancel') { close(); return true; }
+      if (command === 'plugins.details.preview') {
+        if (variant.diagnostic) return false;
+        install(variant);
+        return true;
+      }
+      const count = row.variants.length;
+      if (count < 2) return false;
+      const direction = command === 'plugins.tab.next' ? 1 : -1;
+      flushSync(() => setIndex(String((Number(index) + direction + count) % count)));
+      return focusReading();
+    },
+  });
   const content = <DocumentReadingRegionGroup key={index}>
     <DocumentReadingRegion id={`variant-${index}`} label={platform}>
       {description && <div dangerouslySetInnerHTML={{ __html: description }} />}
@@ -91,12 +117,9 @@ function CatalogVariantDetails({ row, busy, install }: {
       {t('plugins.installFromCatalog')} · {platform}
     </Button>
   </DocumentReadingRegionGroup>;
-  if (row.variants.length === 1) return content;
+  if (row.variants.length === 1) return <div ref={root}>{content}</div>;
   return <div ref={root}>
-    <Tabs value={index} onValueChange={setIndex} onActivate={() => {
-        root.current?.querySelector<HTMLElement>('[data-document-reading-anchor]')?.focus();
-        return true;
-      }}>
+    <Tabs value={index} onValueChange={setIndex} onActivate={focusReading}>
         <TabList className="profile-editor-tabs__list" ariaLabel={t('plugins.format')}>
           {row.variants.map((entry, i) => <Tab key={i} value={String(i)} className="profile-editor-tabs__tab" disabled={busy && String(i) !== index}>{platformName(entry.format)}</Tab>)}
         </TabList>
@@ -243,6 +266,12 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
     id: action, label: t(action === 'refresh' ? 'plugins.refreshRepo' : 'plugins.removeRepoNamed', {origin: repo.origin}),
     disabled: busy || parentBusy, onClick: () => void change(action, repo),
   }));
+  const closeDetails = () => {
+    const opener = choice?.opener;
+    setChoice(null);
+    setError('');
+    requestAnimationFrame(() => opener?.focus());
+  };
   return <div ref={root} aria-busy={busy}>
     <Toolbar ariaLabel={t(catalog ? 'plugins.catalog' : 'plugins.repositories')} left={<h2>{t(catalog ? 'plugins.catalog' : 'plugins.repositories')}</h2>}
       actions={catalog ? [{key: 'open', label: t('plugins.pluginDetails'), disabled: !focusedEntry || busy || parentBusy,
@@ -274,13 +303,8 @@ export default function PluginRepositories({ session, catalog, parentBusy, onFor
         secondary={<Button type="button" disabled={busy} onClick={cancelAdd}>{t('common.cancel')}</Button>} />
     </form></Modal>}
     {offline && <p>{t('plugins.catalogOffline')}</p>}
-    {choice && <Modal isOpen initialFocusSelector={choice.row.variants.length > 1 ? '[role="tab"][aria-selected="true"]' : '[data-document-reading-anchor]'} title={choice.row.name} allowClose={!busy} onClose={() => {
-      setChoice(null);
-      setError('');
-      const opener = choice.opener;
-      requestAnimationFrame(() => opener?.focus());
-    }}>
-      <CatalogVariantDetails row={choice.row} busy={busy || !!parentBusy} install={variant => void preview(choice.row.repo, variant, choice.opener)} />
+    {choice && <Modal isOpen initialFocusSelector={choice.row.variants.length > 1 ? '[role="tab"][aria-selected="true"]' : '[data-document-reading-anchor]'} title={choice.row.name} allowClose={!busy && !parentBusy} onClose={closeDetails}>
+      <CatalogVariantDetails close={closeDetails} row={choice.row} busy={busy || !!parentBusy} install={variant => void preview(choice.row.repo, variant, choice.opener)} />
       {error && <p>{t(error)}</p>}
     </Modal>}
     {!choice && !adding && error && <p>{t(error)}</p>}

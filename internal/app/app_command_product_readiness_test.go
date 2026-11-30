@@ -52,7 +52,7 @@ func TestCommandProductCatalogReflectsOperationalReadiness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(items) != 161 {
+			if len(items) != 163 {
 				t.Fatalf("catálogo inesperado: %+v", items)
 			}
 			want := scenario == "ready"

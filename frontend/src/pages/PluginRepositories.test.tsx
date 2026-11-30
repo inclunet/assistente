@@ -1,6 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
+import { useAuthStore } from '../store/authStore';
+import { useWorkspaceStore } from '../store/workspaceStore';
 import PluginRepositories from './PluginRepositories';
 
 const mocks = vi.hoisted(() => ({ add: vi.fn(), addRemote: vi.fn(), addGit: vi.fn(), list: vi.fn(), preview: vi.fn(), refresh: vi.fn(), remove: vi.fn(), confirm: vi.fn(), announce: vi.fn() }));
@@ -12,6 +15,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
+    ...actual.usePagePresentationCommands(options),
     request: (id: Parameters<typeof options.open>[0]) => options.canOpen(id) && options.open(id),
   })};
 });
@@ -58,6 +62,14 @@ describe('PluginRepositories', () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
   it('groups declarations of one package and previews only the chosen index', async () => {
+    const auth = useAuthStore.getState();
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    onTestFinished(() => { focus.mockRestore(); useAuthStore.setState(auth, true); useWorkspaceStore.setState({workspace}); });
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    useWorkspaceStore.setState({workspace:{id:'ws',name:'Workspace',activeTabId:'t',tabs:[]}});
+    const target = (id: string) => capturePagePresentationTarget(() => '/plugins', id);
+    const run = (id: string) => act(() => { expect(target(id)?.open(id)).toBe(true); });
     // jsdom has no layout. The modal verifies visibility before assigning initial focus.
     const visibleGrid = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
       return !this.closest('[hidden], [aria-hidden="true"]') && this.closest('[role="grid"], [role="dialog"]') ? this.parentElement : null;
@@ -105,17 +117,20 @@ describe('PluginRepositories', () => {
     expect(details.getByRole('button', { name: / · Cursor$/ })).toHaveFocus();
     expect(details.queryByRole('button', { name: / · Codex$/ })).toBeNull();
     expect(mocks.preview).not.toHaveBeenCalled();
-    await user.keyboard('{Escape}');
+    run('plugins.details.cancel');
     await waitFor(() => expect(cell).toHaveFocus());
     await user.keyboard('{Enter}');
     const variants = within(screen.getByRole('dialog'));
-    await user.click(variants.getByRole('tab', {name: 'Codex'}));
+    run('plugins.tab.previous');
+    await waitFor(() => expect(variants.getByRole('document', {name:'Codex'})).toHaveFocus());
+    expect(target('plugins.details.preview')).toBeUndefined();
     expect(variants.getByText('plugins.catalogPolicy')).toBeVisible();
     expect(variants.getByRole('button', {name: /Codex/})).toBeDisabled();
-    await user.click(variants.getByRole('tab', {name: 'Cursor'}));
+    run('plugins.tab.previous');
     let completePreview!: (value: {token: string}) => void;
     mocks.preview.mockImplementationOnce(() => new Promise(resolve => { completePreview = resolve; }));
-    await user.click(variants.getByRole('button', {name: /Cursor/}));
+    run('plugins.details.preview');
+    expect(target('plugins.details.preview')).toBeUndefined();
     expect(variants.getByRole('tab', { name: 'Codex' })).toBeDisabled();
     expect(variants.getByRole('tab', { name: 'Cursor', selected: true })).toBeVisible();
     await act(async () => completePreview({ token: 'chosen' }));
@@ -151,7 +166,7 @@ describe('PluginRepositories', () => {
     await user.click(toolbar.getByRole('button',{name:'plugins.pluginDetails'}));
     expect(within(screen.getByRole('dialog')).getAllByText(entry.description).length).toBeGreaterThan(0);
     expect(mocks.preview).not.toHaveBeenCalled();
-    await user.keyboard('{Escape}');
+    run('plugins.details.cancel');
     if (entrance === 'toolbar') {
       await user.click(toolbar.getByRole('button',{name:'plugins.installFromCatalog'}));
     } else {

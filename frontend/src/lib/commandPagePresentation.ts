@@ -10,9 +10,10 @@ export const COMMAND_SETTINGS_CREATE_COMMAND_ID = 'command_settings.create.open'
 
 export const WORKSPACE_LIST_COMMAND_IDS = ['workspaces.rename.open', 'workspaces.delete.open'] as const;
 export const PLUGIN_TAB_COMMAND_IDS = ['plugins.tab.next', 'plugins.tab.previous'] as const;
+export const PLUGIN_DETAILS_COMMAND_IDS = [...PLUGIN_TAB_COMMAND_IDS, 'plugins.details.preview', 'plugins.details.cancel'] as const;
 export const PAGE_PRESENTATION_COMMAND_IDS = [
   ...WORKSPACE_LIST_COMMAND_IDS,
-  ...PLUGIN_TAB_COMMAND_IDS,
+  ...PLUGIN_DETAILS_COMMAND_IDS,
 	'allowlists.create.open',
   COMMAND_SETTINGS_CREATE_COMMAND_ID,
   'providers.create.open', 'providers.api.create.open', 'providers.acp.create.open', 'providers.chatgpt.create.open',
@@ -35,6 +36,7 @@ export interface PagePresentationOptions {
   settingsManager?: boolean;
   workspaceManager?: boolean;
   pluginEditor?: boolean;
+  pluginDetails?: boolean;
   allowedCommands: readonly PagePresentationCommandID[];
   readTarget(): unknown;
   isCurrent(): boolean;
@@ -68,12 +70,14 @@ function identity(source: Source): string | undefined {
     options.allowedCommands.every(id => (WORKSPACE_LIST_COMMAND_IDS as readonly string[]).includes(id)) &&
     modal.topID !== null && managerRoot?.getAttribute('data-modal-id') === modal.topID &&
     managerRoot.contains(document.activeElement);
-  const ownsPluginEditor = options.pluginEditor && options.pathname === '/plugins' &&
-    options.allowedCommands === PLUGIN_TAB_COMMAND_IDS && modal.topID !== null &&
+  const pluginModal = options.pluginDetails && options.allowedCommands === PLUGIN_DETAILS_COMMAND_IDS ||
+    options.pluginEditor && options.allowedCommands === PLUGIN_TAB_COMMAND_IDS;
+  const ownsPluginModal = pluginModal && options.pathname === '/plugins' &&
+    modal.topID !== null &&
     managerRoot?.getAttribute('data-modal-id') === modal.topID && managerRoot.contains(document.activeElement);
   if (!auth.isAuthenticated || !auth.user || !ws || !options.isCurrent() ||
       !source.root.isConnected || source.root.closest('[hidden],[inert],[aria-hidden="true"]') ||
-      ((options.settingsManager || options.workspaceManager || options.pluginEditor) ? !(ownsSettingsManager || ownsWorkspaceManager || ownsPluginEditor) : modal.topID !== null) ||
+      ((options.settingsManager || options.workspaceManager || options.pluginEditor || options.pluginDetails) ? !(ownsSettingsManager || ownsWorkspaceManager || ownsPluginModal) : modal.topID !== null) ||
       (options.tabId && ws.activeTabId !== options.tabId)) return;
   for (let element: HTMLElement | null = source.root; element; element = element.parentElement) {
     const style = getComputedStyle(element);
@@ -88,13 +92,13 @@ export function captureCommandSettingsKeyboardContext(readPathname: () => string
   const commandID: PagePresentationCommandID = path === '/settings/permissions' ? 'allowlists.create.open' : COMMAND_SETTINGS_CREATE_COMMAND_ID;
   if (!document.hasFocus() || ReadFocusContext().composition === 'active') return;
   const candidates = [...sources].filter(source =>
-    (source.options().workspaceManager || source.options().settingsManager || source.options().pluginEditor) &&
+    (source.options().workspaceManager || source.options().settingsManager || source.options().pluginEditor || source.options().pluginDetails) &&
     source.options().pathname === path && identity(source) &&
     source.options().allowedCommands.some(id => source.options().canOpen(id)));
   if (candidates.length !== 1) return;
   const source = candidates[0];
   const workspaceManager = source.options().workspaceManager === true;
-  const allowed = source.options().pluginEditor ? PLUGIN_TAB_COMMAND_IDS : workspaceManager ? WORKSPACE_LIST_COMMAND_IDS : [commandID];
+  const allowed = source.options().pluginDetails ? PLUGIN_DETAILS_COMMAND_IDS : source.options().pluginEditor ? PLUGIN_TAB_COMMAND_IDS : workspaceManager ? WORKSPACE_LIST_COMMAND_IDS : [commandID];
   const appPage = resolveAppPage(path);
   if (!appPage) return;
   const capturedIdentity = identity(source);
@@ -103,7 +107,7 @@ export function captureCommandSettingsKeyboardContext(readPathname: () => string
   const focus = document.activeElement;
   return {
     surfaceId: 'command-toolbar',
-    surfaceType: workspaceManager ? 'workspaces' : commandID === 'allowlists.create.open' ? 'allowlists' : 'toolbar', appPage,
+    surfaceType: source.options().pluginDetails ? 'plugin-details' : workspaceManager ? 'workspaces' : commandID === 'allowlists.create.open' ? 'allowlists' : 'toolbar', appPage,
     ...(profile ? { profile } : {}), allowedCommandIds: allowed,
     isCurrent: () => sources.has(source) && path === readPathname() &&
       identity(source) === capturedIdentity && source.options().readTarget() === target &&

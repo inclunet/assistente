@@ -505,7 +505,7 @@ func (a *App) captureLocalKeyboardContext(observed LocalCommandKeyboardContext) 
 		return nil, commandexecution.ErrDenied
 	}
 	routeSurface, knownPage := localKeyboardRouteSurface(observed.AppPage)
-	routePageContext := observed.SurfaceID == "command-toolbar" && (knownPage || observed.AppPage == "workspace") && (observed.SurfaceType == "workspaces" || observed.SurfaceType == routeSurface || observed.AppPage == "settings" && (observed.SurfaceType == "providers" || observed.SurfaceType == "allowlists"))
+	routePageContext := observed.SurfaceID == "command-toolbar" && (knownPage || observed.AppPage == "workspace") && (observed.SurfaceType == "workspaces" || observed.AppPage == "plugins" && observed.SurfaceType == "plugin-details" || observed.SurfaceType == routeSurface || observed.AppPage == "settings" && (observed.SurfaceType == "providers" || observed.SurfaceType == "allowlists"))
 	workspaceTabContext := observed.SurfaceID != "" && observed.SurfaceID != "command-toolbar" && localKeyboardWorkspaceSurface(observed.SurfaceType)
 	if !routePageContext && !workspaceTabContext {
 		return nil, commandexecution.ErrDenied
@@ -666,6 +666,9 @@ func contextualKeyboardBinding(ctx context.Context, configuration *commandbindin
 				}
 			} else if routeSurface, ok := localKeyboardRouteSurface(appPage); ok {
 				branchValues = []string{routeSurface}
+				if appPage == "plugins" && slices.Contains(values, "plugin-details") {
+					branchValues = append(branchValues, "plugin-details")
+				}
 				if slices.Contains(values, "workspaces") {
 					branchValues = append(branchValues, "workspaces")
 				}

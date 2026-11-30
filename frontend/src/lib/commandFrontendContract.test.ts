@@ -20,8 +20,9 @@ async function controller(map = structuredClone(wire) as unknown as LocalCommand
 }
 
 function press(code: string, modifiers: KeyboardEventInit) {
-  window.dispatchEvent(new KeyboardEvent('keydown', { code, ...modifiers, cancelable: true }));
+  const unconsumed = window.dispatchEvent(new KeyboardEvent('keydown', { code, ...modifiers, cancelable: true }));
   window.dispatchEvent(new KeyboardEvent('keyup', { code, ...modifiers, cancelable: true }));
+  return unconsumed;
 }
 
 it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctrl+N', async () => {
@@ -49,6 +50,15 @@ it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctr
       press(code, { ctrlKey: true, shiftKey });
       expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({commandId: 'plugins.tab.' + expected}));
     }
+    const beforePreview = onDown.mock.calls.length;
+    expect(press('Enter', { ctrlKey: true })).toBe(true);
+    expect(onDown).toHaveBeenCalledTimes(beforePreview);
+    context.surfaceType = 'plugin-details';
+    press('Enter', { ctrlKey: true });
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'plugins.details.preview' }));
+    press('Tab', { ctrlKey: true, shiftKey: true });
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'plugins.tab.previous' }));
+    context.surfaceType = 'toolbar';
     const before = onDown.mock.calls.length;
     context.appPage = 'workspace';
     press('KeyN', { ctrlKey: true });
