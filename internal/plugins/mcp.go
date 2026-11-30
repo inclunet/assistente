@@ -7,8 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/url"
 	"strings"
 
 	"assistente/internal/authorization"
@@ -28,7 +26,7 @@ type mcpCandidate struct {
 
 // Limit the number of bind variables per query even for large external manifests.
 // A renamed packaged server is still identified by its reviewed component key.
-func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
+func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, endpoints map[string]mcp.ServerConfig, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
 	matches := make(map[string]map[string]database.MCPServer, len(names))
 	installed := map[string]bool{}
 	for _, name := range names {
@@ -42,10 +40,20 @@ func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []strin
 		for _, name := range batch {
 			keys = append(keys, "mcp/"+name)
 		}
+		addresses := map[string][]string{}
+		var urls []string
+		for _, name := range batch {
+			if endpoint := endpoints[name].URL; endpoint != "" {
+				if _, exists := addresses[endpoint]; !exists {
+					urls = append(urls, endpoint)
+				}
+				addresses[endpoint] = append(addresses[endpoint], name)
+			}
+		}
 		var rows []mcpCandidate
 		err := db.WithContext(ctx).Table("mcp_servers AS s").Select("s.*, coalesce(b.component_key,'') AS binding_key, coalesce(b.installation_id,'') AS binding_installation, coalesce(b.digest,'') AS binding_digest").
 			Joins("LEFT JOIN plugin_mcp_bindings b ON b.server_id=s.id AND b.component_key IN ? AND EXISTS (SELECT 1 FROM plugin_installations p WHERE p.id=b.installation_id AND p.user_id=s.user_id)", keys).
-			Where("s.user_id=? AND (s.slug IN ? OR s.name IN ? OR b.component_key IS NOT NULL)", owner, batch, batch).Scan(&rows).Error
+			Where("s.user_id=? AND (s.slug IN ? OR s.name IN ? OR s.url IN ? OR b.component_key IS NOT NULL)", owner, batch, batch, urls).Scan(&rows).Error
 		if err != nil {
 			return nil, nil, err
 		}
@@ -53,7 +61,15 @@ func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []strin
 			if retiring[row.ID] {
 				continue
 			}
-			for _, name := range []string{row.Slug, row.Name, strings.TrimPrefix(row.BindingKey, "mcp/")} {
+			candidateNames := []string{row.Slug, row.Name, strings.TrimPrefix(row.BindingKey, "mcp/")}
+			for _, name := range addresses[row.URL] {
+				if token, err := matchMCP(row.MCPServer, endpoints[name]); err != nil {
+					return nil, nil, err
+				} else if token != "" {
+					candidateNames = append(candidateNames, name)
+				}
+			}
+			for _, name := range candidateNames {
 				if group, ok := matches[name]; ok && len(group) < 2 {
 					group[row.ID] = row.MCPServer
 				}
@@ -109,16 +125,18 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 	}
 	_, servers, _ := mcpEntries(snap)
 	var names []string
+	endpoints := map[string]mcp.ServerConfig{}
 	for _, c := range components {
 		if c.Kind == "mcp" && c.Reason == "" && !c.Active {
 			names = append(names, c.Name)
+			endpoints[c.Name], _ = packagedConfig(snap, servers[c.Name])
 		}
 	}
 	excluded := make(map[string]bool, len(retiring))
 	for _, id := range retiring {
 		excluded[id] = true
 	}
-	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, excluded, installation, snap.Digest)
+	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, endpoints, excluded, installation, snap.Digest)
 	if err != nil {
 		return err
 	}
@@ -151,6 +169,9 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 
 var ErrComponentEdited = errors.New("PLUGIN_COMPONENT_EDITED")
 
+const packageBearerHeader = "Bearer ${MCP_BEARER_TOKEN}"
+const packageBasicHeader = "Basic ${MCP_BASIC_CREDENTIALS}"
+
 // portableMCP maps only transports and connection fields that the native
 // client can honor for a package. It never contacts the endpoint.
 func portableMCP(raw json.RawMessage) (mcp.ServerConfig, string) {
@@ -177,20 +198,33 @@ func portableMCP(raw json.RawMessage) (mcp.ServerConfig, string) {
 	if strings.Contains(address, "${") {
 		return mcp.ServerConfig{}, "configuration"
 	}
-	u, err := url.Parse(address)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
-		return mcp.ServerConfig{}, "invalid"
-	}
-	if u.Scheme != "https" && (u.Scheme != "http" || (!strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback())) {
+	u, err := mcp.RemoteCredentialURL(address)
+	if err != nil {
 		return mcp.ServerConfig{}, "invalid"
 	}
 	// Query parameters and headers may carry credentials. A pending declaration
 	// exposes only its validated endpoint for inspection.
+	auth := mcp.AuthNone
+	var headers map[string]string
+	if json.Unmarshal(fields["headers"], &headers) == nil && len(headers) == 1 {
+		for name, value := range headers {
+			if strings.EqualFold(name, "Authorization") {
+				switch value {
+				case packageBearerHeader:
+					auth = mcp.AuthBearer
+					delete(fields, "headers")
+				case packageBasicHeader:
+					auth = mcp.AuthBasic
+					delete(fields, "headers")
+				}
+			}
+		}
+	}
 	if u.RawQuery != "" || u.ForceQuery || len(fields) > 2 {
 		u.RawQuery, u.ForceQuery = "", false
 		return mcp.ServerConfig{URL: u.String()}, "configuration"
 	}
-	return mcp.ServerConfig{URL: address, Transport: transport, AuthType: mcp.AuthNone, Enabled: true, AutoConnect: false}, ""
+	return mcp.ServerConfig{URL: address, Transport: transport, AuthType: auth, Enabled: true, AutoConnect: false}, ""
 }
 
 // BoundMCPServer identifies the native registration affected by an update.
@@ -315,7 +349,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, nil, "", "")
+		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, map[string]mcp.ServerConfig{cfg.Name: cfg}, nil, "", "")
 		candidates := byName[cfg.Name]
 		if err != nil {
 			return err

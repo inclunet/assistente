@@ -8281,6 +8281,7 @@ export namespace plugins {
 	    jobTriggers?: jobs.Trigger[];
 	    requestsShell?: boolean;
 	    editedServer?: string;
+	    requiresAuthentication?: boolean;
 	    endpoint?: string;
 	    active: boolean;
 	    slug?: string;
@@ -8320,6 +8321,7 @@ export namespace plugins {
 	        this.jobTriggers = this.convertValues(source["jobTriggers"], jobs.Trigger);
 	        this.requestsShell = source["requestsShell"];
 	        this.editedServer = source["editedServer"];
+	        this.requiresAuthentication = source["requiresAuthentication"];
 	        this.endpoint = source["endpoint"];
 	        this.active = source["active"];
 	        this.slug = source["slug"];

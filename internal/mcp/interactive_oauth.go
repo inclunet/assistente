@@ -69,6 +69,34 @@ func (m *Manager) recoverInteractiveOAuth(ctx context.Context, cfg ServerConfig)
 		return err
 	}
 	key := cfg.UserID + ":" + cfg.OAuthAuthorizationID
+	return scope.once(ctx, key, func() error {
+		err := m.authorizeManagedOAuth(ctx, cfg.Slug, cfg)
+		joinedExplicitAction := false
+		if errors.Is(err, oauthflow.ErrConflict) {
+			// Another explicit action may already own this server's consent. Join its
+			// completion instead of starting another flow; never repeat a failed flow.
+			m.mu.RLock()
+			active := m.managedAttempts[cfg.Slug]
+			m.mu.RUnlock()
+			if active != nil {
+				joinedExplicitAction = true
+				select {
+				case <-ctx.Done():
+					err = ctx.Err()
+				case <-active.done:
+					_, err = m.resolveManagedOAuthSilent(ctx, cfg, "")
+				}
+			}
+		}
+		sessionID, _ := ctx.Value(oauthSessionKey{}).(string)
+		if !joinedExplicitAction && ctx.Err() == nil && sessionID != "" {
+			m.emit("mcp:oauth_interactive_result", interactiveOAuthResult{Slug: cfg.Slug, UserID: cfg.UserID, SessionID: sessionID, Success: err == nil})
+		}
+		return err
+	})
+}
+
+func (scope *interactiveOAuthScope) once(ctx context.Context, key string, run func() error) error {
 	scope.mu.Lock()
 	attempt, exists := scope.attempts[key]
 	if !exists {
@@ -85,27 +113,6 @@ func (m *Manager) recoverInteractiveOAuth(ctx context.Context, cfg ServerConfig)
 		}
 	}
 	defer close(attempt.done)
-	attempt.err = m.authorizeManagedOAuth(ctx, cfg.Slug, cfg)
-	joinedExplicitAction := false
-	if errors.Is(attempt.err, oauthflow.ErrConflict) {
-		// Another explicit action may already own this server's consent. Join its
-		// completion instead of starting another flow; never repeat a failed flow.
-		m.mu.RLock()
-		active := m.managedAttempts[cfg.Slug]
-		m.mu.RUnlock()
-		if active != nil {
-			joinedExplicitAction = true
-			select {
-			case <-ctx.Done():
-				attempt.err = ctx.Err()
-			case <-active.done:
-				_, attempt.err = m.resolveManagedOAuthSilent(ctx, cfg, "")
-			}
-		}
-	}
-	sessionID, _ := ctx.Value(oauthSessionKey{}).(string)
-	if !joinedExplicitAction && ctx.Err() == nil && sessionID != "" {
-		m.emit("mcp:oauth_interactive_result", interactiveOAuthResult{Slug: cfg.Slug, UserID: cfg.UserID, SessionID: sessionID, Success: attempt.err == nil})
-	}
+	attempt.err = run()
 	return attempt.err
 }

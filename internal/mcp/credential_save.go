@@ -6,7 +6,10 @@ import (
 	"assistente/internal/oauthflow"
 	"context"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
+	"net"
+	"net/url"
 	"strings"
 )
 
@@ -91,4 +94,79 @@ func (m *Manager) SaveConfigWithCredential(ctx context.Context, slug string, cfg
 	}
 	m.emit("mcp:config_changed", map[string]string{"slug": slug})
 	return nil
+}
+
+// SetCredentialPrompt is configured at startup. Only a desktop user action can invoke it.
+func (m *Manager) SetCredentialPrompt(prompt func(context.Context, ServerConfig) (*credentials.AuthConfig, error)) {
+	m.promptCredential = prompt
+}
+
+// RemoteCredentialURL validates the literal host before a plugin or interactive
+// connection can derive a vault binding from the server URL.
+func RemoteCredentialURL(address string) (*url.URL, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" || strings.Contains(u.Hostname(), "*") || u.User != nil || u.Fragment != "" || u.Opaque != "" {
+		return nil, credentials.ErrCredentialResolution
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || (!strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback())) {
+		return nil, credentials.ErrCredentialResolution
+	}
+	return u, nil
+}
+
+func (m *Manager) ensureInteractiveCredential(ctx context.Context, cfg ServerConfig) error {
+	if m.promptCredential == nil || m.credMgr == nil {
+		return nil
+	}
+	owner, err := database.RequireUserID(ctx)
+	if err != nil || owner != cfg.UserID {
+		return credentials.ErrCredentialResolution
+	}
+	resource, err := RemoteCredentialURL(cfg.URL)
+	if err != nil {
+		return err
+	}
+	pattern, kind, err := m.credMgr.BindingForURL(ctx, cfg.URL)
+	if err != nil {
+		return err
+	}
+	if pattern != "" {
+		if kind != string(cfg.AuthType) {
+			return fmt.Errorf("o servidor exige autenticação %s e a credencial cadastrada para este domínio é de outro tipo: %w", cfg.AuthType, credentials.ErrCredentialResolution)
+		}
+		return nil
+	}
+	captured, err := m.credMgr.OAuthStore(ctx)
+	if err != nil {
+		return err
+	}
+	creator, ok := captured.(interface {
+		CreateCredentialWithConsumer(context.Context, string, *credentials.AuthConfig, func(*gorm.DB) error, func()) error
+	})
+	if !ok {
+		return credentials.ErrStoreNotReady
+	}
+	scope, ok := ctx.Value(interactiveOAuthKey{}).(*interactiveOAuthScope)
+	if !ok {
+		return credentials.ErrCredentialResolution
+	}
+	return scope.once(ctx, "credential:"+cfg.ID, func() error {
+		auth, err := m.promptCredential(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		if auth == nil || auth.Type != string(cfg.AuthType) {
+			return credentials.ErrCredentialResolution
+		}
+		return creator.CreateCredentialWithConsumer(ctx, resource.Hostname(), auth, func(tx *gorm.DB) error {
+			current, err := NewDBRepository(tx).GetServerByID(ctx, cfg.ID)
+			if err != nil {
+				return err
+			}
+			if !current.Enabled || current.Slug != cfg.Slug || current.URL != cfg.URL || current.AuthType != cfg.AuthType {
+				return oauthflow.ErrConflict
+			}
+			return ctx.Err()
+		}, nil)
+	})
 }

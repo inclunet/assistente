@@ -1,21 +1,39 @@
 import { flushSync } from 'react-dom';
-import type { RefObject } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 import { PLUGIN_TAB_COMMAND_IDS, usePagePresentationCommands } from '../lib/commandPagePresentation';
+
+function focusPluginContent(panel: HTMLElement, editor: boolean) {
+  const activeCell = panel.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]');
+  const gridCell = (editor ? activeCell?.closest('[role="row"]')?.querySelector<HTMLElement>('[role="gridcell"]') : activeCell)
+    ?? panel.querySelector<HTMLElement>('[role="gridcell"]');
+  const loading = panel.querySelector('[aria-busy="true"]') || panel.closest('[aria-busy="true"]');
+  const entry = gridCell ?? (loading ? null :
+    panel.querySelector<HTMLElement>('[data-content-entry]:not(:disabled)') ??
+    panel.querySelector<HTMLElement>('[data-landmark-entry]:not(:disabled)')
+      ?? panel.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled), textarea:not(:disabled)'));
+  if (entry && !entry.closest('[inert]')) entry.focus();
+  else {
+    panel.tabIndex = -1;
+    panel.focus();
+  }
+}
+
+// A consulta pode terminar depois da navegação. Só complete o pedido se o
+// painel ainda detiver o foco, preservando a busca e qualquer diálogo aberto.
+export function useLoadedPluginGrid(root: RefObject<HTMLElement>, loading: boolean, editor = false) {
+  useLayoutEffect(() => {
+    const panel = editor ? root.current?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')
+      : root.current?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!loading && panel && !panel.hidden && document.activeElement === panel) focusPluginContent(panel, editor);
+  }, [loading, root, editor]);
+}
 
 export function usePluginTabCommands(root: RefObject<HTMLElement>, list: RefObject<HTMLElement>, active: string, editor = false) {
   const focusPanel = () => {
     const selected = list.current?.querySelector('[role="tab"][aria-selected="true"]');
     const panel = document.getElementById(selected?.getAttribute('aria-controls') ?? '');
     if (!panel || panel.hidden) return false;
-    const activeCell = panel.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]');
-    const entry = (editor ? activeCell?.closest('[role="row"]')?.querySelector<HTMLElement>('[role="gridcell"]') : activeCell)
-      ?? panel.querySelector<HTMLElement>('[role="gridcell"]')
-      ?? panel.querySelector<HTMLElement>('[data-landmark-entry]:not(:disabled), input:not(:disabled), button:not(:disabled), textarea:not(:disabled)');
-    if (entry && !entry.closest('[inert]')) entry.focus();
-    if (!panel.contains(document.activeElement)) {
-      panel.tabIndex = -1;
-      panel.focus();
-    }
+    focusPluginContent(panel, editor);
     return true;
   };
   usePagePresentationCommands({
