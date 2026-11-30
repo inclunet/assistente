@@ -377,6 +377,10 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 		// prévia, com continuação estruturada nas anotações.
 		var execErr error
 		execKind := ErrorKindNone
+		var pageRetry *ReadPageRetry
+		if _, isReadPage := tool.(*ReadToolResult); isReadPage && !e.config.RequireCompleteResult {
+			pageRetry = newReadPageRetry(result, e.config.MaxResultSize)
+		}
 		modelBytes := len(ContentForModel(result))
 		outputWindow := outputWindowOf(result)
 		incompleteMachineResult := e.config.RequireCompleteResult && outputWindow != nil && outputWindow.HasMore
@@ -409,6 +413,9 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 				}
 				message := fmt.Sprintf("Resultado %s tem %d bytes, acima do limite de %d. %s",
 					label, modelBytes, e.config.MaxResultSize, guidance)
+				if pageRetry != nil {
+					message = pageRetry.Guidance(nil)
+				}
 				if incompleteMachineResult {
 					message = "Resultado machine-facing está incompleto. " + guidance
 				}
@@ -458,6 +465,7 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 		}
 
 		resultCh <- ToolExecutionResult{
+			ReadPageRetry:     pageRetry,
 			CallID:            call.ID,
 			ToolName:          toolName,
 			Result:            result,
