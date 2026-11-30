@@ -228,7 +228,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       credentialPassword: 'Contraseña',
       credentialToken: 'Token de acceso',
       credentialTitle: 'Conectar servidor MCP',
-      credentialHost: 'La credencial se guardará en tu bóveda para {{host}}.',
+      credentialHost: '{{name}} ({{origin}}). La credencial se guardará en tu bóveda para {{host}}.',
       resourceType: 'Tipo de recurso',
       removeFromPackage: 'Quitar {{name}} del paquete',
       builderMCP: 'Servidores MCP',

@@ -229,7 +229,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       credentialPassword: 'Password',
       credentialToken: 'Access token',
       credentialTitle: 'Connect MCP server',
-      credentialHost: 'The credential will be saved in your vault for {{host}}.',
+      credentialHost: '{{name}} ({{origin}}). The credential will be saved in your vault for {{host}}.',
       resourceType: 'Resource type',
       removeFromPackage: 'Remove {{name}} from package',
       builderMCP: 'MCP servers',

@@ -229,7 +229,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       credentialPassword: 'Senha',
       credentialToken: 'Token de acesso',
       credentialTitle: 'Conectar servidor MCP',
-      credentialHost: 'A credencial será salva no cofre da conta para {{host}}.',
+      credentialHost: '{{name}} ({{origin}}). A credencial será salva no cofre da conta para {{host}}.',
       resourceType: 'Tipo de recurso',
       removeFromPackage: 'Remover {{name}} do pacote',
       builderMCP: 'Servidores MCP',

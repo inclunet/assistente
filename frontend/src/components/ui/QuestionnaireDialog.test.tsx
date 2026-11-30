@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
+import en from '../../locales/en';
 import { axe } from '../../test/a11yAxe';
 import { QuestionnaireDialog } from './QuestionnaireDialog';
 import { Modal } from './Modal';
@@ -680,6 +681,20 @@ describe('QuestionnaireDialog', () => {
       if (idiomaOriginal && idiomaOriginal !== 'en') {
         await i18n.changeLanguage(idiomaOriginal);
       }
+    });
+
+    it.each([8443, 9443])('identifica a conexão MCP e foca a senha na porta %i', async port => {
+      i18n.addResourceBundle('en', 'translation', { plugins: { credentialHost: en.translation.plugins.credentialHost } }, true, true);
+      const origin = 'https://mcp.example:' + port;
+      render(<QuestionnaireDialog isOpen onSubmit={vi.fn()} data={{
+        id: 'mcp-password', title: 'Connect',
+        description: { key: 'plugins.credentialHost', params: { name: 'Agenda', origin, host: 'mcp.example' } },
+        questions: [{ id: 'secret', type: 'password', required: true, prompt: 'Token' }],
+      }} />);
+      const description = 'Agenda (' + origin + '). The credential will be saved in your vault for mcp.example.';
+      expect(screen.getByText(description)).toBeVisible();
+      await waitFor(() => expect(screen.getByLabelText(/Token/)).toHaveFocus());
+      expect(announceMock).toHaveBeenCalledWith('Connect. ' + description, 'assertive');
     });
 
     it('traduz título, botões e opções quando a chave existe', async () => {

@@ -83,10 +83,11 @@ func (a *App) askRemoteMCPCredential(ctx context.Context, cfg mcpmgr.ServerConfi
 		label = questionnaire.Keyed("plugins.credentialPassword", "Senha")
 	}
 	questions = append(questions, questionnaire.Question{ID: "secret", Type: "password", Prompt: label, Required: true})
+	origin := resource.Scheme + "://" + resource.Host
 	response, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), questionnaire.RequestPayload{
 		Title: questionnaire.Keyed("plugins.credentialTitle", "Conectar servidor MCP"), AllowCancel: true,
-		Description: questionnaire.KeyedWith("plugins.credentialHost", map[string]any{"host": resource.Hostname()}, "A credencial será salva no cofre da conta para "+resource.Hostname()+"."),
-		Body:        cfg.Name + "\n" + resource.Scheme + "://" + resource.Host, Questions: questions,
+		Description: questionnaire.KeyedWith("plugins.credentialHost", map[string]any{"name": cfg.Name, "origin": origin, "host": resource.Hostname()}, cfg.Name+" ("+origin+"). A credencial será salva no cofre da conta para "+resource.Hostname()+"."),
+		Questions:   questions,
 	})
 	if err != nil {
 		return nil, err
