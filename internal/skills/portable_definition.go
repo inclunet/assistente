@@ -29,7 +29,7 @@ func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 }
 
 // ReadBuilderSkillFiles captures the selected native instruction files and their
-// Markdown documentation with the same source precedence as the native catalog.
+// supporting files with the same source precedence as the native catalog.
 func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[string][]byte, error) {
 	items, _ := m.discoverNative()
 	bySlug := make(map[string]discoveredSkill, len(items))
@@ -48,7 +48,7 @@ func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[stri
 		}
 		root, err := openPortableSkillRoot(item)
 		if err == nil {
-			err = collectSkillDocuments(root, key, ".", 0, &remainingEntries, &budget, files)
+			err = collectSkillFiles(root, key, ".", 0, &remainingEntries, &budget, files)
 			_ = root.Close()
 		}
 		if errors.Is(err, pluginpackage.ErrTooLarge) {
@@ -61,7 +61,7 @@ func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[stri
 	return files, nil
 }
 
-func collectSkillDocuments(root *os.Root, slug, dir string, depth int, entriesLeft, budget *int, files map[string][]byte) error {
+func collectSkillFiles(root *os.Root, slug, dir string, depth int, entriesLeft, budget *int, files map[string][]byte) error {
 	if depth > 16 {
 		return pluginpackage.ErrTooLarge
 	}
@@ -88,19 +88,19 @@ func collectSkillDocuments(root *os.Root, slug, dir string, depth int, entriesLe
 				return os.ErrInvalid
 			}
 			if entry.IsDir() {
-				if err := collectSkillDocuments(root, slug, name, depth+1, entriesLeft, budget, files); err != nil {
+				if err := collectSkillFiles(root, slug, name, depth+1, entriesLeft, budget, files); err != nil {
 					return err
 				}
 				continue
 			}
-			if !strings.EqualFold(path.Ext(name), ".md") || !entry.Type().IsRegular() {
+			if !entry.Type().IsRegular() {
 				return os.ErrInvalid
 			}
 			data, err := pluginpackage.ReadFile(root, name, int64(min(*budget, 1<<20)))
 			if err != nil {
 				return err
 			}
-			if !utf8.Valid(data) {
+			if strings.EqualFold(path.Ext(name), ".md") && !utf8.Valid(data) {
 				return os.ErrInvalid
 			}
 			*budget -= len(data)

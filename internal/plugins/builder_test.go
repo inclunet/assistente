@@ -83,11 +83,11 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 		t.Fatal("lost tool restriction")
 	}
 	documented := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
-		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("Reference")}, nil
+		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("Reference"), "notes/assets/example.bin": {0, 255}}, nil
 	})
 	documentedRequest := BuilderRequest{Name: "Documented", Skills: []string{"notes"}}
 	data, snapDocs, err := documented.BuildPackage(ctx, documentedRequest)
-	if err != nil || len(data) == 0 || string(snapDocs.Files["skills/notes/README.md"]) != "Reference" {
+	if err != nil || len(data) == 0 || string(snapDocs.Files["skills/notes/README.md"]) != "Reference" || string(snapDocs.Files["skills/notes/assets/example.bin"]) != "\x00\xff" {
 		t.Fatal("incomplete archive", err)
 	}
 	documentedComponents := DiscoverComponents(snapDocs)
