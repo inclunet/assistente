@@ -36,7 +36,7 @@ func ReadPortableDefinition(raw []byte) (*Profile, error) {
 
 // MapProviderReferences preserva papéis opcionais e a seleção explícita do padrão.
 func (p *Profile) MapProviderReferences(resolve func(string) (string, error)) error {
-	for _, ref := range []*string{&p.Chat.LLMProvider, &p.Voice.Assistant.LLMProviderID, &p.Voice.User.LLMProviderID, &p.Voice.System.LLMProviderID, &p.Input.LLMProviderID} {
+	for _, ref := range p.providerReferenceFields() {
 		if *ref == "" || *ref == DefaultProviderSentinel {
 			continue
 		}
@@ -47,6 +47,22 @@ func (p *Profile) MapProviderReferences(resolve func(string) (string, error)) er
 		*ref = value
 	}
 	return nil
+}
+
+func (p *Profile) providerReferenceFields() [5]*string {
+	return [5]*string{&p.Chat.LLMProvider, &p.Voice.Assistant.LLMProviderID, &p.Voice.User.LLMProviderID, &p.Voice.System.LLMProviderID, &p.Input.LLMProviderID}
+}
+
+// IndexProviderConsumers inclui a seleção do padrão nos perfis atuais e legados.
+func (p Profile) IndexProviderConsumers(refs map[string][]string, name string) {
+	normalizeRoutingFields(&p)
+	seen := map[string]bool{}
+	for _, ref := range p.providerReferenceFields() {
+		if *ref != "" && !seen[*ref] {
+			refs[*ref] = append(refs[*ref], name)
+			seen[*ref] = true
+		}
+	}
 }
 
 // PortableDefinitions indexes readable native profiles by their exact, portable filename.
@@ -158,7 +174,7 @@ func (m *Manager) WithProviderConsumers(use func(map[string][]string, bool) erro
 			complete = false
 			continue
 		}
-		_ = p.MapProviderReferences(func(ref string) (string, error) { refs[ref] = append(refs[ref], slug); return ref, nil })
+		p.IndexProviderConsumers(refs, slug)
 	}
 	return use(refs, complete)
 }
