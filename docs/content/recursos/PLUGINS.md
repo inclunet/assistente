@@ -148,7 +148,7 @@ Marque os jobs que deseja distribuir. O builder inclui a definição YAML do job
 
 Se o job usa um pipeline, crie ou escolha no destino um pipeline com o mesmo slug antes de preparar o job. A preparação cria um job desativado.
 
-Escolha **Revisar pacote**, confira os arquivos e escolha **Salvar ZIP**. Se um recurso mudou desde a prévia, revise novamente. Se a gravação falhar, escolha outro destino em **Salvar ZIP** para tentar de novo com a mesma prévia. Para instalar o arquivo em outra conta, abra **Instalar plugin… → ZIP…** no gerenciador de Plugins. Para publicar a revisão em um repositório de plugins baseado em pastas, extraia o ZIP e coloque a pasta do pacote no local indicado pelo índice.
+Ao entrar na aba de conteúdo, o builder prepara a prévia automaticamente. A coluna **Arquivo do pacote** mostra os caminhos que entrarão no ZIP, inclusive manifestos e arquivos de apoio. Para ler um arquivo, use Enter na linha. **Salvar ZIP** fica disponível assim que a prévia está pronta. Alterar a seleção prepara uma nova revisão ao voltar à aba. Se um recurso mudou desde a prévia, revise novamente. Se a gravação falhar, escolha outro destino em **Salvar ZIP** para tentar de novo com a mesma prévia. Para instalar o arquivo em outra conta, abra **Instalar plugin… → ZIP…** no gerenciador de Plugins. Para publicar a revisão em um repositório de plugins baseado em pastas, extraia o ZIP e coloque a pasta do pacote no local indicado pelo índice.
 
 Se o catálogo de perfis de plugins estiver indisponível, o seletor da conversa avisa e oferece os perfis locais. Reabra o seletor para consultar o catálogo novamente. Se a lista local também falhar, use **Tentar novamente** no seletor.
 
