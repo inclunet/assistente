@@ -432,9 +432,9 @@ describe('PluginsPage', () => {
       expect(mocks.syncSaved).toHaveBeenCalledWith('native-id');
       expect(await screen.findByText('plugins.syncFailed')).toBeInTheDocument();
       const retry = screen.getByRole('button',{name:'plugins.syncProvider'});
-      expect(retry).toBeEnabled();
+      await waitFor(() => expect(retry).toHaveFocus());
       if (choice === 'recuperar provedor') {
-        await user.click(retry);
+        await user.keyboard('{Enter}');
         await waitFor(() => expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull());
         expect(screen.queryByRole('button',{name:'plugins.syncProvider'})).toBeNull();
         return;

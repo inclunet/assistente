@@ -742,8 +742,9 @@ function InstalledPlugins({ session }: { session: string }) {
       if (mounted.current) setBusy(false);
     }
   };
-  const synchronizeSavedProvider = async (pending: PendingProvider) => {
+  const synchronizeSavedProvider = async (pending: PendingProvider, opener: HTMLButtonElement) => {
     if (busy) return;
+    lifecycleOpener.current = opener;
     setBusy(true);
     setError('');
     try {
@@ -864,7 +865,7 @@ function InstalledPlugins({ session }: { session: string }) {
       <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={event => void changeInstallation('uninstall', event.currentTarget)}>{t('plugins.uninstall', { name: details.installation.name })}</Button>
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
       {providerNotice && <p>{providerNotice}</p>}
-      {visibleProviders.map(p => <Button key={p.providerId} disabled={busy} onClick={() => void synchronizeSavedProvider(p)}>
+      {visibleProviders.map(p => <Button key={p.providerId} disabled={busy} onClick={event => void synchronizeSavedProvider(p, event.currentTarget)}>
         {t('plugins.syncProvider', {name:p.label})}
       </Button>)}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
