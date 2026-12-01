@@ -303,7 +303,6 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       providerAlreadyAvailable: 'Ya disponible en esta cuenta. Los perfiles pueden usar este proveedor por su slug.',
       providerSlugTaken: 'El slug ya pertenece a otro proveedor en esta cuenta.',
       providerUpdateSync: 'Actualización guardada. Abra los detalles de la instalación y sincronice {{name}}.',
-      providerAndRuntimeSync: 'Actualización guardada. Sincronice los recursos pendientes y, en los detalles de la instalación, sincronice {{name}}.',
       providerSyncPending: 'El proveedor se guardó. Vuelva a registrarlo para actualizar los proveedores disponibles.',
       builderProviders: 'Proveedores',
       invalidProvider: 'Definición de proveedor no válida o pendiente de configuración.',

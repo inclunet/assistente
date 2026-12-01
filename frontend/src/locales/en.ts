@@ -304,7 +304,6 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       providerAlreadyAvailable: 'Already available in this account. Profiles can use this provider by its slug.',
       providerSlugTaken: 'This slug already belongs to another provider in this account.',
       providerUpdateSync: 'Update saved. Open the installation details and synchronize {{name}}.',
-      providerAndRuntimeSync: 'Update saved. Synchronize the pending resources, then synchronize {{name}} in the installation details.',
       providerSyncPending: 'The provider was saved. Try registering it again to refresh available providers.',
       builderProviders: 'Providers',
       invalidProvider: 'Invalid provider definition or configuration required.',

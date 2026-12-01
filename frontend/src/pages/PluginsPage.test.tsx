@@ -409,9 +409,13 @@ describe('PluginsPage', () => {
     else expect(mocks.install).toHaveBeenCalledWith('revisada');
     if (choice === 'sincronização parcial') {
       const recovery = within(await screen.findByRole('alertdialog',{name:'plugins.syncQuestion'}));
-      expect(recovery.getByText(/plugins.providerAndRuntimeSync/)).toBeInTheDocument();
+      expect(recovery.getByText(/plugins.providerUpdateSync/)).toBeInTheDocument();
+      mocks.sync.mockRejectedValueOnce(new Error('offline'));
       await user.click(recovery.getByRole('button',{name:'plugins.syncNow'}));
-      expect(await screen.findByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      expect(await screen.findByText('plugins.syncFailed')).toBeInTheDocument();
+      await user.click(screen.getByRole('button',{name:'plugins.retrySync'}));
+      await waitFor(() => expect(screen.queryByRole('button',{name:'plugins.retrySync'})).toBeNull());
+      expect(screen.getByText('plugins.providerUpdateSync')).toBeInTheDocument();
       expect(mocks.installChosen).toHaveBeenCalledTimes(1);
     }
   });

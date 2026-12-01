@@ -298,12 +298,15 @@ function InstalledPlugins({ session }: { session: string }) {
     }
     usePendingLifecycleSync.setState(next, true);
   };
+  const [pendingProviderNames, setPendingProviderNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const providerNotice = pendingProviderNames.size ? t('plugins.providerUpdateSync',{name:[...pendingProviderNames.values()].join(', ')}) : '';
   const error = operationError || (pendingSync ? 'plugins.syncPending' : '');
   const [busy, setBusy] = useState(true);
   const errorText = typeof error === 'string' ? (error && t(error)) : t(error.key, {name:error.name});
   useEffect(() => {
-    if (errorText) announce(errorText, 'assertive');
-  }, [errorText, announce]);
+    const message = [errorText, providerNotice].filter(Boolean).join(' ');
+    if (message) announce(message, 'assertive');
+  }, [errorText, providerNotice, announce]);
   const detailsOpener = useRef<HTMLElement | null>(null);
   const listErrorText = listError ? t(listError) : '';
   useEffect(() => {
@@ -572,6 +575,10 @@ function InstalledPlugins({ session }: { session: string }) {
         await SetSkillActive(installation.id, installation.digest, component.key, !component.active);
       }
       if (!mounted.current) return;
+      if (component.kind === 'provider' && component.slug && pendingProviderNames.has(component.slug) && !component.canTransferProvider) {
+        const slug = component.slug;
+        setPendingProviderNames(current => { const next = new Map(current); next.delete(slug); return next; });
+      }
       try {
         await refreshDetails(installation);
         if (mounted.current) {
@@ -624,8 +631,7 @@ function InstalledPlugins({ session }: { session: string }) {
       const needed = domains.filter(domain => usePendingLifecycleSync.getState().has(syncKey(session, domain)));
       await synchronize(session, needed);
       if (!mounted.current) return;
-      setError(current => typeof current === 'object' && current.key === 'plugins.providerAndRuntimeSync'
-        ? {...current, key: 'plugins.providerUpdateSync'} : '');
+      setError('');
       if (details) {
         try {
           await refreshDetails(details.installation);
@@ -636,7 +642,7 @@ function InstalledPlugins({ session }: { session: string }) {
       } else if (!await refresh('plugins.syncReloadError')) {
         return;
       }
-      if (mounted.current) announce(t('plugins.synchronized'));
+      if (mounted.current) announce(providerNotice || t('plugins.synchronized'));
     } catch {
       if (!mounted.current) return;
       if (!details && listError) {
@@ -732,24 +738,38 @@ function InstalledPlugins({ session }: { session: string }) {
     if (!preview || busy || sameRevision || editedServers.length > 0) return;
     setError('');
     setBusy(true);
-    let pendingProviders: string[] = [];
+    const pendingProviders = new Map<string,string>();
+    const updateProviderNotices = () => {
+      if (!selectedProviders.length) return;
+      setPendingProviderNames(current => {
+        const next = new Map(current);
+        for (const c of replacementOptions) {
+          if (c.slug && selectedProviders.includes(c.key)) next.delete(c.slug);
+        }
+        for (const [slug, name] of pendingProviders) next.set(slug, name);
+        return next;
+      });
+    };
     try {
       openToken.current = null;
       const operation = selectedProviders.length ? InstallReviewedWithProviders(preview.token, selectedProviders) : InstallReviewed(preview.token);
       await publish(session, operation.catch(cause => {
-        pendingProviders = replacementOptions.filter(c => selectedProviders.includes(c.key) &&
-          String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')).map(c => c.name + ' (' + c.slug + ')');
+        for (const c of replacementOptions) {
+          if (c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
+            pendingProviders.set(c.slug, c.name + ' (' + c.slug + ')');
+          }
+        }
         throw cause;
       }));
       if (!mounted.current) return;
+      updateProviderNotices();
       announce(t('plugins.installedNotice', { name: preview.name }));
       await refresh();
     } catch (cause) {
       if (!mounted.current) return;
       const failure = String(cause);
-      if (pendingProviders.length) {
-        setError({key: failure === 'plugins.syncPending' ? 'plugins.providerAndRuntimeSync' : 'plugins.providerUpdateSync', name: pendingProviders.join(', ')});
-      } else setError(failure);
+      if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') updateProviderNotices();
+      setError(pendingProviders.size && failure === 'plugins.providerSyncPending' ? '' : failure);
       if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') await refresh();
     } finally {
       if (mounted.current) { restoreFocus.current = true; setBusy(false); setPreview(null); }
@@ -803,6 +823,7 @@ function InstalledPlugins({ session }: { session: string }) {
       <TabPanel value="builder">{section === 'builder' && <PluginProjects session={session} />}</TabPanel>
     </Tabs>
     {!preview && !details && error && <p>{errorText}</p>}
+    {!preview && !details && providerNotice && <p>{providerNotice}</p>}
     {listErrorText && <p>{listErrorText}</p>}
     {details && <Modal isOpen title={details.installation.name} onClose={() => setDetails(null)} allowClose={!busy} readingMode>
       {error && <p>{errorText}</p>}
@@ -814,6 +835,7 @@ function InstalledPlugins({ session }: { session: string }) {
       </Button>
       <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={event => void changeInstallation('uninstall', event.currentTarget)}>{t('plugins.uninstall', { name: details.installation.name })}</Button>
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
+      {providerNotice && <p>{providerNotice}</p>}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
@@ -882,8 +904,7 @@ function InstalledPlugins({ session }: { session: string }) {
       onAction={id => { if (id === 'cancel') cancelSource(); else void inspect(id === 'zip'); }}
       onCancel={cancelSource} />}
     {syncDialogOpen && <DecisionDialog isOpen
-      title={t('plugins.syncQuestion')} description={typeof operationError === 'object' && operationError.key === 'plugins.providerAndRuntimeSync'
-        ? errorText + ' ' + t('plugins.syncPrompt') : t('plugins.syncPrompt')}
+      title={t('plugins.syncQuestion')} description={[providerNotice,t('plugins.syncPrompt')].filter(Boolean).join(' ')}
       actions={[{id:'retry', label:t('plugins.syncNow'), primary:true}, {id:'later', label:t('plugins.syncLater')}]}
       onAction={id => { acknowledgePending(); if (id === 'retry') void retryPendingSync(); }}
       onCancel={acknowledgePending} />}

@@ -304,7 +304,6 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       providerAlreadyAvailable: 'Já disponível nesta conta. Perfis podem usar este provedor pelo slug.',
       providerSlugTaken: 'O slug já pertence a outro provedor nesta conta.',
       providerUpdateSync: 'Atualização salva. Abra os detalhes da instalação e sincronize {{name}}.',
-      providerAndRuntimeSync: 'Atualização salva. Sincronize os recursos pendentes e, nos detalhes da instalação, sincronize {{name}}.',
       providerSyncPending: 'O cadastro foi salvo. Tente cadastrar novamente para atualizar os provedores disponíveis.',
       builderProviders: 'Provedores',
       invalidProvider: 'Definição de provedor inválida ou pendente de configuração.',
