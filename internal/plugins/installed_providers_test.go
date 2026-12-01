@@ -117,11 +117,13 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		if err := repo.SaveLLMProvider(source, &edited); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			if err := repo.SaveLLMProvider(source, &original); err != nil {
+				t.Error(err)
+			}
+		})
 		_, candidate, err := inventory.BuildPackage(source, BuilderRequest{Name: "equipe", Providers: []string{original.Slug}})
 		if err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.SaveLLMProvider(source, &original); err != nil {
 			t.Fatal(err)
 		}
 		check := func(want string) {
@@ -135,6 +137,11 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			}
 		}
 		check("providerPackageChanged")
+		t.Cleanup(func() {
+			if err := repo.SaveLLMProvider(target, local); err != nil {
+				t.Error(err)
+			}
+		})
 		changed := *local
 		changed.Name = "Equipe pessoal"
 		if err := repo.SaveLLMProvider(target, &changed); err != nil {
@@ -143,20 +150,21 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		check("providerBothChanged")
 		// Uma revisão antiga pode preceder o índice de definições de provedores.
 		var accepted database.PluginRevision
-		revision := db.Model(&database.PluginRevision{}).Where("installation_id=? AND digest=?", id, snapshot.Digest)
-		if err := revision.Take(&accepted).Error; err != nil {
+		if err := db.Select("provider_requirements").Where("installation_id=? AND digest=?", id, snapshot.Digest).Take(&accepted).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := revision.UpdateColumn("provider_requirements", nil).Error; err != nil {
+		updateIndex := func(index []byte) error {
+			return db.Model(&database.PluginRevision{}).Where("installation_id=? AND digest=?", id, snapshot.Digest).UpdateColumn("provider_requirements", index).Error
+		}
+		t.Cleanup(func() {
+			if err := updateIndex(accepted.ProviderRequirements); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := updateIndex(nil); err != nil {
 			t.Fatal(err)
 		}
 		check("providerDefinitionChanged")
-		if err := revision.UpdateColumn("provider_requirements", accepted.ProviderRequirements).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.SaveLLMProvider(target, local); err != nil {
-			t.Fatal(err)
-		}
 	})
 	t.Run("segundo plugin compartilha sem tomar posse", func(t *testing.T) {
 		_, second, err := inventory.BuildPackage(source, BuilderRequest{Name: "segundo", Providers: []string{original.Slug}})
