@@ -156,6 +156,8 @@ Ao entrar na aba de conteúdo, o builder prepara a prévia automaticamente. A co
 
 Se o catálogo de perfis de plugins estiver indisponível, o seletor da conversa avisa e oferece os perfis locais. Reabra o seletor para consultar o catálogo novamente. Se a lista local também falhar, use **Tentar novamente** no seletor.
 
+A confirmação de troca de fonte identifica o provedor por nome e slug. Cancelar devolve o foco ao botão. Ao concluir, o foco volta ao título dos componentes. Se a prévia vencer, reabra os detalhes para conferir novamente as origens e os consumidores.
+
 Atualizar o pacote preserva a configuração local dos provedores já cadastrados. Na prévia e nos detalhes, o Assistente indica se a mudança veio do pacote, da conta ou de ambos, comparando as duas definições com a que foi aceita no vínculo. Se a revisão aceita não tiver os dados para essa comparação, a tela informa apenas que as configurações diferem. Mesmo que a nova revisão retire o componente do catálogo, seu provedor continua na lista apresentada ao desinstalar.
 
 Ao desinstalar um plugin com provedores cadastrados, confira os slugs no diálogo. **Desinstalar e desvincular provedores** conserva esses cadastros na sua conta e os perfis podem continuar usando-os. **Desinstalar e remover provedores** exclui apenas os cadastros identificados como exclusivos. O diálogo identifica quais permanecem na conta, inclusive os reutilizados de outro cadastro e os usados por outros plugins ou perfis locais identificados. Se a leitura dos perfis estiver incompleta, os cadastros são preservados. **Cancelar** mantém o plugin e os provedores.

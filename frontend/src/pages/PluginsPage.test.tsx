@@ -24,7 +24,7 @@ vi.mock('../store/authStore', async importOriginal => {
   return { ...actual, useAuthStore: Object.assign(() => 'session', actual.useAuthStore) };
 });
 vi.mock('../hooks/useAnnouncer', () => ({ announce: mocks.announce, useAnnouncer: () => ({ announce: mocks.announce, announceRequest: mocks.announceRequest }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: {name?: string; limit?: number}) => key === 'plugins.jobRate' ? key + ' ' + options?.limit : ['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key) ? key + ' ' + options?.name : key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: {name?: string; limit?: number; slug?: string}) => key === 'plugins.transferProvider' ? `${key} ${options?.slug}` : key === 'plugins.jobRate' ? key + ' ' + options?.limit : ['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key) ? key + ' ' + options?.name : key }) }));
 
 describe('PluginsPage', () => {
   beforeEach(() => {
@@ -650,14 +650,14 @@ describe('PluginsPage', () => {
   it('transfere a fonte somente após a confirmação da prévia', async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
-    mocks.components.mockResolvedValue([{kind:'provider', name:'Equipe',key:'providers/equipe',reason:'providerInUse',canTransferProvider:true}]);
+    mocks.components.mockResolvedValue([{kind:'provider', name:'Equipe',key:'providers/equipe',slug:'equipe',reason:'providerInUse',canTransferProvider:true}]);
     mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['perfil'],token:'revisado'});
     let cancel!: (value: boolean) => void;
     mocks.confirm.mockImplementationOnce(() => new Promise<boolean>(resolve => { cancel = resolve; })).mockResolvedValueOnce(true);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
-    const transfer = await screen.findByRole('button',{name:'plugins.transferProvider'});
+    const transfer = await screen.findByRole('button',{name:'plugins.transferProvider equipe'});
     await user.click(transfer);
     await waitFor(() => expect(transfer).toBeDisabled());
     transfer.blur();
@@ -665,7 +665,31 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(transfer).toHaveFocus());
     expect(mocks.transferSource).not.toHaveBeenCalled();
     await user.keyboard('{Enter}');
+    expect(mocks.confirm.mock.calls[1][0].title).toBe('plugins.transferProvider equipe');
     expect(mocks.transferSource).toHaveBeenCalledWith('one','sha','providers/equipe','revisado');
+    await waitFor(() => expect(screen.getByRole('heading',{name:'plugins.components'})).toHaveFocus());
+  });
+
+  it('orienta uma nova conferência quando os consumidores mudam durante a decisão', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'provider',name:'Equipe',slug:'equipe-2',key:'providers/equipe-2',reason:'providerInUse',canTransferProvider:true}]);
+    mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['perfil'],token:'anterior'});
+    mocks.confirm.mockResolvedValue(true);
+    mocks.transferSource.mockImplementationOnce(async () => {
+      mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha2'}]);
+      throw new Error('PLUGIN_PROVIDER_REVIEW_CHANGED');
+    });
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const transfer = await screen.findByRole('button',{name:'plugins.transferProvider equipe-2'});
+    await user.click(transfer);
+    expect(await screen.findByText('plugins.providerReviewChanged')).toBeVisible();
+    const cell = await screen.findByRole('gridcell', {name:/Demo/});
+    cell.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mocks.components).toHaveBeenCalledWith('one','sha2'));
   });
 
   it('confirma o endereço antes de cadastrar o provedor da revisão selecionada', async () => {

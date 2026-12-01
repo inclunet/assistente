@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"assistente/internal/commandsecurity"
@@ -209,7 +210,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		withNewProfile := inventory.WithProviderConsumers(func(use func(map[string][]string, bool) error) error {
 			return use(map[string][]string{local.ID: {"perfil novo"}}, true)
 		})
-		if err := withNewProfile.TransferProviderSource(target, install2.ID, second.Digest, key, reviewSource.Token, allow); !errors.Is(err, ErrInstallationChanged) {
+		if err := withNewProfile.TransferProviderSource(target, install2.ID, second.Digest, key, reviewSource.Token, allow); !errors.Is(err, ErrInstallationChanged) || !strings.Contains(err.Error(), "PLUGIN_PROVIDER_REVIEW_CHANGED") {
 			t.Fatalf("prévia obsoleta: %v", err)
 		}
 		if err := inventory.TransferProviderSource(source, install2.ID, second.Digest, key, reviewSource.Token, allow); err == nil {
