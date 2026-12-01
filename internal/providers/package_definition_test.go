@@ -150,7 +150,7 @@ func TestPackageReplacementValidatesBeforePublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	acceptedRow, err := repo.GetLLMProvider(ctx, p.ID)
-	if err != nil || !MatchesPackageDefinition(acceptedRow, raw) {
+	if err != nil || before.CreatedAt.IsZero() || !acceptedRow.CreatedAt.Equal(before.CreatedAt) || !MatchesPackageDefinition(acceptedRow, raw) {
 		t.Fatalf("cadastro não corresponde à revisão: %v", err)
 	}
 	if committed, err := svc.ReplacePackagedProvider(ctx, db, before, raw, allow, accept); committed || !errors.Is(err, ErrReviewedProviderChanged) {
