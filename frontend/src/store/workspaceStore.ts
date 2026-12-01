@@ -296,8 +296,18 @@ function mergeProfileOverride(
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
+let writeWarning: { id: string; workspaceId: string; sessionId: string } | undefined;
+let startupWarningId: string | undefined;
+function clearWorkspaceWarnings() {
+  if (!writeWarning && !startupWarningId) return;
+  const ui = useUIStore.getState();
+  if (writeWarning) ui.removeToast(writeWarning.id);
+  if (startupWarningId) ui.removeToast(startupWarningId);
+  writeWarning = undefined;
+  startupWarningId = undefined;
+}
+
 export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
-  let writeWarning: { id: string; workspaceId: string; sessionId: string } | undefined;
   const applyWorkspaceSnapshot = (raw: unknown, trustedBootstrap = false): boolean => {
     if (bootstrapInProgress && !trustedBootstrap) return false;
     const incoming = parseWorkspaceSnapshot(raw);
@@ -398,7 +408,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
           if ((snapshot.payload as BackendWorkspacePayload).startup_fallback) {
             const message = i18next.t('workspace.startupFallback');
             const ui = useUIStore.getState();
-            if (!ui.toasts.some(toast => toast.message === message)) ui.addToast(message, 'warning', 0);
+            if (!startupWarningId || !ui.toasts.some(toast => toast.id === startupWarningId)) startupWarningId = ui.addToast(message, 'warning', 0);
           }
 
           if (ws.tabs.length === 0) {
@@ -561,6 +571,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     return () => {
       listenersReady = false;
       unsubs.forEach(fn => fn());
+      clearWorkspaceWarnings();
     };
   },
 
@@ -920,6 +931,7 @@ const unsubscribeAuthStore = useAuthStore.subscribe((auth) => {
     : auth.isAuthenticated ? 'authenticated-without-user' : null;
   if (nextIdentity === authIdentity) return;
   authIdentity = nextIdentity;
+  clearWorkspaceWarnings();
   clearInitializeRetryTimer();
   initializingPromise = null;
   resetSnapshotOrdering();

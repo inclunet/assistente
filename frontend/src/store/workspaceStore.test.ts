@@ -160,6 +160,25 @@ describe('eventos de workspace', () => {
     } finally { cleanup(); }
   });
 
+  it('remove avisos persistentes ao sair da sessão e ao desmontar os listeners', async () => {
+    useUIStore.setState({ toasts: [] });
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    const handler = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:write_permission_failed')![1];
+    handler({ userId: 'user', sessionId: 'session', workspaceId: 'ws-1' });
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+    useAuthStore.setState({ isAuthenticated: false, user: null });
+    expect(useUIStore.getState().toasts).toHaveLength(0);
+    useAuthStore.setState({ isAuthenticated: true, user: { userId: 'user', sessionId: 'new', role: 'user' } });
+    mockedGetActiveWorkspace.mockResolvedValueOnce(versioned({
+      id: 'default', name: 'Default', startup_fallback: true,
+      tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', position: 0 }] },
+    }, '4') as never);
+    await useWorkspaceStore.getState().initialize();
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+    cleanup();
+    expect(useUIStore.getState().toasts).toHaveLength(0);
+  });
+
   it('workspace:created atualiza somente a lista, sem ativar o workspace recebido', async () => {
     const activeBefore = useWorkspaceStore.getState().workspace;
     const listed = [
