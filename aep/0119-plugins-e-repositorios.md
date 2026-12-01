@@ -66,7 +66,7 @@ Permitir múltiplas lojas públicas e privadas, instalação direta por Git ou p
 
 ### Compartilhamento de recursos da conta (implementação pendente)
 
-A prévia de uma revisão e os detalhes do provedor de origem identificam as conversas da conta com sessão ACP salva. A troca de fonte e a desinstalação revalidam esses consumidores, inclusive quando uma conversa é substituída por outra de mesmo título. A desinstalação preserva o provedor enquanto houver um vínculo de sessão. O histórico sem vínculo não conta como consumidor. Esta etapa não substitui a configuração do provedor.
+Para cada provedor de origem presente na revisão candidata, a prévia e os detalhes identificam as conversas da conta com sessão ACP salva. Retirar a definição do pacote preserva o cadastro e seu vínculo de origem. A decisão de desinstalação consulta também esses vínculos retidos. A troca de fonte e a desinstalação revalidam esses consumidores, inclusive quando uma conversa é substituída por outra de mesmo título. A desinstalação preserva o provedor enquanto houver um vínculo de sessão. O histórico sem vínculo não conta como consumidor. Esta etapa não substitui a configuração do provedor.
 
 No builder, o autor poderá incluir a definição nativa de um recurso ou declarar que o pacote precisa de um recurso existente. Uma referência usa tipo e slug portátil. O vínculo com um cadastro no destino guarda a conta e a identidade local. Uma definição distribuída também registra a origem reconhecida e a revisão aceita do componente. Preservar os formatos nativos. O digest do ZIP continua identificando a revisão do pacote.
 
