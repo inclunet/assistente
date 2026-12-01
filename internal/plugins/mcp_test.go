@@ -231,7 +231,7 @@ func TestPackagedMCPLifecycle(t *testing.T) {
 	if err := store.ChangeInstallation(alice, row.ID, row.Digest, "disable", allow); !errors.Is(err, ErrComponentEdited) {
 		t.Fatal(err)
 	}
-	if _, err := store.InstallReviewed(alice, pkg, upgrade.Digest, snap.Digest, bound, allow); !errors.Is(err, ErrComponentEdited) {
+	if _, err := store.InstallReviewed(alice, pkg, upgrade.Digest, snap.Digest, &InstallationBindings{Servers: bound}, allow); !errors.Is(err, ErrComponentEdited) {
 		t.Fatal(err)
 	}
 	if err := store.RemoveMCP(alice, row.ID, row.Digest, key, true, allow); err != nil {
@@ -254,7 +254,7 @@ func TestPackagedMCPLifecycle(t *testing.T) {
 	if err := store.DescribeExistingMCP(alice, preview, upgrade, row.ID, []string{bound[0].ID}); err != nil || len(preview) != 1 || preview[0].Reason != "" {
 		t.Fatal(preview, err)
 	}
-	if _, err := store.InstallReviewed(alice, pkg, upgrade.Digest, snap.Digest, bound, allow); err != nil {
+	if _, err := store.InstallReviewed(alice, pkg, upgrade.Digest, snap.Digest, &InstallationBindings{Servers: bound}, allow); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.GetServer(alice, managed); !errors.Is(err, gorm.ErrRecordNotFound) {
