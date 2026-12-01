@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    acpConversations?: string[];
 	    providerChangedFields?: string[];
 	    canTransferProvider?: boolean;
 	    skillConsumers?: string[];
@@ -8300,6 +8301,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.acpConversations = source["acpConversations"];
 	        this.providerChangedFields = source["providerChangedFields"];
 	        this.canTransferProvider = source["canTransferProvider"];
 	        this.skillConsumers = source["skillConsumers"];
@@ -8356,6 +8358,7 @@ export namespace plugins {
 		}
 	}
 	export class ProviderRemovalItem {
+	    acpConversations?: string[];
 	    version: string;
 	    preserve: boolean;
 	    consumers: string[];
@@ -8366,12 +8369,14 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.acpConversations = source["acpConversations"];
 	        this.version = source["version"];
 	        this.preserve = source["preserve"];
 	        this.consumers = source["consumers"];
 	    }
 	}
 	export class ProviderSourceReview {
+	    acpConversations?: string[];
 	    from: string;
 	    to: string;
 	    consumers: string[];
@@ -8383,6 +8388,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.acpConversations = source["acpConversations"];
 	        this.from = source["from"];
 	        this.to = source["to"];
 	        this.consumers = source["consumers"];

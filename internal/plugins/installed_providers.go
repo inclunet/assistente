@@ -172,8 +172,19 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 	if err != nil {
 		return err
 	}
+	var boundIDs []string
+	for _, row := range rows {
+		if row.ComponentKey != "" && !row.ConsumerOnly {
+			boundIDs = append(boundIDs, row.ID)
+		}
+	}
+	conversations, err := acpConversationConsumers(i.db.WithContext(ctx), owner, boundIDs)
+	if err != nil {
+		return err
+	}
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
+		c.ACPConversations = conversationLabels(conversations[row.ID])
 		bound := row.ComponentKey == c.Key
 		local, candidate, fields := providers.ComparePackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry])
 		comparable := local != "" && candidate != ""

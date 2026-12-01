@@ -74,14 +74,26 @@ const providerFieldLabels: Readonly<Record<string, string>> = {
   acp_agent_id: 'providerForm.agent.picker.label', stream_idle_timeout_seconds: 'providerForm.streamIdleTimeout',
 };
 
+function consumerNames(review: {consumers?: string[]; acpConversations?: string[]}, conversationLabel: string) {
+  const names = review.consumers ?? [];
+  return review.acpConversations?.length
+    ? [...names, conversationLabel + ': ' + review.acpConversations.join(', ')]
+    : names;
+}
+
 function ProviderChangedFields({component}: {component: plugins.Component}) {
   const {t} = useTranslation();
-  if (!component.providerChangedFields?.length) return null;
-  const fields = component.providerChangedFields.map(field => {
+  const fields = (component.providerChangedFields ?? []).map(field => {
     const label = providerFieldLabels[field];
     return label ? t(label) : field;
   });
-  return <p>{t('plugins.providerChangedFields', { fields: fields.join(', ') })}</p>;
+  const conversations = component.acpConversations ?? [];
+  if (!fields.length && !conversations.length) return null;
+  return <>
+    {fields.length > 0 && <p>{t('plugins.providerChangedFields', { fields: fields.join(', ') })}</p>}
+    {conversations.length > 0 && <><p>{t('plugins.providerACPConversations')}</p>
+      <ul>{conversations.map((name, index) => <li key={index}>{name}</li>)}</ul></>}
+  </>;
 }
 
 function providerDifference(reason?: string) {
@@ -506,7 +518,7 @@ function InstalledPlugins({ session }: { session: string }) {
         if (!mounted.current) return;
         const title = t('plugins.transferProvider', { name: component.name, slug: component.slug });
         const accepted = await confirm({ title, message: t('plugins.transferProviderQuestion', {
-          from: review.from, to: review.to, consumers: review.consumers.join('\n'),
+          from: review.from, to: review.to, consumers: consumerNames(review, t('plugins.providerACPConversations')).join('\n'),
         }), confirmText: title, cancelText: t('common.cancel') });
         if (!accepted || !mounted.current) return;
         await TransferProviderSource(installation.id, installation.digest, component.key, review.token);
@@ -811,7 +823,10 @@ function InstalledPlugins({ session }: { session: string }) {
     </Modal>}
     {providerRemoval && details && <DecisionDialog isOpen
       title={t('plugins.uninstall', {name: details.installation.name})}
-      description={[t('plugins.uninstallConfirm'), t('plugins.origin') + ': ' + details.installation.origin, ...[...providerRemoval.versions].sort((a,b) => a.slug.localeCompare(b.slug)).map(({slug,item}) => t(item.preserve ? (item.consumers?.length ? 'plugins.providerUsedBy' : 'plugins.providerKept') : 'plugins.providerExclusive', {name:slug, consumers:item.consumers?.join(', ')}))].join('\n')}
+      description={[t('plugins.uninstallConfirm'), t('plugins.origin') + ': ' + details.installation.origin, ...[...providerRemoval.versions].sort((a,b) => a.slug.localeCompare(b.slug)).map(({slug,item}) => {
+        const consumers = consumerNames(item, t('plugins.providerACPConversations'));
+        return t(item.preserve ? (consumers.length ? 'plugins.providerUsedBy' : 'plugins.providerKept') : 'plugins.providerExclusive', {name:slug, consumers:consumers.join(', ')});
+      })].join('\n')}
       actions={[
         {id:'detach', label:t('plugins.detachProviders'), primary:true},
         {id:'remove', label:t('plugins.removeProviders'), disabled: providerRemoval.versions.every(({item}) => item.preserve)},

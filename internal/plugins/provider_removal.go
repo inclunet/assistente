@@ -15,6 +15,44 @@ import (
 	"gorm.io/gorm"
 )
 
+// O título pode mudar ou se repetir; o ID distingue os consumidores durante a revisão.
+type acpConsumer struct {
+	ProviderID, ConversationID, Title string
+}
+
+func acpConversationConsumers(tx *gorm.DB, owner string, ids []string) (map[string][]acpConsumer, error) {
+	var rows []acpConsumer
+	if len(ids) > 0 {
+		err := tx.Table("acp_sessions s").Select("s.provider_id, c.id AS conversation_id, c.title").
+			Joins("JOIN conversations c ON c.id=s.conversation_id AND c.user_id=s.user_id").
+			Where("s.user_id=? AND s.provider_id IN ?", owner, ids).
+			Order("s.provider_id, c.title, c.id").Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+	}
+	consumers := make(map[string][]acpConsumer)
+	for _, row := range rows {
+		consumers[row.ProviderID] = append(consumers[row.ProviderID], row)
+	}
+	return consumers, nil
+}
+
+func conversationLabels(rows []acpConsumer) []string {
+	var labels []string
+	for index, row := range rows {
+		label := row.Title
+		switch {
+		case label == "":
+			label = row.ConversationID
+		case index > 0 && rows[index-1].Title == label || index+1 < len(rows) && rows[index+1].Title == label:
+			label = fmt.Sprintf("%s (%s)", label, row.ConversationID)
+		}
+		labels = append(labels, label)
+	}
+	return labels
+}
+
 func providerReviewToken(row *database.LLMProvider) (string, error) {
 	data, err := json.Marshal(row)
 	if err != nil {
@@ -24,9 +62,10 @@ func providerReviewToken(row *database.LLMProvider) (string, error) {
 }
 
 type ProviderRemovalItem struct {
-	Version   string   `json:"version"`
-	Preserve  bool     `json:"preserve"`
-	Consumers []string `json:"consumers"`
+	ACPConversations []string `json:"acpConversations,omitempty"`
+	Version          string   `json:"version"`
+	Preserve         bool     `json:"preserve"`
+	Consumers        []string `json:"consumers"`
 }
 
 // ProviderRemovalPreview retorna os slugs exibidos e a versão de cada cadastro local.
@@ -82,6 +121,18 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 		}
 		versions[row.Slug] = ProviderRemovalItem{Version: token, Preserve: !complete || row.IsDefault, Consumers: consumers}
 	}
+	conversations, err := acpConversationConsumers(tx, owner, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		item := versions[row.Slug]
+		for _, c := range conversations[row.ID] {
+			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(item.Version+"/"+c.ConversationID)))
+		}
+		item.ACPConversations = conversationLabels(conversations[row.ID])
+		versions[row.Slug] = item
+	}
 	var bindings []struct {
 		Slug, InstallationID, Name, Origin string
 		ConsumerOnly                       bool
@@ -103,7 +154,7 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	for slug, item := range versions {
 		sort.Strings(item.Consumers)
 		item.Consumers = slices.Compact(item.Consumers)
-		item.Preserve = item.Preserve || len(item.Consumers) > 0
+		item.Preserve = item.Preserve || len(item.Consumers) > 0 || len(item.ACPConversations) > 0
 		versions[slug] = item
 	}
 	return rows, versions, nil
@@ -144,7 +195,7 @@ func (i *Inventory) applyProviderRemoval(tx *gorm.DB, ctx context.Context, owner
 		return nil, err
 	}
 	if !maps.EqualFunc(current, reviewed, func(a, b ProviderRemovalItem) bool {
-		return a.Version == b.Version && a.Preserve == b.Preserve && slices.Equal(a.Consumers, b.Consumers)
+		return a.Version == b.Version && a.Preserve == b.Preserve && slices.Equal(a.Consumers, b.Consumers) && slices.Equal(a.ACPConversations, b.ACPConversations)
 	}) || (len(rows) > 0 && choice != "detach" && choice != "remove") {
 		return nil, ErrInstallationChanged
 	}

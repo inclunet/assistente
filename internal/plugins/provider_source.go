@@ -24,10 +24,11 @@ var errProviderReviewChanged = fmt.Errorf("PLUGIN_PROVIDER_REVIEW_CHANGED: %w", 
 
 // ProviderSourceReview identifies the two origins and the consumers shown before a transfer.
 type ProviderSourceReview struct {
-	From      string   `json:"from"`
-	To        string   `json:"to"`
-	Consumers []string `json:"consumers"`
-	Token     string   `json:"token"`
+	ACPConversations []string `json:"acpConversations,omitempty"`
+	From             string   `json:"from"`
+	To               string   `json:"to"`
+	Consumers        []string `json:"consumers"`
+	Token            string   `json:"token"`
 }
 
 type providerSourceBinding struct {
@@ -132,6 +133,11 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 	if !complete {
 		return review, source, ErrComponentUnavailable
 	}
+	conversations, err := acpConversationConsumers(tx, owner, []string{local.ID})
+	if err != nil {
+		return review, source, err
+	}
+	review.ACPConversations = conversationLabels(conversations[local.ID])
 	review.Consumers = append(review.Consumers, refs[local.ID]...)
 	review.Consumers = append(review.Consumers, refs[slug]...)
 	if local.IsDefault {
@@ -143,7 +149,7 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 	if err != nil {
 		return review, source, err
 	}
-	data, err := json.Marshal([]any{owner, id, key, digest, version, bindings, review.Consumers})
+	data, err := json.Marshal([]any{owner, id, key, digest, version, bindings, review.Consumers, conversations[local.ID]})
 	if err != nil {
 		return review, source, err
 	}
