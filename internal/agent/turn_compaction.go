@@ -13,6 +13,10 @@ import (
 	"assistente/internal/tools"
 )
 
+const turnSummaryPrompt = summarization.SummaryPrompt + `
+- Prioritize what the next step depends on: distinguish established findings from open questions.
+- For a finding based on a lookup, reading, or test, keep the finding together with the source reference needed to verify it, when one is present. Omit sources that add nothing to the remaining work.`
+
 // TurnCompaction usa a conexão efetiva sem ferramentas nativas. O resumo só
 // substitui o intervalo correspondente na entrada da próxima chamada.
 type TurnCompaction struct {
@@ -193,7 +197,7 @@ func (r *agenticLoopRunner) compactToolHistory(ctx context.Context, span history
 	if err != nil {
 		return nil, true
 	}
-	summary, err := r.compaction.Summarize(ctx, r.params.Model, summarization.SummaryPrompt, string(raw))
+	summary, err := r.compaction.Summarize(ctx, r.params.Model, turnSummaryPrompt, string(raw))
 	if err != nil || strings.TrimSpace(summary) == "" {
 		return nil, true
 	}

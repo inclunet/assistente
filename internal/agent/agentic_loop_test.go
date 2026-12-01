@@ -1061,10 +1061,15 @@ func TestToolContextCompactionContinuesWithoutReexecutingTool(t *testing.T) {
 			r.messages = []llm.Message{{Role: "system", Content: "instrução"}, {Role: "user", Content: "pedido antigo"},
 				{Role: "assistant", Content: strings.Repeat("x", 450)}, {Role: "user", Content: "pedido atual"}}
 			summaries := 0
-			r.compaction = &TurnCompaction{MinKeep: tc.keep, Summarize: func(_ context.Context, model, _, source string) (string, error) {
+			r.compaction = &TurnCompaction{MinKeep: tc.keep, Summarize: func(_ context.Context, model, instructions, source string) (string, error) {
 				summaries++
 				if model != "modelo-da-aba" || !strings.Contains(source, "pedido antigo") || strings.Contains(source, "pedido atual") {
 					t.Fatal("intervalo ou modelo incorreto")
+				}
+				for _, want := range []string{"same language as the conversation", "established findings from open questions", "finding together with the source reference"} {
+					if !strings.Contains(instructions, want) {
+						t.Errorf("instrução ausente no pedido de compactação do turno: %q", want)
+					}
 				}
 				return "contexto anterior", nil
 			}}
