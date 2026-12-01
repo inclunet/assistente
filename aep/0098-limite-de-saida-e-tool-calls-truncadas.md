@@ -71,6 +71,8 @@ Se o motivo for `max_tokens` e houver uma ou mais tool calls locais:
    modelo que refaça a operação em chamadas menores e JSON completo;
 5. a tentativa consome uma iteração normal do loop.
 
+Na reformulação, o modelo recebe orientação para preservar operações anteriores e usar edições incrementais disponíveis no conector quando equivalentes ao pedido. Uma criação ou substituição integral não deve ser repetida em fragmentos. Se o conector não oferecer uma sequência equivalente ou se a operação precisar ser atômica, a orientação é explicar a limitação sem reenviar o mesmo conteúdo grande. O teste `TestRunAgenticLoop_MaxTokensBloqueiaToolEReformulaUmaVez` verifica o descarte do lote misto no executor e no ledger e a execução única da chamada reformulada.
+
 A regra vale mesmo quando alguns argumentos do lote parecem JSON válido. O
 motivo de término informa que a geração como um todo não foi concluída; executar
 um prefixo criaria commit parcial de intenção.
