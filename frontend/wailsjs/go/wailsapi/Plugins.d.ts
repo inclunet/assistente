@@ -100,6 +100,8 @@ export function SyncMCP(arg1:string):Promise<void>;
 
 export function SyncPendingJobs(arg1:string):Promise<void>;
 
+export function SyncSavedProvider(arg1:string):Promise<void>;
+
 export function TransferProviderSource(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function UninstallReviewed(arg1:string,arg2:string,arg3:string,arg4:Array<wailsapi.ProviderRemovalEntry>):Promise<void>;

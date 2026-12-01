@@ -34,6 +34,7 @@ type providerReplacement struct {
 
 // ProviderReplacementReview contém apenas a definição portável e os consumidores afetados.
 type ProviderReplacementReview struct {
+	ProviderID             string   `json:"providerId"`
 	ACPConversations       []string `json:"acpConversations,omitempty"`
 	InheritedConversations []string `json:"inheritedConversations,omitempty"`
 	Current                string   `json:"current"`
@@ -144,6 +145,7 @@ func replacementProfileRefs(tx *gorm.DB, owner, retiringInstallation string, ref
 func reviewReplacementPlan(tx *gorm.DB, plan *providerReplacement, id, digest, key string, refs map[string][]string) (ProviderReplacementReview, *providerReplacement, error) {
 	var review ProviderReplacementReview
 	local := plan.local
+	review.ProviderID = local.ID
 	review.Consumers = append(slices.Clone(refs[local.ID]), refs[local.Slug]...)
 	if local.IsDefault {
 		review.Consumers = append(review.Consumers, refs[profiles.DefaultProviderSentinel]...)

@@ -194,6 +194,10 @@ export function SyncPendingJobs(arg1) {
   return window['go']['wailsapi']['Plugins']['SyncPendingJobs'](arg1);
 }
 
+export function SyncSavedProvider(arg1) {
+  return window['go']['wailsapi']['Plugins']['SyncSavedProvider'](arg1);
+}
+
 export function TransferProviderSource(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['TransferProviderSource'](arg1, arg2, arg3, arg4);
 }

@@ -630,7 +630,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		}
 		setDisabled(false)
 		reviews, err := i.PreviewUpdateReplacements(account, id, snapshot.Digest, candidate, components)
-		if err != nil || reviews[key].Token == "" {
+		if err != nil || reviews[key].Token == "" || reviews[key].ProviderID != local.ID {
 			t.Fatal(reviews, err)
 		}
 		update := func(admit commandsecurity.Admission) error {
@@ -655,6 +655,13 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		var link database.PluginProviderBinding
 		if err := db.Where("installation_id=? AND component_key=?", id, key).Take(&link).Error; err != nil || link.Digest != candidate.Digest {
 			t.Fatal(link, err)
+		}
+		syncInventory := i.WithProviderRefresh(i.providerService.RefreshPackagedProvider)
+		other := database.WithUserID(account, "outra-conta")
+		for _, ctx := range []context.Context{account, other} {
+			if err := syncInventory.SyncSavedProvider(ctx, local.ID, allow); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if got := registry.Get(local.ID); got == nil || got.Name != original.Name {
 			t.Fatal(got)

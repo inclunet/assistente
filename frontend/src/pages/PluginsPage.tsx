@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -205,6 +205,7 @@ const pendingCode = {mcp: 'PLUGIN_MCP_SYNC_PENDING', jobs: 'PLUGIN_JOB_SYNC_PEND
 const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean}>>(() => new Map());
 
 interface PendingProvider {
+  providerId: string;
   session: string;
   installationId: string;
   installationName: string;
@@ -741,6 +742,23 @@ function InstalledPlugins({ session }: { session: string }) {
       if (mounted.current) setBusy(false);
     }
   };
+  const synchronizeSavedProvider = async (pending: PendingProvider) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await SyncSavedProvider(pending.providerId);
+      usePendingProviders.setState(current => current.filter(p => p !== pending), true);
+      if (mounted.current) {
+        lifecycleOpener.current = componentsHeading.current;
+        announce(t('plugins.synchronized'));
+      }
+    } catch {
+      if (mounted.current) setError('plugins.syncFailed');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
   const sameRevision = Boolean(preview && preview.previousDigest === preview.digest);
   const editedServers = preview?.editedMcpServers ?? [];
   const previewDescription = editedServers.length ? 'plugins.editedUpdate'
@@ -766,7 +784,7 @@ function InstalledPlugins({ session }: { session: string }) {
       await publish(session, operation.catch(cause => {
         for (const c of replacementOptions) {
           if (installationId && c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
-            pendingProviders.push({session, installationId, installationName:preview.name, slug:c.slug, label:c.name + ' (' + c.slug + ')'});
+            pendingProviders.push({providerId:preview.providerReplacements![c.key].providerId, session, installationId, installationName:preview.name, slug:c.slug, label:c.name + ' (' + c.slug + ')'});
           }
         }
         throw cause;
@@ -846,6 +864,9 @@ function InstalledPlugins({ session }: { session: string }) {
       <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={event => void changeInstallation('uninstall', event.currentTarget)}>{t('plugins.uninstall', { name: details.installation.name })}</Button>
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
       {providerNotice && <p>{providerNotice}</p>}
+      {visibleProviders.map(p => <Button key={p.providerId} disabled={busy} onClick={() => void synchronizeSavedProvider(p)}>
+        {t('plugins.syncProvider', {name:p.label})}
+      </Button>)}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
@@ -863,7 +884,7 @@ function InstalledPlugins({ session }: { session: string }) {
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && providerDifference(component.reason))) ?
           <>{component.active && <p>{t(providerDifference(component.reason) ?? 'plugins.providerRegistered', { name: component.name })}</p>}
-            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button>
+            {!visibleProviders.some(p => p.slug === component.slug) && <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button>}
             {component.active && ['providerLocalChanged', 'providerBothChanged', 'providerPackageChanged'].includes(component.reason ?? '') &&
               <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
                 lifecycleOpener.current = event.currentTarget;

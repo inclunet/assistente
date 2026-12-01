@@ -25,6 +25,23 @@ func (i *Inventory) WithProviderRefresh(refresh func(context.Context, string, co
 	return &copy
 }
 
+// SyncSavedProvider publica o cadastro atual da conta mesmo que o pacote já
+// tenha retirado a definição. O serviço nativo relê o banco sob seu lock.
+func (i *Inventory) SyncSavedProvider(ctx context.Context, providerID string, admit commandsecurity.Admission) error {
+	if _, err := database.RequireUserID(ctx); err != nil {
+		return err
+	}
+	if admit == nil || i.refreshProvider == nil {
+		return ErrComponentUnavailable
+	}
+	err := i.refreshProvider(ctx, providerID, admit)
+	// O cadastro foi removido da conta antes da recuperação. Já não há o que publicar.
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return admit.Check()
+	}
+	return err
+}
+
 // RegisterProvider só registra o recurso da revisão conferida na conta atual.
 func (i *Inventory) RegisterProvider(ctx context.Context, id, digest, key string, admit commandsecurity.Admission) error {
 	return i.registerProvider(ctx, id, digest, key, "", admit)

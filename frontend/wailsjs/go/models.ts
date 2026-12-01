@@ -8382,6 +8382,7 @@ export namespace plugins {
 	    }
 	}
 	export class ProviderReplacementReview {
+	    providerId: string;
 	    acpConversations?: string[];
 	    inheritedConversations?: string[];
 	    current: string;
@@ -8395,6 +8396,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providerId = source["providerId"];
 	        this.acpConversations = source["acpConversations"];
 	        this.inheritedConversations = source["inheritedConversations"];
 	        this.current = source["current"];
