@@ -197,9 +197,6 @@ function discardAbandonedPreview(token: string) {
 
 // Confirmed inventory writes outlive the page that submitted them.
 const listRequests = new Map<string, string>();
-useAuthStore.subscribe((state, previous) => {
-  if (state.user?.sessionId !== previous.user?.sessionId) listRequests.clear();
-});
 
 const publications = new Map<string, Promise<void>>();
 type SyncDomain = 'mcp' | 'jobs';
@@ -215,6 +212,11 @@ interface PendingProvider {
   label: string;
 }
 const usePendingProviders = create<readonly PendingProvider[]>(() => []);
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.sessionId === previous.user?.sessionId) return;
+  listRequests.clear();
+  usePendingProviders.setState([],true);
+});
 function syncKey(session: string, domain: SyncDomain) {
   return session + '/' + domain;
 }
@@ -583,10 +585,10 @@ function InstalledPlugins({ session }: { session: string }) {
       } else {
         await SetSkillActive(installation.id, installation.digest, component.key, !component.active);
       }
-      if (!mounted.current) return;
       if (component.kind === 'provider' && !component.canTransferProvider) {
         usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id || p.slug !== component.slug),true);
       }
+      if (!mounted.current) return;
       try {
         await refreshDetails(installation);
         if (mounted.current) {
@@ -689,10 +691,10 @@ function InstalledPlugins({ session }: { session: string }) {
         if (cause !== 'plugins.syncPending') throw cause;
         syncPending = true;
       }
-      if (!mounted.current) return;
       if (action === 'uninstall') {
         usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id),true);
       }
+      if (!mounted.current) return;
       setItems(rows => rows === null ? null : action === 'uninstall'
         ? rows.filter(row => row.id !== installation.id)
         : rows.map(row => row.id === installation.id ? { ...row, disabled: action === 'disable' } : row));
@@ -752,7 +754,7 @@ function InstalledPlugins({ session }: { session: string }) {
     const pendingProviders: PendingProvider[] = [];
     const installationId = preview.previousInstallationId;
     const updateProviderNotices = () => {
-      if (!installationId || !selectedProviders.length) return;
+      if (!installationId || !selectedProviders.length || useAuthStore.getState().user?.sessionId !== session) return;
       usePendingProviders.setState(current => [
         ...current.filter(p => p.session !== session || p.installationId !== installationId || !selectedProviders.includes('providers/' + p.slug)),
         ...pendingProviders,

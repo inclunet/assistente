@@ -418,13 +418,20 @@ describe('PluginsPage', () => {
       await waitFor(() => expect(screen.queryByRole('button',{name:'plugins.retrySync'})).toBeNull());
       expect(screen.getByText('plugins.providerUpdateSync')).toBeInTheDocument();
       page.unmount();
-      render(<PluginsPage />);
+      const reopened = render(<PluginsPage />);
       expect(await screen.findByText('plugins.providerUpdateSync')).toBeInTheDocument();
       (await screen.findByRole('gridcell',{name:/demo/})).focus();
       await user.keyboard('{Enter}');
       mocks.confirm.mockResolvedValueOnce(true);
+      let finish!: () => void;
+      mocks.lifecycle.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
       await user.click(await screen.findByRole('button',{name:'plugins.uninstall'}));
-      await waitFor(() => expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull());
+      await waitFor(() => expect(mocks.lifecycle).toHaveBeenCalled());
+      reopened.unmount();
+      await act(async () => finish());
+      render(<PluginsPage />);
+      await screen.findByRole('gridcell',{name:/demo/});
+      expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull();
       expect(mocks.installChosen).toHaveBeenCalledTimes(1);
     }
   });
