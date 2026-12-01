@@ -4,9 +4,13 @@ import (
 	"assistente/internal/osutil"
 	"context"
 	"errors"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"io"
+	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -53,10 +57,25 @@ func (t *revisionTransport) Connect(ctx context.Context) (mcpsdk.Connection, err
 
 type revisionConnection struct {
 	mcpsdk.Connection
-	close func() error
+	close   func() error
+	closing atomic.Bool
 }
 
-func (c *revisionConnection) Close() error { return c.close() }
+func (c *revisionConnection) Close() error {
+	c.closing.Store(true)
+	return c.close()
+}
+
+func (c *revisionConnection) Read(ctx context.Context) (jsonrpc.Message, error) {
+	msg, err := c.Connection.Read(ctx)
+	// Wait pode fechar stdout enquanto a última leitura ainda está pendente.
+	// O transporte continua responsável por reportar falhas do processo em Close.
+	if c.closing.Load() && errors.Is(err, os.ErrClosed) {
+		return nil, io.EOF
+	}
+	return msg, err
+}
+
 func (p LocalProcess) transport(ctx context.Context) mcpsdk.Transport {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
 	// O gerente cancela a sessão antes de Close. Deixe o transporte fechar
