@@ -158,14 +158,16 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 	}
 	var rows []struct {
 		database.LLMProvider
-		ComponentKey     string
-		ConsumerOnly     bool
-		BindingDigest    string
-		HasPackageSource bool
+		ComponentKey       string
+		ConsumerOnly       bool
+		BindingDigest      string
+		AcceptedDefinition string
+		HasPackageSource   bool
 	}
 	err = i.db.WithContext(ctx).Model(&database.LLMProvider{}).
-		Select("llm_providers.*, coalesce(b.component_key, '') as component_key, coalesce(b.consumer_only,0) as consumer_only, coalesce(b.digest,'') as binding_digest, EXISTS (SELECT 1 FROM plugin_provider_bindings src JOIN plugin_installations p ON p.id=src.installation_id WHERE src.provider_id=llm_providers.id AND p.user_id=llm_providers.user_id AND p.disabled=0 AND src.consumer_only=0) AS has_package_source").
+		Select("llm_providers.*, coalesce(b.component_key, '') as component_key, coalesce(b.consumer_only,0) as consumer_only, coalesce(b.digest,'') as binding_digest, EXISTS (SELECT 1 FROM plugin_provider_bindings src JOIN plugin_installations p ON p.id=src.installation_id WHERE src.provider_id=llm_providers.id AND p.user_id=llm_providers.user_id AND p.disabled=0 AND src.consumer_only=0) AS has_package_source, CASE WHEN json_valid(r.provider_requirements) THEN json_extract(r.provider_requirements, '$.' || llm_providers.slug) END AS accepted_definition").
 		Joins("LEFT JOIN plugin_provider_bindings b ON b.provider_id=llm_providers.id AND b.installation_id=?", installation).
+		Joins("LEFT JOIN plugin_revisions r ON r.installation_id=b.installation_id AND r.digest=b.digest").
 		Where("llm_providers.user_id=? AND llm_providers.slug IN ?", owner, slugs).Scan(&rows).Error
 	if err != nil {
 		return err
@@ -173,10 +175,22 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
 		bound := row.ComponentKey == c.Key
-		equivalent := providers.MatchesPackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry])
+		local, localErr := providers.NativeDefinitionDigest(&row.LLMProvider)
+		candidate, candidateErr := providers.PackageDefinitionDigest(snapshot.Files[c.Entry], c.Slug)
+		equivalent := candidateErr == nil && localErr == nil && local == candidate
 		if bound && !equivalent {
 			c.Active = !row.ConsumerOnly
 			c.Reason = "providerDefinitionChanged"
+			if row.AcceptedDefinition != "" && candidateErr == nil && localErr == nil {
+				switch row.AcceptedDefinition {
+				case local:
+					c.Reason = "providerPackageChanged"
+				case candidate:
+					c.Reason = "providerLocalChanged"
+				default:
+					c.Reason = "providerBothChanged"
+				}
+			}
 		} else if bound && !row.ConsumerOnly {
 			c.Active = true
 		} else if equivalent {

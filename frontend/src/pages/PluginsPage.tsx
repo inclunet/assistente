@@ -65,6 +65,16 @@ function SkillConsumers({component}: {component: plugins.Component}) {
   return <ul aria-label={t('plugins.skillInstallations')}>{component.skillConsumers.map(name => <li key={name}>{name}</li>)}</ul>;
 }
 
+function providerDifference(reason?: string) {
+  switch (reason) {
+    case 'providerDefinitionChanged':
+    case 'providerPackageChanged':
+    case 'providerLocalChanged':
+    case 'providerBothChanged':
+      return `plugins.${reason}` as const;
+  }
+}
+
 function componentRequirement(component: plugins.Component) {
   if (component.hookScript && !component.reason) return undefined;
   if (component.reason === 'requiredHookUnavailable') return 'plugins.requiredHookUnavailable';
@@ -79,7 +89,8 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'mcpAlreadyAvailable') return 'plugins.mcpAlreadyAvailable';
   if (component.reason === 'missingPackageFile') return 'plugins.missingPackageFile';
   if (component.reason === 'mcpConflict') return 'plugins.mcpConflict';
-  if (component.reason === 'providerDefinitionChanged') return 'plugins.providerDefinitionChanged';
+  const difference = providerDifference(component.reason);
+  if (difference) return difference;
   if (component.reason === 'providerInUse') return 'plugins.providerInUse';
   if (component.reason === 'providerAlreadyAvailable') return 'plugins.providerAlreadyAvailable';
   if (component.reason === 'providerSlugTaken') return 'plugins.providerSlugTaken';
@@ -710,8 +721,8 @@ function InstalledPlugins({ session }: { session: string }) {
           }}>{t('plugins.transferProvider', {name:component.name})}</Button></>
           : component.kind === 'provider' && component.reason === 'providerAlreadyAvailable' ?
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
-          : component.kind === 'provider' && (!component.reason || (component.active && component.reason === 'providerDefinitionChanged')) ?
-          <>{component.active && <p>{t(component.reason === 'providerDefinitionChanged' ? 'plugins.providerDefinitionChanged' : 'plugins.providerRegistered', { name: component.name })}</p>}
+          : component.kind === 'provider' && (!component.reason || (component.active && providerDifference(component.reason))) ?
+          <>{component.active && <p>{t(providerDifference(component.reason) ?? 'plugins.providerRegistered', { name: component.name })}</p>}
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button></>
           : component.kind === 'job' && !component.reason ?
           (component.active && component.slug ?
