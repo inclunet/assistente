@@ -227,12 +227,14 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
     const workspace = useWorkspaceStore.getState().workspace;
     if (!root || !owner || !workspace || !panel || !conversationId || !sessionKey || !commandPathname) return;
     mounted.current = true;
-    const current = () => {
+    const current = (id: ChatNavigationCommandID) => {
       const live = navigationLive.current;
       const session = useChatStore.getState().surfaceSessionsByKey[sessionKey];
       return !!session && session.conversationId === conversationId && mounted.current && nodeRef.current === root && live.panel?.isActive === true &&
         live.panel.tab.id === panel.tab.id && live.conversationId === conversationId && live.sessionKey === sessionKey &&
-        presentation?.getMessage(live.node.message.id) === live.node.message;
+        (presentation?.getMessage(live.node.message.id) === live.node.message ||
+          ((id === 'chat.message.read.open' || id === 'chat.message.menu.open') && !!presentation?.readOnly && live.node.message.timelineItem?.durability === 'persisted' &&
+            presentation.getDisplayedMessage(live.node.message.id) === live.node.message));
     };
     const off = registerChatNavigationSurface({
       root, instanceId: navigationInstanceId,
@@ -250,7 +252,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       canOpen(id, target) {
         const live = navigationLive.current;
         const message = live.node.message;
-        if (!current() || live.isReading || live.isEditing ||
+        if (!current(id) || live.isReading || live.isEditing ||
           target instanceof Element && target !== root && !!target.closest('input,textarea,select,[contenteditable="true"]')) return false;
         const expanded = useChatStore.getState().isConversationThreadExpanded(conversationId, message.id, sessionKey);
         if (id === 'chat.message.read.open') return !message.internal;

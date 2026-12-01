@@ -16,7 +16,9 @@ Se as atualizações forem interrompidas, o chat conserva o texto recebido e ten
 retomar automaticamente, verificando novamente a autorização. Não é necessário
 clicar para iniciar essa tentativa. O aviso e a ação de sincronizar aparecem se
 a retomada falhar ou se o novo histórico ainda não puder ser reconciliado com o
-conteúdo exibido. Esse aviso não significa que as mensagens foram apagadas.
+conteúdo exibido. Enquanto houver erro de sincronização, Enter abre a leitura das
+mensagens persistidas ainda visíveis. A tecla Aplicações abre o menu com a opção
+de leitura. As demais ações voltam quando o histórico estiver sincronizado.
 Uma mensagem mantida na tela por foco ou interação também é preservada na
 retomada, mesmo que já esteja fora das mensagens mais recentes. Ao concluir a
 interação, a janela pode voltar a acompanhar a cauda da conversa.

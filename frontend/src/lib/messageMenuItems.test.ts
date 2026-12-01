@@ -40,6 +40,19 @@ vi.mock('../services/tts', () => ({
 }));
 
 describe('messageMenuItems', () => {
+  it('revalida a sincronização ao selecionar uma ação do menu já aberto', () => {
+    let readOnly = false;
+    const onCopy = vi.fn();
+    const message = messageFixture({ role: 'user', content: 'mensagem' });
+    const options = { onCopy, isReadOnly: () => readOnly };
+    const items = getMessageMenuItems(message, options);
+    const copy = items.find(item => item.id === 'copy')!;
+    expect(copy).toBeDefined();
+    readOnly = true;
+    copy.action?.();
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(getMessageMenuItems(message, options).map(item => item.id)).toEqual(['read-mode']);
+  });
   it('captura origem integral de mensagem, código, tabela e link em ambos destinos', () => {
     const originalContent = '# Fonte\n\n```ts\nconst a = 1;\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n[Site](https://example.com)';
     const message = messageFixture({ id: 'source-a', role: 'assistant', content: originalContent });
