@@ -171,9 +171,14 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 	}
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
-		if row.ComponentKey == c.Key && !row.ConsumerOnly {
+		bound := row.ComponentKey == c.Key
+		equivalent := providers.MatchesPackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry])
+		if bound && !equivalent {
+			c.Active = !row.ConsumerOnly
+			c.Reason = "providerDefinitionChanged"
+		} else if bound && !row.ConsumerOnly {
 			c.Active = true
-		} else if providers.MatchesPackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry]) {
+		} else if equivalent {
 			if row.ComponentKey == c.Key && row.ConsumerOnly && row.BindingDigest == snapshot.Digest {
 				c.Reason = "providerInUse"
 			} else {
