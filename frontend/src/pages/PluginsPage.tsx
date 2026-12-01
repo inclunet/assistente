@@ -79,6 +79,7 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'mcpAlreadyAvailable') return 'plugins.mcpAlreadyAvailable';
   if (component.reason === 'missingPackageFile') return 'plugins.missingPackageFile';
   if (component.reason === 'mcpConflict') return 'plugins.mcpConflict';
+  if (component.reason === 'providerDefinitionChanged') return 'plugins.providerDefinitionChanged';
   if (component.reason === 'providerInUse') return 'plugins.providerInUse';
   if (component.reason === 'providerAlreadyAvailable') return 'plugins.providerAlreadyAvailable';
   if (component.reason === 'providerSlugTaken') return 'plugins.providerSlugTaken';
@@ -694,8 +695,8 @@ function InstalledPlugins({ session }: { session: string }) {
           <Button disabled={busy || details.installation.disabled || !workspace} onClick={() => workspace && setHookDecision({component,installation:details.installation,workspaceId:workspace.id,workspaceName:workspace.name})}>{t('plugins.hookPermission')}</Button>
           : component.kind === 'provider' && component.reason === 'providerAlreadyAvailable' ?
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
-          : component.kind === 'provider' && !component.reason ?
-          <>{component.active && <p>{t('plugins.providerRegistered', { name: component.name })}</p>}
+          : component.kind === 'provider' && (!component.reason || (component.active && component.reason === 'providerDefinitionChanged')) ?
+          <>{component.active && <p>{t(component.reason === 'providerDefinitionChanged' ? 'plugins.providerDefinitionChanged' : 'plugins.providerRegistered', { name: component.name })}</p>}
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button></>
           : component.kind === 'job' && !component.reason ?
           (component.active && component.slug ?

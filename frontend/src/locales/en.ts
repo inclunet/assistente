@@ -269,6 +269,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       detachProviders: 'Uninstall and detach providers',
       removeProviders: 'Uninstall and remove providers',
       reuseProvider: 'Use existing registration for {{name}}',
+      providerDefinitionChanged: 'The linked provider configuration differs from this revision’s definition. The account keeps its current configuration.',
       providerInUse: 'This installation uses the existing registration.',
       providerUsedBy: '{{name}} stays in this account. Used by {{consumers}}.',
       providerKept: '{{name}} stays in this account.',
