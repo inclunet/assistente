@@ -36,15 +36,16 @@ type ChatToolInvocationDisplay struct {
 // SummaryExcerpt mantém as anotações inteiras e distingue o diagnóstico do corpo
 // quando a projeção usada pelo modelo excede a verba por fonte do sumarizador.
 func (d ChatToolInvocationDisplay) SummaryExcerpt(limit int) string {
-	if len(d.ModelResult) <= limit {
-		return d.ModelResult
+	modelResult := strings.TrimSpace(d.ModelResult)
+	if len(modelResult) <= limit {
+		return modelResult
 	}
 	if d.modelHeader == "" && d.modelError == "" {
-		return textutil.ExcerptBytes(d.ModelResult, limit)
+		return textutil.ExcerptBytes(modelResult, limit)
 	}
 	const omitted = "[tool output omitted: annotations exceed summary budget]"
 	header := d.modelHeader
-	body := d.Result
+	body := strings.TrimSpace(d.Result)
 	errorSuffix := ""
 	if d.modelError != "" {
 		const label = "\nTool error: "

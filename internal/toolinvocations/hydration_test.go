@@ -218,6 +218,19 @@ func TestCanonicalHistoryPaginationPreservesEveryCallAndTurnOrder(t *testing.T) 
 }
 
 func TestSummaryExcerptKeepsToolAnnotationsAndError(t *testing.T) {
+	t.Run("padded output", func(t *testing.T) {
+		body := strings.Repeat(" ", 1200) + "ERROR: rollback" + strings.Repeat("\n", 1200)
+		for _, annotations := range []*tools.ResultAnnotations{nil, {HTTPResponse: &tools.HTTPResponseAnnotation{Status: 503}}} {
+			raw, err := json.Marshal(tools.ToolResult{Content: body, Annotations: annotations})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := toolInvocationRowToDisplay(database.ToolInvocation{Output: string(raw)}, "http", "", "")
+			if got := d.SummaryExcerpt(200); !strings.Contains(got, "ERROR: rollback") || len(got) > 200 {
+				t.Fatalf("conteúdo significativo perdido: %q", got)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name       string
 		urlSize    int
