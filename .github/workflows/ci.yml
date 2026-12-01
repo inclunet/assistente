@@ -208,8 +208,17 @@ jobs:
     if: ${{ !cancelled() && needs.scripts.result == 'success' && needs.scripts.outputs.modo == 'completo' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      GOTMPDIR: ${{ github.workspace }}/build/bin/ci/_go-work
+      GOCACHE: ${{ github.workspace }}/build/bin/ci/_go-cache
+      TEMP: ${{ github.workspace }}/build/bin/ci/_scratch
+      TMP: ${{ github.workspace }}/build/bin/ci/_scratch
+      TMPDIR: ${{ github.workspace }}/build/bin/ci/_scratch
     steps:
       - uses: actions/checkout@v4
+
+      - name: Preparar diretórios de compilação
+        run: mkdir -p "$GOTMPDIR" "$GOCACHE" "$TMPDIR"
 
       - name: Install system dependencies
         timeout-minutes: 10
@@ -740,6 +749,8 @@ jobs:
         run: |
           $env:ASSISTENTE_CI_WINDOWS_HOOKS = '1'
           go test -v ./internal/plugins -run '^TestInstalled(HookDispatch|PostToolHook)$' -count=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -v ./internal/core/usecases -run '^TestDelegatedHookAndAutonomousJob$' -count=1
       - name: Testar registro isolado e comando interno
         shell: pwsh
         run: |
