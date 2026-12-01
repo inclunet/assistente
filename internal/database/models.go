@@ -173,7 +173,8 @@ type ACPSession struct {
 	// Cwd é o diretório com que a sessão foi aberta (AEP-0084 D5). Retomá-la em
 	// outro diretório seria continuar a conversa sobre outros arquivos, então
 	// uma mudança aqui recria a sessão em vez de retomar.
-	Cwd string
+	Cwd        string
+	ProcessKey string `json:"-"`
 }
 
 // ==================== Conversation & Messages ====================

@@ -2,6 +2,9 @@ package acp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -50,18 +53,29 @@ func (s ProviderSpec) validate() error {
 	return nil
 }
 
-// sameProcess diz se dois specs sobem o mesmo agente. Mudar comando, argumento
-// ou variável de ambiente é passar a falar com outro programa: o processo de pé
-// precisa morrer, e as sessões que viviam nele não valem mais.
-//
-// Trocar a credencial do cofre conta pela mesma razão, e é o que faz desligar a
-// passagem valer no processo seguinte: ambiente não se edita depois do exec, e
-// o que está de pé nasceu com a variável.
-func (s ProviderSpec) sameProcess(other ProviderSpec) bool {
-	return s.Command == other.Command &&
-		slices.Equal(s.Args, other.Args) &&
-		maps.Equal(s.Env, other.Env) &&
-		maps.Equal(s.CredentialEnv, other.CredentialEnv)
+// processKey identifica os dados que escolhem o programa. As contagens e os
+// comprimentos distinguem os limites dos argumentos e dos mapas. Só o digest
+// fica no vínculo persistente; a referência ao cofre não é resolvida aqui.
+func (s ProviderSpec) processKey() string {
+	h := sha256.New()
+	writeCount := func(n int) { _, _ = h.Write(binary.AppendUvarint(nil, uint64(n))) }
+	writeString := func(v string) {
+		writeCount(len(v))
+		_, _ = h.Write([]byte(v))
+	}
+	writeString(s.Command)
+	writeCount(len(s.Args))
+	for _, arg := range s.Args {
+		writeString(arg)
+	}
+	for _, env := range []map[string]string{s.Env, s.CredentialEnv} {
+		writeCount(len(env))
+		for _, key := range slices.Sorted(maps.Keys(env)) {
+			writeString(key)
+			writeString(env[key])
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // SessionOrigin diz de onde veio a sessão que a conversa está usando. Não é
@@ -205,8 +219,9 @@ type Manager struct {
 // agentProcess é o processo de um provider e o spec que o descreve, para
 // detectar quando a configuração mudou debaixo dele.
 type agentProcess struct {
-	spec   ProviderSpec
-	client Client
+	processKey string
+	spec       ProviderSpec
+	client     Client
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
@@ -254,8 +269,9 @@ func (m *Manager) process(spec ProviderSpec) (*agentProcess, error) {
 	if m.closed {
 		return nil, ErrClosed
 	}
+	key := spec.processKey()
 	if proc := m.procs[spec.ID]; proc != nil {
-		if proc.spec.sameProcess(spec) {
+		if proc.processKey == key {
 			return proc, nil
 		}
 		// A configuração mudou: o que está de pé é outro agente. Fechar em
@@ -294,7 +310,7 @@ func (m *Manager) process(spec ProviderSpec) (*agentProcess, error) {
 		}
 		return nil, fmt.Errorf("%w: %w", ErrAgentUnavailable, err)
 	}
-	proc := &agentProcess{spec: spec, client: client}
+	proc := &agentProcess{spec: spec, processKey: key, client: client}
 	m.procs[spec.ID] = proc
 	return proc, nil
 }
@@ -660,7 +676,9 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 	// lost é a sessão invalidada que ainda pode estar de pé no agente. Se
 	// nenhum registro a reencontra, ela não volta e precisa se despedir.
 	var lost *mountedSession
+	var previousProgramChanged bool
 	if current := c.mounted[spec.ID]; current != nil {
+		previousProgramChanged = current.proc.processKey != proc.processKey
 		switch {
 		case current.session == nil:
 			lost = current
@@ -699,7 +717,16 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 		}
 	}
 
+	// Uma sessão antiga pertence ao processo que a abriu, inclusive para
+	// session/close. Sem identidade registrada, preserve só o histórico local.
+	differentProcess := stored != nil && stored.ProcessKey != proc.processKey
+	if differentProcess {
+		stored = nil
+	}
 	session, origin := c.resume(ctx, proc, stored, dir)
+	if origin == SessionNew && (differentProcess || previousProgramChanged) {
+		origin = SessionRecreated
+	}
 	if session == nil {
 		if origin == SessionRecreated && stored != nil {
 			// A sessão registrada ficou para trás — não retomou, ou era de
@@ -717,6 +744,7 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 			ProviderID:     spec.ID,
 			SessionID:      session.ID(),
 			WorkDir:        dir,
+			ProcessKey:     proc.processKey,
 		}); err != nil {
 			// Sem registro, o próximo turno abriria outra sessão e esta ficaria
 			// aberta no agente sem ninguém para fechá-la.

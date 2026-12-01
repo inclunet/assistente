@@ -20,7 +20,8 @@ type StoredSession struct {
 	// session/load, então é guardado como veio.
 	SessionID string
 	// WorkDir é o diretório com que a sessão foi aberta.
-	WorkDir string
+	WorkDir    string
+	ProcessKey string
 }
 
 // SessionStore guarda o vínculo conversa↔sessão. Um manager sem store funciona,
@@ -107,6 +108,7 @@ func (s *DBSessionStore) Load(ctx context.Context, conversationID, providerID st
 		ProviderID:     row.ProviderID,
 		SessionID:      row.SessionID,
 		WorkDir:        row.Cwd,
+		ProcessKey:     row.ProcessKey,
 	}, nil
 }
 
@@ -142,13 +144,15 @@ func (s *DBSessionStore) Save(ctx context.Context, rec StoredSession) error {
 				ProviderID:     rec.ProviderID,
 				SessionID:      rec.SessionID,
 				Cwd:            rec.WorkDir,
+				ProcessKey:     rec.ProcessKey,
 			}).Error
 		case err != nil:
 			return err
 		default:
 			return tx.Model(&existing).Updates(map[string]any{
-				"session_id": rec.SessionID,
-				"cwd":        rec.WorkDir,
+				"session_id":  rec.SessionID,
+				"cwd":         rec.WorkDir,
+				"process_key": rec.ProcessKey,
 			}).Error
 		}
 	})
