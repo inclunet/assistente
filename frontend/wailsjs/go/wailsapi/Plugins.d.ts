@@ -42,6 +42,8 @@ export function DiscardPreview(arg1:string):Promise<void>;
 
 export function InstallReviewed(arg1:string):Promise<database.PluginInstallation>;
 
+export function InstallReviewedWithProviders(arg1:string,arg2:Array<string>):Promise<database.PluginInstallation>;
+
 export function InstalledComponents(arg1:string,arg2:string):Promise<Array<plugins.Component>>;
 
 export function ListInstalled():Promise<Array<database.PluginInstallation>>;

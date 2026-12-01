@@ -584,6 +584,76 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("substituição escolhida na prévia é atômica com a atualização", func(t *testing.T) {
+		account := database.WithUserID(t.Context(), "previa")
+		id := install(account)
+		if err := inventory.RegisterProvider(account, id, snapshot.Digest, key, allow); err != nil {
+			t.Fatal(err)
+		}
+		registry := llm.NewProviderRegistry()
+		i := inventory.WithProviderReplacement(providers.NewService(providers.ServiceConfig{Store: providers.NewDBStore(), Registry: registry}))
+		local, err := repo.GetBySlug(account, original.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		local.Name = "Nome local"
+		if err := repo.SaveLLMProvider(account, local); err != nil {
+			t.Fatal(err)
+		}
+		_, candidate, err := i.BuildPackage(source, BuilderRequest{Name: "equipe", Version: "2", Providers: []string{original.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		components := DiscoverComponents(candidate)
+		bindings, err := i.PreviewProviderDependencies(account, id, snapshot.Digest, candidate, components)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setDisabled := func(value bool) {
+			t.Helper()
+			if err := db.Model(&database.PluginInstallation{}).Where("id=?", id).Update("disabled", value).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		setDisabled(true)
+		if options, err := i.PreviewUpdateReplacements(account, id, snapshot.Digest, candidate, components); err != nil || len(options) != 0 {
+			t.Fatal(options, err)
+		}
+		setDisabled(false)
+		reviews, err := i.PreviewUpdateReplacements(account, id, snapshot.Digest, candidate, components)
+		if err != nil || reviews[key].Token == "" {
+			t.Fatal(reviews, err)
+		}
+		update := func(admit commandsecurity.Admission) error {
+			_, err := i.InstallSource(account, candidate.Origin, candidate.Digest, snapshot.Digest, &bindings, admit, func() (*pluginpackage.LocalSnapshot, error) { return candidate, nil })
+			return err
+		}
+		bindings.SelectedProviders = map[string]string{key: "token vencido"}
+		if err := update(allow); !errors.Is(err, errProviderReviewChanged) {
+			t.Fatal(err)
+		}
+		bindings.SelectedProviders[key] = reviews[key].Token
+		denied := errors.New("conta encerrada")
+		if err := update(func(*gorm.DB, func() error) error { return denied }); !errors.Is(err, denied) {
+			t.Fatal(err)
+		}
+		if pending, err := repo.GetBySlug(account, original.Slug); err != nil || pending.Name != local.Name || registry.Get(local.ID) != nil {
+			t.Fatal(pending, err)
+		}
+		if err := update(allow); err != nil {
+			t.Fatal(err)
+		}
+		var link database.PluginProviderBinding
+		if err := db.Where("installation_id=? AND component_key=?", id, key).Take(&link).Error; err != nil || link.Digest != candidate.Digest {
+			t.Fatal(link, err)
+		}
+		if got := registry.Get(local.ID); got == nil || got.Name != original.Name {
+			t.Fatal(got)
+		}
+		if _, err := i.InstalledComponents(account, id, candidate.Digest); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("sessão ACP salva preserva o provedor", func(t *testing.T) {
 		account := database.WithUserID(t.Context(), "saved-session")
 		plugin := install(account)

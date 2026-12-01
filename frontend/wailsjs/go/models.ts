@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    replacementBlocker?: string;
 	    inheritedConversations?: string[];
 	    acpConversations?: string[];
 	    providerChangedFields?: string[];
@@ -8302,6 +8303,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.replacementBlocker = source["replacementBlocker"];
 	        this.inheritedConversations = source["inheritedConversations"];
 	        this.acpConversations = source["acpConversations"];
 	        this.providerChangedFields = source["providerChangedFields"];
@@ -10483,6 +10485,7 @@ export namespace wailsapi {
 		}
 	}
 	export class PluginPreview {
+	    providerReplacements?: Record<string, plugins.ProviderReplacementReview>;
 	    description?: string;
 	    repository?: boolean;
 	    authentication?: string;
@@ -10504,6 +10507,7 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providerReplacements = this.convertValues(source["providerReplacements"], plugins.ProviderReplacementReview, true);
 	        this.description = source["description"];
 	        this.repository = source["repository"];
 	        this.authentication = source["authentication"];

@@ -78,6 +78,10 @@ export function InstallReviewed(arg1) {
   return window['go']['wailsapi']['Plugins']['InstallReviewed'](arg1);
 }
 
+export function InstallReviewedWithProviders(arg1, arg2) {
+  return window['go']['wailsapi']['Plugins']['InstallReviewedWithProviders'](arg1, arg2);
+}
+
 export function InstalledComponents(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['InstalledComponents'](arg1, arg2);
 }
