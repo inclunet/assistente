@@ -175,13 +175,14 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
 		bound := row.ComponentKey == c.Key
-		local, localErr := providers.NativeDefinitionDigest(&row.LLMProvider)
-		candidate, candidateErr := providers.PackageDefinitionDigest(snapshot.Files[c.Entry], c.Slug)
-		equivalent := candidateErr == nil && localErr == nil && local == candidate
+		local, candidate, fields := providers.ComparePackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry])
+		comparable := local != "" && candidate != ""
+		equivalent := comparable && local == candidate
+		c.ProviderChangedFields = fields
 		if bound && !equivalent {
 			c.Active = !row.ConsumerOnly
 			c.Reason = "providerDefinitionChanged"
-			if row.AcceptedDefinition != "" && candidateErr == nil && localErr == nil {
+			if row.AcceptedDefinition != "" && comparable {
 				switch row.AcceptedDefinition {
 				case local:
 					c.Reason = "providerPackageChanged"

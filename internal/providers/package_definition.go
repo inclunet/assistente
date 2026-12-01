@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 
 	"assistente/internal/database"
@@ -70,17 +71,62 @@ func NativeDefinitionDigest(row *database.LLMProvider) (string, error) {
 
 // PackageDefinitionDigest normalizes defaults before comparing definitions across installations.
 func PackageDefinitionDigest(raw []byte, slug string) (string, error) {
-	p, err := ReadPackageDefinition(raw, slug)
+	data, err := canonicalPackageDefinition(raw, slug)
 	if err != nil {
 		return "", err
+	}
+	return canonicalDigest(data), nil
+}
+
+func canonicalDigest(data []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func canonicalPackageDefinition(raw []byte, slug string) ([]byte, error) {
+	p, err := ReadPackageDefinition(raw, slug)
+	if err != nil {
+		return nil, err
 	}
 	p.APIFormat = p.GetAPIFormat()
 	p.ReasoningContentMode = p.EffectiveReasoningContentMode()
-	data, err := MarshalPackageDefinition(toDBModel(p))
+	return MarshalPackageDefinition(toDBModel(p))
+}
+
+// ComparePackageDefinition returns the canonical digests and the differing portable
+// keys. A missing digest means that side cannot be compared safely.
+func ComparePackageDefinition(local *database.LLMProvider, candidate []byte) (localDigest, candidateDigest string, changed []string) {
+	raw, err := MarshalPackageDefinition(local)
 	if err != nil {
-		return "", err
+		return
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+	native, err := canonicalPackageDefinition(raw, local.Slug)
+	if err != nil {
+		return
+	}
+	localDigest = canonicalDigest(native)
+	packaged, err := canonicalPackageDefinition(candidate, local.Slug)
+	if err != nil {
+		return
+	}
+	candidateDigest = canonicalDigest(packaged)
+	if localDigest == candidateDigest {
+		return
+	}
+	var before, after map[string]json.RawMessage
+	if json.Unmarshal(native, &before) != nil || json.Unmarshal(packaged, &after) != nil {
+		return
+	}
+	for key, value := range before {
+		if !bytes.Equal(value, after[key]) {
+			changed = append(changed, key)
+		}
+		delete(after, key)
+	}
+	for key := range after {
+		changed = append(changed, key)
+	}
+	slices.Sort(changed)
+	return localDigest, candidateDigest, changed
 }
 
 // ReadPackageDefinition valida o recurso sem contato com a rede ou com o processo.
