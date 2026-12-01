@@ -431,7 +431,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       },
       componentError: 'Não foi possível alterar o componente. Confira a revisão instalada.',
       filesPending: 'A skill depende de arquivos auxiliares.',
-      fieldsPending: 'A skill declara campos que exigem suporte adicional.',
+      fieldsPending: 'A instalação do pacote é permitida. Esta skill ficará indisponível para ativação porque declara campos ainda sem suporte.',
       unavailable: 'Ativação indisponível para esta definição.',
       previous: 'Revisão instalada',
       current: 'Esta revisão já está instalada.',

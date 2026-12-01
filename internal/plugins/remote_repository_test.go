@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -61,6 +62,8 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 	var requests atomic.Int32
 	var conditional atomic.Int32
 	var redirect atomic.Bool
+	var unavailable atomic.Bool
+	var unavailableResponses atomic.Int32
 	var reject atomic.Bool
 	var block atomic.Bool
 	started := make(chan struct{})
@@ -69,6 +72,11 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer test-secret" {
 			t.Error("missing expected vault authorization")
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if unavailable.Load() {
+			unavailableResponses.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		if reject.Load() {
@@ -197,6 +205,18 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 	if _, err := store.InstallSource(ctx, snap.Origin, snap.Digest, "", nil, admit, inspect); err != nil {
 		t.Fatal(err)
 	}
+	unavailable.Store(true)
+	if err := store.SaveRepository(ctx, "", row.ID, row.Revision, admit); err == nil {
+		t.Fatal("loja indisponível atualizou o índice")
+	}
+	if unavailableResponses.Load() == 0 {
+		t.Fatal("a atualização não chegou à loja indisponível")
+	}
+	cached, err := store.Repositories(ctx)
+	if err != nil || len(cached) != 1 || !reflect.DeepEqual(cached[0], row) {
+		t.Fatalf("índice após indisponibilidade: %+v, %v", cached, err)
+	}
+	unavailable.Store(false)
 	reject.Store(true)
 	if _, err := inspect(); err == nil || err.Error() != "PLUGIN_REPOSITORY_CREDENTIAL" {
 		t.Fatal("missing vault diagnostic", err)

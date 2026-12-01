@@ -15,7 +15,7 @@ import (
 )
 
 func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
-	for _, format := range []string{"claude", "cursor", "codex"} {
+	for _, format := range []string{"claude", "cursor", "codex", pluginpackage.AgentPlugins} {
 		t.Run(format, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, content string) {
@@ -28,23 +28,35 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			write("."+format+"-plugin/plugin.json", `{"name":"kit","version":"1","skills":"./skills/"}`)
-			mcpFile := ".mcp.json"
-			if format == "cursor" {
-				mcpFile = "mcp.json"
+			nameField := ""
+			if format == pluginpackage.AgentPlugins {
+				write("plugin.json", `{"$schema":"`+pluginpackage.ManifestSchema+`","name":"kit","version":"1"}`)
+				write("mcp.json", `{"$schema":"`+mcpPackageSchema+`","mcpServers":{"docs":{"type":"streamable-http","url":"https://example.org/mcp"}}}`)
+				nameField = "name: note\n"
+			} else {
+				write("."+format+"-plugin/plugin.json", `{"name":"kit","version":"1","skills":"./skills/"}`)
+				mcpFile := ".mcp.json"
+				if format == "cursor" {
+					mcpFile = "mcp.json"
+				}
+				write(mcpFile, `{"mcpServers":{"docs":{"type":"http","url":"https://example.org/mcp"}}}`)
 			}
-			write(mcpFile, `{"mcpServers":{"docs":{"type":"http","url":"https://example.org/mcp"}}}`)
+			write("skills/restricted/SKILL.md", "---\nname: restricted\ndescription: Restricted skill\nunsupported-option: true\n---\nRead")
 			body := "Read the notes."
 			if format == "claude" {
 				body = "Context: !`echo first` and !`echo second`."
 			}
-			write("skills/note/SKILL.md", "---\ndescription: Read a note\n---\n"+body)
+			write("skills/note/SKILL.md", "---\n"+nameField+"description: Read a note\n---\n"+body)
 			snap, err := pluginpackage.InspectLocal(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if snap.Manifest.Name != "kit" || len(snap.Manifest.Unmapped) != 0 {
 				t.Fatal(snap.Manifest)
+			}
+			preview := DiscoverComponents(snap)
+			if len(preview) != 3 || preview[2].Key != "skills/restricted" || preview[2].Reason != "frontmatter" {
+				t.Fatalf("prévia da restrição: %+v", preview)
 			}
 			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "vendor.db")), &gorm.Config{})
 			if err != nil {
@@ -66,11 +78,17 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 				t.Fatal(err)
 			}
 			components, err := store.InstalledComponents(owner, row.ID, row.Digest)
-			if err != nil || len(components) != 2 || components[0].Reason != "" || components[0].Endpoint != "https://example.org/mcp" || components[1].Reason != "" || components[1].RequestsShell != (format == "claude") {
+			if err != nil || len(components) != 3 || components[0].Reason != "" || components[0].Endpoint != "https://example.org/mcp" || components[1].Reason != "" || components[1].RequestsShell != (format == "claude") {
 				t.Fatal(components, err)
 			}
 			if err := store.SetSkillActive(owner, row.ID, row.Digest, "skills/note", true, allow); err != nil {
 				t.Fatal(err)
+			}
+			if blocked := components[2]; blocked.Key != "skills/restricted" || blocked.Reason != "frontmatter" || blocked.Active {
+				t.Fatalf("requisito não suportado: %+v", blocked)
+			}
+			if err := store.SetSkillActive(owner, row.ID, row.Digest, "skills/restricted", true, allow); !errors.Is(err, ErrComponentUnavailable) {
+				t.Fatalf("ativação restrita: %v", err)
 			}
 			manager := skills.NewManagerWithInstalledSkills(store.ActiveSkills)
 			catalog, err := skills.ListForContext(owner, manager)
