@@ -221,31 +221,26 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		if row.Origin == p.Origin && row.Name == p.Name {
 			matchingInstallation = row.ID
 			p.PreviousDigest = row.Digest
-			if row.Digest != p.Digest {
-				bindings, err = inventory.PreviewUpdateBindings(ctx, row.ID, row.Digest)
-				if err != nil {
-					return nil, err
-				}
-				for _, server := range bindings.Servers {
-					if server.Preserved {
-						continue
-					}
-					if server.Edited {
-						label := strings.TrimPrefix(server.ComponentKey, "mcp/")
-						if label != server.Name {
-							label += " (" + server.Name + ")"
-						}
-						p.EditedMCPServers = append(p.EditedMCPServers, label)
-					} else {
-						p.AffectedMCPServers = append(p.AffectedMCPServers, server.Name)
-					}
-				}
-			}
 			break
 		}
 	}
-	if err := inventory.DescribeExistingProviders(ctx, p.Components, snap, matchingInstallation); err != nil {
+	bindings, err = inventory.PreviewProviderDependencies(ctx, matchingInstallation, p.PreviousDigest, snap, p.Components)
+	if err != nil {
 		return nil, err
+	}
+	for _, server := range bindings.Servers {
+		if server.Preserved {
+			continue
+		}
+		if server.Edited {
+			label := strings.TrimPrefix(server.ComponentKey, "mcp/")
+			if label != server.Name {
+				label += " (" + server.Name + ")"
+			}
+			p.EditedMCPServers = append(p.EditedMCPServers, label)
+		} else {
+			p.AffectedMCPServers = append(p.AffectedMCPServers, server.Name)
+		}
 	}
 	var retiring []string
 	for _, server := range bindings.Servers {
@@ -256,9 +251,7 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, matchingInstallation, retiring); err != nil {
 		return nil, err
 	}
-	if err := inventory.DescribeProfileDependencies(ctx, p.Components, snap, matchingInstallation); err != nil {
-		return nil, err
-	}
+
 	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, matchingInstallation); err != nil {
 		return nil, err
 	}

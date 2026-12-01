@@ -135,6 +135,32 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if scenario == "equivalente" {
+					var rev database.PluginRevision
+					if err := db.Where("installation_id=? AND digest=?", installation, snapshot.Digest).First(&rev).Error; err != nil {
+						t.Fatal(err)
+					}
+					priorIndex := slices.Clone(rev.ProviderRequirements)
+					if err := db.Model(&rev).UpdateColumn("provider_requirements", nil).Error; err != nil {
+						t.Fatal(err)
+					}
+					projected := DiscoverComponents(candidate)
+					review, err = inventory.PreviewProviderDependencies(account, installation, snapshot.Digest, candidate, projected)
+					if err != nil || projected[0].Reason != "providerAlreadyAvailable" {
+						t.Fatal(projected, err)
+					}
+					if err := db.Model(&rev).UpdateColumn("provider_requirements", priorIndex).Error; err != nil {
+						t.Fatal(err)
+					}
+					if err := update(); !errors.Is(err, ErrInstallationChanged) {
+						t.Fatalf("índice materializado após prévia: %v", err)
+					}
+					projected = DiscoverComponents(candidate)
+					review, err = inventory.PreviewProviderDependencies(account, installation, snapshot.Digest, candidate, projected)
+					if err != nil || projected[0].Reason != "providerInUse" {
+						t.Fatal(projected, err)
+					}
+				}
 				if err := update(); err != nil {
 					t.Fatal(err)
 				}

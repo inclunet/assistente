@@ -295,7 +295,16 @@ func (e missingProfileAllowlist) Unwrap() error { return gorm.ErrRecordNotFound 
 
 // DescribeProfileDependencies resolves the displayed revision without activating a profile.
 func (i *Inventory) DescribeProfileDependencies(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, id string) error {
+	return i.describeProfileDependencies(ctx, components, snapshot, id, nil)
+}
+
+func (i *Inventory) describeProfileDependencies(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, id string, retained map[string]bool) error {
 	required := packageProviderRequirements(snapshot, components)
+	// Na prévia, esses vínculos já foram comprovados para a candidata na mesma
+	// transação. Na execução, a resolução sempre confere o vínculo persistido.
+	for slug := range retained {
+		delete(required, slug)
+	}
 	legacy := map[string]bool{}
 	var names []string
 	for _, c := range components {

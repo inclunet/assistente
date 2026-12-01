@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"assistente/internal/authorization"
@@ -124,13 +125,21 @@ type InstallationBindings struct {
 
 type reviewedProviderBinding struct {
 	database.PluginProviderBinding
-	LocalDefinition string `gorm:"-"`
+	LocalDefinition    string `gorm:"-"`
+	AcceptedDefinition string `gorm:"->"`
+}
+
+func (b reviewedProviderBinding) retained(previous, candidate string) bool {
+	return b.ConsumerOnly && b.Digest == previous && candidate != "" && b.LocalDefinition == candidate && b.AcceptedDefinition == candidate
 }
 
 func providerBindings(ctx context.Context, tx *gorm.DB, owner, id, digest string) ([]reviewedProviderBinding, error) {
 	var rows []reviewedProviderBinding
-	err := tx.Table("plugin_provider_bindings AS b").Select("b.*").
+	err := tx.Table("plugin_provider_bindings AS b").
+		Select("b.*, CASE WHEN b.consumer_only AND json_valid(r.provider_requirements) THEN json_extract(r.provider_requirements, '$.' || s.slug) END AS accepted_definition").
 		Joins("JOIN plugin_installations AS p ON p.id=b.installation_id").
+		Joins("LEFT JOIN llm_providers AS s ON s.id=b.provider_id AND s.user_id=p.user_id").
+		Joins("LEFT JOIN plugin_revisions AS r ON r.installation_id=b.installation_id AND r.digest=b.digest").
 		Where("p.user_id=? AND p.id=? AND p.digest=?", owner, id, digest).
 		Order("b.component_key").Find(&rows).Error
 	if err != nil {
@@ -169,6 +178,36 @@ func (i *Inventory) PreviewUpdateBindings(ctx context.Context, id, digest string
 		return err
 	})
 	return review, err
+}
+
+// PreviewProviderDependencies projeta os vínculos e os perfis na mesma leitura
+// usada para a revalidação da instalação.
+func (i *Inventory) PreviewProviderDependencies(ctx context.Context, id, previous string, snap *pluginpackage.LocalSnapshot, components []Component) (InstallationBindings, error) {
+	var bindings InstallationBindings
+	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		reader := *i
+		reader.db = tx
+		retained := map[string]bool{}
+		if id != "" && previous != snap.Digest {
+			var err error
+			bindings, err = reader.PreviewUpdateBindings(ctx, id, previous)
+			if err != nil {
+				return err
+			}
+			required := packageProviderRequirements(snap, components)
+			for _, link := range bindings.Providers {
+				slug := strings.TrimPrefix(link.ComponentKey, "providers/")
+				if link.retained(previous, required[slug]) {
+					retained[slug] = true
+				}
+			}
+		}
+		if err := reader.describeExistingProviders(ctx, components, snap, id, retained); err != nil {
+			return err
+		}
+		return reader.describeProfileDependencies(ctx, components, snap, id, retained)
+	})
+	return bindings, err
 }
 
 func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedDigest, previousDigest string, reviewed *InstallationBindings, admit commandsecurity.Admission, inspect func() (*pluginpackage.LocalSnapshot, error)) (database.PluginInstallation, error) {
@@ -282,7 +321,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := removeMCPBindings(publishCtx, tx, installed.ID, "", false); err != nil {
 				return err
 			}
-			if err := updateProviderConsumers(tx, installed.ID, previousDigest, snapshot.Digest, links, providerRequirements); err != nil {
+			if err := updateProviderConsumers(tx, previousDigest, snapshot.Digest, links, providerRequirements); err != nil {
 				return err
 			}
 			if err := tx.Where("installation_id=?", installed.ID).Delete(&database.PluginProfileActivation{}).Error; err != nil {
