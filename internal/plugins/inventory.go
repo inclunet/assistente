@@ -111,11 +111,43 @@ func (i *Inventory) InstallLocal(ctx context.Context, reviewedOrigin, reviewedDi
 	})
 }
 
-func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewedDigest, previousDigest string, reviewedServers []BoundMCPServer, admit commandsecurity.Admission) (database.PluginInstallation, error) {
-	return i.InstallSource(ctx, reviewedOrigin, reviewedDigest, previousDigest, reviewedServers, admit, func() (*pluginpackage.LocalSnapshot, error) { return pluginpackage.InspectLocal(reviewedOrigin) })
+func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewedDigest, previousDigest string, reviewed *InstallationBindings, admit commandsecurity.Admission) (database.PluginInstallation, error) {
+	return i.InstallSource(ctx, reviewedOrigin, reviewedDigest, previousDigest, reviewed, admit, func() (*pluginpackage.LocalSnapshot, error) { return pluginpackage.InspectLocal(reviewedOrigin) })
 }
 
-func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedDigest, previousDigest string, reviewedServers []BoundMCPServer, admit commandsecurity.Admission, inspect func() (*pluginpackage.LocalSnapshot, error)) (database.PluginInstallation, error) {
+// InstallationBindings records the relationships presented before updating a package.
+type InstallationBindings struct {
+	Servers   []BoundMCPServer
+	Providers []database.PluginProviderBinding
+}
+
+func providerBindings(tx *gorm.DB, owner, id, digest string) ([]database.PluginProviderBinding, error) {
+	var rows []database.PluginProviderBinding
+	err := tx.Table("plugin_provider_bindings AS b").Select("b.*").
+		Joins("JOIN plugin_installations AS p ON p.id=b.installation_id").
+		Where("p.user_id=? AND p.id=? AND p.digest=?", owner, id, digest).
+		Order("b.component_key").Find(&rows).Error
+	return rows, err
+}
+
+func (i *Inventory) PreviewUpdateBindings(ctx context.Context, id, digest string) (InstallationBindings, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return InstallationBindings{}, err
+	}
+	var review InstallationBindings
+	err = i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		review.Servers, err = boundMCPServers(ctx, tx, owner, id, digest)
+		if err != nil {
+			return err
+		}
+		review.Providers, err = providerBindings(tx, owner, id, digest)
+		return err
+	})
+	return review, err
+}
+
+func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedDigest, previousDigest string, reviewed *InstallationBindings, admit commandsecurity.Admission, inspect func() (*pluginpackage.LocalSnapshot, error)) (database.PluginInstallation, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return database.PluginInstallation{}, err
@@ -189,7 +221,14 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err != nil {
 				return err
 			}
-			if !slices.Equal(actual, reviewedServers) {
+			links, err := providerBindings(tx, owner, installed.ID, previousDigest)
+			if err != nil {
+				return err
+			}
+			if reviewed == nil {
+				reviewed = &InstallationBindings{}
+			}
+			if !slices.Equal(actual, reviewed.Servers) || !slices.Equal(links, reviewed.Providers) {
 				return ErrInstallationChanged
 			}
 			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "description": snapshot.Manifest.Description, "hook_generation": installed.HookGeneration + 1})

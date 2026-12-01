@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -129,6 +129,7 @@ function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
+  if (message.includes('PLUGIN_PROVIDER_SOURCE_INCOMPATIBLE')) return 'plugins.sourceIncompatible';
   if (message.includes('PLUGIN_PROVIDER_SLUG_TAKEN')) return 'plugins.providerSlugTaken';
   if (message.includes('PLUGIN_PROVIDER_SYNC_PENDING')) return 'plugins.providerSyncPending';
   if (message.includes('PLUGIN_COMPONENT_EDITED')) return 'plugins.edited';
@@ -465,6 +466,15 @@ function InstalledPlugins({ session }: { session: string }) {
         } else {
           await reconcile(session, 'mcp', RegisterMCP(installation.id, installation.digest, component.key));
         }
+      } else if (component.kind === 'provider' && component.canTransferProvider) {
+        const review = await PreviewProviderSource(installation.id, installation.digest, component.key);
+        if (!mounted.current) return;
+        const title = t('plugins.transferProvider', { name: component.name });
+        const accepted = await confirm({ title, message: t('plugins.transferProviderQuestion', {
+          from: review.from, to: review.to, consumers: review.consumers.join('\n'),
+        }), confirmText: title, cancelText: t('common.cancel') });
+        if (!accepted || !mounted.current) return;
+        await TransferProviderSource(installation.id, installation.digest, component.key, review.token);
       } else if (component.kind === 'provider') {
         const reuse = component.reason === 'providerAlreadyAvailable';
         const title = t(reuse ? 'plugins.reuseProvider' : component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name });
@@ -490,7 +500,7 @@ function InstalledPlugins({ session }: { session: string }) {
       try {
         await refreshDetails(installation);
         if (mounted.current) {
-          announce(t(component.kind === 'provider' ? 'plugins.providerRegistered' : component.kind === 'job' ? 'plugins.jobPrepared' : component.kind === 'mcp' ? 'plugins.serverChanged' : component.active ? 'plugins.deactivated' : 'plugins.activated', { name: component.name }));
+          announce(t(component.canTransferProvider ? 'plugins.providerSourceChanged' : component.kind === 'provider' ? 'plugins.providerRegistered' : component.kind === 'job' ? 'plugins.jobPrepared' : component.kind === 'mcp' ? 'plugins.serverChanged' : component.active ? 'plugins.deactivated' : 'plugins.activated', { name: component.name }));
         }
       } catch {
         if (mounted.current) {
@@ -693,6 +703,8 @@ function InstalledPlugins({ session }: { session: string }) {
         {component.kind === 'skill' && component.requestsShell && <p>{t('plugins.commandPolicy')}</p>}
         {component.kind === 'hook' && component.hookScript && !component.reason ?
           <Button disabled={busy || details.installation.disabled || !workspace} onClick={() => workspace && setHookDecision({component,installation:details.installation,workspaceId:workspace.id,workspaceName:workspace.name})}>{t('plugins.hookPermission')}</Button>
+          : component.kind === 'provider' && component.canTransferProvider ?
+          <><p>{t('plugins.providerInUse')}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.transferProvider', {name:component.name})}</Button></>
           : component.kind === 'provider' && component.reason === 'providerAlreadyAvailable' ?
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && component.reason === 'providerDefinitionChanged')) ?

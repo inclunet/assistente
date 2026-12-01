@@ -18,6 +18,7 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
+	CanTransferProvider   bool      `json:"canTransferProvider,omitempty"`
 	SkillConsumers        []string  `json:"skillConsumers,omitempty"`
 	SkillReuseToken       string    `json:"skillReuseToken,omitempty"`
 	PreserveServer        bool      `json:"preserveServer,omitempty"`

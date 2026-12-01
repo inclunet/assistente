@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    canTransferProvider?: boolean;
 	    skillConsumers?: string[];
 	    skillReuseToken?: string;
 	    preserveServer?: boolean;
@@ -8298,6 +8299,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.canTransferProvider = source["canTransferProvider"];
 	        this.skillConsumers = source["skillConsumers"];
 	        this.skillReuseToken = source["skillReuseToken"];
 	        this.preserveServer = source["preserveServer"];
@@ -8365,6 +8367,24 @@ export namespace plugins {
 	        this.version = source["version"];
 	        this.preserve = source["preserve"];
 	        this.consumers = source["consumers"];
+	    }
+	}
+	export class ProviderSourceReview {
+	    from: string;
+	    to: string;
+	    consumers: string[];
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderSourceReview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.consumers = source["consumers"];
+	        this.token = source["token"];
 	    }
 	}
 	export class Repository {
