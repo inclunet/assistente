@@ -552,6 +552,7 @@ func (a *App) commitWorkspaceTabCommand(ticket, handoffID string) (err error) {
 	defer func() {
 		if err != nil {
 			logCommandExecution(diagnosticRegisteredCommand(a, run.reservation.CommandID), run.reservation.InvocationID, run.diagnosticSource, "commit", started, "", nil, err)
+			a.reportWorkspaceWriteFailure(p, run, err)
 		}
 	}()
 	if isPageMutationCommand(run.reservation.CommandID) {
@@ -740,6 +741,16 @@ func (a *App) commitWorkspaceTabCommand(ticket, handoffID string) (err error) {
 		}
 		return nil
 	})
+}
+
+func (a *App) reportWorkspaceWriteFailure(p *commandProductRuntime, run *commandUIRun, err error) {
+	if !errors.Is(err, workspace.ErrWorkspaceWritePermission) || a.emitter == nil {
+		return
+	}
+	p.mu.Lock()
+	workspaceID := run.snapshot.WorkspaceID
+	p.mu.Unlock()
+	a.emitter.Emit("workspace:write_permission_failed", map[string]string{"userId": p.principal.UserID, "sessionId": p.principal.SessionID, "workspaceId": workspaceID})
 }
 
 func (a *App) CancelUICommand(ticket string) error {

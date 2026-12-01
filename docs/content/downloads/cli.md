@@ -27,6 +27,11 @@ instalação, mesmo se outra conta autorizar o UAC.
 
 Abra um novo terminal após instalar para executar `asst --help` ou
 `assistente .`. `assistente` sem argumentos restaura o último workspace;
+se ele não permitir gravação, o aplicativo abre o workspace padrão na pasta
+do usuário e avisa; o workspace anterior permanece registrado para recuperação.
+Se a permissão mudar após a abertura, o Assistente avisa quando comandos como
+criar uma aba não conseguirem salvar e orienta a escolher outro workspace ou
+ajustar a pasta.
 `assistente "C:\Minha pasta"` abre a pasta indicada.
 
 Feche os comandos asst em execução antes de desinstalar. Se a CLI não puder

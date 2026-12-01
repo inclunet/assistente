@@ -82,6 +82,7 @@ type Workspace struct {
 	// usada pelo executor de comandos.
 	SnapshotEpoch    string `json:"snapshot_epoch" yaml:"-"`
 	SnapshotSequence string `json:"snapshot_sequence" yaml:"-"`
+	StartupFallback  bool   `json:"startup_fallback,omitempty" yaml:"-"`
 }
 
 // IndexEntry é um resumo de workspace no índice global.
