@@ -25,6 +25,8 @@ O índice YAML também tem gravações independentes que podem falhar parcialmen
   workspace, abrir o padrão da home, avisar o usuário e preservar a referência
   anterior para uma nova tentativa. Erros de outra natureza continuam sendo
   reportados; a abertura explícita não troca silenciosamente a pasta pedida.
+  Se o próprio workspace padrão não for gravável, a inicialização falha e
+  informa o erro, pois não há outro destino padrão seguro.
 - A verificação preventiva é de melhor esforço: permissões podem mudar ou
   impedir especificamente a substituição do documento. Uma recusa de permissão
   ao persistir um comando pela porta `CommitWorkspaceTabCommand` é comunicada

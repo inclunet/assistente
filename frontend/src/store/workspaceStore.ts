@@ -320,6 +320,10 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     }
     snapshotAnchor = incoming;
     const nextWorkspace = backendWorkspaceToFrontend(incoming.payload as BackendWorkspacePayload);
+    if (startupWarningId && !(incoming.payload as BackendWorkspacePayload).startup_fallback) {
+      useUIStore.getState().removeToast(startupWarningId);
+      startupWarningId = undefined;
+    }
     if (get().workspace && get().workspace?.id !== nextWorkspace.id) {
       if (writeWarning && writeWarning.workspaceId !== nextWorkspace.id) {
         useUIStore.getState().removeToast(writeWarning.id);
@@ -399,6 +403,11 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
           if (!snapshot) throw new Error('Invalid versioned workspace bootstrap snapshot');
           snapshotAnchor = snapshot;
           const ws = backendWorkspaceToFrontend(snapshot.payload as BackendWorkspacePayload);
+
+          if (startupWarningId && !(snapshot.payload as BackendWorkspacePayload).startup_fallback) {
+            useUIStore.getState().removeToast(startupWarningId);
+            startupWarningId = undefined;
+          }
 
           if (writeWarning && (writeWarning.workspaceId !== ws.id || writeWarning.sessionId !== useAuthStore.getState().user?.sessionId)) {
             useUIStore.getState().removeToast(writeWarning.id);

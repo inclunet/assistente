@@ -160,6 +160,25 @@ describe('eventos de workspace', () => {
     } finally { cleanup(); }
   });
 
+  it('mantém o aviso no fallback e o remove ao abrir outro workspace', async () => {
+    useUIStore.setState({ toasts: [] });
+    useWorkspaceStore.setState({ workspace: null, isInitialized: false, workspaces: [] });
+    mockedGetActiveWorkspace.mockResolvedValueOnce(versioned({
+      id: 'default', name: 'Default', startup_fallback: true,
+      tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', position: 0 }] },
+    }, '4') as never);
+    await useWorkspaceStore.getState().initialize();
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    try {
+      const switched = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched')![1];
+      switched(versioned({ id: 'default', name: 'Default', startup_fallback: true, tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', position: 0 }] } }, '5'));
+      expect(useUIStore.getState().toasts).toHaveLength(1);
+      switched(versioned({ id: 'previous', name: 'Anterior', tabs: { active: 'tab-2', items: [{ id: 'tab-2', type: 'chat', position: 0 }] } }, '6'));
+      expect(useUIStore.getState().toasts).toHaveLength(0);
+    } finally { cleanup(); }
+  });
+
   it('remove avisos persistentes ao sair da sessão e ao desmontar os listeners', async () => {
     useUIStore.setState({ toasts: [] });
     const cleanup = useWorkspaceStore.getState().setupEventListeners();
