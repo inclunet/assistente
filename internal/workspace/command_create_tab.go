@@ -16,6 +16,7 @@ var (
 	ErrCommandCreateTabStale           = errors.New("workspace command create tab: snapshot stale")
 	ErrCommandCreateTabUnsupportedType = errors.New("workspace command create tab: unsupported tab type")
 	ErrCommandCreateTabDuplicateID     = errors.New("workspace command create tab: duplicate tab id")
+	ErrWorkspaceWritePermission        = errors.New("workspace write permission denied")
 )
 
 // TerminalSessionValidator é a fronteira mínima para validar uma sessão que
@@ -189,7 +190,12 @@ func (m *Manager) AddTerminalTabForCommand(
 // transitoriamente, então há retries limitados e canceláveis. Este helper não
 // promete atomicidade específica do Windows nem durabilidade/crash-safety:
 // não há fsync do diretório nem protocolo de backup.
-func (m *Manager) saveWorkspaceForCommand(ctx context.Context, ws *Workspace, basePath string) error {
+func (m *Manager) saveWorkspaceForCommand(ctx context.Context, ws *Workspace, basePath string) (err error) {
+	defer func() {
+		if err != nil && isWorkspacePermissionError(err) {
+			err = errors.Join(ErrWorkspaceWritePermission, err)
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

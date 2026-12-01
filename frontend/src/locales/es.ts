@@ -4622,6 +4622,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       closeTab: 'Cerrar pestaña',
       closeDialogBeforeChangingTabs: 'Cierra el diálogo abierto antes de cambiar de pestaña.',
       tabSwitchFailed: 'Error al cambiar de pestaña.',
+      startupFallback: 'No se puede escribir en el último workspace. Se abrió el workspace predeterminado; el anterior permanece en la lista.',
+      writePermissionFailed: 'No se pudieron guardar los cambios en este workspace por falta de permisos. Elige otro workspace o ajusta los permisos de la carpeta.',
       announce: {
         workspaceCreated: 'Workspace creado: {{name}}',
         workspaceCreatedCommand: 'Workspace creado',

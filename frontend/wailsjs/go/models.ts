@@ -10630,6 +10630,7 @@ export namespace workspace {
 	    tabs: TabsState;
 	    snapshot_epoch: string;
 	    snapshot_sequence: string;
+	    startup_fallback?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Workspace(source);
@@ -10645,6 +10646,7 @@ export namespace workspace {
 	        this.tabs = this.convertValues(source["tabs"], TabsState);
 	        this.snapshot_epoch = source["snapshot_epoch"];
 	        this.snapshot_sequence = source["snapshot_sequence"];
+	        this.startup_fallback = source["startup_fallback"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
