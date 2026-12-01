@@ -77,7 +77,8 @@ const providerFieldLabels: Readonly<Record<string, string>> = {
 function consumerNames(review: {consumers?: string[]; acpConversations?: string[]}, conversationLabel: string) {
   const names = review.consumers ?? [];
   return review.acpConversations?.length
-    ? [...names, conversationLabel + ': ' + review.acpConversations.join(', ')]
+    ? [...names, conversationLabel + ' (' + review.acpConversations.length + '):\n' +
+      review.acpConversations.map((title, index) => (index + 1) + '. ' + title).join('\n')]
     : names;
 }
 
