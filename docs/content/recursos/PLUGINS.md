@@ -184,6 +184,6 @@ Na aba de conteúdo, a grade lista os recursos selecionados. Use as ações da l
 
 ### Dados gravados por um servidor MCP do plugin
 
-O servidor recebe em `PLUGIN_DATA` uma pasta persistente da conta. Um índice ou banco de dados gravado nessa pasta sobrevive à desconexão, à atualização e à desativação do plugin. O servidor também pode usar `${PLUGIN_DATA}` nos argumentos e como diretório de trabalho. A pasta da revisão continua temporária.
+O servidor recebe em `PLUGIN_DATA` uma pasta persistente da conta. Um índice ou banco de dados gravado nessa pasta sobrevive à desconexão, à atualização e à desativação do plugin. O servidor também pode usar `${PLUGIN_DATA}` nos argumentos e como diretório de trabalho. A pasta da revisão continua temporária. Ao desconectar, o servidor pode concluir as gravações antes que o Assistente remova essa cópia. O encerramento normal da leitura da saída faz parte da desconexão.
 
 Ao desinstalar, o Assistente preserva os dados enquanto houver outro plugin consumidor. Na última desinstalação, **Manter dados** permite que uma reinstalação da mesma origem, plugin e componente recupere os arquivos. **Apagar dados** exclui a pasta depois de encerrar a conexão. **Cancelar** mantém a instalação. Uma mudança nos consumidores enquanto o diálogo estiver aberto exige rever a operação.
