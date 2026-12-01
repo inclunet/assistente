@@ -121,6 +121,24 @@ func builderResourceKeys(slugs []string, prefix string) map[string]string {
 	return keys
 }
 
+// PreviewComponents associates package entries with the resources selected in the authoring account.
+func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
+	sourceSlugs := make(map[string]string)
+	for slug, key := range builderResourceKeys(request.Jobs, "job") {
+		sourceSlugs["jobs/"+key] = slug
+	}
+	for slug, key := range builderResourceKeys(request.MCPServers, "server") {
+		sourceSlugs["mcp/"+key] = slug
+	}
+	components := DiscoverComponents(snapshot)
+	for index, component := range components {
+		if slug, ok := sourceSlugs[component.Key]; ok {
+			components[index].Slug = slug
+		}
+	}
+	return components
+}
+
 func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([]byte, *pluginpackage.LocalSnapshot, error) {
 	return i.BuildPackageWithDistributions(ctx, request, nil)
 }
