@@ -140,6 +140,7 @@ function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
+  if (message.includes('PLUGIN_PROVIDER_REVIEW_CHANGED')) return 'plugins.providerReviewChanged';
   if (message.includes('PLUGIN_PROVIDER_SOURCE_INCOMPATIBLE')) return 'plugins.sourceIncompatible';
   if (message.includes('PLUGIN_PROVIDER_SLUG_TAKEN')) return 'plugins.providerSlugTaken';
   if (message.includes('PLUGIN_PROVIDER_SYNC_PENDING')) return 'plugins.providerSyncPending';
@@ -269,7 +270,8 @@ function InstalledPlugins({ session }: { session: string }) {
   }, [listErrorText, announce]);
   const mounted = useRef(false);
   const [providerRemoval, setProviderRemoval] = useState<{ versions: Awaited<ReturnType<typeof ProviderRemovalPreview>>; opener: HTMLButtonElement } | null>(null);
-  const lifecycleOpener = useRef<HTMLButtonElement | null>(null);
+  const lifecycleOpener = useRef<HTMLElement | null>(null);
+  const componentsHeading = useRef<HTMLHeadingElement>(null);
   const openToken = useRef<string | null>(null);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -299,7 +301,10 @@ function InstalledPlugins({ session }: { session: string }) {
   }, [busy, section, syncDialogOpen, choosingSource, details, preview]);
   const activeTab = () => tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]');
   useEffect(() => {
-    if (!busy && details && lifecycleOpener.current?.isConnected) lifecycleOpener.current.focus();
+    if (!busy && details && lifecycleOpener.current) {
+      const opener = lifecycleOpener.current;
+      (opener.isConnected ? opener : componentsHeading.current)?.focus();
+    }
     if (!busy) lifecycleOpener.current = null;
     if (!details && !preview && !busy && detailsOpener.current) {
       const opener = detailsOpener.current;
@@ -480,12 +485,13 @@ function InstalledPlugins({ session }: { session: string }) {
       } else if (component.kind === 'provider' && component.canTransferProvider) {
         const review = await PreviewProviderSource(installation.id, installation.digest, component.key);
         if (!mounted.current) return;
-        const title = t('plugins.transferProvider', { name: component.name });
+        const title = t('plugins.transferProvider', { name: component.name, slug: component.slug });
         const accepted = await confirm({ title, message: t('plugins.transferProviderQuestion', {
           from: review.from, to: review.to, consumers: review.consumers.join('\n'),
         }), confirmText: title, cancelText: t('common.cancel') });
         if (!accepted || !mounted.current) return;
         await TransferProviderSource(installation.id, installation.digest, component.key, review.token);
+        lifecycleOpener.current = componentsHeading.current;
       } else if (component.kind === 'provider') {
         const reuse = component.reason === 'providerAlreadyAvailable';
         const title = t(reuse ? 'plugins.reuseProvider' : component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name });
@@ -521,7 +527,13 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
-      if (installationError(cause) === 'plugins.syncPending') {
+      if (installationError(cause) === 'plugins.providerReviewChanged') {
+        await refresh();
+        if (mounted.current) {
+          setDetails(null);
+          setError('plugins.providerReviewChanged');
+        }
+      } else if (installationError(cause) === 'plugins.syncPending') {
         rememberPending(session, cause);
         try {
           await refreshDetails(installation);
@@ -706,7 +718,7 @@ function InstalledPlugins({ session }: { session: string }) {
       </Button>
       <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={event => void changeInstallation('uninstall', event.currentTarget)}>{t('plugins.uninstall', { name: details.installation.name })}</Button>
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
-      <h2>{t('plugins.components')}</h2>
+      <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
         {component.editedServer && <p>{t('plugins.editedServer', { name: component.editedServer })}</p>}
@@ -718,7 +730,7 @@ function InstalledPlugins({ session }: { session: string }) {
           <><p>{t('plugins.providerInUse')}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
             lifecycleOpener.current = event.currentTarget;
             void changeComponent(component);
-          }}>{t('plugins.transferProvider', {name:component.name})}</Button></>
+          }}>{t('plugins.transferProvider', {name:component.name, slug:component.slug})}</Button></>
           : component.kind === 'provider' && component.reason === 'providerAlreadyAvailable' ?
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && providerDifference(component.reason))) ?

@@ -19,6 +19,9 @@ import (
 
 var ErrProviderSourceIncompatible = errors.New("PLUGIN_PROVIDER_SOURCE_INCOMPATIBLE")
 
+// Mantém a classificação do inventário e oferece um identificador estável à interface.
+var errProviderReviewChanged = fmt.Errorf("PLUGIN_PROVIDER_REVIEW_CHANGED: %w", ErrInstallationChanged)
+
 // ProviderSourceReview identifies the two origins and the consumers shown before a transfer.
 type ProviderSourceReview struct {
 	From      string   `json:"from"`
@@ -54,7 +57,7 @@ func (i *Inventory) TransferProviderSource(ctx context.Context, id, digest, key,
 				return err
 			}
 			if token != review.Token {
-				return ErrInstallationChanged
+				return errProviderReviewChanged
 			}
 			// O antigo fornecedor passa a consumir a revisão que acabou de ser conferida.
 			if err := tx.Model(&source.PluginProviderBinding).Updates(map[string]any{"consumer_only": true, "digest": source.CurrentDigest}).Error; err != nil {
@@ -75,6 +78,9 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 		return review, source, ErrComponentUnavailable
 	}
 	local, err := database.NewProviderRepository(tx).GetBySlug(ctx, slug)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return review, source, errProviderReviewChanged
+	}
 	if err != nil {
 		return review, source, err
 	}
@@ -100,7 +106,7 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 		review.Consumers = append(review.Consumers, label)
 	}
 	if source.InstallationID == "" || candidate.InstallationID == "" || !candidate.ConsumerOnly || candidate.CurrentDigest != digest || candidate.Digest != digest || source.Disabled || candidate.Disabled {
-		return review, source, ErrInstallationChanged
+		return review, source, errProviderReviewChanged
 	}
 
 	for _, b := range []providerSourceBinding{source, candidate} {
