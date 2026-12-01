@@ -170,6 +170,8 @@ Ao ativar um perfil que usa uma skill do próprio pacote, ative ou vincule prime
 
 Um perfil que já estava ativo antes do compartilhamento continua usando sua seleção original de skills. Nos detalhes do plugin, um aviso identifica essa situação quando o pacote inclui uma skill de mesmo nome.
 
+Se você já confirmou **Usar o cadastro existente**, atualizar o plugin mantém essa escolha quando a definição do provedor continua igual à que você aceitou e à que está na conta. Você pode instalar uma atualização que muda outras partes do plugin sem confirmar o mesmo provedor outra vez.
+
 ### Arquivos da skill na conversa
 
 Ao ativar uma skill compatível, você permite consultar o README, os modelos e os demais arquivos incluídos na pasta dessa skill. Na conversa, o Assistente lê o arquivo quando precisa dele. A desativação ou troca de revisão invalida o acesso anterior. A leitura usa os formatos aceitos pela ferramenta de leitura do Assistente. Executar scripts ou acessar arquivos externos continua seguindo as permissões da conta. Confira na prévia se a skill exige recursos adicionais para a ativação.

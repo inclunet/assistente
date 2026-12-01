@@ -98,6 +98,15 @@ func TestNativeProfileUsesDestinationProviderBySlug(t *testing.T) {
 			t.Fatalf("prévia reutilizou o vínculo anterior: %+v", c)
 		}
 	}
+	projected := DiscoverComponents(&update)
+	if _, err := store.PreviewProviderDependencies(user, row.ID, snap.Digest, &update, projected); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range projected {
+		if c.Kind == "profile" && c.PendingProvider != "" || c.Kind == "provider" && c.Reason != "providerInUse" {
+			t.Fatalf("prévia da candidata não projetou o vínculo conferido: %+v", c)
+		}
+	}
 	var pendingPreview bool
 	for _, c := range preview {
 		if c.Kind == "profile" {

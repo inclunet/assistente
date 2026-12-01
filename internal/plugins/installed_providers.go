@@ -2,8 +2,8 @@ package plugins
 
 import (
 	"context"
-	"errors"
 
+	"errors"
 	"strings"
 	"time"
 
@@ -139,8 +139,33 @@ func (i *Inventory) registerProvider(ctx context.Context, id, digest, key, revis
 	return nil
 }
 
+// updateProviderConsumers conserva somente o uso já confirmado da mesma definição
+// na mesma conta. O vínculo de origem tem ciclo de vida próprio.
+func updateProviderConsumers(tx *gorm.DB, previous, next string, links []reviewedProviderBinding, required map[string]string) error {
+	for _, link := range links {
+		if !link.ConsumerOnly {
+			continue
+		}
+		slug := strings.TrimPrefix(link.ComponentKey, "providers/")
+		if link.retained(previous, required[slug]) {
+			if err := tx.Model(&link.PluginProviderBinding).Update("digest", next).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if err := tx.Delete(&link.PluginProviderBinding).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DescribeExistingProviders compares the portable definitions without modifying local registrations.
 func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, installation string) error {
+	return i.describeExistingProviders(ctx, components, snapshot, installation, nil)
+}
+
+func (i *Inventory) describeExistingProviders(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, installation string, retained map[string]bool) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -206,7 +231,7 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 		} else if bound && !row.ConsumerOnly {
 			c.Active = true
 		} else if equivalent {
-			if row.ComponentKey == c.Key && row.ConsumerOnly && row.BindingDigest == snapshot.Digest {
+			if bound && row.ConsumerOnly && (row.BindingDigest == snapshot.Digest || retained[row.Slug]) {
 				c.Reason = "providerInUse"
 				c.CanTransferProvider = row.HasPackageSource
 			} else {
