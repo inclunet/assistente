@@ -371,14 +371,14 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     let finish!: () => void;
     mocks.list.mockResolvedValueOnce([]).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([]); }));
-    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [], components: [{ kind:'provider', key:'providers/equipe', name:'Equipe', providerChangedFields:['default_model'] }] });
+    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [], components: [{ kind:'provider', key:'providers/equipe', name:'Equipe', providerChangedFields:['default_model','timeout'] }] });
     render(<PluginsPage />);
     const choose = await screen.findByRole('button', { name: 'plugins.choose' });
     await waitFor(() => expect(choose).toBeEnabled());
     await user.click(choose);
     await user.click(screen.getByRole('button', { name: 'plugins.folderSource' }));
     expect(await screen.findByText('old')).toBeInTheDocument();
-    expect(within(screen.getByRole('alertdialog')).getByText('plugins.providerChangedFields providerForm.defaultModel')).toBeVisible();
+    expect(within(screen.getByRole('alertdialog')).getByText('plugins.providerChangedFields providerForm.defaultModel, timeout')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'plugins.update' }));
     expect(choose).toBeDisabled();
     expect(screen.getByRole('button', { name: 'plugins.update' })).toBeDisabled();
