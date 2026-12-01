@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    providerChangedFields?: string[];
 	    canTransferProvider?: boolean;
 	    skillConsumers?: string[];
 	    skillReuseToken?: string;
@@ -8299,6 +8300,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providerChangedFields = source["providerChangedFields"];
 	        this.canTransferProvider = source["canTransferProvider"];
 	        this.skillConsumers = source["skillConsumers"];
 	        this.skillReuseToken = source["skillReuseToken"];

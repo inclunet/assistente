@@ -132,7 +132,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			if err := inventory.DescribeExistingProviders(target, items, candidate, id); err != nil {
 				t.Fatal(err)
 			}
-			if len(items) != 1 || items[0].Reason != want {
+			if len(items) != 1 || items[0].Reason != want || !slices.Equal(items[0].ProviderChangedFields, []string{"name"}) {
 				t.Fatalf("esperava %s, obteve %+v", want, items)
 			}
 		}

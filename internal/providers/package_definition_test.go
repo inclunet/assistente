@@ -2,6 +2,7 @@ package providers
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"assistente/internal/database"
@@ -66,6 +67,23 @@ func TestComparePortableProviderDefaults(t *testing.T) {
 	row.AuthMode = "required"
 	if MatchesPackageDefinition(row, raw) {
 		t.Fatal("ignorou o modo de autenticação")
+	}
+}
+
+func TestComparePackageFields(t *testing.T) {
+	row := &database.LLMProvider{ID: "local", Slug: "team", Name: "Team", BaseURL: "https://team.example/v1", Type: "openai", DefaultModel: "anterior", CredentialPattern: "privado", AuthMode: "required"}
+	raw := []byte(`{"slug":"team","name":"Team","base_url":"https://other.example/v1","type":"openai","auth_mode":"required","timeout":120}`)
+	local, candidate, fields := ComparePackageDefinition(row, raw)
+	wantLocal, err := NativeDefinitionDigest(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCandidate, err := PackageDefinitionDigest(raw, row.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local != wantLocal || candidate != wantCandidate || !slices.Equal(fields, []string{"base_url", "default_model", "timeout"}) {
+		t.Fatalf("comparação: %q, %q, %v", local, candidate, fields)
 	}
 }
 

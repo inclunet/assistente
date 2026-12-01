@@ -274,6 +274,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       transferProviderQuestion: '¿Transferir la fuente de actualización de {{from}} a {{to}}? Se conservarán la configuración y las credenciales de la cuenta. Usan este proveedor:\n{{consumers}}',
       providerSourceChanged: 'Se cambió la fuente de actualización de {{name}}.',
       providerPackageChanged: 'El paquete cambió. La cuenta conserva la definición aceptada anteriormente.',
+      providerChangedFields: 'Campos que difieren entre el proveedor local y el paquete: {{fields}}.',
       providerLocalChanged: 'La configuración local cambió. El paquete conserva la definición aceptada anteriormente.',
       providerBothChanged: 'El paquete y la cuenta cambiaron de manera diferente desde que se aceptó la definición.',
       providerDefinitionChanged: 'La configuración del proveedor vinculado difiere de la definición de esta revisión. La cuenta conserva su configuración actual.',
