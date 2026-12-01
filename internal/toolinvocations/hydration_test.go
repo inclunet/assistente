@@ -232,6 +232,17 @@ func TestSummaryExcerptKeepsToolAnnotationsAndError(t *testing.T) {
 				t.Fatal(err)
 			}
 			display := toolInvocationRowToDisplay(database.ToolInvocation{Output: string(payload), ErrorMessage: tc.diagnostic}, "http", "", "")
+			suffixBytes := 0
+			if tc.diagnostic != "" {
+				suffixBytes = len("\nTool error: " + tc.diagnostic)
+			}
+			for remaining := 0; remaining <= 2; remaining++ {
+				budget := len(display.modelHeader) + suffixBytes + remaining
+				out := display.SummaryExcerpt(budget)
+				if len(out) > budget || !strings.Contains(out, "tool output omitted") {
+					t.Fatalf("corpo omitido sem aviso (saldo %d)", remaining)
+				}
+			}
 			got := display.SummaryExcerpt(2000)
 			if len(got) > 2000 {
 				t.Fatalf("trecho de %d bytes", len(got))

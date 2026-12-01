@@ -104,12 +104,21 @@ func ShouldTriggerSummarization(
 }
 
 type summarizationInvocationResult struct {
+	// A seleção para o resumo pode omitir anotações extensas; o gatilho mede Result.
+	promptExcerpt      string
 	ExecutionID        string
 	ExecutionDepth     int
 	Result             string
 	ToolName           string
 	Iteration          int
 	AssistantMessageID string
+}
+
+func (r summarizationInvocationResult) excerpt() string {
+	if r.promptExcerpt != "" {
+		return strings.TrimSpace(r.promptExcerpt)
+	}
+	return textutil.ExcerptBytes(strings.TrimSpace(r.Result), summarySourceBytes)
 }
 
 func summarizationInvocationResultsFromStrings(results map[string]map[string]string) map[string]map[string]summarizationInvocationResult {
@@ -148,7 +157,8 @@ func summarizationInvocationResultsFromDisplays(displays map[string][]toolinvoca
 			byCall[callID] = summarizationInvocationResult{
 				ExecutionID:        call.ExecutionID,
 				ExecutionDepth:     call.ExecutionDepth,
-				Result:             call.SummaryExcerpt(summarySourceBytes),
+				Result:             call.ModelResult,
+				promptExcerpt:      call.SummaryExcerpt(summarySourceBytes),
 				ToolName:           call.Name,
 				Iteration:          call.Iteration,
 				AssistantMessageID: call.AssistantMessageID,
@@ -293,8 +303,7 @@ func buildSummarizationUserPrompt(existingSummary string, messages []chat.Messag
 		sb.WriteString("\n\nTool result without message association (execution ")
 		sb.WriteString(pending.result.ExecutionID)
 		fmt.Fprintf(&sb, ", iteration %d, %s): ", pending.result.Iteration, pending.result.ToolName)
-		text := strings.TrimSpace(pending.result.Result)
-		sb.WriteString(textutil.ExcerptBytes(text, summarySourceBytes))
+		sb.WriteString(pending.result.excerpt())
 		sb.WriteString("\n\n")
 	}
 
@@ -335,11 +344,10 @@ func appendSummarizationInvocationResults(sb *strings.Builder, m chat.Message, i
 	sort.Strings(callIDs)
 	for _, callID := range callIDs {
 		callResult := byCall[callID]
-		res := strings.TrimSpace(callResult.Result)
+		res := callResult.excerpt()
 		if res == "" {
 			continue
 		}
-		res = textutil.ExcerptBytes(res, summarySourceBytes)
 		sb.WriteString("\n\n")
 		sb.WriteString("Tool result (")
 		name := strings.TrimSpace(callResult.ToolName)

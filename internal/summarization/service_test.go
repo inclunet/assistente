@@ -213,6 +213,17 @@ func TestShouldTriggerSummarizationWithHydratedToolResults(t *testing.T) {
 		}
 	})
 
+	t.Run("omitted annotations still count toward context pressure", func(t *testing.T) {
+		turn := "turn"
+		msgs := []chat.Message{{ID: "response", TurnID: &turn, Role: "assistant"}}
+		results := map[string]map[string]summarizationInvocationResult{turn: {"call": {
+			AssistantMessageID: "response", Result: strings.Repeat("a", 3000), promptExcerpt: "[tool output omitted]",
+		}}}
+		if !shouldTriggerSummarizationWithHydratedToolResults(makeProfile(800, 200), msgs, "", results) {
+			t.Fatal("a projeção curta ocultou pressão de contexto")
+		}
+	})
+
 	t.Run("counts canonical result once", func(t *testing.T) {
 		p := makeProfile(1200, 200) // budget = 1200 - 200 - 300 = 700 tokens
 		turnID := "turn-1"

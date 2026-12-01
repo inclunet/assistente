@@ -45,24 +45,20 @@ func (d ChatToolInvocationDisplay) SummaryExcerpt(limit int) string {
 	const omitted = "[tool output omitted: annotations exceed summary budget]"
 	header := d.modelHeader
 	body := d.Result
-	if len(header) > limit {
+	errorSuffix := ""
+	if d.modelError != "" {
+		const label = "\nTool error: "
+		if limit < len(label)+len("…") {
+			return textutil.ExcerptBytes(d.modelError, limit)
+		}
+		errorSuffix = label + textutil.ExcerptBytes(d.modelError, min(limit/2, limit-len(label)))
+	}
+	budget := limit - len(errorSuffix)
+	// Mesmo quando o cabeçalho cabe por si só, indique que havia um corpo.
+	if len(header)+min(len(body), len("…")) > budget {
 		header, body = "", omitted
 	}
-	if d.modelError == "" {
-		return header + textutil.ExcerptBytes(body, limit-len(header))
-	}
-
-	const errorLabel = "\nTool error: "
-	// Um diagnóstico separado não deve desaparecer atrás de anotações extensas.
-	if len(header)+len(errorLabel)+min(len(d.modelError), limit/2) > limit {
-		header, body = "", omitted
-	}
-	errorText := textutil.ExcerptBytes(d.modelError, limit/2)
-	if len(errorLabel)+len(errorText) > limit {
-		return textutil.ExcerptBytes(d.modelError, limit)
-	}
-	bodyBudget := limit - len(header) - len(errorLabel) - len(errorText)
-	return header + textutil.ExcerptBytes(body, bodyBudget) + errorLabel + errorText
+	return header + textutil.ExcerptBytes(body, budget-len(header)) + errorSuffix
 }
 
 type toolInvocationDisplayMetadata struct {
