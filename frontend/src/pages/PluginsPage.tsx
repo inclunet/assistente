@@ -71,6 +71,7 @@ const providerFieldLabels: Readonly<Record<string, string>> = {
   api_format: 'providerForm.apiProtocol', reasoning_content_mode: 'providerForm.reasoningContentMode',
   model_aliases: 'providerForm.aliases.title', server_profile_id: 'providerForm.serverProfile',
   acp_command: 'providerForm.agent.command', acp_args: 'providerForm.agent.args',
+  acp_agent_id: 'providerForm.agent.picker.label', stream_idle_timeout_seconds: 'providerForm.streamIdleTimeout',
 };
 
 function ProviderChangedFields({component}: {component: plugins.Component}) {
