@@ -162,8 +162,10 @@ func (r *agenticLoopRunner) recoverOutputLimitedToolCalls(ctx context.Context, r
 	r.messages = append(r.messages, llm.Message{
 		Role: "user",
 		Content: "A geração anterior atingiu o limite de saída enquanto construía chamadas locais de ferramenta. " +
-			"Nenhuma chamada foi executada. Refaça a operação em chamadas menores, com JSON completo em cada chamada. " +
-			"Não repita um payload grande em uma única chamada. Ferramentas interrompidas: " + strings.Join(toolNames, ", "),
+			"Nenhuma chamada desse lote foi executada. Preserve as ações concluídas nas iterações anteriores. " +
+			"Use chamadas menores com JSON completo somente se preservarem o resultado pedido. Para editar conteúdo, prefira operações incrementais oferecidas pela ferramenta ou pelo conector. " +
+			"Não divida uma substituição integral em gravações que se sobrescrevam, nem repita uma criação para acrescentar partes. " +
+			"Se nenhuma sequência suportada preservar o pedido, inclusive quando a operação precisar ser atômica, explique a limitação. Não reenvie o mesmo conteúdo grande. Ferramentas interrompidas: " + strings.Join(toolNames, ", "),
 	})
 	logging.Infof(ctx, "agent.agentic-loop",
 		"tool calls bloqueadas por limite de saída; solicitando reformulação (iteração=%d, tools=%s)",
