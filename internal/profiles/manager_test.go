@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"slices"
 	"strings"
 	"testing"
 )
@@ -787,6 +788,9 @@ func TestConsumerDiscoveryIncludesNonPortableFilename(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := manager.WithProviderConsumers(func(refs map[string][]string, complete bool) error {
+		if !slices.Contains(refs[DefaultProviderSentinel], "Revisor") {
+			t.Errorf("perfil com voz e entrada legadas ausente entre consumidores do padrão: %v", refs)
+		}
 		if !complete || len(refs["equipe"]) != 1 || refs["equipe"][0] != "Revisor" {
 			t.Errorf("referências: %v completas=%v", refs, complete)
 		}

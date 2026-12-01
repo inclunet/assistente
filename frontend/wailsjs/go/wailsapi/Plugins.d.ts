@@ -56,6 +56,8 @@ export function PreviewLocal():Promise<wailsapi.PluginPreview>;
 
 export function PreviewLocalZIP():Promise<wailsapi.PluginPreview>;
 
+export function PreviewProviderSource(arg1:string,arg2:string,arg3:string):Promise<plugins.ProviderSourceReview>;
+
 export function PreviewRepositoryEntry(arg1:string,arg2:string,arg3:string,arg4:string):Promise<wailsapi.PluginPreview>;
 
 export function ProviderRemovalPreview(arg1:string,arg2:string):Promise<Array<wailsapi.ProviderRemovalEntry>>;
@@ -91,5 +93,7 @@ export function SetSkillActive(arg1:string,arg2:string,arg3:string,arg4:boolean)
 export function SyncMCP(arg1:string):Promise<void>;
 
 export function SyncPendingJobs(arg1:string):Promise<void>;
+
+export function TransferProviderSource(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function UninstallReviewed(arg1:string,arg2:string,arg3:string,arg4:Array<wailsapi.ProviderRemovalEntry>):Promise<void>;

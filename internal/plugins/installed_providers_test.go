@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"assistente/internal/commandsecurity"
@@ -134,6 +135,50 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		oldBindings, err := inventory.PreviewUpdateBindings(target, id, snapshot.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, update, err := inventory.BuildPackage(source, BuilderRequest{Name: "equipe", Version: "2", Providers: []string{original.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldRemoval, err := inventory.ProviderRemovalPreview(target, install2.ID, second.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reviewSource, err := inventory.PreviewProviderSource(target, install2.ID, second.Digest, key)
+		if err != nil || reviewSource.From != "equipe (equipe)" || reviewSource.To != "segundo (segundo)" || !slices.Equal(reviewSource.Consumers, []string{"equipe (equipe)", "segundo (segundo)"}) {
+			t.Fatal(reviewSource, err)
+		}
+		withNewProfile := inventory.WithProviderConsumers(func(use func(map[string][]string, bool) error) error {
+			return use(map[string][]string{local.ID: {"perfil novo"}}, true)
+		})
+		if err := withNewProfile.TransferProviderSource(target, install2.ID, second.Digest, key, reviewSource.Token, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("prévia obsoleta: %v", err)
+		}
+		if err := inventory.TransferProviderSource(source, install2.ID, second.Digest, key, reviewSource.Token, allow); err == nil {
+			t.Fatal("outra conta transferiu a fonte")
+		}
+		if err := inventory.TransferProviderSource(target, install2.ID, second.Digest, key, reviewSource.Token, func(*gorm.DB, func() error) error { return unavailable }); !errors.Is(err, unavailable) {
+			t.Fatal(err)
+		}
+		if err := inventory.TransferProviderSource(target, install2.ID, second.Digest, key, reviewSource.Token, allow); err != nil {
+			t.Fatal(err)
+		}
+		if err := inventory.UninstallReviewed(target, install2.ID, second.Digest, "remove", oldRemoval, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("remoção após troca: %v", err)
+		}
+		if _, err := inventory.InstallSource(target, "equipe", update.Digest, snapshot.Digest, &oldBindings, allow, func() (*pluginpackage.LocalSnapshot, error) { return update, nil }); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("atualização após troca: %v", err)
+		}
+		reverse, err := inventory.PreviewProviderSource(target, id, snapshot.Digest, key)
+		if err != nil || reverse.From != reviewSource.To || reverse.To != reviewSource.From {
+			t.Fatal(reverse, err)
+		}
+		if err := inventory.TransferProviderSource(target, id, snapshot.Digest, key, reverse.Token, allow); err != nil {
+			t.Fatal(err)
+		}
 		originalURL := local.BaseURL
 		local.BaseURL = "https://changed.test/v1"
 		if err := repo.SaveLLMProvider(target, local); err != nil {
@@ -157,6 +202,9 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 					t.Fatalf("vínculo divergente: %+v", list)
 				}
 			}
+		}
+		if _, err := inventory.PreviewProviderSource(target, install2.ID, second.Digest, key); !errors.Is(err, ErrProviderSourceIncompatible) {
+			t.Fatalf("definição incompatível: %v", err)
 		}
 		local.BaseURL = originalURL
 		if err := repo.SaveLLMProvider(target, local); err != nil {

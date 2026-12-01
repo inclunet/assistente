@@ -36,7 +36,7 @@ type PluginPreview struct {
 
 type pluginSelection struct {
 	inspect  func(context.Context) (*pluginpackage.LocalSnapshot, error)
-	affected []plugins.BoundMCPServer
+	bindings plugins.InstallationBindings
 	preview  PluginPreview
 	owner    string
 	validate commandsecurity.Admission
@@ -216,17 +216,17 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
 	var matchingInstallation string
-	var affected []plugins.BoundMCPServer
+	var bindings plugins.InstallationBindings
 	for _, row := range list {
 		if row.Origin == p.Origin && row.Name == p.Name {
 			matchingInstallation = row.ID
 			p.PreviousDigest = row.Digest
 			if row.Digest != p.Digest {
-				affected, err = inventory.BoundMCPServers(ctx, row.ID, row.Digest)
+				bindings, err = inventory.PreviewUpdateBindings(ctx, row.ID, row.Digest)
 				if err != nil {
 					return nil, err
 				}
-				for _, server := range affected {
+				for _, server := range bindings.Servers {
 					if server.Preserved {
 						continue
 					}
@@ -248,7 +248,7 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	var retiring []string
-	for _, server := range affected {
+	for _, server := range bindings.Servers {
 		if !server.Preserved && !server.Edited {
 			retiring = append(retiring, server.ID)
 		}
@@ -266,7 +266,7 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		p.Files = append(p.Files, path)
 	}
 	sort.Strings(p.Files)
-	return api.rememberPreview(generation, &pluginSelection{inspect: inspect, affected: affected, preview: p, owner: owner, validate: validate})
+	return api.rememberPreview(generation, &pluginSelection{inspect: inspect, bindings: bindings, preview: p, owner: owner, validate: validate})
 }
 
 func (api *Plugins) pickArchive() (string, error) { return api.pickFile("ZIP", "*.zip") }
@@ -324,7 +324,7 @@ func (api *Plugins) InstallReviewed(token string) (database.PluginInstallation, 
 			return database.PluginInstallation{}, err
 		}
 		p := selection.preview
-		row, err := inventory.InstallSource(ctx, p.Origin, p.Digest, p.PreviousDigest, selection.affected, selection.validate, func() (*pluginpackage.LocalSnapshot, error) { return selection.inspect(ctx) })
+		row, err := inventory.InstallSource(ctx, p.Origin, p.Digest, p.PreviousDigest, &selection.bindings, selection.validate, func() (*pluginpackage.LocalSnapshot, error) { return selection.inspect(ctx) })
 		if pluginChangeCommitted(err) && p.PreviousDigest != "" && p.PreviousDigest != p.Digest {
 			api.notifySkillsChanged()
 		}
@@ -463,6 +463,27 @@ func (api *Plugins) RegisterProvider(id, digest, key string) error {
 func (api *Plugins) ReuseProvider(id, digest, key, revision string) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.ReuseProvider(ctx, id, digest, key, revision, admit)
+	})
+}
+
+func (api *Plugins) PreviewProviderSource(id, digest, key string) (plugins.ProviderSourceReview, error) {
+	var review plugins.ProviderSourceReview
+	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		var err error
+		review, err = i.PreviewProviderSource(ctx, id, digest, key)
+		if err != nil {
+			return err
+		}
+		return admit.Check()
+	})
+	if err != nil {
+		return plugins.ProviderSourceReview{}, err
+	}
+	return review, nil
+}
+func (api *Plugins) TransferProviderSource(id, digest, key, token string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.TransferProviderSource(ctx, id, digest, key, token, admit)
 	})
 }
 
