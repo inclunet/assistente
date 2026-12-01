@@ -52,6 +52,9 @@ type Manager struct {
 	homeDir               string // ~/.assistente/
 	activeMigrationFailed bool   // true se o workspace ativo falhou ao salvar migração
 	commandEpoch          uint64 // época monotônica das mutações semânticas observáveis
+	startupFallback       bool
+	startupBlockedPath    string
+	checkStartupWritable  func(string) error // opcional para testes
 }
 
 // NewManager cria um novo workspace manager.
@@ -81,6 +84,9 @@ func (m *Manager) replaceActiveLocked(ws *Workspace, path string) {
 func (m *Manager) Initialize(workDir string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.startupFallback = false
+	m.startupBlockedPath = ""
+	explicitWorkspace := workDir != ""
 	if err := m.importLegacyIndex(); err != nil {
 		return fmt.Errorf("workspace index: %w", err)
 	}
@@ -97,7 +103,24 @@ func (m *Manager) Initialize(workDir string) error {
 			}
 			document := filepath.Join(entry.Path, assistenteDir, workspaceFile)
 			if _, err := os.Stat(document); err == nil {
-				workDir = entry.Path
+				check := m.checkStartupWritable
+				if check == nil {
+					check = checkWorkspaceWritable
+				}
+				if err := check(entry.Path); err != nil {
+					if !isWorkspacePermissionError(err) || sameWorkspaceDirectory(entry.Path, filepath.Dir(m.homeDir)) {
+						return fmt.Errorf("last workspace write check: %w", err)
+					}
+					preserveLastOpened = index.LastOpened
+					m.startupFallback = true
+					m.startupBlockedPath = entry.Path
+				} else {
+					workDir = entry.Path
+				}
+			} else if errors.Is(err, os.ErrPermission) && !sameWorkspaceDirectory(entry.Path, filepath.Dir(m.homeDir)) {
+				preserveLastOpened = index.LastOpened
+				m.startupFallback = true
+				m.startupBlockedPath = entry.Path
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("last workspace: %w", err)
 			} else {
@@ -116,6 +139,19 @@ func (m *Manager) Initialize(workDir string) error {
 	}
 	workDir = absolute
 	document := filepath.Join(workDir, assistenteDir, workspaceFile)
+	if defaultWorkspace || explicitWorkspace {
+		if _, err := os.Stat(document); err == nil {
+			check := m.checkStartupWritable
+			if check == nil {
+				check = checkWorkspaceWritable
+			}
+			if err := check(workDir); err != nil {
+				return fmt.Errorf("workspace write check: %w", err)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("workspace: %w", err)
+		}
+	}
 	ws, err := m.loadWorkspaceFile(document)
 	if err != nil && !errors.Is(err, ErrMigrationSaveFailed) {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -129,6 +165,15 @@ func (m *Manager) Initialize(workDir string) error {
 		if err := m.createWorkspaceDocument(ws, workDir); err != nil {
 			return err
 		}
+		if defaultWorkspace || explicitWorkspace {
+			check := m.checkStartupWritable
+			if check == nil {
+				check = checkWorkspaceWritable
+			}
+			if err := check(workDir); err != nil {
+				return fmt.Errorf("workspace write check: %w", err)
+			}
+		}
 	}
 	m.activeMigrationFailed = errors.Is(err, ErrMigrationSaveFailed)
 	if err := m.touchIndexPreservingLast(ws, workDir, preserveLastOpened); err != nil {
@@ -137,6 +182,31 @@ func (m *Manager) Initialize(workDir string) error {
 	m.replaceActiveLocked(ws, workDir)
 	m.migrateAllWorkspacesAndCleanupRemap()
 	return nil
+}
+
+// checkWorkspaceWritable verifica os locais usados para artefatos e para a
+// substituição do documento sem alterar o conteúdo do workspace existente.
+func checkWorkspaceWritable(base string) error {
+	for _, dir := range []string{base, filepath.Join(base, assistenteDir)} {
+		f, err := os.CreateTemp(dir, ".assistente-write-check-*")
+		if err != nil {
+			return err
+		}
+		name := f.Name()
+		closeErr := f.Close()
+		removeErr := os.Remove(name)
+		if closeErr != nil {
+			return closeErr
+		}
+		if removeErr != nil {
+			return removeErr
+		}
+	}
+	f, err := os.OpenFile(filepath.Join(base, assistenteDir, workspaceFile), os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // createWorkspaceDocument publica somente um documento novo; uma pasta já
@@ -241,8 +311,10 @@ func (m *Manager) List() ([]WorkspaceInfo, error) {
 
 		// Tenta carregar mais detalhes
 		wsPath := filepath.Join(entry.Path, assistenteDir, workspaceFile)
-		if ws, err := m.loadWorkspaceFile(wsPath); err == nil || errors.Is(err, ErrMigrationSaveFailed) {
-			info.TabCount = len(ws.Tabs.Items)
+		if m.startupBlockedPath == "" || !sameWorkspaceDirectory(entry.Path, m.startupBlockedPath) {
+			if ws, err := m.loadWorkspaceFile(wsPath); err == nil || errors.Is(err, ErrMigrationSaveFailed) {
+				info.TabCount = len(ws.Tabs.Items)
+			}
 		}
 
 		result = append(result, info)
@@ -256,12 +328,6 @@ func (m *Manager) Switch(workspaceID string) (*Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Salva o workspace atual antes de trocar
-	if m.active != nil {
-		m.active.LastUsed = time.Now()
-		_ = m.saveWorkspace(m.active, m.activePath)
-	}
-
 	idx, err := m.loadIndex()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load index: %w", err)
@@ -269,6 +335,18 @@ func (m *Manager) Switch(workspaceID string) (*Workspace, error) {
 
 	for _, entry := range idx.Workspaces {
 		if entry.ID == workspaceID {
+			check := m.checkStartupWritable
+			if check == nil {
+				check = checkWorkspaceWritable
+			}
+			if err := check(entry.Path); err != nil {
+				return nil, fmt.Errorf("workspace is not writable: %w", err)
+			}
+			// Só altere o workspace atual depois de validar o destino.
+			if m.active != nil {
+				m.active.LastUsed = time.Now()
+				_ = m.saveWorkspace(m.active, m.activePath)
+			}
 			wsPath := filepath.Join(entry.Path, assistenteDir, workspaceFile)
 			ws, err := m.loadWorkspaceFile(wsPath)
 			if err != nil && !errors.Is(err, ErrMigrationSaveFailed) {
@@ -281,6 +359,10 @@ func (m *Manager) Switch(workspaceID string) (*Workspace, error) {
 				return nil, err
 			}
 			m.replaceActiveLocked(ws, entry.Path)
+			m.startupFallback = false
+			if sameWorkspaceDirectory(entry.Path, m.startupBlockedPath) {
+				m.startupBlockedPath = ""
+			}
 
 			return m.cloneActiveSnapshotLocked(ws), nil
 		}
@@ -979,6 +1061,9 @@ func loadIDRemap() (*database.IDRemapData, string) {
 // consumed — not just the first one loaded.
 // Must be called under m.mu lock.
 func (m *Manager) migrateAllWorkspacesAndCleanupRemap() {
+	if m.startupFallback {
+		return
+	}
 	remap, remapDir := loadIDRemap()
 	if remap == nil {
 		return
@@ -1006,7 +1091,7 @@ func (m *Manager) migrateAllWorkspacesAndCleanupRemap() {
 		}
 	}
 
-	if !allSaved || m.activeMigrationFailed {
+	if !allSaved || m.activeMigrationFailed || m.startupFallback {
 		logging.Warnf(context.Background(), "workspace.manager", "[Workspace] Remap preservado: nem todos os workspaces foram migrados com sucesso")
 		return
 	}

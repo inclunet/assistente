@@ -59,6 +59,7 @@ import { workspace } from '../../wailsjs/go/models';
 import { EventsOn } from '@wailsjs/runtime/runtime';
 import i18next from 'i18next';
 import { useAuthStore } from './authStore';
+import { useUIStore } from './uiStore';
 
 const mockedGetActiveWorkspace = vi.mocked(GetActiveWorkspace);
 const mockedListWorkspaces = vi.mocked(ListWorkspaces);
@@ -118,6 +119,64 @@ describe('eventos de workspace', () => {
     }, '3') as never);
     mockedListWorkspaces.mockReset().mockResolvedValue([]);
     await useWorkspaceStore.getState().initialize();
+  });
+
+  it('avisa quando a inicialização abre o workspace padrão por falta de permissão', async () => {
+    useUIStore.setState({ toasts: [] });
+    useWorkspaceStore.setState({ workspace: null, isInitialized: false, workspaces: [] });
+    mockedGetActiveWorkspace.mockResolvedValueOnce(versioned({
+      id: 'default', name: 'Default', startup_fallback: true,
+      tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', title: 'Chat', position: 0 }] },
+    }, '4') as never);
+    await useWorkspaceStore.getState().initialize();
+    expect(useWorkspaceStore.getState().workspace?.id).toBe('default');
+    expect(useUIStore.getState().toasts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'warning', duration: 0 }),
+    ]));
+    useWorkspaceStore.setState({ workspace: null, isInitialized: false, workspaces: [] });
+    mockedGetActiveWorkspace.mockResolvedValueOnce(versioned({
+      id: 'default', name: 'Default', startup_fallback: true,
+      tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', title: 'Chat', position: 0 }] },
+    }, '5') as never);
+    await useWorkspaceStore.getState().initialize();
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+  });
+
+  it('orienta quando a escrita real do workspace é recusada', () => {
+    useUIStore.setState({ toasts: [] });
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    try {
+      const handler = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:write_permission_failed')?.[1];
+      expect(handler).toBeDefined();
+      handler!({ userId: 'user', sessionId: 'other', workspaceId: 'ws-1' });
+      handler!({ userId: 'user', sessionId: 'session', workspaceId: 'other' });
+      expect(useUIStore.getState().toasts).toHaveLength(0);
+      handler!({ userId: 'user', sessionId: 'session', workspaceId: 'ws-1' });
+      handler!({ userId: 'user', sessionId: 'session', workspaceId: 'ws-1' });
+      expect(useUIStore.getState().toasts).toEqual([expect.objectContaining({ type: 'warning', duration: 0 })]);
+      const switched = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched')?.[1];
+      switched!(versioned({ id: 'ws-2', name: 'Outro', tabs: { active: 'tab-2', items: [{ id: 'tab-2', type: 'chat', position: 0 }] } }, '4'));
+      expect(useUIStore.getState().toasts).toHaveLength(0);
+    } finally { cleanup(); }
+  });
+
+  it('remove avisos persistentes ao sair da sessão e ao desmontar os listeners', async () => {
+    useUIStore.setState({ toasts: [] });
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    const handler = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:write_permission_failed')![1];
+    handler({ userId: 'user', sessionId: 'session', workspaceId: 'ws-1' });
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+    useAuthStore.setState({ isAuthenticated: false, user: null });
+    expect(useUIStore.getState().toasts).toHaveLength(0);
+    useAuthStore.setState({ isAuthenticated: true, user: { userId: 'user', sessionId: 'new', role: 'user' } });
+    mockedGetActiveWorkspace.mockResolvedValueOnce(versioned({
+      id: 'default', name: 'Default', startup_fallback: true,
+      tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', position: 0 }] },
+    }, '4') as never);
+    await useWorkspaceStore.getState().initialize();
+    expect(useUIStore.getState().toasts).toHaveLength(1);
+    cleanup();
+    expect(useUIStore.getState().toasts).toHaveLength(0);
   });
 
   it('workspace:created atualiza somente a lista, sem ativar o workspace recebido', async () => {

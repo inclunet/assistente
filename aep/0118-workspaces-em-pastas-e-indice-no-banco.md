@@ -21,6 +21,16 @@ O índice YAML também tem gravações independentes que podem falhar parcialmen
   `~/.assistente/workspace.yaml`. Se o documento já existir, preservá-lo.
 - Nas seguintes, restaurar a última pasta registrada. Argumento posicional
   continua escolhendo explicitamente a pasta.
+- Se a restauração automática encontrar falta de permissão para gravar o
+  workspace, abrir o padrão da home, avisar o usuário e preservar a referência
+  anterior para uma nova tentativa. Erros de outra natureza continuam sendo
+  reportados; a abertura explícita não troca silenciosamente a pasta pedida.
+- A verificação preventiva é de melhor esforço: permissões podem mudar ou
+  impedir especificamente a substituição do documento. Uma recusa de permissão
+  ao persistir um comando pela porta `CommitWorkspaceTabCommand` é comunicada
+  com orientação ao usuário; outras portas não são cobertas por este aviso.
+  Evidências: `startup_writable_test.go`,
+  `app_command_workspace_permission_windows_test.go` e `workspaceStore.test.ts`.
 - Abrir pasta sem workspace cria o documento com o nome da pasta e uma aba de
   chat; criar pela interface exige nome e pasta. Pasta já vinculada não pode
   ter seu documento sobrescrito por uma criação.
