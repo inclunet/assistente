@@ -83,14 +83,16 @@ func TestDelegatedHookAndAutonomousJob(t *testing.T) {
 	var turns atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
+		var chunks string
 		if turns.Add(1) == 1 {
-			fmt.Fprintln(w, `data: {"id":"test","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"hook-call","type":"function","function":{"name":"run_command","arguments":"{}"}}]}}]}`)
-			fmt.Fprintln(w)
-			fmt.Fprintln(w, `data: {"id":"test","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`)
+			chunks += `data: {"id":"test","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"hook-call","type":"function","function":{"name":"run_command","arguments":"{}"}}]}}]}` + "\n\n"
+			chunks += `data: {"id":"test","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else {
-			fmt.Fprintln(w, `data: {"id":"test","choices":[{"index":0,"delta":{"content":"pronto"},"finish_reason":"stop"}]}`)
+			chunks += `data: {"id":"test","choices":[{"index":0,"delta":{"content":"pronto"},"finish_reason":"stop"}]}` + "\n\n"
 		}
-		fmt.Fprint(w, "\ndata: [DONE]\n\n")
+		if _, err := fmt.Fprint(w, chunks, "data: [DONE]\n\n"); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	provider := &llm.ProviderConfig{ID: "local-test", Name: "Local", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"}
