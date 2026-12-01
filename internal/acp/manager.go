@@ -630,6 +630,8 @@ type Conversation struct {
 	// Esquecê-la deixaria uma conversa aberta que ninguém mais fecharia.
 	active  *mountedSession
 	mounted map[string]*mountedSession
+	// Preserva o aviso entre a desmontagem e a abertura bem-sucedida de outro agente.
+	programChanged map[string]bool
 	// gone marca a conversa que acabou de ser limpa ou excluída. O objeto ainda
 	// existe porque alguém pode estar esperando no lock; o que ele responde é
 	// que chegou tarde.
@@ -676,9 +678,13 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 	// lost é a sessão invalidada que ainda pode estar de pé no agente. Se
 	// nenhum registro a reencontra, ela não volta e precisa se despedir.
 	var lost *mountedSession
-	var previousProgramChanged bool
 	if current := c.mounted[spec.ID]; current != nil {
-		previousProgramChanged = current.proc.processKey != proc.processKey
+		if current.proc.processKey != proc.processKey {
+			if c.programChanged == nil {
+				c.programChanged = make(map[string]bool)
+			}
+			c.programChanged[spec.ID] = true
+		}
 		switch {
 		case current.session == nil:
 			lost = current
@@ -724,7 +730,7 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 		stored = nil
 	}
 	session, origin := c.resume(ctx, proc, stored, dir)
-	if origin == SessionNew && (differentProcess || previousProgramChanged) {
+	if origin == SessionNew && (differentProcess || c.programChanged[spec.ID]) {
 		origin = SessionRecreated
 	}
 	if session == nil {
@@ -765,6 +771,7 @@ func (c *Conversation) ensure(ctx context.Context, spec ProviderSpec) error {
 		c.mounted = make(map[string]*mountedSession)
 	}
 	c.mounted[spec.ID] = mounted
+	delete(c.programChanged, spec.ID)
 	c.active = mounted
 	// O aviso de troca de modelo chega pelo transporte sabendo só o nome da
 	// sessão; é este registro que o liga de volta à conversa (AEP-0084 D6).
@@ -838,6 +845,7 @@ func (c *Conversation) closeLocked(ctx context.Context) error {
 		mounted = append(mounted, entry)
 	}
 	c.mounted = nil
+	c.programChanged = nil
 	c.active = nil
 
 	var errs []error

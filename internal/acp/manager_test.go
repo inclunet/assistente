@@ -657,6 +657,11 @@ func TestTrocarOComandoDoProviderDerrubaOAgenteAntigo(t *testing.T) {
 
 			trocado := testSpec()
 			trocado.Command = "outro-agente"
+			novo.newErr = errors.New("nova sessão indisponível")
+			if _, err := m.Conversation(ctx, trocado, "conv-1"); !errors.Is(err, novo.newErr) {
+				t.Fatal(err)
+			}
+			novo.newErr = nil
 			conv, err := m.Conversation(ctx, trocado, "conv-1")
 			if err != nil {
 				t.Fatalf("conversa após troca: %v", err)
@@ -666,7 +671,7 @@ func TestTrocarOComandoDoProviderDerrubaOAgenteAntigo(t *testing.T) {
 				t.Fatalf("processos criados = %d, esperado 2 após a troca de comando", dials)
 			}
 			novas, cargas, _ := novo.counters()
-			if novas != 1 || cargas != 0 || conv.Origin() != SessionRecreated || len(novo.closedByID) != 0 {
+			if novas != 2 || cargas != 0 || conv.Origin() != SessionRecreated || len(novo.closedByID) != 0 {
 				t.Fatalf("troca de programa: novas=%d retomadas=%d encerradas=%v origem=%v", novas, cargas, novo.closedByID, conv.Origin())
 			}
 			if conv.Session().(*fakeManagedSession).cwd != dirDeTeste("projeto") {
