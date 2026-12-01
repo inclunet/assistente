@@ -633,26 +633,37 @@ func (s *multiIterToolStreamer) StreamChat(_ context.Context, messages []llm.Mes
 }
 
 type outputLimitToolStreamer struct {
-	calls        int
-	repeatLimit  bool
-	lastMessages []llm.Message
+	calls          int
+	repeatLimit    bool
+	repairMessages []llm.Message
 }
 
 func (s *outputLimitToolStreamer) StreamChat(_ context.Context, messages []llm.Message, _ llm.ChatParams, handler llm.StreamHandler, _ ...llm.ToolDefinition) {
-	s.lastMessages = append([]llm.Message(nil), messages...)
+	if s.calls == 1 {
+		s.repairMessages = append([]llm.Message(nil), messages...)
+	}
 	if s.calls == 0 || s.repeatLimit {
 		llm.ReportFinishReason(handler, llm.FinishInfo{
 			Reason:    llm.FinishReasonMaxTokens,
 			RawReason: "length",
 		})
 		handler.OnToolCalls([]llm.ToolCall{{
+			ID: "apparently-complete", Type: "function",
+			Function: llm.FunctionCall{Name: "ok_tool", Arguments: `{"part":"discarded"}`},
+		}, {
 			ID:   fmt.Sprintf("truncated-%d", s.calls),
 			Type: "function",
 			Function: llm.FunctionCall{
-				Name:      "write_file",
+				Name:      "ok_tool",
 				Arguments: `{"path":"livro.md","content":"texto interrompido`,
 			},
 		}}, "", llm.Usage{}, "m")
+		s.calls++
+		return
+	}
+	if s.calls == 1 {
+		llm.ReportFinishReason(handler, llm.FinishInfo{Reason: llm.FinishReasonToolCalls})
+		handler.OnToolCalls([]llm.ToolCall{{ID: "repaired", Type: "function", Function: llm.FunctionCall{Name: "ok_tool", Arguments: `{"part":"requested"}`}}}, "", llm.Usage{}, "m")
 		s.calls++
 		return
 	}
@@ -661,8 +672,7 @@ func (s *outputLimitToolStreamer) StreamChat(_ context.Context, messages []llm.M
 	s.calls++
 }
 
-func newOutputLimitRunner(streamer llm.Streamer, em *captureEmitter) *agenticLoopRunner {
-	svc := newTestAgentService(ServiceConfig{Emitter: em, MsgRepo: &mockMsgRepo{}})
+func newOutputLimitRunner(streamer llm.Streamer, svc *Service) *agenticLoopRunner {
 	r := newSeamRunner(svc, "c1", "t1")
 	r.assistantMessageID = "a1"
 	r.messages = []llm.Message{{Role: "user", Content: "traduza o livro"}}
@@ -672,25 +682,60 @@ func newOutputLimitRunner(streamer llm.Streamer, em *captureEmitter) *agenticLoo
 	return r
 }
 
+type recordingOutputLimitTool struct {
+	okTool
+	executed []string
+}
+
+func (t *recordingOutputLimitTool) Execute(_ context.Context, args json.RawMessage) (tools.ToolResult, error) {
+	t.executed = append(t.executed, string(args))
+	return tools.ToolResult{Content: "ok"}, nil
+}
+
 func TestRunAgenticLoop_MaxTokensBloqueiaToolEReformulaUmaVez(t *testing.T) {
 	em := &captureEmitter{}
 	streamer := &outputLimitToolStreamer{}
-	r := newOutputLimitRunner(streamer, em)
+	tool := &recordingOutputLimitTool{}
+	registry := tools.NewRegistry()
+	registry.MustRegister(tool)
+	executor := tools.NewExecutor(registry, tools.DefaultExecutorConfig())
+	ledger := &agentTestLedger{rows: make(map[string]toolinvocations.Invocation)}
+	svc := newTestAgentService(ServiceConfig{
+		Emitter: em, MsgRepo: &toolMsgRepo{conversationID: "c1"},
+		ToolExecutor: executor, ToolInvocations: toolinvocations.NewService(ledger, executor),
+	})
+	r := newOutputLimitRunner(streamer, svc)
+	r.run(database.WithUserID(t.Context(), "user-1"))
 
-	r.run(context.Background())
-
-	if streamer.calls != 2 {
-		t.Fatalf("chamadas ao modelo=%d, want 2", streamer.calls)
+	if streamer.calls != 3 {
+		t.Fatalf("chamadas ao modelo=%d, want 3", streamer.calls)
 	}
-	if got := len(em.find("chat:tool_start")); got != 0 {
-		t.Fatalf("tool truncada foi executada: tool_start=%d", got)
+	if len(tool.executed) != 1 || tool.executed[0] != `{"part":"requested"}` {
+		t.Fatalf("argumentos executados: %v", tool.executed)
 	}
-	if len(streamer.lastMessages) < 2 {
-		t.Fatalf("mensagem de reformulação ausente: %#v", streamer.lastMessages)
+	if len(ledger.rows) != 1 {
+		t.Fatalf("invocações persistidas: %d", len(ledger.rows))
 	}
-	control := streamer.lastMessages[len(streamer.lastMessages)-1]
-	if control.Role != "user" || !strings.Contains(fmt.Sprint(control.Content), "chamadas menores") {
-		t.Fatalf("controle de fatiamento inesperado: %#v", control)
+	for _, inv := range ledger.rows {
+		if inv.ToolCallID != "repaired" || inv.Status != "succeeded" {
+			t.Fatalf("invocação persistida: %s %s", inv.ToolCallID, inv.Status)
+		}
+	}
+	if got := len(em.find("chat:tool_start")); got != 1 {
+		t.Fatalf("tool_start=%d, want 1", got)
+	}
+	if len(streamer.repairMessages) < 2 {
+		t.Fatal("mensagem de reformulação ausente")
+	}
+	control := streamer.repairMessages[len(streamer.repairMessages)-1]
+	text := fmt.Sprint(control.Content)
+	if control.Role != "user" || strings.Contains(text, "texto interrompido") {
+		t.Fatalf("controle de reformulação inesperado: %#v", control)
+	}
+	for _, guidance := range []string{"operações incrementais", "gravações que se sobrescrevam", "nem repita uma criação", "nenhuma sequência suportada", "Não reenvie o mesmo conteúdo grande"} {
+		if !strings.Contains(text, guidance) {
+			t.Errorf("orientação ausente no controle: %q", guidance)
+		}
 	}
 	done := em.find("chat:done")
 	if len(done) != 1 || done[0].data.(ports.DoneEvent).Reason != "completed" {
@@ -705,7 +750,7 @@ func TestRunAgenticLoop_MaxTokensBloqueiaToolEReformulaUmaVez(t *testing.T) {
 func TestRunAgenticLoop_SegundoMaxTokensEncerraComoOutputLimit(t *testing.T) {
 	em := &captureEmitter{}
 	streamer := &outputLimitToolStreamer{repeatLimit: true}
-	r := newOutputLimitRunner(streamer, em)
+	r := newOutputLimitRunner(streamer, newTestAgentService(ServiceConfig{Emitter: em, MsgRepo: &mockMsgRepo{}}))
 
 	r.run(context.Background())
 
