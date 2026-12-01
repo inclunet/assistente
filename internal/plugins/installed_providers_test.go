@@ -16,9 +16,7 @@ import (
 
 func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 	db := managedJobTestDB(t)
-	if err := db.AutoMigrate(&database.LLMProvider{}, &database.PluginProviderBinding{}); err != nil {
-		t.Fatal(err)
-	}
+
 	source := database.WithUserID(t.Context(), "author")
 	target := database.WithUserID(t.Context(), "recipient")
 	repo := database.NewProviderRepository(db)
@@ -207,6 +205,40 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		if err != nil || reviewSource.From != "equipe (equipe)" || reviewSource.To != "segundo (segundo)" || !slices.Equal(reviewSource.Consumers, []string{"equipe (equipe)", "segundo (segundo)"}) {
 			t.Fatal(reviewSource, err)
 		}
+		t.Run("troca de fonte com perfil e conversas homônimas", func(t *testing.T) {
+			withProfile := inventory.WithProviderConsumers(func(use func(map[string][]string, bool) error) error {
+				return use(map[string][]string{local.ID: {"equipe"}}, true)
+			})
+			newSession := func() database.ACPSession {
+				t.Helper()
+				c := database.Conversation{UserID: "recipient", Title: "equipe"}
+				if err := db.Create(&c).Error; err != nil {
+					t.Fatal(err)
+				}
+				s := database.ACPSession{UserID: c.UserID, ConversationID: c.ID, ProviderID: local.ID, SessionID: "agent-private"}
+				if err := db.Create(&s).Error; err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+			session := newSession()
+			prior, err := withProfile.PreviewProviderSource(target, install2.ID, second.Digest, key)
+			if err != nil || !slices.Contains(prior.Consumers, "equipe") || !slices.Equal(prior.ACPConversations, []string{"equipe"}) {
+				t.Fatal(prior, err)
+			}
+			if err := db.Delete(&session).Error; err != nil {
+				t.Fatal(err)
+			}
+			replacement := newSession()
+			defer func() {
+				if err := db.Delete(&replacement).Error; err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := withProfile.TransferProviderSource(target, install2.ID, second.Digest, key, prior.Token, allow); !errors.Is(err, ErrInstallationChanged) {
+				t.Fatalf("troca após substituição por conversa homônima: %v", err)
+			}
+		})
 		withNewProfile := inventory.WithProviderConsumers(func(use func(map[string][]string, bool) error) error {
 			return use(map[string][]string{local.ID: {"perfil novo"}}, true)
 		})
@@ -304,6 +336,72 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 	if len(synced) != 3 || synced[2] == local.ID {
 		t.Fatalf("recadastro após exclusão: %v", synced)
 	}
+	t.Run("sessão ACP salva preserva o provedor", func(t *testing.T) {
+		account := database.WithUserID(t.Context(), "saved-session")
+		plugin := install(account)
+		if err := inventory.RegisterProvider(account, plugin, snapshot.Digest, key, allow); err != nil {
+			t.Fatal(err)
+		}
+		provider, err := repo.GetBySlug(account, original.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview := func() map[string]ProviderRemovalItem {
+			t.Helper()
+			items, err := inventory.ProviderRemovalPreview(account, plugin, snapshot.Digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return items
+		}
+		save := func(owner, title string) database.ACPSession {
+			t.Helper()
+			c := database.Conversation{UserID: owner, Title: title}
+			if err := db.Create(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			s := database.ACPSession{UserID: owner, ConversationID: c.ID, ProviderID: provider.ID, SessionID: "agent-private"}
+			if err := db.Create(&s).Error; err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		save("other-account", "outra conta")
+		before := preview()
+		if before[original.Slug].Preserve {
+			t.Fatal("sessão de outra conta preservou o cadastro")
+		}
+		first := save("saved-session", "Revisão do contrato")
+		review := preview()
+		item := review[original.Slug]
+		if !item.Preserve || !slices.Equal(item.ACPConversations, []string{"Revisão do contrato"}) {
+			t.Fatal(item)
+		}
+		if err := inventory.UninstallReviewed(account, plugin, snapshot.Digest, "remove", before, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("remoção com sessão nova: %v", err)
+		}
+		if err := db.Delete(&first).Error; err != nil {
+			t.Fatal(err)
+		}
+		if preview()[original.Slug].Preserve {
+			t.Fatal("somente o histórico da conversa preservou o provedor")
+		}
+		save("saved-session", "Revisão do contrato")
+		if err := inventory.UninstallReviewed(account, plugin, snapshot.Digest, "remove", review, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("conversa substituída por homônima: %v", err)
+		}
+		components := DiscoverComponents(snapshot)
+		if err := inventory.DescribeExistingProviders(account, components, snapshot, plugin); err != nil || !slices.Equal(components[0].ACPConversations, item.ACPConversations) {
+			t.Fatal(components, err)
+		}
+		if err := inventory.UninstallReviewed(account, plugin, snapshot.Digest, "remove", preview(), allow); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := repo.GetBySlug(account, original.Slug)
+		if err != nil || kept.ID != provider.ID {
+			t.Fatal(kept, err)
+		}
+	})
 	for _, choice := range []string{"detach", "remove"} {
 		t.Run(choice, func(t *testing.T) {
 			account := database.WithUserID(t.Context(), choice)

@@ -24,7 +24,22 @@ vi.mock('../store/authStore', async importOriginal => {
   return { ...actual, useAuthStore: Object.assign(() => 'session', actual.useAuthStore) };
 });
 vi.mock('../hooks/useAnnouncer', () => ({ announce: mocks.announce, useAnnouncer: () => ({ announce: mocks.announce, announceRequest: mocks.announceRequest }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: {name?: string; limit?: number; slug?: string; fields?: string}) => key === 'plugins.providerChangedFields' ? `${key} ${options?.fields}` : key === 'plugins.transferProvider' ? `${key} ${options?.slug}` : key === 'plugins.jobRate' ? key + ' ' + options?.limit : ['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key) ? key + ' ' + options?.name : key }) }));
+vi.mock('react-i18next', async () => {
+  const {createInstance} = await import('i18next');
+  const {default: ptBR} = await import('../locales/pt-BR');
+  const i18n = createInstance();
+  await i18n.init({lng:'pt-BR', resources:{'pt-BR':ptBR}, interpolation:{escapeValue:false}});
+  const translated = new Set(['plugins.providerACPConversations', 'plugins.transferProviderQuestion', 'plugins.providerUsedBy']);
+  function t(key: string, options?: Record<string, string | number>) {
+    if (translated.has(key)) return i18n.t(key, options);
+    if (key === 'plugins.providerChangedFields') return key + ' ' + options?.fields;
+    if (key === 'plugins.transferProvider') return key + ' ' + options?.slug;
+    if (key === 'plugins.jobRate') return key + ' ' + options?.limit;
+    if (['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key)) return key + ' ' + options?.name;
+    return key;
+  }
+  return {useTranslation: () => ({t})};
+});
 
 describe('PluginsPage', () => {
   beforeEach(() => {
@@ -371,7 +386,7 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     let finish!: () => void;
     mocks.list.mockResolvedValueOnce([]).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([]); }));
-    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [], components: [{ kind:'provider', key:'providers/equipe', name:'Equipe', providerChangedFields:['default_model','timeout'] }] });
+    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [], components: [{ kind:'provider', key:'providers/equipe', name:'Equipe', acpConversations:['Revisão do contrato'], providerChangedFields:['default_model','timeout'] }] });
     render(<PluginsPage />);
     const choose = await screen.findByRole('button', { name: 'plugins.choose' });
     await waitFor(() => expect(choose).toBeEnabled());
@@ -379,6 +394,7 @@ describe('PluginsPage', () => {
     await user.click(screen.getByRole('button', { name: 'plugins.folderSource' }));
     expect(await screen.findByText('old')).toBeInTheDocument();
     expect(within(screen.getByRole('alertdialog')).getByText('plugins.providerChangedFields providerForm.defaultModel, timeout')).toBeVisible();
+    expect(within(screen.getByRole('alertdialog')).getByText('Revisão do contrato')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'plugins.update' }));
     expect(choose).toBeDisabled();
     expect(screen.getByRole('button', { name: 'plugins.update' })).toBeDisabled();
@@ -652,7 +668,7 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([{kind:'provider', name:'Equipe',key:'providers/equipe',slug:'equipe',reason:'providerInUse',canTransferProvider:true}]);
-    mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['perfil'],token:'revisado'});
+    mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['equipe'],acpConversations:['equipe'],token:'revisado'});
     let cancel!: (value: boolean) => void;
     mocks.confirm.mockImplementationOnce(() => new Promise<boolean>(resolve => { cancel = resolve; })).mockResolvedValueOnce(true);
     render(<PluginsPage />);
@@ -667,6 +683,7 @@ describe('PluginsPage', () => {
     expect(mocks.transferSource).not.toHaveBeenCalled();
     await user.keyboard('{Enter}');
     expect(mocks.confirm.mock.calls[1][0].title).toBe('plugins.transferProvider equipe');
+    expect(mocks.confirm.mock.calls[1][0].message).toContain('Quem usa este provedor:\nequipe\nConversas com sessão salva neste agente (1):\n1. equipe');
     expect(mocks.transferSource).toHaveBeenCalledWith('one','sha','providers/equipe','revisado');
     await waitFor(() => expect(screen.getByRole('heading',{name:'plugins.components'})).toHaveFocus());
   });
@@ -816,6 +833,27 @@ describe('PluginsPage', () => {
     expect(mocks.lifecycle).not.toHaveBeenCalled();
     if(choice==='cancel') expect(mocks.uninstallReviewed).not.toHaveBeenCalled();
     else expect(mocks.uninstallReviewed).toHaveBeenCalledWith('one','sha',choice,[{slug:'equipe',item:{version:'rev-local',preserve:false,consumers:[]}}]);
+  });
+
+  it.each([
+    {profiles:['equipe'], conversations:['equipe'], expected:'equipe, Conversas com sessão salva neste agente (1): 1. equipe'},
+    {profiles:[], conversations:['Planejamento, orçamento'], expected:'Conversas com sessão salva neste agente (1): 1. Planejamento, orçamento'},
+    {profiles:[], conversations:['Planejamento','orçamento'], expected:'Conversas com sessão salva neste agente (2): 1. Planejamento 2. orçamento'},
+  ])('preserva o provedor e devolve a prévia conferida com consumidores $expected', async ({profiles, conversations, expected}) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([]);
+    const reviewed = [{slug:'agente',item:{version:'rev-local',preserve:true,consumers:profiles,acpConversations:conversations}}];
+    mocks.providerRemovalPreview.mockResolvedValue(reviewed);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.uninstall'}));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('agente permanece na conta. Usado por ' + expected + '.');
+    expect(within(dialog).getByRole('button',{name:'plugins.removeProviders'})).toBeDisabled();
+    await user.click(within(dialog).getByRole('button',{name:'plugins.detachProviders'}));
+    expect(mocks.uninstallReviewed).toHaveBeenCalledWith('one','sha','detach',reviewed);
   });
 
   it('exige confirmação para compartilhar uma skill e mantém o conflito sem ação', async () => {

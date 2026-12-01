@@ -275,6 +275,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       transferProviderQuestion: 'Transfer the update source from {{from}} to {{to}}? Your account configuration and credentials will be preserved. Consumers of this provider:\n{{consumers}}',
       providerSourceChanged: 'Update source for {{name}} changed.',
       providerPackageChanged: 'The package changed. The account still uses the previously accepted definition.',
+      providerACPConversations: 'Conversations with a saved session on this agent',
       providerChangedFields: 'Fields that differ between the local provider and the package: {{fields}}.',
       providerLocalChanged: 'The local configuration changed. The package still supplies the previously accepted definition.',
       providerBothChanged: 'The package and the account changed differently since the definition was accepted.',
