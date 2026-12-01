@@ -29,6 +29,8 @@ Abra um novo terminal após instalar para executar `asst --help` ou
 `assistente .`. `assistente` sem argumentos restaura o último workspace;
 se ele não permitir gravação, o aplicativo abre o workspace padrão na pasta
 do usuário e avisa; o workspace anterior permanece registrado para recuperação.
+Se o próprio workspace padrão também não permitir gravação, a inicialização
+informa o erro em vez de abrir outro destino automaticamente.
 Se a permissão mudar após a abertura, o Assistente avisa quando comandos como
 criar uma aba não conseguirem salvar e orienta a escolher outro workspace ou
 ajustar a pasta.
