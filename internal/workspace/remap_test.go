@@ -671,12 +671,18 @@ func TestInitialize_PreservesRemapOnActiveWorkspaceSaveFailure(t *testing.T) {
 	withChdirAndConfigReset(t, homeDir)
 
 	m := newTestManager(t, homeDir)
-	if err := m.Initialize(activeDir); err != nil {
-		t.Fatalf("Initialize: %v", err)
+	if err := m.Initialize(activeDir); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Initialize should reject unwritable workspace: %v", err)
 	}
-
-	// Active workspace should still be loaded (in-memory migration OK)
-	tab := m.Active().FindTab("tab-1")
+	if m.Active() != nil {
+		t.Fatal("unwritable workspace became active")
+	}
+	// The reader still preserves the in-memory migration when saving fails.
+	loaded, err := m.loadWorkspaceFile(activeWsPath)
+	if !errors.Is(err, ErrMigrationSaveFailed) {
+		t.Fatalf("migration failure: %v", err)
+	}
+	tab := loaded.FindTab("tab-1")
 	if tab == nil {
 		t.Fatal("tab-1 not found in active workspace")
 	}

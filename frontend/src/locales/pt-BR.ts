@@ -4618,6 +4618,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       closeTab: 'Fechar aba',
       closeDialogBeforeChangingTabs: 'Feche o diálogo aberto antes de trocar de aba.',
       tabSwitchFailed: 'Falha ao trocar de aba.',
+      startupFallback: 'O último workspace não permite gravação. O workspace padrão foi aberto; o anterior continua disponível na lista.',
+      writePermissionFailed: 'Não foi possível salvar alterações neste workspace por falta de permissão. Escolha outro workspace ou ajuste as permissões da pasta.',
       announce: {
         workspaceCreated: 'Workspace criado: {{name}}',
         workspaceCreatedCommand: 'Workspace criado',

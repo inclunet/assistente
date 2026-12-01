@@ -23,6 +23,7 @@ import { isModalOpen } from '../lib/modalRegistry';
 import { waitForWailsBridge } from '../lib/waitForWailsBridge';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
 import { useAuthStore } from './authStore';
+import { useUIStore } from './uiStore';
 import {
   compareWorkspaceSnapshots,
   parseWorkspaceSnapshot,
@@ -73,6 +74,7 @@ interface BackendWorkspaceTabPayload {
 }
 
 export interface BackendWorkspacePayload extends WorkspaceSnapshotPayload {
+  startup_fallback?: boolean;
   id: string;
   name: string;
   default_profile?: string;
@@ -295,6 +297,7 @@ function mergeProfileOverride(
 }
 
 export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
+  let writeWarning: { id: string; workspaceId: string; sessionId: string } | undefined;
   const applyWorkspaceSnapshot = (raw: unknown, trustedBootstrap = false): boolean => {
     if (bootstrapInProgress && !trustedBootstrap) return false;
     const incoming = parseWorkspaceSnapshot(raw);
@@ -308,6 +311,10 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     snapshotAnchor = incoming;
     const nextWorkspace = backendWorkspaceToFrontend(incoming.payload as BackendWorkspacePayload);
     if (get().workspace && get().workspace?.id !== nextWorkspace.id) {
+      if (writeWarning && writeWarning.workspaceId !== nextWorkspace.id) {
+        useUIStore.getState().removeToast(writeWarning.id);
+        writeWarning = undefined;
+      }
       workspaceNavigationGeneration += 1;
       activationSeqId += 1;
       pendingActivation = null;
@@ -383,6 +390,17 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
           snapshotAnchor = snapshot;
           const ws = backendWorkspaceToFrontend(snapshot.payload as BackendWorkspacePayload);
 
+          if (writeWarning && (writeWarning.workspaceId !== ws.id || writeWarning.sessionId !== useAuthStore.getState().user?.sessionId)) {
+            useUIStore.getState().removeToast(writeWarning.id);
+            writeWarning = undefined;
+          }
+
+          if ((snapshot.payload as BackendWorkspacePayload).startup_fallback) {
+            const message = i18next.t('workspace.startupFallback');
+            const ui = useUIStore.getState();
+            if (!ui.toasts.some(toast => toast.message === message)) ui.addToast(message, 'warning', 0);
+          }
+
           if (ws.tabs.length === 0) {
             const tab: WorkspaceTab = {
               id: generateTabId(),
@@ -442,6 +460,17 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
   setupEventListeners: () => {
     const unsubs: Array<() => void> = [];
     listenersReady = true;
+
+    unsubs.push(EventsOn('workspace:write_permission_failed', (payload: unknown) => {
+      const event = payload as { userId?: unknown; sessionId?: unknown; workspaceId?: unknown } | null;
+      const user = useAuthStore.getState().user;
+      if (!event || !user || event.userId !== user.userId || event.sessionId !== user.sessionId || event.workspaceId !== get().workspace?.id) return;
+      const message = i18next.t('workspace.writePermissionFailed');
+      const ui = useUIStore.getState();
+      if (!writeWarning || !ui.toasts.some(toast => toast.id === writeWarning?.id)) {
+        writeWarning = { id: ui.addToast(message, 'warning', 0), workspaceId: event.workspaceId as string, sessionId: user.sessionId };
+      }
+    }));
 
     unsubs.push(EventsOn('workspace:default_profile_changed', (bws: unknown) => { applyWorkspaceSnapshot(bws); }));
     unsubs.push(EventsOn('workspace:switched', (bws: unknown) => {

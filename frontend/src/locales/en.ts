@@ -4617,6 +4617,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       closeTab: 'Close tab',
       closeDialogBeforeChangingTabs: 'Close the open dialog before switching tabs.',
       tabSwitchFailed: 'Failed to switch tab.',
+      startupFallback: 'The last workspace cannot be written to. The default workspace was opened; the previous one remains in the list.',
+      writePermissionFailed: 'Changes could not be saved in this workspace due to permissions. Choose another workspace or adjust the folder permissions.',
       announce: {
         workspaceCreated: 'Workspace created: {{name}}',
         workspaceCreatedCommand: 'Workspace created',
