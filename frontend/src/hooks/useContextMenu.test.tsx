@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
 import { useContextMenu, useMessageActions } from './useContextMenu';
+import { messageFixture } from '../test/chatPresentationFixture';
 import type { MenuItem } from '../components/menu';
 
 const getMessageMenuItemsMock = vi.hoisted(() => vi.fn());
@@ -112,6 +113,41 @@ describe('useContextMenu', () => {
       expect.anything(),
       expect.objectContaining({ onDelete: firstDelete }),
     );
+  });
+
+  it('fecha o menu completo na perda de sincronização e mantém aberto o menu de leitura', () => {
+    vi.useFakeTimers();
+    const trigger = document.createElement('button');
+    const entry = document.createElement('button');
+    document.body.append(trigger, entry);
+    const release = vi.fn();
+    const message = messageFixture({ content: 'Oi' });
+    const event = { preventDefault() {}, currentTarget: trigger, clientX: 0, clientY: 0 } as unknown as ReactMouseEvent;
+    const { result, rerender, unmount } = renderHook(({ readOnly }) => useContextMenu({ isReadOnly: () => readOnly }),
+      { initialProps: { readOnly: false } });
+    try {
+      act(() => result.current.showMenu(event, message, true, () => release));
+      expect(result.current.menuVisible).toBe(true);
+      entry.focus();
+      rerender({ readOnly: true });
+      expect(result.current.menuVisible).toBe(false);
+      expect(release).not.toHaveBeenCalled();
+      act(() => vi.runAllTimers());
+      expect(trigger).toHaveFocus();
+      expect(release).toHaveBeenCalledTimes(1);
+
+      getMessageMenuItemsMock.mockReturnValueOnce([{ id: 'read-mode' }]);
+      act(() => result.current.showMenu(event, message, true, () => release));
+      rerender({ readOnly: true });
+      act(() => vi.runAllTimers());
+      expect(result.current.menuVisible).toBe(true);
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      trigger.remove();
+      entry.remove();
+      vi.useRealTimers();
+    }
   });
 
   it('restaura foco ao esconder menu', async () => {

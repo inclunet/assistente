@@ -35,6 +35,10 @@ export class ChatTimelinePresentation implements ChatMessageSource {
   };
   getRevision = () => this.revision;
   get loading() { return this.busy > 0 || this.client.isRecoveringAutomatically(this.conversationId); }
+  get readOnly() {
+    return this.closing || !!this.failure || this.client.isReplacingSnapshot(this.conversationId) ||
+      this.client.isRecoveringAutomatically(this.conversationId) || !!this.client.getError(this.conversationId);
+  }
   get error() { return this.client.isRecoveringAutomatically(this.conversationId) ? undefined : this.failure ?? this.client.getError(this.conversationId); }
   get window() { return this.client.getWindow(this.conversationId, this.surfaceId); }
 
@@ -53,8 +57,11 @@ export class ChatTimelinePresentation implements ChatMessageSource {
   private run(action: () => Promise<void>): Promise<void> {
     this.busy++; this.notify();
     const operation = this.pending.then(async () => {
-      this.failure = undefined;
-      try { if (this.closing) throw new Error('Timeline surface closed'); await action(); }
+      try {
+        if (this.closing) throw new Error('Timeline surface closed');
+        await action();
+        this.failure = undefined;
+      }
       catch (error) { this.failure = error instanceof Error ? error : new Error(String(error)); throw error; }
       finally { this.busy--; this.notify(); }
     });
@@ -192,7 +199,7 @@ export class ChatTimelinePresentation implements ChatMessageSource {
   }
 
   getMessageByRepresentative(id: string): Message | undefined {
-    if (this.error) return undefined;
+    if (this.readOnly) return undefined;
     for (const surface of this.sources.keys()) {
       for (const itemId of this.client.getWindow(this.conversationId, surface)?.orderedItemIds ?? []) {
         const item = this.client.getItem(this.conversationId, surface, itemId);
@@ -203,7 +210,12 @@ export class ChatTimelinePresentation implements ChatMessageSource {
   }
 
   getMessage = (id: string): Message | undefined => {
-    if (this.error) return undefined;
+    if (this.readOnly) return undefined;
+    return this.getDisplayedMessage(id);
+  };
+
+  getDisplayedMessage = (id: string): Message | undefined => {
+    if (this.closing) return undefined;
     for (const surface of this.sources.keys()) {
       const item = this.client.getItem(this.conversationId, surface, id);
       if (item) return this.message(item);

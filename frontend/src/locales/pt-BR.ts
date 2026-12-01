@@ -623,6 +623,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       system: 'Sistema',
       reading: 'Lendo',
       readingDialog: 'Leitura de mensagem. Pressione Escape para sair.',
+      messageReadingMode: 'Modo de leitura',
+      openMessageReadingMode: 'Ativar modo de leitura da mensagem',
       readingOpen: 'Modo de leitura ativado. Pressione Escape para sair.',
       readingClose: 'Modo de leitura desativado.',
       sent: 'enviado',

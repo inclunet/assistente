@@ -1532,6 +1532,9 @@ não escolhe a última mensagem nem remove sobreposições por texto.
 
 A identidade visual permanece distinta do representante persistido. Comandos,
 áudio e envio ao editor preservam os guards de owner, sessão, seleção e revisão.
+Em erro de sincronização, o modo de leitura e o menu restrito à leitura podem usar
+a mesma referência persistida ainda exibida pela janela aberta da superfície.
+As demais ações dependem da consulta canônica vigente.
 As interações retêm o item de thread e seus ancestrais nas respectivas janelas.
 O ownership das inscrições filhas independe da página visível; fechar a mãe fecha
 as descendentes, mesmo após paginar. Uma falha transitória de Open pode ser

@@ -21,6 +21,7 @@ import {
 
 export interface MenuItemsOptions {
   sessionKey?: string;
+  isReadOnly?: () => boolean;
   onCopy?: (message: Message, asMarkdown: boolean) => void;
   onReadMessage?: (message: Message) => void;
   onSpeak?: (message: Message) => void;
@@ -280,6 +281,17 @@ export function getMessageMenuItems(
   } = options;
 
   const items: MenuItem[] = [];
+  // 1. AÇÃO PRIMÁRIA: Modo de leitura (virtual modal)
+  items.push({
+    id: 'read-mode',
+    label: i18next.t('chat.messageReadingMode'),
+    icon: '📖',
+    ariaLabel: i18next.t('chat.openMessageReadingMode'),
+    shortcut: 'Enter',
+    action: () => onReadMessage?.(message),
+  });
+
+  if (options.isReadOnly?.()) return items;
   const content = message.content || '';
   const messageId = message.id;
   const onSendToEditor = sendToEditor
@@ -340,16 +352,6 @@ export function getMessageMenuItems(
         sendBlocksLabel: i18next.t('editor.sendToEditor.blocks.sendBlocks'),
       }
     : null;
-
-  // 1. AÇÃO PRIMÁRIA: Modo de leitura (virtual modal)
-  items.push({
-    id: 'read-mode',
-    label: 'Modo de leitura',
-    icon: '📖',
-    ariaLabel: 'Ativar modo de leitura da mensagem',
-    shortcut: 'Enter',
-    action: () => onReadMessage?.(message),
-  });
 
   if (message.isStreaming && onCancelStreaming) {
     items.push({
@@ -915,5 +917,14 @@ export function getMessageMenuItems(
     }
   }
 
+  const isReadOnly = options.isReadOnly;
+  if (isReadOnly) {
+    const guardAction = (item: MenuItem) => {
+      item.submenu?.forEach(guardAction);
+      const action = item.action;
+      if (action && item.id !== 'read-mode') item.action = () => { if (!isReadOnly()) action(); };
+    };
+    items.forEach(guardAction);
+  }
   return items;
 }

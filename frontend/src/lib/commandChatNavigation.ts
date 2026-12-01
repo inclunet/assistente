@@ -34,7 +34,7 @@ export interface ChatNavigationSurface {
   readonly instanceId: string;
   readonly allowedCommands: readonly ChatNavigationCommandID[];
   readContext(): ChatNavigationContext;
-  isCurrent(): boolean;
+  isCurrent(commandID: ChatNavigationCommandID): boolean;
   subscribe(changed: () => void): () => void;
   canOpen(commandID: ChatNavigationCommandID, target?: EventTarget | null): boolean;
   open(commandID: ChatNavigationCommandID): boolean;
@@ -65,7 +65,7 @@ function visible(root: HTMLElement): boolean {
   }
   return true;
 }
-function contextValid(source: ChatNavigationSurface, context: ChatNavigationContext): boolean {
+function contextValid(source: ChatNavigationSurface, context: ChatNavigationContext, commandID: ChatNavigationCommandID): boolean {
   const auth = useAuthStore.getState();
   const ws = useWorkspaceStore.getState().workspace;
   const modal = useWorkspaceChatModalStore.getState();
@@ -78,7 +78,7 @@ function contextValid(source: ChatNavigationSurface, context: ChatNavigationCont
     !!tab && (context.modalId ? true : tab.conversationId === context.conversationId) &&
     (context.modalId ? stack.topID === context.modalId && source.root.closest('[data-modal-id]')?.getAttribute('data-modal-id') === context.modalId &&
       !stack.dialogCommandScope && modal.isOpen && modal.boundTabId === context.tabId && modal.boundConversationId === context.conversationId : !stack.topID) &&
-    visible(source.root) && source.isCurrent();
+    visible(source.root) && source.isCurrent(commandID);
 }
 function sameContext(a: ChatNavigationContext, b: ChatNavigationContext): boolean {
   return a.pathname === b.pathname && a.ownerId === b.ownerId && a.sessionId === b.sessionId &&
@@ -95,7 +95,7 @@ export function captureChatNavigationTarget(readPathname: () => string, commandI
     if (expectedInstanceId === undefined && origin?.closest('[role="menu"],[role="listbox"],[role="combobox"]:not([aria-expanded="false"])')) return;
     const candidates = [...records].filter(({ source }) => {
       const context = source.readContext();
-      if (!source.allowedCommands.includes(commandID) || context.pathname !== path || !contextValid(source, context)) return false;
+      if (!source.allowedCommands.includes(commandID) || context.pathname !== path || !contextValid(source, context, commandID)) return false;
       if (messageCommand && (!context.message || !context.messageId || !source.root.matches('.message-node'))) return false;
       if (expectedInstanceId !== undefined) return source.instanceId === expectedInstanceId;
       if (messageCommand) return origin?.closest('.message-node') === source.root;
@@ -120,7 +120,7 @@ export function captureChatNavigationTarget(readPathname: () => string, commandI
       if (disposed) return false;
       try {
         const valid = records.has(record) && [...records].filter(other => other.source.instanceId === source.instanceId).length === 1 &&
-          readPathname() === path && sameContext(context, source.readContext()) && contextValid(source, context) &&
+          readPathname() === path && sameContext(context, source.readContext()) && contextValid(source, context, commandID) &&
           getModalRegistrySnapshot().generation === generation && document.hasFocus() && ReadFocusContext().composition !== 'active';
         if (!valid) dispose();
         return valid;

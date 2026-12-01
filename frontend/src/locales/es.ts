@@ -622,6 +622,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       system: 'Sistema',
       reading: 'Leyendo',
       readingDialog: 'Lectura de mensaje. Presiona Escape para salir.',
+      messageReadingMode: 'Modo de lectura',
+      openMessageReadingMode: 'Abrir mensaje en modo de lectura',
       readingOpen: 'Modo de lectura activado. Presiona Escape para salir.',
       readingClose: 'Modo de lectura desactivado.',
       sent: 'enviado',

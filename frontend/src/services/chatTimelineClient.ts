@@ -118,6 +118,10 @@ export class ChatTimelineClient {
     return this.conversations.get(conversationId)?.state.hasProtectedItems ?? false;
   }
 
+  isReplacingSnapshot(conversationId: string): boolean {
+    return !!this.conversations.get(conversationId)?.candidate;
+  }
+
   isRecoveringAutomatically(conversationId: string): boolean {
     return !!this.conversations.get(conversationId)?.automaticRecovery;
   }

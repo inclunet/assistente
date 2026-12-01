@@ -46,7 +46,7 @@ export function useChatTimelinePresentation(conversationId: string | null, sessi
       return findNode(id, roots())?.message;
     };
     return {
-      getMessage: find, getMessageByRepresentative: find,
+      getDisplayedMessage: find, getMessage: find, getMessageByRepresentative: find,
       getCopyTarget: (id: string) => {
         const item = canonicalOverrides.get(id);
         return item?.recoveryReference ? { windowId: 'copy-window', identity: { itemId: item.itemId, epoch: 'copy-epoch', revision: item.revision, reference: item.recoveryReference } } : undefined;

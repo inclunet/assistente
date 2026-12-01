@@ -108,6 +108,11 @@ export function useContextMenu(options: MenuItemsOptions): UseContextMenuResult 
     }, 10);
   }, [options.sessionKey]);
 
+  const readOnly = !!options.isReadOnly?.();
+  useLayoutEffect(() => {
+    if (menuVisible && readOnly && menuItems.some(item => item.id !== 'read-mode')) hideMenu();
+  }, [menuVisible, readOnly, menuItems, hideMenu]);
+
   // Fecha o menu quando clicar fora (já tratado no ContextMenu, mas como fallback)
   useEffect(() => {
     if (menuVisible) {
