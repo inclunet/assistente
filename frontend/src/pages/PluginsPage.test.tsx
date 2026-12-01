@@ -24,7 +24,7 @@ vi.mock('../store/authStore', async importOriginal => {
   return { ...actual, useAuthStore: Object.assign(() => 'session', actual.useAuthStore) };
 });
 vi.mock('../hooks/useAnnouncer', () => ({ announce: mocks.announce, useAnnouncer: () => ({ announce: mocks.announce, announceRequest: mocks.announceRequest }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: {name?: string; limit?: number; slug?: string}) => key === 'plugins.transferProvider' ? `${key} ${options?.slug}` : key === 'plugins.jobRate' ? key + ' ' + options?.limit : ['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key) ? key + ' ' + options?.name : key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: {name?: string; limit?: number; slug?: string; fields?: string}) => key === 'plugins.providerChangedFields' ? `${key} ${options?.fields}` : key === 'plugins.transferProvider' ? `${key} ${options?.slug}` : key === 'plugins.jobRate' ? key + ' ' + options?.limit : ['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key) ? key + ' ' + options?.name : key }) }));
 
 describe('PluginsPage', () => {
   beforeEach(() => {
@@ -371,13 +371,14 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     let finish!: () => void;
     mocks.list.mockResolvedValueOnce([]).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([]); }));
-    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [] });
+    mocks.preview.mockResolvedValueOnce({ token: 'revision', name: 'demo', digest: 'new', previousDigest: 'old', files: [], diagnostics: [], components: [{ kind:'provider', key:'providers/equipe', name:'Equipe', providerChangedFields:['default_model'] }] });
     render(<PluginsPage />);
     const choose = await screen.findByRole('button', { name: 'plugins.choose' });
     await waitFor(() => expect(choose).toBeEnabled());
     await user.click(choose);
     await user.click(screen.getByRole('button', { name: 'plugins.folderSource' }));
     expect(await screen.findByText('old')).toBeInTheDocument();
+    expect(within(screen.getByRole('alertdialog')).getByText('plugins.providerChangedFields providerForm.defaultModel')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'plugins.update' }));
     expect(choose).toBeDisabled();
     expect(screen.getByRole('button', { name: 'plugins.update' })).toBeDisabled();
@@ -712,12 +713,15 @@ describe('PluginsPage', () => {
   it.each(['', 'providerDefinitionChanged', 'providerPackageChanged', 'providerLocalChanged', 'providerBothChanged'])('permite sincronizar o cadastro local ao reabrir os detalhes (%s)', async (reason) => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{ id: 'one', name: 'Demo', digest: 'sha' }]);
-    mocks.components.mockResolvedValue([{ kind:'provider', active:true, reason, key:'providers/equipe', name:'Equipe', endpoint:'https://equipe.example/v1' }]);
+    mocks.components.mockResolvedValue([{ kind:'provider', active:true, reason, providerChangedFields:reason ? ['base_url'] : [], key:'providers/equipe', name:'Equipe', endpoint:'https://equipe.example/v1' }]);
     mocks.confirm.mockResolvedValue(true);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell', { name: /Demo/ })).focus();
     await user.keyboard('{Enter}');
-    if (reason) expect(await screen.findByText(`plugins.${reason}`)).toBeVisible();
+    if (reason) {
+      expect(await screen.findByText(`plugins.${reason}`)).toBeVisible();
+      expect(screen.getByText('plugins.providerChangedFields providerForm.baseUrl')).toBeVisible();
+    }
     await user.click(await screen.findByRole('button', {name:'plugins.syncProvider'}));
     expect(mocks.confirm.mock.calls[0][0].message).toBe('plugins.syncLocalProvider');
     expect(mocks.registerProvider).toHaveBeenCalledWith('one','sha','providers/equipe');

@@ -65,6 +65,24 @@ function SkillConsumers({component}: {component: plugins.Component}) {
   return <ul aria-label={t('plugins.skillInstallations')}>{component.skillConsumers.map(name => <li key={name}>{name}</li>)}</ul>;
 }
 
+const providerFieldLabels: Readonly<Record<string, string>> = {
+  name: 'providerForm.name', type: 'providerForm.providerType', base_url: 'providerForm.baseUrl',
+  auth_mode: 'providerForm.authMode', default_model: 'providerForm.defaultModel',
+  api_format: 'providerForm.apiProtocol', reasoning_content_mode: 'providerForm.reasoningContentMode',
+  model_aliases: 'providerForm.aliases.title', server_profile_id: 'providerForm.serverProfile',
+  acp_command: 'providerForm.agent.command', acp_args: 'providerForm.agent.args',
+};
+
+function ProviderChangedFields({component}: {component: plugins.Component}) {
+  const {t} = useTranslation();
+  if (!component.providerChangedFields?.length) return null;
+  const fields = component.providerChangedFields.map(field => {
+    const label = providerFieldLabels[field];
+    return label ? t(label) : field;
+  });
+  return <p>{t('plugins.providerChangedFields', { fields: fields.join(', ') })}</p>;
+}
+
 function providerDifference(reason?: string) {
   switch (reason) {
     case 'providerDefinitionChanged':
@@ -720,7 +738,7 @@ function InstalledPlugins({ session }: { session: string }) {
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
-        <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
+        <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
         {component.editedServer && <p>{t('plugins.editedServer', { name: component.editedServer })}</p>}
         {component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}
         {component.kind === 'skill' && component.requestsShell && <p>{t('plugins.commandPolicy')}</p>}
@@ -833,7 +851,7 @@ function InstalledPlugins({ session }: { session: string }) {
         {preview.authentication && <><dt>{t('plugins.authentication')}</dt><dd>{preview.authentication}</dd></>}
         <dt>SHA-256</dt><dd>{preview.digest}</dd>
       </dl>
-      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
+      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
       {(preview.diagnostics ?? []).length > 0 && <details>
         <summary>{t('plugins.warnings', { count: preview.diagnostics.length })}</summary>
         <ul>{preview.diagnostics.map(warning => {
