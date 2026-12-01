@@ -268,6 +268,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       detachProviders: 'Desinstalar y desvincular proveedores',
       removeProviders: 'Desinstalar y eliminar proveedores',
       reuseProvider: 'Usar el registro existente de {{name}}',
+      providerDefinitionChanged: 'La configuración del proveedor vinculado difiere de la definición de esta revisión. La cuenta conserva su configuración actual.',
       providerInUse: 'Esta instalación usa el registro existente.',
       providerUsedBy: '{{name}} se conserva en la cuenta. Usado por {{consumers}}.',
       providerKept: '{{name}} se conserva en la cuenta.',
