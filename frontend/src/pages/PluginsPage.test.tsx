@@ -652,14 +652,19 @@ describe('PluginsPage', () => {
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([{kind:'provider', name:'Equipe',key:'providers/equipe',reason:'providerInUse',canTransferProvider:true}]);
     mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['perfil'],token:'revisado'});
-    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    let cancel!: (value: boolean) => void;
+    mocks.confirm.mockImplementationOnce(() => new Promise<boolean>(resolve => { cancel = resolve; })).mockResolvedValueOnce(true);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
     const transfer = await screen.findByRole('button',{name:'plugins.transferProvider'});
     await user.click(transfer);
+    await waitFor(() => expect(transfer).toBeDisabled());
+    transfer.blur();
+    await act(async () => { cancel(false); });
+    await waitFor(() => expect(transfer).toHaveFocus());
     expect(mocks.transferSource).not.toHaveBeenCalled();
-    await user.click(transfer);
+    await user.keyboard('{Enter}');
     expect(mocks.transferSource).toHaveBeenCalledWith('one','sha','providers/equipe','revisado');
   });
 

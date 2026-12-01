@@ -704,7 +704,10 @@ function InstalledPlugins({ session }: { session: string }) {
         {component.kind === 'hook' && component.hookScript && !component.reason ?
           <Button disabled={busy || details.installation.disabled || !workspace} onClick={() => workspace && setHookDecision({component,installation:details.installation,workspaceId:workspace.id,workspaceName:workspace.name})}>{t('plugins.hookPermission')}</Button>
           : component.kind === 'provider' && component.canTransferProvider ?
-          <><p>{t('plugins.providerInUse')}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.transferProvider', {name:component.name})}</Button></>
+          <><p>{t('plugins.providerInUse')}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
+            lifecycleOpener.current = event.currentTarget;
+            void changeComponent(component);
+          }}>{t('plugins.transferProvider', {name:component.name})}</Button></>
           : component.kind === 'provider' && component.reason === 'providerAlreadyAvailable' ?
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && component.reason === 'providerDefinitionChanged')) ?
