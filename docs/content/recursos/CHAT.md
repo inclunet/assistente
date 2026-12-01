@@ -250,6 +250,8 @@ logs técnicos registram apenas metadados como provedor, modelo, motivo de
 término, limites e contagens; o conteúdo da resposta não é incluído nesse
 diagnóstico.
 
+Se o limite interromper a preparação de chamadas de ferramenta executadas pelo aplicativo, o lote inteiro é descartado. Quando há uma iteração disponível, o chat pode pedir ao modelo uma única reformulação. Para documentos grandes, a orientação é aproveitar edições incrementais disponíveis no conector, preservar o que já foi feito e explicar a limitação se a tarefa exigir uma gravação única que não cabe ou se o conector só oferecer substituição integral.
+
 O timeout de streaming é de **inatividade**, não um teto para a duração total:
 cada evento recebido reinicia a contagem. Um provedor que continue enviando
 eventos ou heartbeats pode manter uma geração longa ativa; o aplicativo não
