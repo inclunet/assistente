@@ -387,6 +387,9 @@ describe('PluginsPage', () => {
 
   it.each(['substituir','manter','cancelar','sincronização parcial'])('só aplica a escolha de substituir na confirmação final (%s)', async choice => {
     const selected = choice === 'substituir' || choice === 'sincronização parcial';
+    const auth = useAuthStore.getState();
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    onTestFinished(() => useAuthStore.setState(auth,true));
     const user = userEvent.setup();
     mocks.preview.mockResolvedValueOnce({token:'revisada',name:'demo',previousInstallationId:'one',digest:'nova',previousDigest:'antes',files:[],diagnostics:[],
       components:[{key:'providers/equipe',kind:'provider',name:'Equipe',slug:'equipe'}],
