@@ -2,8 +2,8 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-
 	"strings"
 	"time"
 
@@ -139,6 +139,41 @@ func (i *Inventory) registerProvider(ctx context.Context, id, digest, key, revis
 	return nil
 }
 
+// updateProviderConsumers conserva somente o uso já confirmado da mesma definição
+// na mesma conta. O vínculo de origem tem ciclo de vida próprio.
+func updateProviderConsumers(tx *gorm.DB, id, previous, next string, links []reviewedProviderBinding, required map[string]string) error {
+	var accepted map[string]string
+	for _, link := range links {
+		if !link.ConsumerOnly {
+			continue
+		}
+		slug, ok := strings.CutPrefix(link.ComponentKey, "providers/")
+		retain := ok && link.Digest == previous && required[slug] != "" && required[slug] == link.LocalDefinition
+		if retain && accepted == nil {
+			var revision database.PluginRevision
+			if err := tx.Select("provider_requirements").Where("installation_id=? AND digest=?", id, previous).Take(&revision).Error; err != nil {
+				return err
+			}
+			accepted = make(map[string]string)
+			if len(revision.ProviderRequirements) > 0 {
+				if err := json.Unmarshal(revision.ProviderRequirements, &accepted); err != nil {
+					return err
+				}
+			}
+		}
+		if retain && accepted[slug] == required[slug] {
+			if err := tx.Model(&link.PluginProviderBinding).Update("digest", next).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if err := tx.Delete(&link.PluginProviderBinding).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DescribeExistingProviders compares the portable definitions without modifying local registrations.
 func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, installation string) error {
 	owner, err := database.RequireUserID(ctx)
@@ -206,7 +241,7 @@ func (i *Inventory) DescribeExistingProviders(ctx context.Context, components []
 		} else if bound && !row.ConsumerOnly {
 			c.Active = true
 		} else if equivalent {
-			if row.ComponentKey == c.Key && row.ConsumerOnly && row.BindingDigest == snapshot.Digest {
+			if bound && row.ConsumerOnly && (row.BindingDigest == snapshot.Digest || row.AcceptedDefinition == candidate) {
 				c.Reason = "providerInUse"
 				c.CanTransferProvider = row.HasPackageSource
 			} else {

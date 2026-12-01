@@ -14,6 +14,7 @@ import (
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
 	"assistente/internal/profiles"
+	"assistente/internal/providers"
 	"assistente/internal/skills"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -118,16 +119,39 @@ func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewe
 // InstallationBindings records the relationships presented before updating a package.
 type InstallationBindings struct {
 	Servers   []BoundMCPServer
-	Providers []database.PluginProviderBinding
+	Providers []reviewedProviderBinding
 }
 
-func providerBindings(tx *gorm.DB, owner, id, digest string) ([]database.PluginProviderBinding, error) {
-	var rows []database.PluginProviderBinding
+type reviewedProviderBinding struct {
+	database.PluginProviderBinding
+	LocalDefinition string `gorm:"-"`
+}
+
+func providerBindings(ctx context.Context, tx *gorm.DB, owner, id, digest string) ([]reviewedProviderBinding, error) {
+	var rows []reviewedProviderBinding
 	err := tx.Table("plugin_provider_bindings AS b").Select("b.*").
 		Joins("JOIN plugin_installations AS p ON p.id=b.installation_id").
 		Where("p.user_id=? AND p.id=? AND p.digest=?", owner, id, digest).
 		Order("b.component_key").Find(&rows).Error
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	repo := database.NewProviderRepository(tx)
+	for n := range rows {
+		row := &rows[n]
+		if !row.ConsumerOnly {
+			continue
+		}
+		local, err := repo.GetLLMProvider(ctx, row.ProviderID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		row.LocalDefinition, _ = providers.NativeDefinitionDigest(local)
+	}
+	return rows, nil
 }
 
 func (i *Inventory) PreviewUpdateBindings(ctx context.Context, id, digest string) (InstallationBindings, error) {
@@ -141,7 +165,7 @@ func (i *Inventory) PreviewUpdateBindings(ctx context.Context, id, digest string
 		if err != nil {
 			return err
 		}
-		review.Providers, err = providerBindings(tx, owner, id, digest)
+		review.Providers, err = providerBindings(ctx, tx, owner, id, digest)
 		return err
 	})
 	return review, err
@@ -163,7 +187,8 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 	if err != nil {
 		return database.PluginInstallation{}, err
 	}
-	requirements, err := json.Marshal(packageProviderRequirements(snapshot, nativeComponents(snapshot)))
+	providerRequirements := packageProviderRequirements(snapshot, nativeComponents(snapshot))
+	requirements, err := json.Marshal(providerRequirements)
 	if err != nil {
 		return database.PluginInstallation{}, err
 	}
@@ -221,7 +246,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err != nil {
 				return err
 			}
-			links, err := providerBindings(tx, owner, installed.ID, previousDigest)
+			links, err := providerBindings(publishCtx, tx, owner, installed.ID, previousDigest)
 			if err != nil {
 				return err
 			}
@@ -257,7 +282,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := removeMCPBindings(publishCtx, tx, installed.ID, "", false); err != nil {
 				return err
 			}
-			if err := tx.Where("installation_id=? AND consumer_only=?", installed.ID, true).Delete(&database.PluginProviderBinding{}).Error; err != nil {
+			if err := updateProviderConsumers(tx, installed.ID, previousDigest, snapshot.Digest, links, providerRequirements); err != nil {
 				return err
 			}
 			if err := tx.Where("installation_id=?", installed.ID).Delete(&database.PluginProfileActivation{}).Error; err != nil {

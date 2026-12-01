@@ -70,6 +70,96 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			}
 		}
 	}
+	t.Run("atualização de um provedor reutilizado", func(t *testing.T) {
+		for _, scenario := range []string{"equivalente", "pacote alterado", "cadastro alterado", "ambos alterados igualmente", "componente retirado"} {
+			t.Run(scenario, func(t *testing.T) {
+				account := database.WithUserID(t.Context(), scenario)
+				registered := original
+				registered.UserID = ""
+				registered.ID = "local-" + scenario
+				registered.CredentialPattern = "local-private"
+				if err := repo.SaveLLMProvider(account, &registered); err != nil {
+					t.Fatal(err)
+				}
+				installation := install(account)
+				items, err := inventory.InstalledComponents(account, installation, snapshot.Digest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := inventory.ReuseProvider(account, installation, snapshot.Digest, key, items[0].ProviderRevision, allow); err != nil {
+					t.Fatal(err)
+				}
+
+				request := BuilderRequest{Name: "equipe", Version: "2", Providers: []string{original.Slug}}
+				if scenario == "componente retirado" {
+					other := database.LLMProvider{ID: "outro", Name: "Outro", Type: "openai", BaseURL: "https://outro.example/v1"}
+					if err := repo.SaveLLMProvider(source, &other); err != nil {
+						t.Fatal(err)
+					}
+					request.Providers = []string{other.Slug}
+				}
+				if scenario == "pacote alterado" || scenario == "ambos alterados igualmente" {
+					changed := original
+					changed.Timeout++
+					if err := repo.SaveLLMProvider(source, &changed); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						if err := repo.SaveLLMProvider(source, &original); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				_, candidate, err := inventory.BuildPackage(source, request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				review, err := inventory.PreviewUpdateBindings(account, installation, snapshot.Digest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				update := func() error {
+					_, err := inventory.InstallSource(account, candidate.Origin, candidate.Digest, snapshot.Digest, &review, allow, func() (*pluginpackage.LocalSnapshot, error) { return candidate, nil })
+					return err
+				}
+				if scenario == "cadastro alterado" || scenario == "ambos alterados igualmente" {
+					registered.Timeout++
+					if err := repo.SaveLLMProvider(account, &registered); err != nil {
+						t.Fatal(err)
+					}
+					if err := update(); !errors.Is(err, ErrInstallationChanged) {
+						t.Fatalf("prévia antes da edição: %v", err)
+					}
+					review, err = inventory.PreviewUpdateBindings(account, installation, snapshot.Digest)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := update(); err != nil {
+					t.Fatal(err)
+				}
+				var links []database.PluginProviderBinding
+				if err := db.Where("installation_id=?", installation).Find(&links).Error; err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "equivalente" {
+					if len(links) != 1 || !links[0].ConsumerOnly || links[0].Digest != candidate.Digest || links[0].ProviderID != registered.ID {
+						t.Fatal(links)
+					}
+					items, err := inventory.InstalledComponents(account, installation, candidate.Digest)
+					if err != nil || len(items) != 1 || items[0].Reason != "providerInUse" {
+						t.Fatal(items, err)
+					}
+				} else if len(links) != 0 {
+					t.Fatal(links)
+				}
+				kept, err := repo.GetBySlug(account, original.Slug)
+				if err != nil || kept.ID != registered.ID || kept.CredentialPattern != "local-private" || kept.Timeout != registered.Timeout {
+					t.Fatal(kept, err)
+				}
+			})
+		}
+	})
 	checkReason(source, sourceInstallation, "providerAlreadyAvailable")
 	checkReason(target, id, "")
 	if err := inventory.RegisterProvider(source, sourceInstallation, snapshot.Digest, key, allow); !errors.Is(err, ErrProviderSlugTaken) {

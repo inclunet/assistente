@@ -66,6 +66,8 @@ Permitir múltiplas lojas públicas e privadas, instalação direta por Git ou p
 
 ### Compartilhamento de recursos da conta (implementação pendente)
 
+Em atualizações da mesma instalação, o vínculo de consumo de um provedor é mantido quando a revisão aceita, a definição candidata e o cadastro identificado na conta continuam equivalentes. O commit revalida o cadastro e os vínculos apresentados. A atualização não altera as credenciais nem transfere a origem. Uma definição retirada, alterada ou sem equivalência comprovada libera o vínculo de consumo.
+
 Para cada provedor de origem presente na revisão candidata, a prévia e os detalhes identificam as conversas da conta com sessão ACP salva. Retirar a definição do pacote preserva o cadastro e seu vínculo de origem. A decisão de desinstalação consulta também esses vínculos retidos. A troca de fonte e a desinstalação revalidam esses consumidores, inclusive quando uma conversa é substituída por outra de mesmo título. A desinstalação preserva o provedor enquanto houver um vínculo de sessão. O histórico sem vínculo não conta como consumidor. Esta etapa não substitui a configuração do provedor.
 
 No builder, o autor poderá incluir a definição nativa de um recurso ou declarar que o pacote precisa de um recurso existente. Uma referência usa tipo e slug portátil. O vínculo com um cadastro no destino guarda a conta e a identidade local. Uma definição distribuída também registra a origem reconhecida e a revisão aceita do componente. Preservar os formatos nativos. O digest do ZIP continua identificando a revisão do pacote.
