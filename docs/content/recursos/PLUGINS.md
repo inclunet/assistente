@@ -15,6 +15,8 @@ Abra **Plugins** pelo menu principal para consultar os pacotes instalados na sua
 
 Se sair da página antes de confirmar, selecione a origem novamente para instalar. Uma instalação já confirmada continua ao sair da página. Se você voltar enquanto ela estiver em andamento, a página aguarda o resultado e atualiza a lista. Expanda os avisos do manifesto para conferir os campos ignorados.
 
+Uma skill com campos de definição ainda sem suporte aparece na prévia. Se a revisão for instalada, essa skill ficará indisponível para ativação. Os demais componentes compatíveis continuam disponíveis.
+
 Se os arquivos mudarem depois da prévia, selecione a origem novamente para examinar a nova revisão. Para atualizar um pacote, selecione a mesma pasta ou arquivo ZIP. A prévia mostra o digest instalado e o novo digest. Escolha **Atualizar revisão** para confirmar. Se ambos forem iguais, a tela informa que essa revisão já está instalada. A nova revisão começa com os componentes inativos.
 
 ### Hooks declarados pelo plugin

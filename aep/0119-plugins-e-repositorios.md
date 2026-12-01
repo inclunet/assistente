@@ -280,7 +280,8 @@ Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompl
 - [x] `TestNativeProfileUsesDestinationProviderBySlug` verifica a dependência ausente e o pacote conjunto. `TestProfileOnlyUsesExistingProvidersByRole` verifica provedores já existentes por papel e o padrão explícito. Instalar provedor e perfil em outra conta com IDs diferentes e verificar as referências de chat, voz e transcrição. Cobrir o padrão explícito e a dependência obrigatória ausente antes da ativação.
 
 
-- [ ] Carregar fixtures de Claude Code, Cursor, Codex e Agent Plugins, identificar componentes incompatíveis e explicar o efeito na instalação. Mostrar o último índice válido quando uma loja ficar offline.
+- [x] Carregar fixtures de Claude Code, Cursor, Codex e Agent Plugins, identificar componentes incompatíveis e explicar o efeito na instalação. Mostrar o último índice válido quando uma loja ficar offline.
+  `TestVendorPackagesUseRetainedFormatAndCommandRunner` verifica nos quatro formatos a prévia e a recusa de ativação de uma skill com metadado sem suporte, ao lado de uma skill que continua utilizável. `TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin` confere o índice salvo após HTTP 503. A suíte de `PluginRepositories` confere o aviso de indisponibilidade e o item ainda visível no catálogo.
 - [ ] Distinguir pacotes homônimos. Instalar a mesma revisão duas vezes e retomar uma atualização interrompida sem duplicar recursos ou disparos.
 - [ ] Provar isolamento entre contas e escopos. Recusar dependência obrigatória ausente, digest divergente e arquivo fora da raiz. Verificar que redirecionamentos e artefatos em outra origem não recebem credenciais da loja e que restrições sem suporte impedem ativação. Pedir nova decisão quando a atualização ampliar permissões.
 - [x] Demonstrar delegação com restrições e hooks antes/depois de uma ferramenta, inclusive veto, timeout e desativação. A prévia nunca executa o hook.
