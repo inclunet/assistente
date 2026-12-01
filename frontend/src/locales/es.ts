@@ -430,7 +430,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       },
       componentError: 'No se pudo cambiar el componente. Comprueba la revisión instalada.',
       filesPending: 'Esta skill requiere archivos auxiliares.',
-      fieldsPending: 'Puedes instalar el paquete. Esta skill no estará disponible para su activación porque declara campos que aún no se admiten.',
+      fieldsPending: 'Estos campos impiden la activación de esta skill. Si se instala la revisión, los demás componentes compatibles seguirán disponibles.',
       unavailable: 'La activación no está disponible para esta definición.',
       previous: 'Revisión instalada',
       current: 'Esta revisión ya está instalada.',
