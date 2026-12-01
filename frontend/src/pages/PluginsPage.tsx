@@ -624,7 +624,8 @@ function InstalledPlugins({ session }: { session: string }) {
       const needed = domains.filter(domain => usePendingLifecycleSync.getState().has(syncKey(session, domain)));
       await synchronize(session, needed);
       if (!mounted.current) return;
-      setError('');
+      setError(current => typeof current === 'object' && current.key === 'plugins.providerAndRuntimeSync'
+        ? {...current, key: 'plugins.providerUpdateSync'} : '');
       if (details) {
         try {
           await refreshDetails(details.installation);
@@ -881,7 +882,8 @@ function InstalledPlugins({ session }: { session: string }) {
       onAction={id => { if (id === 'cancel') cancelSource(); else void inspect(id === 'zip'); }}
       onCancel={cancelSource} />}
     {syncDialogOpen && <DecisionDialog isOpen
-      title={t('plugins.syncQuestion')} description={t('plugins.syncPrompt')}
+      title={t('plugins.syncQuestion')} description={typeof operationError === 'object' && operationError.key === 'plugins.providerAndRuntimeSync'
+        ? errorText + ' ' + t('plugins.syncPrompt') : t('plugins.syncPrompt')}
       actions={[{id:'retry', label:t('plugins.syncNow'), primary:true}, {id:'later', label:t('plugins.syncLater')}]}
       onAction={id => { acknowledgePending(); if (id === 'retry') void retryPendingSync(); }}
       onCancel={acknowledgePending} />}

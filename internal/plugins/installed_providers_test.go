@@ -585,6 +585,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		}
 	})
 	t.Run("substituição escolhida na prévia é atômica com a atualização", func(t *testing.T) {
+		t.Cleanup(database.SetDB(db))
 		account := database.WithUserID(t.Context(), "previa")
 		id := install(account)
 		if err := inventory.RegisterProvider(account, id, snapshot.Digest, key, allow); err != nil {

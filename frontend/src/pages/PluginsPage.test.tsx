@@ -385,25 +385,35 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(mocks.repos).toHaveBeenCalledOnce());
   });
 
-  it.each(['substituir','manter','sincronização parcial'])('só aplica a escolha de substituir na confirmação final (%s)', async choice => {
-    const selected = choice !== 'manter';
+  it.each(['substituir','manter','cancelar','sincronização parcial'])('só aplica a escolha de substituir na confirmação final (%s)', async choice => {
+    const selected = choice === 'substituir' || choice === 'sincronização parcial';
     const user = userEvent.setup();
     mocks.preview.mockResolvedValueOnce({token:'revisada',name:'demo',digest:'nova',previousDigest:'antes',files:[],diagnostics:[],
       components:[{key:'providers/equipe',kind:'provider',name:'Equipe',slug:'equipe'}],
       providerReplacements:{'providers/equipe':{current:'Local',candidate:'Novo',consumers:[],token:'conferido'}}});
-    mocks.confirm.mockResolvedValue(true);
-    render(<PluginsPage />);
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    onTestFinished(() => { while (useConfirmStore.getState().active) useConfirmStore.getState().cancel(); });
+    render(<><PluginsPage /><ConfirmHost /></>);
     await user.click(await screen.findByRole('button',{name:'plugins.choose'}));
     await user.click(screen.getByRole('button',{name:'plugins.folderSource'}));
-    await user.click(await screen.findByRole('button',{name:'plugins.reviewProviderChoice'}));
-    const undo = await screen.findByRole('button',{name:'plugins.undoProviderChoice'});
+    const opener = await screen.findByRole('button',{name:'plugins.reviewProviderChoice'});
+    await user.click(opener);
+    const comparison = within(await screen.findByRole('alertdialog',{name:'plugins.replaceProvider'}));
+    await user.click(comparison.getByRole('button',{name:choice === 'cancelar' ? 'common.cancel' : 'plugins.replaceProvider'}));
+    await waitFor(() => expect(opener).toHaveFocus());
     expect(mocks.installChosen).not.toHaveBeenCalled();
-    if (!selected) await user.click(undo);
+    if (choice === 'manter') await user.click(screen.getByRole('button',{name:'plugins.undoProviderChoice'}));
     if (choice === 'sincronização parcial') mocks.installChosen.mockRejectedValueOnce(new Error('PLUGIN_PROVIDER_SYNC_PENDING\nPLUGIN_PROVIDER_RELOAD[equipe]\nPLUGIN_MCP_SYNC_PENDING'));
     await user.click(screen.getByRole('button',{name:'plugins.update'}));
     if (selected) expect(mocks.installChosen).toHaveBeenCalledWith('revisada',['providers/equipe']);
     else expect(mocks.install).toHaveBeenCalledWith('revisada');
-    if (choice === 'sincronização parcial') expect(await screen.findByText('plugins.providerAndRuntimeSync')).toBeInTheDocument();
+    if (choice === 'sincronização parcial') {
+      const recovery = within(await screen.findByRole('alertdialog',{name:'plugins.syncQuestion'}));
+      expect(recovery.getByText(/plugins.providerAndRuntimeSync/)).toBeInTheDocument();
+      await user.click(recovery.getByRole('button',{name:'plugins.syncNow'}));
+      expect(await screen.findByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      expect(mocks.installChosen).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('keeps the preview open during refresh and restores focus after publication', async () => {
