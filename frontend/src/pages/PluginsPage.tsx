@@ -67,6 +67,7 @@ function SkillConsumers({component}: {component: plugins.Component}) {
 
 function componentRequirement(component: plugins.Component) {
   if (component.hookScript && !component.reason) return undefined;
+  if (component.reason === 'requiredHookUnavailable') return 'plugins.requiredHookUnavailable';
   if (component.reason === 'hookExecutionPending') return 'plugins.hookExecutionPending';
   if (component.reason === 'hookInspectionLimit') return 'plugins.hookInspectionLimit';
   if (component.reason === 'hookConfiguration') return 'plugins.hookConfiguration';

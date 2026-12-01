@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -50,11 +51,14 @@ func TestInstalledHookDispatch(t *testing.T) {
 	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
 	dir := t.TempDir()
 	ext := ".sh"
-	script := "read -r event || :\ncase \"$event\" in *status2*) exit 2 ;; *deny*) echo '{\"permission\":\"deny\"}' ;; *allow*) echo '{\"permission\":\"allow\"}' ;; *) exit 9 ;; esac\n"
+	script := "read -r event || :\ncase \"$event\" in *wait-expiry*) exec sleep 30 ;; *bad-response*) echo invalid ;; *failed*) exit 9 ;; *status2*) exit 2 ;; *deny*) echo '{\"permission\":\"deny\"}' ;; *allow*) echo '{\"permission\":\"allow\"}' ;; *) exit 9 ;; esac\n"
 	if runtime.GOOS == "windows" {
 		ext = ".ps1"
 		script = `$event = $input | ConvertFrom-Json
 if ($event.tool_name -ne 'Shell') {exit 9}
+if ($event.tool_input.command -eq 'wait-expiry') {Start-Sleep -Seconds 30}
+if ($event.tool_input.command -eq 'bad-response') {'invalid'; exit 0}
+if ($event.tool_input.command -eq 'failed') {exit 9}
 if ($event.tool_input.command -eq 'status2') {exit 2}
 if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"permission":"allow"}' }`
 	}
@@ -99,7 +103,7 @@ if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"
 	}
 	decide := func(choice string) {
 		t.Helper()
-		if err := inventory.DecideToolHook(ctx, row.ID, row.Digest, cursorPreToolKey, "0", "w", choice, admit); err != nil {
+		if err := inventory.DecideToolHook(ctx, row.ID, row.Digest, cursorPreToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", choice, admit); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,6 +123,15 @@ if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"
 	if !strings.Contains(logs.String(), "reason=veto") {
 		t.Fatalf("exit 2: %s", logs.String())
 	}
+	for _, tc := range []struct{ command, reason string }{
+		{"failed", "execution_failed"}, {"bad-response", "invalid_output"}, {"wait-expiry", "timeout"},
+	} {
+		logs.Reset()
+		check(ctx, "w", tc.command, "plugin_hook_blocked")
+		if !strings.Contains(logs.String(), "reason="+tc.reason) {
+			t.Fatalf("%s: esperado %s, log %q", tc.command, tc.reason, logs.String())
+		}
+	}
 	check(invocationctx.WithShellCommandMetadata(ctx, "protegido"), "w", "allow", "plugin_hook_blocked")
 	check(ctx, "w", "allow", "shell_command_refused")
 	check(ctx, "other", "deny", "shell_command_refused")
@@ -128,11 +141,25 @@ if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"
 	decide("denyWorkspace")
 	check(ctx, "w", "deny", "shell_command_refused")
 	check(ctx, "future", "deny", "plugin_hook_blocked")
+	// Uma nova revisão requer uma nova decisão mesmo com o mesmo nome de script.
+	write("hooks/check"+ext, script)
+	write(".cursor-plugin/plugin.json", `{"name":"example","version":"2"}`)
+	next, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err = inventory.InstallLocal(ctx, next.Origin, next.Digest, row.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(ctx, "future", "deny", "shell_command_refused")
+	decide("global")
+	check(ctx, "future", "deny", "plugin_hook_blocked")
 	if err := inventory.ChangeInstallation(ctx, row.ID, row.Digest, "disable", admit); err != nil {
 		t.Fatal(err)
 	}
 	check(ctx, "future", "deny", "shell_command_refused")
-	if err := inventory.DecideToolHook(ctx, row.ID, row.Digest, cursorPreToolKey, "0", "w", "global", admit); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := inventory.DecideToolHook(ctx, row.ID, row.Digest, cursorPreToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", "global", admit); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("aceite obsoleto: %v", err)
 	}
 }
@@ -203,7 +230,7 @@ if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else
 		}
 	}
 	verify(ctx, "bad-response", false)
-	if err := inv.DecideToolHook(ctx, row.ID, row.Digest, cursorPostToolKey, "0", "w", "workspace", admit); err != nil {
+	if err := inv.DecideToolHook(ctx, row.ID, row.Digest, cursorPostToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", "workspace", admit); err != nil {
 		t.Fatal(err)
 	}
 	verify(ctx, "ok", false)
@@ -213,6 +240,23 @@ if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else
 	exitCode = 0
 	verify(invocationctx.WithVerifiedWorkspaceID(ctx, "other"), "bad-response", false)
 	verify(database.WithUserID(ctx, "another-owner"), "bad-response", false)
+	// Atualizar um observador autorizado não concede à nova revisão acesso à saída.
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("nova revisão"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err = inv.InstallLocal(ctx, next.Origin, next.Digest, row.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify(ctx, "bad-response", false)
+	if err := inv.DecideToolHook(ctx, row.ID, row.Digest, cursorPostToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", "workspace", admit); err != nil {
+		t.Fatal(err)
+	}
+	verify(ctx, "bad-response", true)
 	// A regra de workspace roda antes da regra global. A segunda deve observar a
 	// mesma execução tanto após uma resposta inválida quanto após um prazo vencido.
 	receipt := filepath.Join(cache, "observed.txt")

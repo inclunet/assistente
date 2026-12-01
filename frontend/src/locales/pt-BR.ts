@@ -169,6 +169,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       hookDenyHere: 'Bloquear neste workspace',
       hookSaved: 'Permissão do hook salva.',
       hookSaveFailed: 'Não foi possível salvar a permissão. Reabra o plugin e confira o workspace.',
+      requiredHookUnavailable: 'O hook obrigatório anterior à execução em {{path}} não pode ser ativado com esta configuração.',
       hookExecutionPending: 'Evento declarado em {{path}}. A execução de hooks deste arquivo está indisponível.',
       hookInspectionLimit: 'O arquivo {{path}} excede o limite de inspeção de hooks.',
       hookConfiguration: 'A configuração de hooks em {{path}} não pôde ser interpretada.',
