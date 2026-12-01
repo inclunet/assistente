@@ -459,6 +459,8 @@ Evidências: `internal/tools/executor.go`, `executor_test.go` e
 
 Sob pressão, a compactação durante o turno ignora uma faixa formada exclusivamente pelas mensagens sintéticas de um resumo já aplicado no mesmo turno. Uma faixa que também contenha mensagens novas continua elegível. O teste `TestToolContextNeedsBothEligibleSpans` cobre as duas formas de resumo e a inclusão de um novo resultado.
 
+O pedido de resumo durante o turno acrescenta às regras comuns de idioma e concisão uma orientação de continuidade. O modelo deve distinguir achados de questões em aberto e preservar referências disponíveis que permitam verificar os achados relevantes ao próximo passo. O teste `TestToolContextCompactionContinuesWithoutReexecutingTool` confere a instrução entregue ao sumarizador.
+
 A comparação usa o mesmo estimador e o menor resumo não vazio com os papéis exigidos pelo protocolo. Se a faixa não puder liberar sequer um token estimado, o backend pula a sumarização. Ganhos parciais continuam elegíveis. O diagnóstico por faixa mede déficit, teto e ganho aplicado antes da decisão final do lote (issue #1211).
 
 - [x] Pre-check considera janela configurada e overhead das mensagens. Durante o turno, se os resultados excederem o orçamento, o backend pode resumir histórico antigo antes da próxima chamada, preservando o mínimo do perfil e a chamada de ferramenta pendente. O resumo é local à execução e não avança o marcador do resumo persistido. Se algum resultado ficar vazio por falta de espaço, encerra com aviso. Evidência: `TestToolContextCompactionContinuesWithoutReexecutingTool`.
