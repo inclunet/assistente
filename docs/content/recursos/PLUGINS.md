@@ -172,7 +172,9 @@ Um perfil que já estava ativo antes do compartilhamento continua usando sua sel
 
 Se você já confirmou **Usar o cadastro existente**, atualizar o plugin mantém essa escolha quando a definição do provedor continua igual à que você aceitou e à que está na conta. Você pode instalar uma atualização que muda outras partes do plugin sem confirmar o mesmo provedor outra vez.
 
-Se o plugin que forneceu o provedor trouxer uma definição diferente, você pode manter o cadastro atual ou abrir **Substituir** nos detalhes da instalação. Confira as configurações e quem usa o provedor antes de confirmar. Uma conversa de agente que herdou o modelo continua dependendo do endereço original. Nesse caso, a prévia informa que o endereço será mantido. Você pode atualizar os demais componentes e, se remover o plugin, o provedor usado pela conversa permanece na conta.
+Se o plugin que forneceu o provedor trouxer uma definição diferente, você pode manter o cadastro atual ou abrir **Substituir** nos detalhes da instalação. Use as áreas de leitura para percorrer a configuração atual, a proposta do pacote e quem usa o provedor antes de confirmar. Uma conversa de agente que herdou o modelo continua dependendo do endereço original. Nesse caso, a prévia informa que o endereço será mantido. Você pode atualizar os demais componentes e, se remover o plugin, o provedor usado pela conversa permanece na conta.
+
+Se a substituição for salva, mas o provedor ficar indisponível no aplicativo, escolha **Sincronizar** nos detalhes para carregar a configuração já salva.
 
 ### Arquivos da skill na conversa
 

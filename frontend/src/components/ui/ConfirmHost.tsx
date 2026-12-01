@@ -11,6 +11,7 @@ export function ConfirmHost() {
       isOpen={!!active}
       title={active?.title ?? ''}
       message={active?.message ?? ''}
+      readingRegions={active?.readingRegions}
       confirmText={active?.confirmText}
       cancelText={active?.cancelText}
       variant={active?.variant}

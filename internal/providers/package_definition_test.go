@@ -181,8 +181,11 @@ func TestPackageReplacementValidatesBeforePublication(t *testing.T) {
 		t.Fatal(committed, err)
 	}
 	persisted, err = repo.GetLLMProvider(ctx, p.ID)
-	if err != nil || !MatchesPackageDefinition(persisted, changed) || svc.registry.Get(p.ID).Name != "Depois" {
+	if err != nil || !MatchesPackageDefinition(persisted, changed) || svc.registry.Get(p.ID) != nil {
 		t.Fatal(persisted, err)
+	}
+	if _, err := svc.Update(ctx, p.ID, UpdateRequest{Name: "Edição atrasada"}); err == nil {
+		t.Fatal("edição restaurou a configuração antiga")
 	}
 	if err := svc.RefreshPackagedProvider(ctx, p.ID, allow); err != nil || svc.registry.Get(p.ID).Name != "Outra revisão" {
 		t.Fatal(err)

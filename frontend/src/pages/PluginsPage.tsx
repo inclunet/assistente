@@ -531,9 +531,12 @@ function InstalledPlugins({ session }: { session: string }) {
         const review = await PreviewProviderReplacement(installation.id, installation.digest, component.key);
         if (!mounted.current) return;
         const title = t('plugins.replaceProvider', {name: component.name, slug: component.slug});
-        const accepted = await confirm({title, message: t('plugins.replaceProviderQuestion', {
-          current: review.current, candidate: review.candidate, consumers: review.consumers?.join('\n') || t('plugins.noConsumers'),
-        }), confirmText: title, cancelText: t('common.cancel')});
+        const accepted = await confirm({title, message: t('plugins.replaceProviderQuestion'), readingRegions: [
+          {id: 'current', label: t('plugins.currentProviderDefinition'), content: <pre>{review.current}</pre>, autoFocus: true},
+          {id: 'candidate', label: t('plugins.packageProviderDefinition'), content: <pre>{review.candidate}</pre>},
+          {id: 'consumers', label: t('plugins.providerConsumers'), content: review.consumers?.length
+            ? <ul>{review.consumers.map((name, index) => <li key={index}>{name}</li>)}</ul> : t('plugins.noConsumers')},
+        ], confirmText: title, cancelText: t('common.cancel')});
         if (!accepted || !mounted.current) return;
         await ReplaceProvider(installation.id, installation.digest, component.key, review.token);
         lifecycleOpener.current = componentsHeading.current;

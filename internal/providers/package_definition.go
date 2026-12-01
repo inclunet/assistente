@@ -307,7 +307,12 @@ func (s *Service) ReplacePackagedProvider(ctx context.Context, db *gorm.DB, curr
 	if err != nil {
 		return false, err
 	}
-	return true, s.refreshPackagedProviderLocked(ctx, current.ID, generation, admit)
+	err = s.refreshPackagedProviderLocked(ctx, current.ID, generation, admit)
+	if err != nil {
+		// A definição antiga não pode alimentar uma edição nativa após o commit.
+		s.registry.ForgetGeneration([]string{current.ID}, generation)
+	}
+	return true, err
 }
 
 // RefreshPackagedProvider publica o cadastro no registro da sessão que o instalou.
