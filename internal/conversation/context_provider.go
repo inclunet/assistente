@@ -65,9 +65,16 @@ func buildConversationSummaryBlock(summary string, budgetChars int) string {
 	}
 	runes := []rune(summary)
 	if len(runes) > contentBudget {
-		summary = strings.TrimSpace(string(runes[:contentBudget]))
+		// O orçamento do bloco conta caracteres após sanitização, incluindo o envelope.
+		if contentBudget < 3 {
+			summary = string(runes[:contentBudget])
+		} else {
+			head := contentBudget / 2
+			tail := contentBudget - head - 1
+			summary = string(runes[:head]) + "…" + string(runes[len(runes)-tail:])
+		}
 	}
-	if summary == "" {
+	if strings.TrimSpace(summary) == "" {
 		return ""
 	}
 	return prefix + summary + suffix

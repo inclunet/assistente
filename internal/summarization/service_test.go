@@ -3,6 +3,7 @@ package summarization
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"assistente/internal/chat"
 	"assistente/internal/configdir"
@@ -209,6 +210,17 @@ func TestShouldTriggerSummarizationWithHydratedToolResults(t *testing.T) {
 
 		if !shouldTriggerSummarizationWithHydratedToolResults(p, msgs, "", summarizationInvocationResultsFromStrings(invResults)) {
 			t.Fatal("expected summarization to trigger when hydrated tool result pushes estimate over budget")
+		}
+	})
+
+	t.Run("omitted annotations still count toward context pressure", func(t *testing.T) {
+		turn := "turn"
+		msgs := []chat.Message{{ID: "response", TurnID: &turn, Role: "assistant"}}
+		results := map[string]map[string]summarizationInvocationResult{turn: {"call": {
+			AssistantMessageID: "response", Result: strings.Repeat("a", 3000), promptExcerpt: "[tool output omitted]",
+		}}}
+		if !shouldTriggerSummarizationWithHydratedToolResults(makeProfile(800, 200), msgs, "", results) {
+			t.Fatal("a projeção curta ocultou pressão de contexto")
 		}
 	})
 
@@ -499,19 +511,31 @@ func TestBuildSummarizationUserPrompt(t *testing.T) {
 		}
 	})
 
-	t.Run("long content is truncated at 2000 chars", func(t *testing.T) {
-		longContent := strings.Repeat("x", 3000)
-		msgs := []database.ChatMessage{
-			{Role: "user", Content: longContent},
+	t.Run("long messages and tool evidence keep both ends", func(t *testing.T) {
+		turn := "turn"
+		long := func(label string) string {
+			return "start-" + label + strings.Repeat("🙂", 800) + "middle-" + label + strings.Repeat("終", 700) + "end-" + label
 		}
-
-		result := BuildSummarizationUserPrompt("", msgs, nil)
-
-		if !strings.Contains(result, "... [truncated]") {
-			t.Error("expected truncation marker for content > 2000 chars")
+		messages := []chat.Message{{ID: turn, Role: "user", Content: long("message")}, {ID: "response", TurnID: &turn, Role: "assistant"}}
+		results := map[string]map[string]summarizationInvocationResult{turn: {
+			"bound":   {AssistantMessageID: "response", Result: long("bound")},
+			"unbound": {ExecutionID: "exec", Result: long("unbound")},
+		}}
+		prompt := buildSummarizationUserPrompt("", messages, results)
+		for _, label := range []string{"message", "bound", "unbound"} {
+			start := strings.Index(prompt, "start-"+label)
+			end := strings.Index(prompt, "end-"+label)
+			if start < 0 || end < start || strings.Contains(prompt, "middle-"+label) {
+				t.Fatalf("seleção incorreta para %s", label)
+			}
+			excerpt := prompt[start : end+len("end-"+label)]
+			if len(excerpt) > 2000 || !utf8.ValidString(excerpt) || !strings.Contains(excerpt, "... [truncated]") {
+				t.Fatalf("trecho inválido para %s: %d bytes", label, len(excerpt))
+			}
 		}
-		if strings.Contains(result, strings.Repeat("x", 2500)) {
-			t.Error("content should be truncated, not include 2500+ chars")
+		exact := strings.Repeat("á", 1000)
+		if !strings.Contains(BuildSummarizationUserPrompt("", []chat.Message{{Role: "user", Content: exact}}, nil), exact) {
+			t.Fatal("texto no limite foi alterado")
 		}
 	})
 
