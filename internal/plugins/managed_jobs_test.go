@@ -31,6 +31,9 @@ func managedJobTestDB(t *testing.T) *gorm.DB {
 	if err = db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginProfileActivation{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.User{}, &database.MCPServer{}, &database.ToolCatalog{}, &database.Job{}, &database.JobPipeline{}, &database.JobTrigger{}, &database.Tag{}, &database.TagAssignment{}, &database.PluginJobCopyReceipt{}, &database.JobProfileGrant{}); err != nil {
 		t.Fatal(err)
 	}
+	if err = db.AutoMigrate(&database.ACPSession{}, &database.Conversation{}); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Create(&database.ToolCatalog{Name: "notify", Origin: "builtin", AvailabilityStatus: "available"}).Error; err != nil {
 		t.Fatal(err)
 	}

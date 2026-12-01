@@ -275,6 +275,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       transferProviderQuestion: 'Transferir a fonte de atualização de {{from}} para {{to}}? A configuração e as credenciais da conta serão preservadas. Quem usa este provedor:\n{{consumers}}',
       providerSourceChanged: 'Fonte de atualização de {{name}} alterada.',
       providerPackageChanged: 'O pacote mudou. A conta conserva a definição aceita anteriormente.',
+      providerACPConversations: 'Conversas com sessão salva neste agente',
       providerChangedFields: 'Campos diferentes entre o cadastro local e o pacote: {{fields}}.',
       providerLocalChanged: 'A configuração local mudou. O pacote conserva a definição aceita anteriormente.',
       providerBothChanged: 'O pacote e a conta mudaram de maneiras diferentes desde o aceite da definição.',
