@@ -66,20 +66,18 @@ const (
 	expectedLegacyFormatDigest = "f5ee5198b4e7e76900c90e7d46c6e3beeba6a5534f58e805b4de348c67839085"
 )
 
-// TestLegacyLoggingInventory mantém reproduzível o inventário da issue #675.
-// Ele impede a reintrodução de call sites de Printf em produção e caracteriza
-// os formatos que ainda dependem de normalizeLegacyMessage antes de sua
-// remoção futura.
-func TestLegacyLoggingInventory(t *testing.T) {
-	root := repositoryRoot(t)
-	var printfSites []string
-	var legacyFormats []string
-
+func inventorySources(t *testing.T, root string) (printfSites, legacyFormats []string) {
+	t.Helper()
+	// O Go escreve cópias instrumentadas e intermediários voláteis neste diretório.
+	buildBin := filepath.Join(root, "build", "bin")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
+			if path == buildBin {
+				return filepath.SkipDir
+			}
 			switch entry.Name() {
 			case ".git", "node_modules", "dist":
 				return filepath.SkipDir
@@ -95,6 +93,35 @@ func TestLegacyLoggingInventory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("percorrer fontes Go: %v", err)
 	}
+
+	return printfSites, legacyFormats
+}
+
+func TestInventorySkipsBuildArtifactsOnlyAtRepositoryRoot(t *testing.T) {
+	root := t.TempDir()
+	const source = "package sample\nimport \"assistente/internal/logging\"\nfunc sample() { logging.Printf(\"legado\") }"
+	for _, dir := range []string{"build/bin/ci", "internal/build/bin"} {
+		parent := filepath.Join(root, filepath.FromSlash(dir))
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(parent, "sample.go"), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sites, _ := inventorySources(t, root)
+	if len(sites) != 1 || !strings.Contains(sites[0], "internal/build/bin/sample.go") {
+		t.Fatalf("fontes inventariados: %v", sites)
+	}
+}
+
+// TestLegacyLoggingInventory mantém reproduzível o inventário da issue #675.
+// Ele impede a reintrodução de call sites de Printf em produção e caracteriza
+// os formatos que ainda dependem de normalizeLegacyMessage antes de sua
+// remoção futura.
+func TestLegacyLoggingInventory(t *testing.T) {
+	root := repositoryRoot(t)
+	printfSites, legacyFormats := inventorySources(t, root)
 
 	sort.Strings(printfSites)
 	if len(printfSites) != 0 {
