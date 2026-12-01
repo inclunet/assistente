@@ -211,7 +211,7 @@ func TestActivatedPluginAgentPromptAndDispatch(t *testing.T) {
 				Source: p.Source, ClearPluginHistory: p.ClearPluginHistory, Params: llm.ChatParams{ProfileSlug: p.ProfileSlug, Model: p.Model}})
 		},
 	})
-	ctx = invocationctx.WithTurnModel(ctx, provider.ID, "modelo-herdado")
+	ctx = invocationctx.WithTurnModel(ctx, provider.ID, "modelo-herdado", provider.BaseURL)
 	run, err := manager.Run(ctx, subagent.RunParams{ParentConversationID: parent.ID, AgentSlug: components[0].Slug, Prompt: "Analise.", Background: true})
 	if err != nil || run.Status != subagent.StatusRunning {
 		t.Fatal(run, err)

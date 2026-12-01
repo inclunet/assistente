@@ -745,7 +745,7 @@ describe('PluginsPage', () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([{kind:'provider',active:true,reason:'providerPackageChanged',key:'providers/equipe',name:'Equipe',slug:'equipe'}]);
-    mocks.replacement.mockResolvedValue({current:'Anterior', candidate:'Nova', consumers:['Consumidor'],token:'revisão'});
+    mocks.replacement.mockResolvedValue({current:'Anterior', candidate:'Nova', consumers:['Consumidor'],inheritedConversations:['Conversa do agente'],token:'revisão'});
     mocks.confirm.mockImplementationOnce(requestConfirm);
     render(<><PluginsPage /><ConfirmHost /></>);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
@@ -753,6 +753,7 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByRole('button',{name:'plugins.replaceProvider'}));
     const dialog = within(await screen.findByRole('alertdialog'));
     const current = dialog.getByRole('document',{name:'plugins.currentProviderDefinition'});
+    expect(dialog.getByRole('document',{name:'plugins.providerConsumers'})).toHaveTextContent('Conversa do agente');
     expect(current).toHaveTextContent('Anterior');
     await waitFor(() => expect(current).toHaveFocus());
     expect(dialog.getByRole('document',{name:'plugins.packageProviderDefinition'})).toHaveTextContent('Nova');

@@ -647,14 +647,14 @@ func (m *Manager) resolveChildConversation(ctx context.Context, p *RunParams) (c
 		if title == "" {
 			title = deriveTitle(p.Prompt)
 		}
-		var provider, model string
+		var provider, model, baseURL string
 		if p.inheritAgentModel {
-			provider, model = invocationctx.TurnModel(ctx)
+			provider, model, baseURL = invocationctx.TurnModel(ctx)
 			if provider == "" || model == "" {
 				return "", "", false, errors.New("modelo de origem indisponível para a delegação")
 			}
 		}
-		conv, cerr := database.NewConversationRepository(database.DB()).CreateDelegatedConversation(ctx, title, p.ParentConversationID, p.agentGeneration, provider, model, p.AgentInstructions)
+		conv, cerr := database.NewConversationRepository(database.DB()).CreateDelegatedConversation(ctx, title, p.ParentConversationID, p.agentGeneration, provider, model, baseURL, p.AgentInstructions)
 		if cerr != nil {
 			return "", "", false, fmt.Errorf("erro ao criar sub-conversa: %w", cerr)
 		}

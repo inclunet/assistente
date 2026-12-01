@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"assistente/internal/commandsecurity"
-	"assistente/internal/profiles"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -13,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/profiles"
 	"assistente/internal/providers"
 	"gorm.io/gorm"
 )
@@ -33,18 +33,24 @@ type providerReplacement struct {
 
 // ProviderReplacementReview contém apenas a definição portável e os consumidores afetados.
 type ProviderReplacementReview struct {
-	Current   string   `json:"current"`
-	Candidate string   `json:"candidate"`
-	Consumers []string `json:"consumers"`
-	Token     string   `json:"token"`
+	ACPConversations       []string `json:"acpConversations,omitempty"`
+	InheritedConversations []string `json:"inheritedConversations,omitempty"`
+	Current                string   `json:"current"`
+	Candidate              string   `json:"candidate"`
+	Consumers              []string `json:"consumers"`
+	Token                  string   `json:"token"`
 }
 
-func inheritedConversationLabel(c providers.InheritedModelConversation) string {
-	title := c.Title
-	if title == "" {
-		title = c.ID
+func inheritedConversationLabels(rows []providers.InheritedModelConversation) []string {
+	conversations := make([]acpConsumer, len(rows))
+	for i, row := range rows {
+		conversations[i] = acpConsumer{ConversationID: row.ID, Title: row.Title}
 	}
-	return fmt.Sprintf("%s (%s)", title, c.Model)
+	labels := conversationLabels(conversations)
+	for i, row := range rows {
+		labels[i] = fmt.Sprintf("%s (%s)", labels[i], row.Model)
+	}
+	return labels
 }
 
 func inspectProviderReplacement(ctx context.Context, tx *gorm.DB, id, revision, key string) (*providerReplacement, error) {
@@ -57,6 +63,9 @@ func inspectProviderReplacement(ctx context.Context, tx *gorm.DB, id, revision, 
 		return nil, ErrComponentUnavailable
 	}
 	snapshot, err := NewInventory(tx).installedSnapshot(ctx, id, revision)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errProviderReviewChanged
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +78,10 @@ func inspectProviderReplacement(ctx context.Context, tx *gorm.DB, id, revision, 
 		return nil, err
 	}
 	before, after, fields := providers.ComparePackageDefinition(local, raw)
-	if before == "" || after == "" || before == after {
+	if before != "" && before == after {
+		return nil, errProviderReviewChanged
+	}
+	if before == "" || after == "" {
 		return nil, ErrComponentUnavailable
 	}
 	bindings, err := providerSourceBindings(tx, owner, local.ID)
@@ -78,7 +90,7 @@ func inspectProviderReplacement(ctx context.Context, tx *gorm.DB, id, revision, 
 	}
 	origin, err := replacementSource(bindings, id, key, revision, after)
 	if errors.Is(err, ErrProviderSourceIncompatible) {
-		return nil, errReplacementRequirements
+		return nil, fmt.Errorf("%w: %s (%s)", errReplacementRequirements, origin.Name, origin.Origin)
 	}
 	if err != nil {
 		return nil, err
@@ -120,7 +132,7 @@ func providerReplacementReview(ctx context.Context, tx *gorm.DB, id, digest, key
 			switch field {
 			case "name", "timeout", "stream_idle_timeout_seconds":
 			default:
-				return review, nil, errReplacementRequirements
+				return review, nil, fmt.Errorf("%w: %s", errReplacementRequirements, strings.Join(review.Consumers, ", "))
 			}
 		}
 	}
@@ -128,10 +140,11 @@ func providerReplacementReview(ctx context.Context, tx *gorm.DB, id, digest, key
 	if err != nil {
 		return review, nil, err
 	}
-	review.Consumers = append(review.Consumers, conversationLabels(convs[local.ID])...)
-	for _, c := range plan.inherited {
-		review.Consumers = append(review.Consumers, inheritedConversationLabel(c))
+	if len(convs[local.ID]) > 0 && local.APIFormat == "acp" && slices.Contains(plan.fields, "api_format") {
+		return review, nil, fmt.Errorf("%w: %s", errReplacementRequirements, strings.Join(conversationLabels(convs[local.ID]), ", "))
 	}
+	review.ACPConversations = conversationLabels(convs[local.ID])
+	review.InheritedConversations = inheritedConversationLabels(plan.inherited)
 	for _, b := range plan.bindings {
 		if b.ConsumerOnly {
 			review.Consumers = append(review.Consumers, fmt.Sprintf("%s (%s)", b.Name, b.Origin))

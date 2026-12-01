@@ -25,11 +25,12 @@ var errProviderReviewChanged = fmt.Errorf("%w: %w", providers.ErrReviewedProvide
 
 // ProviderSourceReview identifies the two origins and the consumers shown before a transfer.
 type ProviderSourceReview struct {
-	ACPConversations []string `json:"acpConversations,omitempty"`
-	From             string   `json:"from"`
-	To               string   `json:"to"`
-	Consumers        []string `json:"consumers"`
-	Token            string   `json:"token"`
+	ACPConversations       []string `json:"acpConversations,omitempty"`
+	InheritedConversations []string `json:"inheritedConversations,omitempty"`
+	From                   string   `json:"from"`
+	To                     string   `json:"to"`
+	Consumers              []string `json:"consumers"`
+	Token                  string   `json:"token"`
 }
 
 type providerSourceBinding struct {
@@ -74,7 +75,7 @@ func replacementSource(bindings []providerSourceBinding, source, key, revision, 
 			continue
 		}
 		if !b.ConsumerOnly || b.ComponentKey != key || b.Digest != b.CurrentDigest || b.AcceptedDefinition != candidate {
-			return origin, ErrProviderSourceIncompatible
+			return b, ErrProviderSourceIncompatible
 		}
 	}
 	if origin.InstallationID == "" {
@@ -184,9 +185,7 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 	if err != nil {
 		return review, source, err
 	}
-	for _, c := range inherited {
-		review.Consumers = append(review.Consumers, inheritedConversationLabel(c))
-	}
+	review.InheritedConversations = inheritedConversationLabels(inherited)
 	review.Consumers = append(review.Consumers, refs[local.ID]...)
 	review.Consumers = append(review.Consumers, refs[slug]...)
 	if local.IsDefault {

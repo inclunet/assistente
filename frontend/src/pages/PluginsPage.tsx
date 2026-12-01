@@ -74,12 +74,13 @@ const providerFieldLabels: Readonly<Record<string, string>> = {
   acp_agent_id: 'providerForm.agent.picker.label', stream_idle_timeout_seconds: 'providerForm.streamIdleTimeout',
 };
 
-function consumerNames(review: {consumers?: string[]; acpConversations?: string[]}, conversationLabel: string) {
-  const names = review.consumers ?? [];
-  return review.acpConversations?.length
-    ? [...names, conversationLabel + ' (' + review.acpConversations.length + '):\n' +
-      review.acpConversations.map((title, index) => (index + 1) + '. ' + title).join('\n')]
-    : names;
+function consumerNames(review: {consumers?: string[]; acpConversations?: string[]; inheritedConversations?: string[]}, acpLabel: string, inheritedLabel: string) {
+  const names = [...(review.consumers ?? [])];
+  for (const [label, conversations] of [[acpLabel, review.acpConversations], [inheritedLabel, review.inheritedConversations]] as const) {
+    if (conversations?.length) names.push(label + ' (' + conversations.length + '):\n' +
+      conversations.map((title, index) => (index + 1) + '. ' + title).join('\n'));
+  }
+  return names;
 }
 
 function ProviderChangedFields({component}: {component: plugins.Component}) {
@@ -89,9 +90,12 @@ function ProviderChangedFields({component}: {component: plugins.Component}) {
     return label ? t(label) : field;
   });
   const conversations = component.acpConversations ?? [];
-  if (!fields.length && !conversations.length) return null;
+  const inherited = component.inheritedConversations ?? [];
+  if (!fields.length && !conversations.length && !inherited.length) return null;
   return <>
     {fields.length > 0 && <p>{t('plugins.providerChangedFields', { fields: fields.join(', ') })}</p>}
+    {inherited.length > 0 && <><p>{t('plugins.inheritedModelConversations')}</p>
+      <ul>{inherited.map((name, index) => <li key={index}>{name}</li>)}</ul></>}
     {conversations.length > 0 && <><p>{t('plugins.providerACPConversations')}</p>
       <ul>{conversations.map((name, index) => <li key={index}>{name}</li>)}</ul></>}
   </>;
@@ -99,6 +103,7 @@ function ProviderChangedFields({component}: {component: plugins.Component}) {
 
 function providerDifference(reason?: string) {
   switch (reason) {
+    case 'providerACPSessionRequired':
     case 'providerInheritedModelEndpoint':
     case 'providerDefinitionChanged':
     case 'providerPackageChanged':
@@ -522,7 +527,7 @@ function InstalledPlugins({ session }: { session: string }) {
         if (!mounted.current) return;
         const title = t('plugins.transferProvider', { name: component.name, slug: component.slug });
         const accepted = await confirm({ title, message: t('plugins.transferProviderQuestion', {
-          from: review.from, to: review.to, consumers: consumerNames(review, t('plugins.providerACPConversations')).join('\n'),
+          from: review.from, to: review.to, consumers: consumerNames(review, t('plugins.providerACPConversations'), t('plugins.inheritedModelConversations')).join('\n'),
         }), confirmText: title, cancelText: t('common.cancel') });
         if (!accepted || !mounted.current) return;
         await TransferProviderSource(installation.id, installation.digest, component.key, review.token);
@@ -531,11 +536,12 @@ function InstalledPlugins({ session }: { session: string }) {
         const review = await PreviewProviderReplacement(installation.id, installation.digest, component.key);
         if (!mounted.current) return;
         const title = t('plugins.replaceProvider', {name: component.name, slug: component.slug});
+        const consumers = consumerNames(review, t('plugins.providerACPConversations'), t('plugins.inheritedModelConversations'));
         const accepted = await confirm({title, message: t('plugins.replaceProviderQuestion'), readingRegions: [
           {id: 'current', label: t('plugins.currentProviderDefinition'), content: <pre>{review.current}</pre>, autoFocus: true},
           {id: 'candidate', label: t('plugins.packageProviderDefinition'), content: <pre>{review.candidate}</pre>},
-          {id: 'consumers', label: t('plugins.providerConsumers'), content: review.consumers?.length
-            ? <ul>{review.consumers.map((name, index) => <li key={index}>{name}</li>)}</ul> : t('plugins.noConsumers')},
+          {id: 'consumers', label: t('plugins.providerConsumers'), content: consumers.length
+            ? <ul>{consumers.map((name, index) => <li key={index}>{name}</li>)}</ul> : t('plugins.noConsumers')},
         ], confirmText: title, cancelText: t('common.cancel')});
         if (!accepted || !mounted.current) return;
         await ReplaceProvider(installation.id, installation.digest, component.key, review.token);
@@ -589,6 +595,11 @@ function InstalledPlugins({ session }: { session: string }) {
         } catch { if (mounted.current) setError('plugins.syncPendingStale'); }
       } else if (String(cause).includes('PLUGIN_LIST_CAPACITY')) setError('plugins.listCapacity');
       else {
+        const blocked = /PLUGIN_PROVIDER_REPLACEMENT_REQUIREMENTS: ([\s\S]+)$/.exec(String(cause));
+        if (blocked) {
+          setError({key: 'plugins.providerNamedDependency', name: blocked[1]});
+          return;
+        }
         const missing = /PLUGIN_PROFILE_(PROVIDER|ALLOWLIST)_MISSING: (.+)$/.exec(String(cause));
         if (missing) {
           setError({ key: missing[1] === 'ALLOWLIST' ? 'plugins.missingProfileAllowlist' : 'plugins.missingProfileProvider', name: missing[2] });
@@ -846,7 +857,7 @@ function InstalledPlugins({ session }: { session: string }) {
     {providerRemoval && details && <DecisionDialog isOpen
       title={t('plugins.uninstall', {name: details.installation.name})}
       description={[t('plugins.uninstallConfirm'), t('plugins.origin') + ': ' + details.installation.origin, ...[...providerRemoval.versions].sort((a,b) => a.slug.localeCompare(b.slug)).map(({slug,item}) => {
-        const consumers = consumerNames(item, t('plugins.providerACPConversations'));
+        const consumers = consumerNames(item, t('plugins.providerACPConversations'), t('plugins.inheritedModelConversations'));
         return t(item.preserve ? (consumers.length ? 'plugins.providerUsedBy' : 'plugins.providerKept') : 'plugins.providerExclusive', {name:slug, consumers:consumers.join(', ')});
       })].join('\n')}
       actions={[

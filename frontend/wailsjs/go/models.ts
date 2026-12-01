@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    inheritedConversations?: string[];
 	    acpConversations?: string[];
 	    providerChangedFields?: string[];
 	    canTransferProvider?: boolean;
@@ -8301,6 +8302,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.inheritedConversations = source["inheritedConversations"];
 	        this.acpConversations = source["acpConversations"];
 	        this.providerChangedFields = source["providerChangedFields"];
 	        this.canTransferProvider = source["canTransferProvider"];
@@ -8359,6 +8361,7 @@ export namespace plugins {
 	}
 	export class ProviderRemovalItem {
 	    acpConversations?: string[];
+	    inheritedConversations?: string[];
 	    version: string;
 	    preserve: boolean;
 	    consumers: string[];
@@ -8370,12 +8373,15 @@ export namespace plugins {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.acpConversations = source["acpConversations"];
+	        this.inheritedConversations = source["inheritedConversations"];
 	        this.version = source["version"];
 	        this.preserve = source["preserve"];
 	        this.consumers = source["consumers"];
 	    }
 	}
 	export class ProviderReplacementReview {
+	    acpConversations?: string[];
+	    inheritedConversations?: string[];
 	    current: string;
 	    candidate: string;
 	    consumers: string[];
@@ -8387,6 +8393,8 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.acpConversations = source["acpConversations"];
+	        this.inheritedConversations = source["inheritedConversations"];
 	        this.current = source["current"];
 	        this.candidate = source["candidate"];
 	        this.consumers = source["consumers"];
@@ -8395,6 +8403,7 @@ export namespace plugins {
 	}
 	export class ProviderSourceReview {
 	    acpConversations?: string[];
+	    inheritedConversations?: string[];
 	    from: string;
 	    to: string;
 	    consumers: string[];
@@ -8407,6 +8416,7 @@ export namespace plugins {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.acpConversations = source["acpConversations"];
+	        this.inheritedConversations = source["inheritedConversations"];
 	        this.from = source["from"];
 	        this.to = source["to"];
 	        this.consumers = source["consumers"];

@@ -321,7 +321,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			t.Fatalf("troca de endereço com modelo herdado: %v", err)
 		}
 		removal, err := inventory.ProviderRemovalPreview(target, id, snapshot.Digest)
-		if err != nil || !removal[original.Slug].Preserve || !slices.Contains(removal[original.Slug].Consumers, "Com vínculo (modelo)") {
+		if err != nil || !removal[original.Slug].Preserve || !slices.Contains(removal[original.Slug].InheritedConversations, "Com vínculo (modelo)") {
 			t.Fatal(removal, err)
 		}
 		changed.BaseURL = local.BaseURL
@@ -542,6 +542,9 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := i.PreviewProviderReplacement(account, id, "digest-obsoleto", key); !errors.Is(err, errProviderReviewChanged) {
+			t.Fatalf("revisão vencida: %v", err)
+		}
 		saveConversation := func() database.Conversation {
 			c := database.Conversation{UserID: "herança", Title: "Agente", PluginAgentGeneration: "anterior", PluginAgentProvider: row.ID, PluginAgentModel: "modelo"}
 			if err := db.Create(&c).Error; err != nil {
@@ -573,6 +576,9 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		}
 		if err := i.ReplaceProvider(account, id, snapshot.Digest, key, review.Token, allow); err != nil {
 			t.Fatal(err)
+		}
+		if err := i.ReplaceProvider(account, id, snapshot.Digest, key, review.Token, allow); !errors.Is(err, errProviderReviewChanged) {
+			t.Fatalf("definição já aplicada: %v", err)
 		}
 		if got := registry.Get(row.ID); got == nil || got.BaseURL != original.BaseURL || got.CredentialPattern != "example.test" {
 			t.Fatal(got)

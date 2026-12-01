@@ -215,6 +215,7 @@ func (i *Inventory) describeExistingProviders(ctx context.Context, components []
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
 		c.ACPConversations = conversationLabels(conversations[row.ID])
+		c.InheritedConversations = inheritedConversationLabels(inherited[row.ID])
 		bound := row.ComponentKey == c.Key
 		local, candidate, fields := providers.ComparePackageDefinition(&row.LLMProvider, snapshot.Files[c.Entry])
 		comparable := local != "" && candidate != ""
@@ -225,6 +226,10 @@ func (i *Inventory) describeExistingProviders(ctx context.Context, components []
 			c.Reason = "providerDefinitionChanged"
 			if !row.ConsumerOnly && comparable && slices.Contains(fields, "base_url") && len(inherited[row.ID]) > 0 {
 				c.Reason = "providerInheritedModelEndpoint"
+				continue
+			}
+			if !row.ConsumerOnly && row.APIFormat == "acp" && slices.Contains(fields, "api_format") && len(c.ACPConversations) > 0 {
+				c.Reason = "providerACPSessionRequired"
 				continue
 			}
 			if row.AcceptedDefinition != "" && comparable {

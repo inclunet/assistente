@@ -187,6 +187,9 @@ func TestPackageReplacementValidatesBeforePublication(t *testing.T) {
 	if _, err := svc.Update(ctx, p.ID, UpdateRequest{Name: "Edição atrasada"}); err == nil {
 		t.Fatal("edição restaurou a configuração antiga")
 	}
+	if _, err := svc.Create(ctx, CreateRequest{ID: p.ID, Name: "Duplicado", Type: "openai", BaseURL: p.BaseURL}); err == nil {
+		t.Fatal("criação sobrescreveu a revisão pendente de sincronização")
+	}
 	if err := svc.RefreshPackagedProvider(ctx, p.ID, allow); err != nil || svc.registry.Get(p.ID).Name != "Outra revisão" {
 		t.Fatal(err)
 	}

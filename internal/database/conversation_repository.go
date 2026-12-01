@@ -65,11 +65,11 @@ func CreateSubAgentConversationWithContext(ctx context.Context, title, parentCon
 }
 
 func (r *ConversationRepository) CreateSubAgentConversationWithContext(ctx context.Context, title, parentConversationID string) (*Conversation, error) {
-	return r.CreateDelegatedConversation(ctx, title, parentConversationID, "", "", "", "")
+	return r.CreateDelegatedConversation(ctx, title, parentConversationID, "", "", "", "", "")
 }
 
 // CreateDelegatedConversation binds a child to the reviewed activation at creation.
-func (r *ConversationRepository) CreateDelegatedConversation(ctx context.Context, title, parentConversationID, generation, provider, model, instructions string) (*Conversation, error) {
+func (r *ConversationRepository) CreateDelegatedConversation(ctx context.Context, title, parentConversationID, generation, provider, model, baseURL, instructions string) (*Conversation, error) {
 	db := r.db
 	userID, err := RequireUserID(ctx)
 	if err != nil {
@@ -86,6 +86,15 @@ func (r *ConversationRepository) CreateDelegatedConversation(ctx context.Context
 	}
 	err = WithSQLiteMaintenance(ctx, func() error {
 		return withSQLiteImmediateTransaction(ctx, db, "conversation.create_subagent", func(tx *gorm.DB) error {
+			if provider != "" && model != "" {
+				stored, err := NewProviderRepository(tx).GetLLMProvider(ctx, provider)
+				if err != nil {
+					return err
+				}
+				if stored.BaseURL != baseURL {
+					return errors.New("o endereço do provedor mudou durante a delegação")
+				}
+			}
 			if strings.TrimSpace(parentConversationID) != "" {
 				if err := ValidateConversationOwnerTx(ctx, tx, parentConversationID, userID); err != nil {
 					return err
