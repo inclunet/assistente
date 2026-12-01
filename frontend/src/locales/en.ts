@@ -435,7 +435,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       },
       componentError: 'Could not change the component. Check the installed revision.',
       filesPending: 'This skill requires supporting files.',
-      fieldsPending: 'This skill declares fields that require additional support.',
+      fieldsPending: 'These fields prevent activation of this skill. If the revision is installed, other compatible components will remain available.',
       unavailable: 'Activation is unavailable for this definition.',
       previous: 'Installed revision',
       current: 'This revision is already installed.',

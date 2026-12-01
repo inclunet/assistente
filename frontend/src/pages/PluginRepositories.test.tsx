@@ -201,8 +201,8 @@ describe('PluginRepositories', () => {
     mocks.list.mockResolvedValue([stale]);
     mocks.refresh.mockRejectedValueOnce(new Error('offline'));
     render(<PluginRepositories session="offline" catalog onPreview={vi.fn()} />);
-    expect(await screen.findByText('first')).toBeVisible();
     expect(await screen.findByText('plugins.catalogOffline')).toBeVisible();
+    expect(screen.getByText('first')).toBeVisible();
     expect(mocks.refresh).toHaveBeenCalledWith(stale.id,stale.revision);
   });
 
