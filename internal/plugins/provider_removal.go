@@ -65,17 +65,9 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	if len(rows) == 0 {
 		return rows, versions, nil
 	}
-	var active []database.PluginProfileActivation
-	if err := tx.Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").Where("p.user_id=? AND p.id<>? AND p.disabled=?", owner, id, false).Find(&active).Error; err != nil {
+	complete, err = includePluginProfileProviderRefs(tx, owner, id, refs, complete)
+	if err != nil {
 		return nil, nil, err
-	}
-	for _, activation := range active {
-		p, err := readPackageProfile(activation.Definition)
-		if err != nil {
-			complete = false
-			continue
-		}
-		indexProviderReferences(refs, p, p.Name+" ("+activation.InstallationID+"/"+activation.ComponentKey+")")
 	}
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -85,18 +77,22 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 		}
 		ids = append(ids, row.ID)
 		consumers := append(slices.Clone(refs[row.ID]), refs[row.Slug]...)
+		if row.IsDefault {
+			consumers = append(consumers, refs[profiles.DefaultProviderSentinel]...)
+		}
 		versions[row.Slug] = ProviderRemovalItem{Version: token, Preserve: !complete || row.IsDefault, Consumers: consumers}
 	}
 	var bindings []struct {
 		Slug, InstallationID, Name, Origin string
 		ConsumerOnly                       bool
 	}
-	err = tx.Table("plugin_provider_bindings b").Select("s.slug, p.id AS installation_id, p.name, p.origin, b.consumer_only").Joins("JOIN plugin_installations p ON p.id=b.installation_id").Joins("JOIN llm_providers s ON s.id=b.provider_id AND s.user_id=p.user_id").Where("p.user_id=? AND s.id IN ?", owner, ids).Scan(&bindings).Error
+	err = tx.Table("plugin_provider_bindings b").Select("s.slug, p.id AS installation_id, p.name, p.origin, b.consumer_only").Joins("JOIN plugin_installations p ON p.id=b.installation_id").Joins("JOIN llm_providers s ON s.id=b.provider_id AND s.user_id=p.user_id").Where("p.user_id=? AND s.id IN ?", owner, ids).Order("s.slug, p.id, b.component_key").Scan(&bindings).Error
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, binding := range bindings {
 		item := versions[binding.Slug]
+		item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%t", item.Version, binding.InstallationID, binding.ConsumerOnly))))
 		if binding.InstallationID == id {
 			item.Preserve = item.Preserve || binding.ConsumerOnly
 		} else {
@@ -113,8 +109,20 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	return rows, versions, nil
 }
 
-func indexProviderReferences(refs map[string][]string, p *profiles.Profile, name string) {
-	_ = p.MapProviderReferences(func(ref string) (string, error) { refs[ref] = append(refs[ref], name); return ref, nil })
+func includePluginProfileProviderRefs(tx *gorm.DB, owner, except string, refs map[string][]string, complete bool) (bool, error) {
+	var active []database.PluginProfileActivation
+	if err := tx.Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").Where("p.user_id=? AND p.id<>? AND p.disabled=?", owner, except, false).Find(&active).Error; err != nil {
+		return false, err
+	}
+	for _, activation := range active {
+		p, err := readPackageProfile(activation.Definition)
+		if err != nil {
+			complete = false
+			continue
+		}
+		p.IndexProviderConsumers(refs, p.Name+" ("+activation.InstallationID+"/"+activation.ComponentKey+")")
+	}
+	return complete, nil
 }
 
 func (i *Inventory) WithProviderConsumers(snapshot func(func(map[string][]string, bool) error) error) *Inventory {

@@ -228,7 +228,7 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					_, err = inventory.InstallReviewed(ctx, next.Origin, next.Digest, second.Digest, servers, allow)
+					_, err = inventory.InstallReviewed(ctx, next.Origin, next.Digest, second.Digest, &InstallationBindings{Servers: servers}, allow)
 					return err
 				default:
 					return inventory.ChangeInstallation(ctx, second.ID, second.Digest, tc.action, allow)
