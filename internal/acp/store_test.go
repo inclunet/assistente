@@ -126,6 +126,7 @@ func TestVinculoDaSessaoSobreviveAoIdaEVoltaDoBanco(t *testing.T) {
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-abc",
+		ProcessKey:     "primeira",
 		WorkDir:        "/projeto",
 	}
 	if err := store.Save(ana, rec); err != nil {
@@ -146,6 +147,7 @@ func TestVinculoDaSessaoSobreviveAoIdaEVoltaDoBanco(t *testing.T) {
 	// Trocar de sessão na mesma conversa substitui o registro; duas linhas
 	// deixariam o app sem saber qual sessão é a viva.
 	rec.SessionID = "sess-def"
+	rec.ProcessKey = "segunda"
 	if err := store.Save(ana, rec); err != nil {
 		t.Fatalf("regravar: %v", err)
 	}
@@ -156,7 +158,7 @@ func TestVinculoDaSessaoSobreviveAoIdaEVoltaDoBanco(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("ler após regravar: %v", err)
 	}
-	if got.SessionID != "sess-def" {
+	if *got != rec {
 		t.Fatalf("registro não foi substituído: %+v", *got)
 	}
 }

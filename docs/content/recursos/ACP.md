@@ -10,7 +10,7 @@ O Assistente pode usar **agentes de código locais** como provedores de IA, via 
 ## O que é
 
 - **Transporte**: JSON-RPC sobre `stdio` (`coder/acp-go-sdk`). Um processo por provedor, sessões multiplexadas por conversa.
-- **Sessão = conversa**: o histórico fica no agente; retomar conversa usa `session/resume` quando anunciado, ou `session/load` como fallback. Se ambos falharem, cria nova sessão com aviso.
+- **Sessão = conversa**: o histórico fica no agente; retomar conversa usa `session/resume` quando anunciado, ou `session/load` como fallback. Se ambos falharem, cria nova sessão com aviso. Se a configuração do programa mudou, inclusive por atualização de plugin, o Assistente abre uma sessão nova no próximo envio e avisa que o agente perdeu a memória anterior. O histórico permanece disponível para leitura. Ao abrir pela primeira vez uma conversa cuja sessão foi salva antes desse controle, o mesmo aviso pode aparecer.
 - **Sem persona/skills do app**: o turno leva só a mensagem do usuário e anexos compatíveis.
 
 ## Instalar via catálogo

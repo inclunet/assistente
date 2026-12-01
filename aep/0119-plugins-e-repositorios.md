@@ -70,6 +70,8 @@ No builder, o autor poderá incluir a definição nativa de um recurso ou declar
 
 Na conta de destino, a fonte de atualização é identificada pela origem efetivamente revisada do pacote e pela chave estável do componente. O builder preserva tipo e slug ao distribuir o mesmo recurso em dois pacotes. Um segundo pacote pode satisfazer a dependência usando a mesma definição; isso não o torna fonte de atualização. Para que outro pacote passe a fornecer revisões, a pessoa deve confirmar a troca de fonte vendo as duas origens e os consumidores. Metadados do autor e uma origem declarada dentro do manifesto não comprovam essa relação.
 
+Se a atualização trocar a configuração de execução de um provedor ACP, a conversa preserva o histórico local. O gerenciador nativo abre uma sessão nova no próximo uso e informa a perda da memória do agente segundo o AEP-0084. O identificador da sessão antiga também fica excluído dos pedidos de encerramento enviados ao novo programa. `TestRetomadaExigeIdentidadeDoProgramaRegistrado` cobre vínculos incompatíveis e anteriores ao registro da identidade.
+
 A prévia deverá apresentar cada decisão e seus consumidores antes da gravação:
 
 - Uma referência compatível pode usar o cadastro da conta, inclusive um cadastro manual. Identidade de origem desconhecida exige confirmação do vínculo. Reutilizar mantém credenciais e configurações privadas no destino.

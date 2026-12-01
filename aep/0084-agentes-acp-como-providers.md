@@ -293,6 +293,8 @@ mais difere de um provider HTTP: **o histórico não é reenviado**. O
 **apenas a última mensagem do usuário** — o agente mantém a própria conversa.
 Reenviar o histórico duplicaria contexto e custo.
 
+O vínculo persistente inclui um digest da configuração que identifica o processo (comando, argumentos, ambiente e referências ao cofre). A retomada e o encerramento por identificador exigem a mesma configuração. Sem essa evidência em um vínculo legado, o próximo uso abre uma sessão nova e conserva a conversa local.
+
 Na retomada (app reiniciado, conversa reaberta), tenta-se `session/load` — o
 Cursor anuncia `loadSession: true`. Falhando, cria-se uma sessão nova e a
 conversa segue com o agente sem a memória anterior; isso é informado à pessoa,
@@ -1118,7 +1120,7 @@ por conversa.
 
 Decisões que a fase fixou:
 
-- **A retomada é tentada sempre, e a perda é contada uma vez.** `session/load` já
+- **A retomada exige o mesmo programa, diretório compatível e suporte do agente. A perda é contada uma vez.** `session/load` já
   era chamado na montagem; o que faltava era dizer que ele falhou. A sessão que
   nasce recriada carrega um aviso que o primeiro turno consome
   (`TurnNoticeAgentMemoryLost`): repeti-lo a cada turno diria que o agente
