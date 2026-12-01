@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import PluginsPage from './PluginsPage';
 import {ConfirmHost} from '../components/ui/ConfirmHost';
-import {requestConfirm} from '../store/confirmStore';
+import {requestConfirm, useConfirmStore} from '../store/confirmStore';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
@@ -742,22 +742,34 @@ describe('PluginsPage', () => {
   });
 
   it.each([true,false])('confere a definição e os consumidores antes de substituir (%s)', async accepted => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue(
+      Object.assign([{} as DOMRect], {item: () => ({} as DOMRect)}) as DOMRectList,
+    );
+    onTestFinished(() => {
+      rects.mockRestore();
+      useConfirmStore.getState().cancel();
+    });
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([{kind:'provider',active:true,reason:'providerPackageChanged',key:'providers/equipe',name:'Equipe',slug:'equipe'}]);
     mocks.replacement.mockResolvedValue({current:'Anterior', candidate:'Nova', consumers:['Consumidor'],inheritedConversations:['Conversa do agente'],token:'revisão'});
-    mocks.confirm.mockImplementationOnce(requestConfirm);
+    mocks.confirm.mockImplementationOnce(options => {
+      void requestConfirm({title:'Decisão anterior', message:'Primeira pergunta', confirmText:'Continuar'});
+      return requestConfirm(options);
+    });
     render(<><PluginsPage /><ConfirmHost /></>);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('button',{name:'plugins.replaceProvider'}));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    const current = dialog.getByRole('document',{name:'plugins.currentProviderDefinition'});
-    expect(dialog.getByRole('document',{name:'plugins.providerConsumers'})).toHaveTextContent('Conversa do agente');
+    const previous = await screen.findByRole('alertdialog',{name:'Decisão anterior'});
+    await user.click(within(previous).getByRole('button',{name:'Continuar'}));
+    const dialog = within(await screen.findByRole('alertdialog',{name:'plugins.replaceProvider'}));
+    const current = await dialog.findByRole('document',{name:'plugins.currentProviderDefinition'});
+    expect(dialog.getByRole('group',{name:'plugins.providerConsumers'})).toHaveTextContent('Conversa do agente');
     expect(current).toHaveTextContent('Anterior');
     await waitFor(() => expect(current).toHaveFocus());
-    expect(dialog.getByRole('document',{name:'plugins.packageProviderDefinition'})).toHaveTextContent('Nova');
-    expect(dialog.getByRole('document',{name:'plugins.providerConsumers'})).toHaveTextContent('Consumidor');
+    expect(dialog.getByRole('group',{name:'plugins.packageProviderDefinition'})).toHaveTextContent('Nova');
+    expect(dialog.getByRole('group',{name:'plugins.providerConsumers'})).toHaveTextContent('Consumidor');
     await user.click(dialog.getByRole('button',{name:accepted ? 'plugins.replaceProvider' : 'common.cancel'}));
     if (accepted) await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('one','sha','providers/equipe','revisão'));
     else expect(mocks.replace).not.toHaveBeenCalled();
