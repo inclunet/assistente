@@ -10485,6 +10485,7 @@ export namespace wailsapi {
 		}
 	}
 	export class PluginPreview {
+	    previousInstallationId?: string;
 	    providerReplacements?: Record<string, plugins.ProviderReplacementReview>;
 	    description?: string;
 	    repository?: boolean;
@@ -10507,6 +10508,7 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.previousInstallationId = source["previousInstallationId"];
 	        this.providerReplacements = this.convertValues(source["providerReplacements"], plugins.ProviderReplacementReview, true);
 	        this.description = source["description"];
 	        this.repository = source["repository"];

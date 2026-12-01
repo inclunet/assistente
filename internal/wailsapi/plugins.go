@@ -18,21 +18,22 @@ import (
 )
 
 type PluginPreview struct {
-	ProviderReplacements map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
-	Description          string                                       `json:"description,omitempty"`
-	Repository           bool                                         `json:"repository,omitempty"`
-	Authentication       string                                       `json:"authentication,omitempty"`
-	EditedMCPServers     []string                                     `json:"editedMcpServers,omitempty"`
-	AffectedMCPServers   []string                                     `json:"affectedMcpServers,omitempty"`
-	Components           []plugins.Component                          `json:"components"`
-	Token                string                                       `json:"token"`
-	Name                 string                                       `json:"name"`
-	Version              string                                       `json:"version"`
-	Origin               string                                       `json:"origin"`
-	Digest               string                                       `json:"digest"`
-	PreviousDigest       string                                       `json:"previousDigest"`
-	Files                []string                                     `json:"files"`
-	Diagnostics          []string                                     `json:"diagnostics"`
+	PreviousInstallationID string                                       `json:"previousInstallationId,omitempty"`
+	ProviderReplacements   map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
+	Description            string                                       `json:"description,omitempty"`
+	Repository             bool                                         `json:"repository,omitempty"`
+	Authentication         string                                       `json:"authentication,omitempty"`
+	EditedMCPServers       []string                                     `json:"editedMcpServers,omitempty"`
+	AffectedMCPServers     []string                                     `json:"affectedMcpServers,omitempty"`
+	Components             []plugins.Component                          `json:"components"`
+	Token                  string                                       `json:"token"`
+	Name                   string                                       `json:"name"`
+	Version                string                                       `json:"version"`
+	Origin                 string                                       `json:"origin"`
+	Digest                 string                                       `json:"digest"`
+	PreviousDigest         string                                       `json:"previousDigest"`
+	Files                  []string                                     `json:"files"`
+	Diagnostics            []string                                     `json:"diagnostics"`
 }
 
 type pluginSelection struct {
@@ -216,20 +217,19 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
-	var matchingInstallation string
 	var bindings plugins.InstallationBindings
 	for _, row := range list {
 		if row.Origin == p.Origin && row.Name == p.Name {
-			matchingInstallation = row.ID
+			p.PreviousInstallationID = row.ID
 			p.PreviousDigest = row.Digest
 			break
 		}
 	}
-	bindings, err = inventory.PreviewProviderDependencies(ctx, matchingInstallation, p.PreviousDigest, snap, p.Components)
+	bindings, err = inventory.PreviewProviderDependencies(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
 	if err != nil {
 		return nil, err
 	}
-	p.ProviderReplacements, err = inventory.PreviewUpdateReplacements(ctx, matchingInstallation, p.PreviousDigest, snap, p.Components)
+	p.ProviderReplacements, err = inventory.PreviewUpdateReplacements(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
 	if err != nil {
 		return nil, err
 	}
@@ -253,11 +253,11 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 			retiring = append(retiring, server.ID)
 		}
 	}
-	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, matchingInstallation, retiring); err != nil {
+	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, p.PreviousInstallationID, retiring); err != nil {
 		return nil, err
 	}
 
-	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, matchingInstallation); err != nil {
+	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
 		return nil, err
 	}
 	for path := range snap.Files {

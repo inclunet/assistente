@@ -388,12 +388,13 @@ describe('PluginsPage', () => {
   it.each(['substituir','manter','cancelar','sincronização parcial'])('só aplica a escolha de substituir na confirmação final (%s)', async choice => {
     const selected = choice === 'substituir' || choice === 'sincronização parcial';
     const user = userEvent.setup();
-    mocks.preview.mockResolvedValueOnce({token:'revisada',name:'demo',digest:'nova',previousDigest:'antes',files:[],diagnostics:[],
+    mocks.preview.mockResolvedValueOnce({token:'revisada',name:'demo',previousInstallationId:'one',digest:'nova',previousDigest:'antes',files:[],diagnostics:[],
       components:[{key:'providers/equipe',kind:'provider',name:'Equipe',slug:'equipe'}],
       providerReplacements:{'providers/equipe':{current:'Local',candidate:'Novo',consumers:[],token:'conferido'}}});
     mocks.confirm.mockImplementationOnce(requestConfirm);
     onTestFinished(() => { while (useConfirmStore.getState().active) useConfirmStore.getState().cancel(); });
-    render(<><PluginsPage /><ConfirmHost /></>);
+    mocks.list.mockResolvedValue([{id:'one',name:'demo',digest:'nova'}]);
+    const page = render(<><PluginsPage /><ConfirmHost /></>);
     await user.click(await screen.findByRole('button',{name:'plugins.choose'}));
     await user.click(screen.getByRole('button',{name:'plugins.folderSource'}));
     const opener = await screen.findByRole('button',{name:'plugins.reviewProviderChoice'});
@@ -416,6 +417,14 @@ describe('PluginsPage', () => {
       await user.click(screen.getByRole('button',{name:'plugins.retrySync'}));
       await waitFor(() => expect(screen.queryByRole('button',{name:'plugins.retrySync'})).toBeNull());
       expect(screen.getByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      page.unmount();
+      render(<PluginsPage />);
+      expect(await screen.findByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      (await screen.findByRole('gridcell',{name:/demo/})).focus();
+      await user.keyboard('{Enter}');
+      mocks.confirm.mockResolvedValueOnce(true);
+      await user.click(await screen.findByRole('button',{name:'plugins.uninstall'}));
+      await waitFor(() => expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull());
       expect(mocks.installChosen).toHaveBeenCalledTimes(1);
     }
   });

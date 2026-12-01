@@ -598,6 +598,11 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		local.Name = "Nome local"
+		local.BaseURL = "https://anterior.example/v1"
+		profile := database.PluginProfileActivation{InstallationID: id, Digest: snapshot.Digest, ComponentKey: "profiles/anterior", Slug: "anterior", Definition: []byte(`{"name":"Anterior","chat":{"llm_provider":"` + local.Slug + `","response_timeout":60,"disable_tools":true}}`)}
+		if err := db.Create(&profile).Error; err != nil {
+			t.Fatal(err)
+		}
 		if err := repo.SaveLLMProvider(account, local); err != nil {
 			t.Fatal(err)
 		}
@@ -615,6 +620,9 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			if err := db.Model(&database.PluginInstallation{}).Where("id=?", id).Update("disabled", value).Error; err != nil {
 				t.Fatal(err)
 			}
+		}
+		if _, err := i.PreviewProviderReplacement(account, id, snapshot.Digest, key); !errors.Is(err, errReplacementRequirements) {
+			t.Fatalf("perfil ainda ativo nos detalhes: %v", err)
 		}
 		setDisabled(true)
 		if options, err := i.PreviewUpdateReplacements(account, id, snapshot.Digest, candidate, components); err != nil || len(options) != 0 {

@@ -116,14 +116,14 @@ func providerReplacementReview(ctx context.Context, tx *gorm.DB, id, digest, key
 	if err != nil {
 		return review, nil, err
 	}
-	refs, err = replacementProfileRefs(tx, plan.local.UserID, refs, complete)
+	refs, err = replacementProfileRefs(tx, plan.local.UserID, "", refs, complete)
 	if err != nil {
 		return review, nil, err
 	}
 	return reviewReplacementPlan(tx, plan, id, digest, key, refs)
 }
 
-func replacementProfileRefs(tx *gorm.DB, owner string, refs map[string][]string, complete bool) (map[string][]string, error) {
+func replacementProfileRefs(tx *gorm.DB, owner, retiringInstallation string, refs map[string][]string, complete bool) (map[string][]string, error) {
 	if !complete {
 		return nil, ErrComponentUnavailable
 	}
@@ -131,7 +131,7 @@ func replacementProfileRefs(tx *gorm.DB, owner string, refs map[string][]string,
 	for key, names := range refs {
 		indexed[key] = slices.Clone(names)
 	}
-	complete, err := includePluginProfileProviderRefs(tx, owner, "", indexed, complete)
+	complete, err := includePluginProfileProviderRefs(tx, owner, retiringInstallation, indexed, complete)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (i *Inventory) PreviewUpdateReplacements(ctx context.Context, id, previous 
 			if err != nil {
 				return err
 			}
-			indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+			indexed, err := replacementProfileRefs(tx, owner, id, refs, complete)
 			if errors.Is(err, ErrComponentUnavailable) {
 				return nil
 			}
@@ -330,7 +330,7 @@ func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *Insta
 		}
 		var items []providers.PackageReplacement
 		if err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+			indexed, err := replacementProfileRefs(tx, owner, bindings.installationID, refs, complete)
 			if err != nil {
 				return err
 			}
@@ -347,7 +347,7 @@ func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *Insta
 		}
 		committed, err := i.providerService.WithPackageReplacements(ctx, items, admit, func(save func(*gorm.DB) error) error {
 			return commit(func(tx *gorm.DB) error {
-				indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+				indexed, err := replacementProfileRefs(tx, owner, bindings.installationID, refs, complete)
 				if err != nil {
 					return err
 				}

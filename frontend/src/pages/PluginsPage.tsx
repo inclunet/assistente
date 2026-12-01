@@ -207,6 +207,14 @@ const domains: SyncDomain[] = ['mcp', 'jobs'];
 const pendingCode = {mcp: 'PLUGIN_MCP_SYNC_PENDING', jobs: 'PLUGIN_JOB_SYNC_PENDING'};
 const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean}>>(() => new Map());
 
+interface PendingProvider {
+  session: string;
+  installationId: string;
+  installationName: string;
+  slug: string;
+  label: string;
+}
+const usePendingProviders = create<readonly PendingProvider[]>(() => []);
 function syncKey(session: string, domain: SyncDomain) {
   return session + '/' + domain;
 }
@@ -298,8 +306,9 @@ function InstalledPlugins({ session }: { session: string }) {
     }
     usePendingLifecycleSync.setState(next, true);
   };
-  const [pendingProviderNames, setPendingProviderNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const providerNotice = pendingProviderNames.size ? t('plugins.providerUpdateSync',{name:[...pendingProviderNames.values()].join(', ')}) : '';
+  const providerPendings = usePendingProviders();
+  const visibleProviders = providerPendings.filter(p => p.session === session && (!details || details.installation.id === p.installationId));
+  const providerNotice = visibleProviders.length ? t('plugins.providerUpdateSync',{name:visibleProviders.map(p => details ? p.label : p.installationName + ' / ' + p.label).join(', ')}) : '';
   const error = operationError || (pendingSync ? 'plugins.syncPending' : '');
   const [busy, setBusy] = useState(true);
   const errorText = typeof error === 'string' ? (error && t(error)) : t(error.key, {name:error.name});
@@ -575,9 +584,8 @@ function InstalledPlugins({ session }: { session: string }) {
         await SetSkillActive(installation.id, installation.digest, component.key, !component.active);
       }
       if (!mounted.current) return;
-      if (component.kind === 'provider' && component.slug && pendingProviderNames.has(component.slug) && !component.canTransferProvider) {
-        const slug = component.slug;
-        setPendingProviderNames(current => { const next = new Map(current); next.delete(slug); return next; });
+      if (component.kind === 'provider' && !component.canTransferProvider) {
+        usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id || p.slug !== component.slug),true);
       }
       try {
         await refreshDetails(installation);
@@ -682,6 +690,9 @@ function InstalledPlugins({ session }: { session: string }) {
         syncPending = true;
       }
       if (!mounted.current) return;
+      if (action === 'uninstall') {
+        usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id),true);
+      }
       setItems(rows => rows === null ? null : action === 'uninstall'
         ? rows.filter(row => row.id !== installation.id)
         : rows.map(row => row.id === installation.id ? { ...row, disabled: action === 'disable' } : row));
@@ -738,38 +749,35 @@ function InstalledPlugins({ session }: { session: string }) {
     if (!preview || busy || sameRevision || editedServers.length > 0) return;
     setError('');
     setBusy(true);
-    const pendingProviders = new Map<string,string>();
+    const pendingProviders: PendingProvider[] = [];
+    const installationId = preview.previousInstallationId;
     const updateProviderNotices = () => {
-      if (!selectedProviders.length) return;
-      setPendingProviderNames(current => {
-        const next = new Map(current);
-        for (const c of replacementOptions) {
-          if (c.slug && selectedProviders.includes(c.key)) next.delete(c.slug);
-        }
-        for (const [slug, name] of pendingProviders) next.set(slug, name);
-        return next;
-      });
+      if (!installationId || !selectedProviders.length) return;
+      usePendingProviders.setState(current => [
+        ...current.filter(p => p.session !== session || p.installationId !== installationId || !selectedProviders.includes('providers/' + p.slug)),
+        ...pendingProviders,
+      ],true);
     };
     try {
       openToken.current = null;
       const operation = selectedProviders.length ? InstallReviewedWithProviders(preview.token, selectedProviders) : InstallReviewed(preview.token);
       await publish(session, operation.catch(cause => {
         for (const c of replacementOptions) {
-          if (c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
-            pendingProviders.set(c.slug, c.name + ' (' + c.slug + ')');
+          if (installationId && c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
+            pendingProviders.push({session, installationId, installationName:preview.name, slug:c.slug, label:c.name + ' (' + c.slug + ')'});
           }
         }
         throw cause;
       }));
-      if (!mounted.current) return;
       updateProviderNotices();
+      if (!mounted.current) return;
       announce(t('plugins.installedNotice', { name: preview.name }));
       await refresh();
     } catch (cause) {
-      if (!mounted.current) return;
       const failure = String(cause);
       if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') updateProviderNotices();
-      setError(pendingProviders.size && failure === 'plugins.providerSyncPending' ? '' : failure);
+      if (!mounted.current) return;
+      setError(pendingProviders.length && failure === 'plugins.providerSyncPending' ? '' : failure);
       if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') await refresh();
     } finally {
       if (mounted.current) { restoreFocus.current = true; setBusy(false); setPreview(null); }
