@@ -747,7 +747,7 @@ describe('PluginsPage', () => {
     );
     onTestFinished(() => {
       rects.mockRestore();
-      useConfirmStore.getState().cancel();
+      while (useConfirmStore.getState().active) useConfirmStore.getState().cancel();
     });
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
