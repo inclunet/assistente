@@ -628,6 +628,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       system: 'System',
       reading: 'Reading',
       readingDialog: 'Reading message. Press Escape to exit.',
+      messageReadingMode: 'Reading mode',
+      openMessageReadingMode: 'Open message in reading mode',
       readingOpen: 'Reading mode enabled. Press Escape to exit.',
       readingClose: 'Reading mode disabled.',
       sent: 'sent',

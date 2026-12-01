@@ -699,6 +699,7 @@ function ChatSessionViewContent({
   }, [requestMessaging]);
 
   const { menuVisible, menuPosition, menuItems, showMenu, hideMenu } = useContextMenu({
+    isReadOnly: () => !!presentation?.readOnly,
     sessionKey: origin.sessionKey,
     onCopy: (message, markdown) => { requestMessaging(markdown ? 'chat.message.copy_markdown' : 'chat.message.copy', { messageId: message.id }); },
     onReadMessage: (message) => {

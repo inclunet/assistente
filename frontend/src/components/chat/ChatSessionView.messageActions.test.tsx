@@ -1,7 +1,11 @@
+import i18next from 'i18next';
 import { fixtureProjection, withFixtureProjection } from '../../test/chatWindowFixture';
 import { messageFixture, nodeFixture } from '../../test/chatPresentationFixture';
 import { publishFixtureMessage } from './canonicalPresentationFixture';
 import { setFixtureCanonicalItem } from './canonicalPresentationFixture';
+import * as timelineHook from './useChatTimelinePresentation';
+import * as timelineWails from '../../services/chatTimelineWails';
+import { canonicalTestFixture, canonicalTestItem } from '../../services/chatTimelineTestFixture';
 import type { TimelineItem } from '../../types/chatTimelineEvents';
 vi.mock('./useChatTimelinePresentation', async () => import('./canonicalPresentationFixture'));
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -128,6 +132,40 @@ function capture(commandID: string) {
   return captureChatMessagingTarget(() => '/', commandID);
 }
 describe('ChatSessionView message actions — superfície/lista/registry reais', () => {
+  it('mantém a leitura de mensagens anteriores após limite sem texto e falha de sincronização', async () => {
+    const previous = canonicalTestItem(firstID, 'pergunta anterior', { conversationId: id });
+    const response = canonicalTestItem(secondID, '', { conversationId: id, state: 'streaming', segments: [] });
+    const history = canonicalTestFixture([previous, response]);
+    const actual = await vi.importActual<typeof timelineHook>('./useChatTimelinePresentation');
+    vi.spyOn(timelineWails, 'getChatTimelineClient').mockReturnValue(history.client);
+    vi.spyOn(timelineHook, 'useChatTimelinePresentation').mockImplementation(actual.useChatTimelinePresentation);
+    mount();
+    await waitFor(() => expect(node()).toHaveTextContent('pergunta anterior'));
+    const surfaceId = [...history.windows.keys()][0];
+    act(() => {
+      history.publish(surfaceId, { ...response, state: 'interrupted',
+        metadata: { ...response.metadata, terminalReason: 'output_limit' } });
+    });
+    expect(history.client.getError(id)).toBeUndefined();
+    act(() => node().focus());
+    fireEvent.keyDown(node(), { key: 'Enter' });
+    expect(node()).toHaveAttribute('aria-modal', 'true');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    vi.mocked(history.port.refresh).mockRejectedValue(new Error('refresh unavailable'));
+    act(() => history.emit({ conversationId: id, surfaceId, windowId: surfaceId, epoch: 'epoch',
+      snapshotRevision: '1', syncRequired: true, updates: [] }));
+    await waitFor(() => expect(history.client.getError(id)?.message).toBe('refresh unavailable'));
+    act(() => node().focus());
+    fireEvent.keyDown(node(), { key: 'Enter' });
+    expect(node()).toHaveAttribute('aria-modal', 'true');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.keyUp(node(), { key: 'ContextMenu' });
+    const entries = await screen.findAllByRole('menuitem');
+    expect(entries).toHaveLength(1);
+    await userEvent.click(entries[0]);
+    expect(node()).toHaveAttribute('aria-modal', 'true');
+    expect(begin).not.toHaveBeenCalled();
+  });
   it.each(['Delete', 'menu'])('%s preserva exclusão confirmada até o diálogo real desmontar', async entry => {
     mount(); act(() => node().focus());
     let accept!: () => void;
@@ -211,7 +249,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
   });
   it('menu real abre leitura exata, mantém documento após timers e Escape retorna ao nó original', async () => {
     mount(); act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Ativar modo de leitura/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: `${i18next.t('chat.openMessageReadingMode')}, Enter` }));
     await waitFor(() => expect(node()).toHaveAttribute('aria-modal', 'true'));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
     expect(document.activeElement?.getAttribute('role')).toBe('document');
@@ -222,9 +260,9 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
   });
   it('menu com mensagem substituída não abre leitura da nova versão', async () => {
     mount(); act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
-    await screen.findByRole('menuitem', { name: /Ativar modo de leitura/ });
+    await screen.findByRole('menuitem', { name: `${i18next.t('chat.openMessageReadingMode')}, Enter` });
     act(() => publishFixtureMessage(id, firstID, 'alterada'));
-    await userEvent.click(screen.getByRole('menuitem', { name: /Ativar modo de leitura/ }));
+    await userEvent.click(screen.getByRole('menuitem', { name: `${i18next.t('chat.openMessageReadingMode')}, Enter` }));
     expect(node()).not.toHaveAttribute('aria-modal'); expect(begin).not.toHaveBeenCalled();
   });
   it('menu real alterna raciocínio somente do nó capturado', async () => {
@@ -268,7 +306,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     act(() => { expect(input!.open('chat.focus.input')).toBe(true); });
     expect(screen.getByRole('combobox')).toHaveFocus();
     act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Ativar modo de leitura/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: `${i18next.t('chat.openMessageReadingMode')}, Enter` }));
     await waitFor(() => expect(node()).toHaveAttribute('aria-modal', 'true'));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(node()).toHaveFocus());
