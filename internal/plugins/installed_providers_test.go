@@ -116,11 +116,13 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		if err := repo.SaveLLMProvider(source, &edited); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			if err := repo.SaveLLMProvider(source, &original); err != nil {
+				t.Error(err)
+			}
+		})
 		_, candidate, err := inventory.BuildPackage(source, BuilderRequest{Name: "equipe", Providers: []string{original.Slug}})
 		if err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.SaveLLMProvider(source, &original); err != nil {
 			t.Fatal(err)
 		}
 		check := func(want string) {
