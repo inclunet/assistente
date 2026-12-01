@@ -269,6 +269,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       detachProviders: 'Desinstalar e desvincular provedores',
       removeProviders: 'Desinstalar e remover provedores',
       reuseProvider: 'Usar o cadastro existente de {{name}}',
+      providerDefinitionChanged: 'A configuração do provedor vinculado difere da definição desta revisão. A conta conserva a configuração atual.',
       providerInUse: 'Esta instalação usa o cadastro existente.',
       providerUsedBy: '{{name}} permanece na conta. Usado por {{consumers}}.',
       providerKept: '{{name}} permanece na conta.',
