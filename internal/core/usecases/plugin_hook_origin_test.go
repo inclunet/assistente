@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"assistente/controllers"
 	"assistente/internal/agent"
@@ -29,6 +28,7 @@ import (
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
+	subagenttool "assistente/internal/tools/subagent"
 	"gorm.io/gorm"
 )
 
@@ -127,12 +127,15 @@ func TestDelegatedHookAndAutonomousJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := manager.Run(parentCtx, subagent.RunParams{ParentConversationID: parent.ID, Prompt: "Use a ferramenta.", Model: "teste", Timeout: time.Minute})
-	if err != nil || run.Status != subagent.StatusSucceeded {
-		t.Fatal(run, err)
+	registry.MustRegister(subagenttool.NewWithProvider(func() subagenttool.Runner { return manager }))
+	parentCtx = invocationctx.With(parentCtx, invocationctx.InvocationContext{ConversationID: parent.ID, TurnID: "turno-pai"})
+	delegated := executor.ExecuteOne(parentCtx, tools.ToolCall{ID: "delegacao", Function: tools.FunctionCall{Name: "subagent", Arguments: `{"prompt":"Use a ferramenta.","model":"teste"}`}})
+	child, _ := delegated.Result.Metadata["conversation_id"].(string)
+	if delegated.Error != nil || child == "" || delegated.Result.Metadata["status"] != subagent.StatusSucceeded {
+		t.Fatalf("delegação: %+v", delegated)
 	}
 	var denied database.ToolInvocation
-	if err := db.Where("conversation_id = ? AND tool_call_id = ?", run.ConversationID, "hook-call").Take(&denied).Error; err != nil {
+	if err := db.Where("conversation_id = ? AND tool_call_id = ?", child, "hook-call").Take(&denied).Error; err != nil {
 		t.Fatal(err)
 	}
 	if denied.ErrorCode != "plugin_hook_blocked" || shell.calls.Load() != 0 {
