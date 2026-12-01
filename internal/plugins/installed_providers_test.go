@@ -134,6 +134,34 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		originalURL := local.BaseURL
+		local.BaseURL = "https://changed.test/v1"
+		if err := repo.SaveLLMProvider(target, local); err != nil {
+			t.Fatal(err)
+		}
+		for _, binding := range []struct {
+			installation string
+			revision     *pluginpackage.LocalSnapshot
+			owns         bool
+		}{{id, snapshot, true}, {install2.ID, second, false}} {
+			preview := DiscoverComponents(binding.revision)
+			if err := inventory.DescribeExistingProviders(target, preview, binding.revision, binding.installation); err != nil {
+				t.Fatal(err)
+			}
+			items, err := inventory.InstalledComponents(target, binding.installation, binding.revision.Digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, list := range [][]Component{preview, items} {
+				if len(list) != 1 || list[0].Reason != "providerDefinitionChanged" || list[0].Active != binding.owns || list[0].ProviderRevision != "" {
+					t.Fatalf("vínculo divergente: %+v", list)
+				}
+			}
+		}
+		local.BaseURL = originalURL
+		if err := repo.SaveLLMProvider(target, local); err != nil {
+			t.Fatal(err)
+		}
 		after, err := inventory.ProviderRemovalPreview(target, id, snapshot.Digest)
 		if err != nil || !after[original.Slug].Preserve || len(after[original.Slug].Consumers) != 1 || after[original.Slug].Consumers[0] != "segundo (segundo)" {
 			t.Fatal(after, err)
