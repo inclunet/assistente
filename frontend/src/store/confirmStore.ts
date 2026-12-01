@@ -47,7 +47,9 @@ function safeRestoreFocus(el: HTMLElement | null) {
     }
 
     const activeElement = document.activeElement as HTMLElement | null;
-    const focusIsIdle = !activeElement || activeElement === document.body || !document.contains(activeElement);
+    // O Modal pode focar seu próprio contêiner enquanto o diálogo filho fecha.
+    const onOwnerContainer = modalOpen && activeElement === el?.closest?.('.modal-content');
+    const focusIsIdle = !activeElement || activeElement === document.body || onOwnerContainer || !document.contains(activeElement);
     if (!focusIsIdle && activeElement !== el) return;
 
     try {
