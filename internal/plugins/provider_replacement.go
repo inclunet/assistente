@@ -116,21 +116,34 @@ func providerReplacementReview(ctx context.Context, tx *gorm.DB, id, digest, key
 	if err != nil {
 		return review, nil, err
 	}
-	return reviewReplacementPlan(tx, plan, id, digest, key, refs, complete)
-}
-
-func reviewReplacementPlan(tx *gorm.DB, plan *providerReplacement, id, digest, key string, refs map[string][]string, complete bool) (ProviderReplacementReview, *providerReplacement, error) {
-	var review ProviderReplacementReview
-	var err error
-	local := plan.local
-	refs = maps.Clone(refs)
-	complete, err = includePluginProfileProviderRefs(tx, local.UserID, "", refs, complete)
+	refs, err = replacementProfileRefs(tx, plan.local.UserID, refs, complete)
 	if err != nil {
 		return review, nil, err
 	}
+	return reviewReplacementPlan(tx, plan, id, digest, key, refs)
+}
+
+func replacementProfileRefs(tx *gorm.DB, owner string, refs map[string][]string, complete bool) (map[string][]string, error) {
 	if !complete {
-		return review, nil, ErrComponentUnavailable
+		return nil, ErrComponentUnavailable
 	}
+	indexed := make(map[string][]string, len(refs))
+	for key, names := range refs {
+		indexed[key] = slices.Clone(names)
+	}
+	complete, err := includePluginProfileProviderRefs(tx, owner, "", indexed, complete)
+	if err != nil {
+		return nil, err
+	}
+	if !complete {
+		return nil, ErrComponentUnavailable
+	}
+	return indexed, nil
+}
+
+func reviewReplacementPlan(tx *gorm.DB, plan *providerReplacement, id, digest, key string, refs map[string][]string) (ProviderReplacementReview, *providerReplacement, error) {
+	var review ProviderReplacementReview
+	local := plan.local
 	review.Consumers = append(slices.Clone(refs[local.ID]), refs[local.Slug]...)
 	if local.IsDefault {
 		review.Consumers = append(review.Consumers, refs[profiles.DefaultProviderSentinel]...)
@@ -248,10 +261,21 @@ func (i *Inventory) PreviewUpdateReplacements(ctx context.Context, id, previous 
 	reviews := map[string]ProviderReplacementReview{}
 	err := i.withProviderConsumers(func(refs map[string][]string, complete bool) error {
 		return i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			owner, err := database.RequireUserID(ctx)
+			if err != nil {
+				return err
+			}
+			indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+			if errors.Is(err, ErrComponentUnavailable) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			for _, index := range candidates {
 				c := &components[index]
 				key, raw := c.Key, snap.Files[c.Entry]
-				review, _, err := updateReplacementReview(ctx, tx, id, previous, snap.Digest, key, raw, refs, complete)
+				review, _, err := updateReplacementReview(ctx, tx, id, previous, snap.Digest, key, raw, indexed)
 				if errors.Is(err, errReplacementRequirements) {
 					c.ReplacementBlocker = strings.TrimPrefix(err.Error(), errReplacementRequirements.Error()+": ")
 					continue
@@ -270,12 +294,12 @@ func (i *Inventory) PreviewUpdateReplacements(ctx context.Context, id, previous 
 	return reviews, err
 }
 
-func updateReplacementReview(ctx context.Context, tx *gorm.DB, id, previous, digest, key string, raw []byte, refs map[string][]string, complete bool) (ProviderReplacementReview, *providerReplacement, error) {
+func updateReplacementReview(ctx context.Context, tx *gorm.DB, id, previous, digest, key string, raw []byte, refs map[string][]string) (ProviderReplacementReview, *providerReplacement, error) {
 	plan, err := inspectReplacementDefinition(ctx, tx, id, previous, key, raw)
 	if err != nil {
 		return ProviderReplacementReview{}, nil, err
 	}
-	return reviewReplacementPlan(tx, plan, id, digest, key, refs, complete)
+	return reviewReplacementPlan(tx, plan, id, digest, key, refs)
 }
 
 func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *InstallationBindings, previous string, snap *pluginpackage.LocalSnapshot, admit commandsecurity.Admission, commit func(func(*gorm.DB) error) error) error {
@@ -290,8 +314,12 @@ func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *Insta
 		}
 	}
 	return i.withProviderConsumers(func(refs map[string][]string, complete bool) error {
-		check := func(tx *gorm.DB, key string) (*providerReplacement, error) {
-			review, plan, err := updateReplacementReview(ctx, tx, bindings.installationID, previous, snap.Digest, key, raw[key], refs, complete)
+		owner, err := database.RequireUserID(ctx)
+		if err != nil {
+			return err
+		}
+		check := func(tx *gorm.DB, key string, indexed map[string][]string) (*providerReplacement, error) {
+			review, plan, err := updateReplacementReview(ctx, tx, bindings.installationID, previous, snap.Digest, key, raw[key], indexed)
 			if err != nil {
 				return nil, err
 			}
@@ -302,8 +330,12 @@ func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *Insta
 		}
 		var items []providers.PackageReplacement
 		if err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+			if err != nil {
+				return err
+			}
 			for _, key := range keys {
-				plan, err := check(tx, key)
+				plan, err := check(tx, key, indexed)
 				if err != nil {
 					return err
 				}
@@ -315,8 +347,12 @@ func (i *Inventory) commitSelectedProviders(ctx context.Context, bindings *Insta
 		}
 		committed, err := i.providerService.WithPackageReplacements(ctx, items, admit, func(save func(*gorm.DB) error) error {
 			return commit(func(tx *gorm.DB) error {
+				indexed, err := replacementProfileRefs(tx, owner, refs, complete)
+				if err != nil {
+					return err
+				}
 				for _, key := range keys {
-					if _, err := check(tx, key); err != nil {
+					if _, err := check(tx, key, indexed); err != nil {
 						return err
 					}
 				}
