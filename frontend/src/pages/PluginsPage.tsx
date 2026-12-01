@@ -527,7 +527,13 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
-      if (installationError(cause) === 'plugins.syncPending') {
+      if (installationError(cause) === 'plugins.providerReviewChanged') {
+        await refresh();
+        if (mounted.current) {
+          setDetails(null);
+          setError('plugins.providerReviewChanged');
+        }
+      } else if (installationError(cause) === 'plugins.syncPending') {
         rememberPending(session, cause);
         try {
           await refreshDetails(installation);

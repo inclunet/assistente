@@ -676,14 +676,20 @@ describe('PluginsPage', () => {
     mocks.components.mockResolvedValue([{kind:'provider',name:'Equipe',slug:'equipe-2',key:'providers/equipe-2',reason:'providerInUse',canTransferProvider:true}]);
     mocks.previewSource.mockResolvedValue({from:'Primeiro',to:'Demo',consumers:['perfil'],token:'anterior'});
     mocks.confirm.mockResolvedValue(true);
-    mocks.transferSource.mockRejectedValueOnce(new Error('PLUGIN_PROVIDER_REVIEW_CHANGED'));
+    mocks.transferSource.mockImplementationOnce(async () => {
+      mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha2'}]);
+      throw new Error('PLUGIN_PROVIDER_REVIEW_CHANGED');
+    });
     render(<PluginsPage />);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
     const transfer = await screen.findByRole('button',{name:'plugins.transferProvider equipe-2'});
     await user.click(transfer);
     expect(await screen.findByText('plugins.providerReviewChanged')).toBeVisible();
-    await waitFor(() => expect(transfer).toHaveFocus());
+    const cell = await screen.findByRole('gridcell', {name:/Demo/});
+    cell.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mocks.components).toHaveBeenCalledWith('one','sha2'));
   });
 
   it('confirma o endereço antes de cadastrar o provedor da revisão selecionada', async () => {
