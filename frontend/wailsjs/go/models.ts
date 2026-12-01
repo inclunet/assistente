@@ -8375,6 +8375,24 @@ export namespace plugins {
 	        this.consumers = source["consumers"];
 	    }
 	}
+	export class ProviderReplacementReview {
+	    current: string;
+	    candidate: string;
+	    consumers: string[];
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderReplacementReview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.candidate = source["candidate"];
+	        this.consumers = source["consumers"];
+	        this.token = source["token"];
+	    }
+	}
 	export class ProviderSourceReview {
 	    acpConversations?: string[];
 	    from: string;

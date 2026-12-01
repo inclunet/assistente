@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -99,6 +99,7 @@ function ProviderChangedFields({component}: {component: plugins.Component}) {
 
 function providerDifference(reason?: string) {
   switch (reason) {
+    case 'providerInheritedModelEndpoint':
     case 'providerDefinitionChanged':
     case 'providerPackageChanged':
     case 'providerLocalChanged':
@@ -172,6 +173,8 @@ function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
+  if (message.includes('PLUGIN_PROVIDER_REPLACEMENT_REQUIREMENTS')) return 'plugins.providerReplacementRequirements';
+  if (message.includes('PLUGIN_PROVIDER_INHERITED_MODEL_ENDPOINT')) return 'plugins.providerInheritedModelEndpoint';
   if (message.includes('PLUGIN_PROVIDER_REVIEW_CHANGED')) return 'plugins.providerReviewChanged';
   if (message.includes('PLUGIN_PROVIDER_SOURCE_INCOMPATIBLE')) return 'plugins.sourceIncompatible';
   if (message.includes('PLUGIN_PROVIDER_SLUG_TAKEN')) return 'plugins.providerSlugTaken';
@@ -481,7 +484,7 @@ function InstalledPlugins({ session }: { session: string }) {
     finally { if (mounted.current) setBusy(false); }
   };
   const [createdList, setCreatedList] = useState('');
-  const changeComponent = async (component: plugins.Component, preserve = false) => {
+  const changeComponent = async (component: plugins.Component, preserve = false, replaceProvider = false) => {
     if (!details || busy || error === 'plugins.syncPendingStale') return;
     setBusy(true);
     setError('');
@@ -523,6 +526,16 @@ function InstalledPlugins({ session }: { session: string }) {
         }), confirmText: title, cancelText: t('common.cancel') });
         if (!accepted || !mounted.current) return;
         await TransferProviderSource(installation.id, installation.digest, component.key, review.token);
+        lifecycleOpener.current = componentsHeading.current;
+      } else if (component.kind === 'provider' && replaceProvider) {
+        const review = await PreviewProviderReplacement(installation.id, installation.digest, component.key);
+        if (!mounted.current) return;
+        const title = t('plugins.replaceProvider', {name: component.name, slug: component.slug});
+        const accepted = await confirm({title, message: t('plugins.replaceProviderQuestion', {
+          current: review.current, candidate: review.candidate, consumers: review.consumers?.join('\n') || t('plugins.noConsumers'),
+        }), confirmText: title, cancelText: t('common.cancel')});
+        if (!accepted || !mounted.current) return;
+        await ReplaceProvider(installation.id, installation.digest, component.key, review.token);
         lifecycleOpener.current = componentsHeading.current;
       } else if (component.kind === 'provider') {
         const reuse = component.reason === 'providerAlreadyAvailable';
@@ -767,7 +780,12 @@ function InstalledPlugins({ session }: { session: string }) {
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && providerDifference(component.reason))) ?
           <>{component.active && <p>{t(providerDifference(component.reason) ?? 'plugins.providerRegistered', { name: component.name })}</p>}
-            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button></>
+            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button>
+            {component.active && ['providerLocalChanged', 'providerBothChanged', 'providerPackageChanged'].includes(component.reason ?? '') &&
+              <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
+                lifecycleOpener.current = event.currentTarget;
+                void changeComponent(component, false, true);
+              }}>{t('plugins.replaceProvider', {name: component.name, slug: component.slug})}</Button>}</>
           : component.kind === 'job' && !component.reason ?
           (component.active && component.slug ?
             <Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link> :

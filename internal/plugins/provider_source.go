@@ -12,6 +12,7 @@ import (
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/pluginpackage"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
 	"gorm.io/gorm"
@@ -20,7 +21,7 @@ import (
 var ErrProviderSourceIncompatible = errors.New("PLUGIN_PROVIDER_SOURCE_INCOMPATIBLE")
 
 // Mantém a classificação do inventário e oferece um identificador estável à interface.
-var errProviderReviewChanged = fmt.Errorf("PLUGIN_PROVIDER_REVIEW_CHANGED: %w", ErrInstallationChanged)
+var errProviderReviewChanged = fmt.Errorf("%w: %w", providers.ErrReviewedProviderChanged, ErrInstallationChanged)
 
 // ProviderSourceReview identifies the two origins and the consumers shown before a transfer.
 type ProviderSourceReview struct {
@@ -34,8 +35,55 @@ type ProviderSourceReview struct {
 type providerSourceBinding struct {
 	database.PluginProviderBinding
 	Name, Origin, CurrentDigest string
+	AcceptedDefinition          string
 	Disabled                    bool
 	Generation                  uint64
+}
+
+func declaredProviderDefinition(snapshot *pluginpackage.LocalSnapshot, key string) []byte {
+	for _, c := range DiscoverComponents(snapshot) {
+		if c.Key == key && c.Kind == "provider" && c.Reason == "" {
+			return snapshot.Files[c.Entry]
+		}
+	}
+	return nil
+}
+
+func providerSourceBindings(tx *gorm.DB, owner, providerID string) ([]providerSourceBinding, error) {
+	var bindings []providerSourceBinding
+	err := tx.Table("plugin_provider_bindings b").
+		Select("b.*, p.name, p.origin, p.digest AS current_digest, p.disabled, p.hook_generation AS generation, CASE WHEN json_valid(r.provider_requirements) THEN json_extract(r.provider_requirements, '$.' || s.slug) END AS accepted_definition").
+		Joins("JOIN plugin_installations p ON p.id=b.installation_id").
+		Joins("JOIN llm_providers s ON s.id=b.provider_id AND s.user_id=p.user_id").
+		Joins("LEFT JOIN plugin_revisions r ON r.installation_id=b.installation_id AND r.digest=b.digest").
+		Where("b.provider_id=? AND p.user_id=?", providerID, owner).Order("b.installation_id, b.component_key").Scan(&bindings).Error
+	return bindings, err
+}
+
+// replacementSource confere a revisão de cada consumidor antes de
+// aplicar a definição da instalação de origem. A própria origem pode estar
+// atualizando a definição que forneceu.
+func replacementSource(bindings []providerSourceBinding, source, key, revision, candidate string) (providerSourceBinding, error) {
+	var origin providerSourceBinding
+	for _, b := range bindings {
+		if b.InstallationID == source && b.ComponentKey == key && !b.ConsumerOnly {
+			if b.Disabled || b.CurrentDigest != revision {
+				return origin, errProviderReviewChanged
+			}
+			origin = b
+			continue
+		}
+		if !b.ConsumerOnly || b.ComponentKey != key || b.Digest != b.CurrentDigest || b.AcceptedDefinition != candidate {
+			return origin, ErrProviderSourceIncompatible
+		}
+	}
+	if origin.InstallationID == "" {
+		return origin, errProviderReviewChanged
+	}
+	if origin.AcceptedDefinition == "" {
+		return origin, ErrComponentUnavailable
+	}
+	return origin, nil
 }
 
 func (i *Inventory) PreviewProviderSource(ctx context.Context, id, digest, key string) (review ProviderSourceReview, err error) {
@@ -85,8 +133,7 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 	if err != nil {
 		return review, source, err
 	}
-	var bindings []providerSourceBinding
-	err = tx.Table("plugin_provider_bindings b").Select("b.*, p.name, p.origin, p.digest AS current_digest, p.disabled, p.hook_generation AS generation").Joins("JOIN plugin_installations p ON p.id=b.installation_id").Where("b.provider_id=? AND p.user_id=?", local.ID, owner).Order("b.installation_id, b.component_key").Scan(&bindings).Error
+	bindings, err := providerSourceBindings(tx, owner, local.ID)
 	if err != nil {
 		return review, source, err
 	}
@@ -115,14 +162,8 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 		if err != nil {
 			return review, source, err
 		}
-		equivalent := false
-		for _, component := range DiscoverComponents(snapshot) {
-			if component.Key == key && component.Key == b.ComponentKey && component.Kind == "provider" && component.Reason == "" {
-				equivalent = providers.MatchesPackageDefinition(local, snapshot.Files[component.Entry])
-				break
-			}
-		}
-		if !equivalent {
+		raw := declaredProviderDefinition(snapshot, b.ComponentKey)
+		if b.ComponentKey != key || !providers.MatchesPackageDefinition(local, raw) {
 			return review, source, ErrProviderSourceIncompatible
 		}
 	}
@@ -138,6 +179,14 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 		return review, source, err
 	}
 	review.ACPConversations = conversationLabels(conversations[local.ID])
+	byProvider, err := providers.InheritedModelConsumers(tx, local.UserID, []string{local.ID})
+	inherited := byProvider[local.ID]
+	if err != nil {
+		return review, source, err
+	}
+	for _, c := range inherited {
+		review.Consumers = append(review.Consumers, inheritedConversationLabel(c))
+	}
 	review.Consumers = append(review.Consumers, refs[local.ID]...)
 	review.Consumers = append(review.Consumers, refs[slug]...)
 	if local.IsDefault {
@@ -149,7 +198,7 @@ func providerSourcePlan(ctx context.Context, tx *gorm.DB, id, digest, key string
 	if err != nil {
 		return review, source, err
 	}
-	data, err := json.Marshal([]any{owner, id, key, digest, version, bindings, review.Consumers, conversations[local.ID]})
+	data, err := json.Marshal([]any{owner, id, key, digest, version, bindings, review.Consumers, conversations[local.ID], inherited})
 	if err != nil {
 		return review, source, err
 	}

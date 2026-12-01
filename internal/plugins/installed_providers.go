@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -207,6 +208,10 @@ func (i *Inventory) describeExistingProviders(ctx context.Context, components []
 	if err != nil {
 		return err
 	}
+	inherited, err := providers.InheritedModelConsumers(i.db.WithContext(ctx), owner, boundIDs)
+	if err != nil {
+		return err
+	}
 	for _, row := range rows {
 		c := &components[indices[row.Slug]]
 		c.ACPConversations = conversationLabels(conversations[row.ID])
@@ -218,6 +223,10 @@ func (i *Inventory) describeExistingProviders(ctx context.Context, components []
 		if bound && !equivalent {
 			c.Active = !row.ConsumerOnly
 			c.Reason = "providerDefinitionChanged"
+			if !row.ConsumerOnly && comparable && slices.Contains(fields, "base_url") && len(inherited[row.ID]) > 0 {
+				c.Reason = "providerInheritedModelEndpoint"
+				continue
+			}
 			if row.AcceptedDefinition != "" && comparable {
 				switch row.AcceptedDefinition {
 				case local:

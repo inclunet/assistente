@@ -27,6 +27,7 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
+	providerService    *providers.Service
 	vault              *credentials.Manager
 	projectOAuth       func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
 	chooseOAuthRemoval func(context.Context, []string) (string, error)

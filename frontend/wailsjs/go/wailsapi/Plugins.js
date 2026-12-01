@@ -106,6 +106,10 @@ export function PreviewLocalZIP() {
   return window['go']['wailsapi']['Plugins']['PreviewLocalZIP']();
 }
 
+export function PreviewProviderReplacement(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['Plugins']['PreviewProviderReplacement'](arg1, arg2, arg3);
+}
+
 export function PreviewProviderSource(arg1, arg2, arg3) {
   return window['go']['wailsapi']['Plugins']['PreviewProviderSource'](arg1, arg2, arg3);
 }
@@ -140,6 +144,10 @@ export function RemoveMCP(arg1, arg2, arg3, arg4) {
 
 export function RemoveRepository(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['RemoveRepository'](arg1, arg2);
+}
+
+export function ReplaceProvider(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReplaceProvider'](arg1, arg2, arg3, arg4);
 }
 
 export function ReuseMCP(arg1, arg2, arg3, arg4) {

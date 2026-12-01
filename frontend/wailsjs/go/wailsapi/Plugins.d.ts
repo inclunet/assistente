@@ -56,6 +56,8 @@ export function PreviewLocal():Promise<wailsapi.PluginPreview>;
 
 export function PreviewLocalZIP():Promise<wailsapi.PluginPreview>;
 
+export function PreviewProviderReplacement(arg1:string,arg2:string,arg3:string):Promise<plugins.ProviderReplacementReview>;
+
 export function PreviewProviderSource(arg1:string,arg2:string,arg3:string):Promise<plugins.ProviderSourceReview>;
 
 export function PreviewRepositoryEntry(arg1:string,arg2:string,arg3:string,arg4:string):Promise<wailsapi.PluginPreview>;
@@ -73,6 +75,8 @@ export function RegisterProvider(arg1:string,arg2:string,arg3:string):Promise<vo
 export function RemoveMCP(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
 export function RemoveRepository(arg1:string,arg2:string):Promise<void>;
+
+export function ReplaceProvider(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ReuseMCP(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

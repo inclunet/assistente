@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"io"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -19,6 +20,9 @@ import (
 )
 
 var ErrPackageDefinition = errors.New("configuração de provedor indisponível para o pacote")
+
+// ErrReviewedProviderChanged indica que a configuração local precisa de nova conferência.
+var ErrReviewedProviderChanged = errors.New("PLUGIN_PROVIDER_REVIEW_CHANGED")
 
 // MarshalPackageDefinition parte da configuração nativa e retira o estado da conta.
 func MarshalPackageDefinition(row *database.LLMProvider) ([]byte, error) {
@@ -185,7 +189,125 @@ func InsertPackageDefinition(ctx context.Context, tx *gorm.DB, p llm.ProviderCon
 	if !p.IsACP() && p.EffectiveAuthMode() != llm.AuthModeNone {
 		p.CredentialPattern = "provider:" + id
 	}
-	return database.SaveLLMProviderTx(ctx, tx, toDBModel(&p))
+	return saveNativeProviderTx(ctx, tx, toDBModel(&p))
+}
+
+// ErrInheritedModelEndpoint indica que uma conversa delegada ainda usa o destino atual.
+var ErrInheritedModelEndpoint = errors.New("PLUGIN_PROVIDER_INHERITED_MODEL_ENDPOINT")
+
+// InheritedModelConversation identifica a dependência persistida de uma delegação.
+type InheritedModelConversation struct{ ProviderID, ID, Title, Model string }
+
+func inheritedModelQuery(tx *gorm.DB, owner string, ids []string) *gorm.DB {
+	return tx.Model(&database.Conversation{}).Where("user_id=? AND plugin_agent_generation<>'' AND plugin_agent_provider IN ? AND plugin_agent_model<>''", owner, ids)
+}
+
+func InheritedModelConsumers(tx *gorm.DB, owner string, ids []string) (map[string][]InheritedModelConversation, error) {
+	result := make(map[string][]InheritedModelConversation)
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var rows []InheritedModelConversation
+	err := inheritedModelQuery(tx, owner, ids).Select("plugin_agent_provider AS provider_id,id,title,plugin_agent_model AS model").Order("plugin_agent_provider,title,id").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.ProviderID] = append(result[row.ProviderID], row)
+	}
+	return result, nil
+}
+
+// CheckPackageEndpoint usa a identidade armazenada pelo turno delegado. O
+// vínculo sobrevive à desativação do agente. Histórico comum não tem modelo herdado.
+func CheckPackageEndpoint(tx *gorm.DB, local *database.LLMProvider, nextURL string) error {
+	if local.BaseURL == nextURL {
+		return nil
+	}
+	var exists bool
+	err := tx.Raw("SELECT EXISTS(?)", inheritedModelQuery(tx, local.UserID, []string{local.ID}).Select("1")).Scan(&exists).Error
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrInheritedModelEndpoint
+	}
+	return nil
+}
+
+// preparePackageReplacement aplica à definição completa os dados de identidade
+// da conta e a mesma seleção de credenciais usada pelo editor nativo.
+func (s *Service) preparePackageReplacement(ctx context.Context, current *database.LLMProvider, raw []byte) (*database.LLMProvider, error) {
+	if _, err := NativeDefinitionDigest(current); err != nil {
+		return nil, err
+	}
+	existing, err := fromDBModel(current)
+	if err != nil {
+		return nil, err
+	}
+	next, err := ReadPackageDefinition(raw, existing.Slug)
+	if err != nil {
+		return nil, err
+	}
+	// A referência local à credencial não altera o modo de autenticação
+	// que a pessoa conferiu na definição portável.
+	next.AuthMode = next.EffectiveAuthMode()
+	next.ID = existing.ID
+	next.IsDefault = existing.IsDefault
+	next.RequiresExplicitDefault = existing.RequiresExplicitDefault
+	if next.BaseURL == existing.BaseURL {
+		next.InsecureHTTPAuthorizedURL = existing.InsecureHTTPAuthorizedURL
+	}
+	if err := s.prepareCredential(ctx, next, existing, nil, false); err != nil {
+		return nil, err
+	}
+	if err := s.validateModelAliasChanges(next.ModelAliases, existing.ModelAliases); err != nil {
+		return nil, err
+	}
+	if err := next.Validate(); err != nil && !errors.Is(err, llm.ErrInsecureHTTPAuthorizationRequired) {
+		return nil, err
+	}
+	return toDBModel(next), nil
+}
+
+// ReplacePackagedProvider serializa a edição com o gerenciador nativo. O
+// inventário revalida os consumidores e grava o recibo na mesma transação
+// da edição. A configuração só chega ao runtime após o commit admitido.
+func (s *Service) ReplacePackagedProvider(ctx context.Context, db *gorm.DB, current *database.LLMProvider, raw []byte, admit commandsecurity.Admission, accept func(*gorm.DB) error) (committed bool, err error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return false, err
+	}
+	if db == nil || current == nil || current.UserID != owner || admit == nil || accept == nil {
+		return false, database.ErrUserScopeRequired
+	}
+	generation := s.registry.Generation()
+	s.publicationMu.Lock()
+	defer s.publicationMu.Unlock()
+	next, err := s.preparePackageReplacement(ctx, current, raw)
+	if err != nil {
+		return false, err
+	}
+	err = database.WithSQLiteAdmittedCommit(ctx, db, "plugins.provider.replace", func(tx *gorm.DB) error {
+		stored, err := database.NewProviderRepository(tx).GetLLMProvider(ctx, current.ID)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(stored, current) {
+			return ErrReviewedProviderChanged
+		}
+		if err := CheckPackageEndpoint(tx, stored, next.BaseURL); err != nil {
+			return err
+		}
+		if err := accept(tx); err != nil {
+			return err
+		}
+		return saveNativeProviderTx(ctx, tx, next)
+	}, admit)
+	if err != nil {
+		return false, err
+	}
+	return true, s.refreshPackagedProviderLocked(ctx, current.ID, generation, admit)
 }
 
 // RefreshPackagedProvider publica o cadastro no registro da sessão que o instalou.
@@ -196,6 +318,10 @@ func (s *Service) RefreshPackagedProvider(ctx context.Context, id string, admit 
 	generation := s.registry.Generation()
 	s.publicationMu.Lock()
 	defer s.publicationMu.Unlock()
+	return s.refreshPackagedProviderLocked(ctx, id, generation, admit)
+}
+
+func (s *Service) refreshPackagedProviderLocked(ctx context.Context, id string, generation uint64, admit commandsecurity.Admission) error {
 	p, err := s.store.Get(ctx, id)
 	if err != nil {
 		return err

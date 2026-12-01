@@ -125,12 +125,20 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	if err != nil {
 		return nil, nil, err
 	}
+	inherited, err := providers.InheritedModelConsumers(tx, owner, ids)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, row := range rows {
 		item := versions[row.Slug]
 		for _, c := range conversations[row.ID] {
 			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(item.Version+"/"+c.ConversationID)))
 		}
 		item.ACPConversations = conversationLabels(conversations[row.ID])
+		for _, c := range inherited[row.ID] {
+			item.Consumers = append(item.Consumers, inheritedConversationLabel(c))
+			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(item.Version+"/"+c.ID)))
+		}
 		versions[row.Slug] = item
 	}
 	var bindings []struct {
