@@ -685,7 +685,7 @@ describe('PluginsPage', () => {
     expect(mocks.registerProvider).toHaveBeenCalledWith('one', 'sha', provider.key);
   });
 
-  it.each(['', 'providerDefinitionChanged'])('permite sincronizar o cadastro local ao reabrir os detalhes (%s)', async (reason) => {
+  it.each(['', 'providerDefinitionChanged', 'providerPackageChanged', 'providerLocalChanged', 'providerBothChanged'])('permite sincronizar o cadastro local ao reabrir os detalhes (%s)', async (reason) => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{ id: 'one', name: 'Demo', digest: 'sha' }]);
     mocks.components.mockResolvedValue([{ kind:'provider', active:true, reason, key:'providers/equipe', name:'Equipe', endpoint:'https://equipe.example/v1' }]);
@@ -693,7 +693,7 @@ describe('PluginsPage', () => {
     render(<PluginsPage />);
     (await screen.findByRole('gridcell', { name: /Demo/ })).focus();
     await user.keyboard('{Enter}');
-    if (reason) expect(await screen.findByText('plugins.providerDefinitionChanged')).toBeVisible();
+    if (reason) expect(await screen.findByText(`plugins.${reason}`)).toBeVisible();
     await user.click(await screen.findByRole('button', {name:'plugins.syncProvider'}));
     expect(mocks.confirm.mock.calls[0][0].message).toBe('plugins.syncLocalProvider');
     expect(mocks.registerProvider).toHaveBeenCalledWith('one','sha','providers/equipe');

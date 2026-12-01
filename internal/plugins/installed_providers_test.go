@@ -110,6 +110,61 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 		t.Fatalf("cadastro herdou o estado da origem")
 	}
 	refreshErr = nil
+	t.Run("prévia compara as três definições do vínculo", func(t *testing.T) {
+		edited := original
+		edited.Name = "Equipe revisada"
+		if err := repo.SaveLLMProvider(source, &edited); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := repo.SaveLLMProvider(source, &original); err != nil {
+				t.Error(err)
+			}
+		})
+		_, candidate, err := inventory.BuildPackage(source, BuilderRequest{Name: "equipe", Providers: []string{original.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(want string) {
+			t.Helper()
+			items := DiscoverComponents(candidate)
+			if err := inventory.DescribeExistingProviders(target, items, candidate, id); err != nil {
+				t.Fatal(err)
+			}
+			if len(items) != 1 || items[0].Reason != want {
+				t.Fatalf("esperava %s, obteve %+v", want, items)
+			}
+		}
+		check("providerPackageChanged")
+		t.Cleanup(func() {
+			if err := repo.SaveLLMProvider(target, local); err != nil {
+				t.Error(err)
+			}
+		})
+		changed := *local
+		changed.Name = "Equipe pessoal"
+		if err := repo.SaveLLMProvider(target, &changed); err != nil {
+			t.Fatal(err)
+		}
+		check("providerBothChanged")
+		// Uma revisão antiga pode preceder o índice de definições de provedores.
+		var accepted database.PluginRevision
+		if err := db.Select("provider_requirements").Where("installation_id=? AND digest=?", id, snapshot.Digest).Take(&accepted).Error; err != nil {
+			t.Fatal(err)
+		}
+		updateIndex := func(index []byte) error {
+			return db.Model(&database.PluginRevision{}).Where("installation_id=? AND digest=?", id, snapshot.Digest).UpdateColumn("provider_requirements", index).Error
+		}
+		t.Cleanup(func() {
+			if err := updateIndex(accepted.ProviderRequirements); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := updateIndex(nil); err != nil {
+			t.Fatal(err)
+		}
+		check("providerDefinitionChanged")
+	})
 	t.Run("segundo plugin compartilha sem tomar posse", func(t *testing.T) {
 		_, second, err := inventory.BuildPackage(source, BuilderRequest{Name: "segundo", Providers: []string{original.Slug}})
 		if err != nil {
@@ -198,7 +253,7 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, list := range [][]Component{preview, items} {
-				if len(list) != 1 || list[0].Reason != "providerDefinitionChanged" || list[0].Active != binding.owns || list[0].ProviderRevision != "" {
+				if len(list) != 1 || list[0].Reason != "providerLocalChanged" || list[0].Active != binding.owns || list[0].ProviderRevision != "" {
 					t.Fatalf("vínculo divergente: %+v", list)
 				}
 			}
