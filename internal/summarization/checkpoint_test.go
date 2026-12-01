@@ -2,6 +2,7 @@ package summarization
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +12,11 @@ import (
 	"testing"
 
 	"assistente/internal/chat"
+	"assistente/internal/contextprovider"
+	"assistente/internal/conversation"
 	"assistente/internal/database"
 	"assistente/internal/llm"
+	"assistente/internal/prompt"
 )
 
 type checkpointRepository struct {
@@ -46,6 +50,7 @@ func (r *checkpointRepository) CommitConversationSummary(_ context.Context, _ st
 }
 
 func TestRebuildOrphanedSummary(t *testing.T) {
+	const decision = "decision-keep-backup"
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		requests.Add(1)
@@ -58,7 +63,13 @@ func TestRebuildOrphanedSummary(t *testing.T) {
 			t.Error("prompt não isolou as mensagens elegíveis")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"rebuilt"}}]}`)
+		summary := "rebuilt"
+		if strings.Contains(prompt, decision) {
+			summary += " " + decision
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": llm.Message{Role: "assistant", Content: summary}}}}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	registry := llm.NewProviderRegistry()
@@ -76,15 +87,27 @@ func TestRebuildOrphanedSummary(t *testing.T) {
 		checkpoint: database.SummaryCheckpoint{Text: "stale-summary", MessageID: "deleted"},
 		messages: []chat.Message{
 			{ID: "a", Role: "user", Content: "surviving-question"},
-			{ID: "b", Role: "assistant", Content: strings.Repeat("answer ", 5000)},
+			{ID: "b", Role: "assistant", Content: strings.Repeat("answer ", 5000) + decision},
 			{ID: "c", Role: "user", Content: "recent-question"},
 			{ID: "d", Role: "assistant", Content: "recent-answer"},
 		},
 	}
 	svc := NewService(ServiceConfig{Repo: repo, ProfileManager: manager, LLMRegistry: registry, Emitter: &emissorEspiao{}})
 	svc.CheckAndTriggerSummarization(t.Context(), "conv", slug, 0)
-	if repo.checkpoint.Text != "rebuilt" || repo.checkpoint.MessageID != "b" || repo.previous != (database.SummaryCheckpoint{Text: "stale-summary", MessageID: "deleted", BoundaryMissing: true}) || !slices.Equal(repo.sourceIDs, []string{"a", "b"}) {
+	if repo.checkpoint.Text != "rebuilt "+decision || repo.checkpoint.MessageID != "b" || repo.previous != (database.SummaryCheckpoint{Text: "stale-summary", MessageID: "deleted", BoundaryMissing: true}) || !slices.Equal(repo.sourceIDs, []string{"a", "b"}) {
 		t.Fatalf("commit inesperado: %+v, anterior %+v, fontes %v", repo.checkpoint, repo.previous, repo.sourceIDs)
+	}
+	savedSummary, _, err := repo.GetConversationSummary(t.Context(), "conv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := conversation.NewContextProvider().Build(t.Context(), contextprovider.BuildRequest{ConversationSummary: savedSummary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := (&prompt.Builder{}).BuildWithContextBlocks([]llm.Message{{Role: "user", Content: "next question"}}, nil, false, false, nil, blocks)
+	if len(next) < 2 || next[0].Role != "system" || !strings.Contains(next[0].Content.(string), decision) {
+		t.Fatal("a conclusão resumida não chegou ao próximo pedido")
 	}
 	svc.CheckAndTriggerSummarization(t.Context(), "conv", slug, 0)
 	if requests.Load() != 1 {

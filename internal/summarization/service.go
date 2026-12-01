@@ -1,7 +1,6 @@
 package summarization
 
 import (
-	"assistente/internal/logging"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"assistente/internal/chat"
 	"assistente/internal/core/ports"
@@ -17,7 +15,9 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/events"
 	"assistente/internal/llm"
+	"assistente/internal/logging"
 	"assistente/internal/profiles"
+	"assistente/internal/textutil"
 	"assistente/internal/toolinvocations"
 )
 
@@ -148,7 +148,7 @@ func summarizationInvocationResultsFromDisplays(displays map[string][]toolinvoca
 			byCall[callID] = summarizationInvocationResult{
 				ExecutionID:        call.ExecutionID,
 				ExecutionDepth:     call.ExecutionDepth,
-				Result:             call.ModelResult,
+				Result:             call.SummaryExcerpt(summarySourceBytes),
 				ToolName:           call.Name,
 				Iteration:          call.Iteration,
 				AssistantMessageID: call.AssistantMessageID,
@@ -282,11 +282,7 @@ func buildSummarizationUserPrompt(existingSummary string, messages []chat.Messag
 	usedInvocationResults := map[string]struct{}{}
 	for _, m := range messages {
 		_, _ = fmt.Fprintf(&sb, "**[%s]**: ", m.Role)
-		content := m.Content
-		if len(content) > 2000 {
-			content = truncateUTF8Safe(content, 2000) + "... [truncated]"
-		}
-		sb.WriteString(content)
+		sb.WriteString(textutil.ExcerptBytes(m.Content, summarySourceBytes))
 		if m.Role == "assistant" {
 			appendSummarizationInvocationResults(&sb, m, invocationResults, usedInvocationResults)
 		}
@@ -298,10 +294,7 @@ func buildSummarizationUserPrompt(existingSummary string, messages []chat.Messag
 		sb.WriteString(pending.result.ExecutionID)
 		fmt.Fprintf(&sb, ", iteration %d, %s): ", pending.result.Iteration, pending.result.ToolName)
 		text := strings.TrimSpace(pending.result.Result)
-		if len(text) > 2000 {
-			text = truncateUTF8Safe(text, 2000) + "... [truncated]"
-		}
-		sb.WriteString(text)
+		sb.WriteString(textutil.ExcerptBytes(text, summarySourceBytes))
 		sb.WriteString("\n\n")
 	}
 
@@ -346,9 +339,7 @@ func appendSummarizationInvocationResults(sb *strings.Builder, m chat.Message, i
 		if res == "" {
 			continue
 		}
-		if len(res) > 2000 {
-			res = truncateUTF8Safe(res, 2000) + "... [truncated]"
-		}
+		res = textutil.ExcerptBytes(res, summarySourceBytes)
 		sb.WriteString("\n\n")
 		sb.WriteString("Tool result (")
 		name := strings.TrimSpace(callResult.ToolName)
@@ -368,18 +359,8 @@ func summarizationInvocationResultKey(turnID, callID string) string {
 	return turnID + "\x00" + callID
 }
 
-func truncateUTF8Safe(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	for maxBytes > 0 && maxBytes < len(s) && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	if maxBytes <= 0 {
-		return ""
-	}
-	return s[:maxBytes]
-}
+const summarySourceBytes = 2000
+const maxSummarySourceTokens = (summarySourceBytes + charsPerToken - 1) / charsPerToken
 
 // ServiceConfig agrupa as dependências do Service.
 type ServiceConfig struct {
@@ -828,18 +809,12 @@ func estimateHydratedToolResultTokens(messages []chat.Message, invocationResults
 				continue
 			}
 			counted[countedKey] = struct{}{}
-			if len(res) > 2000 {
-				res = truncateUTF8Safe(res, 2000)
-			}
-			total += EstimateTokens(res)
+			total += min(EstimateTokens(res), maxSummarySourceTokens)
 		}
 	}
 	for _, pending := range unboundExecutionResults(messages, invocationResults) {
 		text := strings.TrimSpace(pending.result.Result)
-		if len(text) > 2000 {
-			text = truncateUTF8Safe(text, 2000)
-		}
-		total += EstimateTokens(text)
+		total += min(EstimateTokens(text), maxSummarySourceTokens)
 	}
 
 	return total

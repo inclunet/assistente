@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"assistente/internal/database"
+	"assistente/internal/textutil"
 	"assistente/internal/tools"
 )
 
@@ -22,12 +23,46 @@ type ChatToolInvocationDisplay struct {
 	Arguments          string
 	Result             string
 	ModelResult        string `json:"-"`
+	modelHeader        string
+	modelError         string
 	Origin             string
 	ServerLabel        string
 	Iteration          int
 	DurationMs         int64
 	AssistantMessageID string
 	CreatedAt          time.Time
+}
+
+// SummaryExcerpt mantém as anotações inteiras e distingue o diagnóstico do corpo
+// quando a projeção usada pelo modelo excede a verba por fonte do sumarizador.
+func (d ChatToolInvocationDisplay) SummaryExcerpt(limit int) string {
+	if len(d.ModelResult) <= limit {
+		return d.ModelResult
+	}
+	if d.modelHeader == "" && d.modelError == "" {
+		return textutil.ExcerptBytes(d.ModelResult, limit)
+	}
+	const omitted = "[tool output omitted: annotations exceed summary budget]"
+	header := d.modelHeader
+	body := d.Result
+	if len(header) > limit {
+		header, body = "", omitted
+	}
+	if d.modelError == "" {
+		return header + textutil.ExcerptBytes(body, limit-len(header))
+	}
+
+	const errorLabel = "\nTool error: "
+	// Um diagnóstico separado não deve desaparecer atrás de anotações extensas.
+	if len(header)+len(errorLabel)+min(len(d.modelError), limit/2) > limit {
+		header, body = "", omitted
+	}
+	errorText := textutil.ExcerptBytes(d.modelError, limit/2)
+	if len(errorLabel)+len(errorText) > limit {
+		return textutil.ExcerptBytes(d.modelError, limit)
+	}
+	bodyBudget := limit - len(header) - len(errorLabel) - len(errorText)
+	return header + textutil.ExcerptBytes(body, bodyBudget) + errorLabel + errorText
 }
 
 type toolInvocationDisplayMetadata struct {
@@ -212,6 +247,8 @@ func toolInvocationRowToDisplay(row database.ToolInvocation, toolName, toolDispl
 
 	result := ExtractToolInvocationResult(row.Output)
 	modelResult := tools.ContentForModel(result)
+	modelHeader := modelResult[:len(modelResult)-len(result.Content)]
+	var modelError string
 	if result.IsError && row.ErrorMessage != "" && row.ErrorMessage != result.Content {
 		// O ledger mantém saída e diagnóstico separados. A projeção para o
 		// modelo precisa dos dois, sem substituir a saída original exibível.
@@ -219,7 +256,10 @@ func toolInvocationRowToDisplay(row database.ToolInvocation, toolName, toolDispl
 			Output string `json:"output"`
 			Error  string `json:"error"`
 		}{Output: modelResult, Error: row.ErrorMessage})
+		// O erro encapsulado substitui modelResult; evite reter o antigo corpo pelo prefixo.
+		modelHeader = strings.Clone(modelHeader)
 		modelResult = string(encoded)
+		modelError = row.ErrorMessage
 	}
 	return ChatToolInvocationDisplay{
 		LedgerID:           row.ID,
@@ -229,6 +269,8 @@ func toolInvocationRowToDisplay(row database.ToolInvocation, toolName, toolDispl
 		Arguments:          meta.Display.Arguments,
 		Result:             result.Content,
 		ModelResult:        modelResult,
+		modelHeader:        modelHeader,
+		modelError:         modelError,
 		Origin:             origin,
 		ServerLabel:        meta.Display.ServerLabel,
 		Iteration:          meta.Display.Iteration,

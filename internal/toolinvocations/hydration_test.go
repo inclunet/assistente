@@ -2,6 +2,7 @@ package toolinvocations
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -213,5 +214,38 @@ func TestCanonicalHistoryPaginationPreservesEveryCallAndTurnOrder(t *testing.T) 
 				t.Fatalf("ordem/conteúdo perdido %s[%d]: %+v", turn, i, call)
 			}
 		}
+	}
+}
+
+func TestSummaryExcerptKeepsToolAnnotationsAndError(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		urlSize    int
+		diagnostic string
+	}{
+		{"annotated", 1100, ""}, {"annotated failure", 1100, "final diagnosis"}, {"oversized annotations", 2200, "final diagnosis"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := tools.ToolResult{Content: "first" + strings.Repeat("body", 1000) + "last", IsError: tc.diagnostic != "", Annotations: &tools.ResultAnnotations{HTTPResponse: &tools.HTTPResponseAnnotation{URL: strings.Repeat("u", tc.urlSize), Status: 503}}}
+			payload, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			display := toolInvocationRowToDisplay(database.ToolInvocation{Output: string(payload), ErrorMessage: tc.diagnostic}, "http", "", "")
+			got := display.SummaryExcerpt(2000)
+			if len(got) > 2000 {
+				t.Fatalf("trecho de %d bytes", len(got))
+			}
+			if tc.diagnostic != "" && !strings.HasSuffix(got, "Tool error: "+tc.diagnostic) {
+				t.Fatalf("diagnóstico perdido: %q", got)
+			}
+			if tc.urlSize > 2000 {
+				if !strings.Contains(got, "annotations exceed summary budget") || strings.Contains(got, "uuu") {
+					t.Fatal("cabeçalho parcial")
+				}
+			} else if !strings.HasPrefix(got, strings.TrimSuffix(tools.ContentForModel(result), result.Content)+"first") || !strings.Contains(got, "last") {
+				t.Fatal("cabeçalho ou extremos do corpo perdidos")
+			}
+		})
 	}
 }

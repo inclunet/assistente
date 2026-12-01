@@ -44,12 +44,15 @@ func TestContextProviderOmitsEmptySummary(t *testing.T) {
 }
 
 func TestContextProviderRespectsSummaryBudget(t *testing.T) {
-	content := buildConversationSummaryBlock(strings.Repeat("a", 1000), 220)
+	content := buildConversationSummaryBlock("início"+strings.Repeat("界", 1000)+"falha final", 220)
 	if content == "" {
 		t.Fatal("content = empty, want truncated block")
 	}
 	if runeLen(content) > 220 {
 		t.Fatalf("content length = %d, want <= 220", runeLen(content))
+	}
+	if !strings.Contains(content, "início") || !strings.Contains(content, "…") || !strings.Contains(content, "falha final") {
+		t.Fatalf("perdeu os extremos do resumo: %q", content)
 	}
 	if !strings.Contains(content, "</conversation_summary>") {
 		t.Fatalf("content should remain closed: %q", content)
