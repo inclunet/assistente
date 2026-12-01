@@ -2,12 +2,14 @@ import { useTranslation } from 'react-i18next';
 import {
   DecisionDialog,
   type DecisionSeverity,
+  type DecisionReadingRegion,
 } from './DecisionDialog';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
   title: string;
   message: string;
+  readingRegions?: readonly DecisionReadingRegion[];
   confirmText?: string;
   cancelText?: string;
   variant?: 'danger' | 'warning' | 'info';
@@ -34,6 +36,7 @@ export function ConfirmDialog({
   isOpen,
   title,
   message,
+  readingRegions,
   confirmText,
   cancelText,
   variant = 'danger',
@@ -50,6 +53,7 @@ export function ConfirmDialog({
       isOpen={isOpen}
       title={title}
       description={message}
+      readingRegions={readingRegions}
       severity={toSeverity(variant)}
       className={`confirm-dialog-modal confirm-dialog-modal--${variant}`}
       actions={[

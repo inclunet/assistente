@@ -480,6 +480,27 @@ func (api *Plugins) TransferProviderSource(id, digest, key, token string) error 
 	})
 }
 
+func (api *Plugins) PreviewProviderReplacement(id, digest, key string) (plugins.ProviderReplacementReview, error) {
+	var review plugins.ProviderReplacementReview
+	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		var err error
+		review, err = i.PreviewProviderReplacement(ctx, id, digest, key)
+		if err != nil {
+			return err
+		}
+		return admit.Check()
+	})
+	if err != nil {
+		return plugins.ProviderReplacementReview{}, err
+	}
+	return review, nil
+}
+func (api *Plugins) ReplaceProvider(id, digest, key, token string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReplaceProvider(ctx, id, digest, key, token, admit)
+	})
+}
+
 func (api *Plugins) RegisterMCP(id, digest, key string) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.RegisterMCP(ctx, id, digest, key, admit)

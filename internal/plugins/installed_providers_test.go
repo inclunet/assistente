@@ -9,10 +9,38 @@ import (
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/llm"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/providers"
 
 	"gorm.io/gorm"
 )
+
+func TestReplacementRequiresCompatibleConsumers(t *testing.T) {
+	const key = "providers/equipe"
+	source := providerSourceBinding{PluginProviderBinding: database.PluginProviderBinding{InstallationID: "origem", ComponentKey: key, Digest: "antigo"}, CurrentDigest: "novo", AcceptedDefinition: "a"}
+	consumer := providerSourceBinding{PluginProviderBinding: database.PluginProviderBinding{InstallationID: "outro", ComponentKey: key, Digest: "pacote"}, CurrentDigest: "pacote", AcceptedDefinition: "b"}
+	consumer.ConsumerOnly = true
+	for _, tc := range []struct {
+		name string
+		edit func(*providerSourceBinding)
+		want error
+	}{
+		{"compatível", func(*providerSourceBinding) {}, nil},
+		{"requisito diferente", func(b *providerSourceBinding) { b.AcceptedDefinition = "a" }, ErrProviderSourceIncompatible},
+		{"sem requisito conhecido", func(b *providerSourceBinding) { b.AcceptedDefinition = "" }, ErrProviderSourceIncompatible},
+		{"revisão trocada", func(b *providerSourceBinding) { b.CurrentDigest = "posterior" }, ErrProviderSourceIncompatible},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := consumer
+			tc.edit(&b)
+			_, err := replacementSource([]providerSourceBinding{source, b}, source.InstallationID, key, source.CurrentDigest, "b")
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("esperava %v, recebeu %v", tc.want, err)
+			}
+		})
+	}
+}
 
 func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 	db := managedJobTestDB(t)
@@ -262,6 +290,44 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("providerBothChanged")
+		for _, c := range []database.Conversation{
+			{UserID: "recipient", Title: "Com vínculo", PluginAgentGeneration: "ativação anterior", PluginAgentProvider: local.ID, PluginAgentModel: "modelo"},
+			{UserID: "recipient", Title: "Somente histórico"},
+			{UserID: "outra-conta", Title: "Privada", PluginAgentGeneration: "outra", PluginAgentProvider: local.ID, PluginAgentModel: "modelo"},
+			{UserID: "recipient", Title: "Provedor homônimo", PluginAgentGeneration: "outra", PluginAgentProvider: local.Slug, PluginAgentModel: "modelo"},
+		} {
+			if err := db.Create(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Delete(&c).Error; err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		plan, err := inspectProviderReplacement(target, db, id, snapshot.Digest, key)
+		if err != nil || plan.local.ID != local.ID || !slices.Equal(plan.fields, []string{"name"}) || len(plan.inherited) != 1 || plan.inherited[0].Title != "Com vínculo" || plan.inherited[0].Model != "modelo" {
+			t.Fatalf("origem e alteração revisáveis: %+v %v", plan, err)
+		}
+		changed.BaseURL = "https://outro.example/v1"
+		if err := repo.SaveLLMProvider(target, &changed); err != nil {
+			t.Fatal(err)
+		}
+		projected := DiscoverComponents(snapshot)
+		if err := inventory.DescribeExistingProviders(target, projected, snapshot, id); err != nil || projected[0].Reason != "providerInheritedModelEndpoint" {
+			t.Fatal(projected, err)
+		}
+		if _, err := inventory.PreviewProviderReplacement(target, id, snapshot.Digest, key); !errors.Is(err, providers.ErrInheritedModelEndpoint) {
+			t.Fatalf("troca de endereço com modelo herdado: %v", err)
+		}
+		removal, err := inventory.ProviderRemovalPreview(target, id, snapshot.Digest)
+		if err != nil || !removal[original.Slug].Preserve || !slices.Contains(removal[original.Slug].InheritedConversations, "Com vínculo (modelo)") {
+			t.Fatal(removal, err)
+		}
+		changed.BaseURL = local.BaseURL
+		if err := repo.SaveLLMProvider(target, &changed); err != nil {
+			t.Fatal(err)
+		}
 		// Uma revisão antiga pode preceder o índice de definições de provedores.
 		var accepted database.PluginRevision
 		if err := db.Select("provider_requirements").Where("installation_id=? AND digest=?", id, snapshot.Digest).Take(&accepted).Error; err != nil {
@@ -279,6 +345,9 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("providerDefinitionChanged")
+		if _, err := inspectProviderReplacement(target, db, id, snapshot.Digest, key); !errors.Is(err, ErrComponentUnavailable) {
+			t.Fatalf("substituição sem a definição aceita: %v", err)
+		}
 	})
 	t.Run("segundo plugin compartilha sem tomar posse", func(t *testing.T) {
 		_, second, err := inventory.BuildPackage(source, BuilderRequest{Name: "segundo", Providers: []string{original.Slug}})
@@ -452,6 +521,69 @@ func TestRegisterProviderFromReviewedPackage(t *testing.T) {
 	if len(synced) != 3 || synced[2] == local.ID {
 		t.Fatalf("recadastro após exclusão: %v", synced)
 	}
+	t.Run("substituição revisada e preservação do modelo herdado", func(t *testing.T) {
+		t.Cleanup(database.SetDB(db))
+		account := database.WithUserID(t.Context(), "herança")
+		id := install(account)
+		if err := inventory.RegisterProvider(account, id, snapshot.Digest, key, allow); err != nil {
+			t.Fatal(err)
+		}
+		registry := llm.NewProviderRegistry()
+		i := inventory.WithProviderReplacement(providers.NewService(providers.ServiceConfig{Store: providers.NewDBStore(), Registry: registry}))
+		row, err := repo.GetBySlug(account, original.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.BaseURL = "https://local.example/v1"
+		if err := repo.SaveLLMProvider(account, row); err != nil {
+			t.Fatal(err)
+		}
+		review, err := i.PreviewProviderReplacement(account, id, snapshot.Digest, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := i.PreviewProviderReplacement(account, id, "digest-obsoleto", key); !errors.Is(err, errProviderReviewChanged) {
+			t.Fatalf("revisão vencida: %v", err)
+		}
+		saveConversation := func() database.Conversation {
+			c := database.Conversation{UserID: "herança", Title: "Agente", PluginAgentGeneration: "anterior", PluginAgentProvider: row.ID, PluginAgentModel: "modelo"}
+			if err := db.Create(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		c := saveConversation()
+		if err := i.ReplaceProvider(account, id, snapshot.Digest, key, review.Token, allow); !errors.Is(err, providers.ErrInheritedModelEndpoint) {
+			t.Fatal(err)
+		}
+		before, err := i.ProviderRemovalPreview(account, id, snapshot.Digest)
+		if err != nil || !before[row.Slug].Preserve {
+			t.Fatal(before, err)
+		}
+		if err := db.Delete(&c).Error; err != nil {
+			t.Fatal(err)
+		}
+		c = saveConversation()
+		if err := i.UninstallReviewed(account, id, snapshot.Digest, "remove", before, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatal(err)
+		}
+		if err := db.Delete(&c).Error; err != nil {
+			t.Fatal(err)
+		}
+		review, err = i.PreviewProviderReplacement(account, id, snapshot.Digest, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := i.ReplaceProvider(account, id, snapshot.Digest, key, review.Token, allow); err != nil {
+			t.Fatal(err)
+		}
+		if err := i.ReplaceProvider(account, id, snapshot.Digest, key, review.Token, allow); !errors.Is(err, errProviderReviewChanged) {
+			t.Fatalf("definição já aplicada: %v", err)
+		}
+		if got := registry.Get(row.ID); got == nil || got.BaseURL != original.BaseURL || got.CredentialPattern != "example.test" {
+			t.Fatal(got)
+		}
+	})
 	t.Run("sessão ACP salva preserva o provedor", func(t *testing.T) {
 		account := database.WithUserID(t.Context(), "saved-session")
 		plugin := install(account)

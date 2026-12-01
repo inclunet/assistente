@@ -40,24 +40,9 @@ func (s *DBStore) Save(ctx context.Context, providers []*llm.ProviderConfig) err
 	slugs := make([]string, len(providers))
 	compatibilityRevisions := make([]int, len(providers))
 	err := database.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		repository := database.NewProviderRepository(tx)
 		for i, p := range providers {
-			var current database.LLMProvider
-			err := tx.Where("id = ?", p.ID).First(&current).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			if err == nil && (current.Type != string(p.Type) || current.CredentialPattern != p.CredentialPattern) {
-				protected, err := hasProtectedOAuthConsumer(tx, current)
-				if err != nil {
-					return err
-				}
-				if protected {
-					return oauthflow.ErrConflict
-				}
-			}
 			dbProvider := toDBModel(p)
-			if err := repository.SaveLLMProvider(ctx, dbProvider); err != nil {
+			if err := saveNativeProviderTx(ctx, tx, dbProvider); err != nil {
 				return err
 			}
 			slugs[i] = dbProvider.Slug
@@ -73,6 +58,25 @@ func (s *DBStore) Save(ctx context.Context, providers []*llm.ProviderConfig) err
 		p.CompatibilityRevision = compatibilityRevisions[i]
 	}
 	return nil
+}
+
+// saveNativeProviderTx mantém a proteção de vínculos OAuth na transação do chamador.
+func saveNativeProviderTx(ctx context.Context, tx *gorm.DB, next *database.LLMProvider) error {
+	var current database.LLMProvider
+	err := tx.Where("id = ?", next.ID).First(&current).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if err == nil && (current.Type != next.Type || current.CredentialPattern != next.CredentialPattern) {
+		protected, err := hasProtectedOAuthConsumer(tx, current)
+		if err != nil {
+			return err
+		}
+		if protected {
+			return oauthflow.ErrConflict
+		}
+	}
+	return database.SaveLLMProviderTx(ctx, tx, next)
 }
 
 // Load retorna todos os provedores do banco convertidos para ProviderConfig.

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { DecisionReadingRegion } from '../components/ui/DecisionDialog';
 import { restoreDefaultFocus } from '../hooks/useDefaultFocus';
 import { isModalOpen } from '../lib/modalRegistry';
 
@@ -7,12 +8,13 @@ export type ConfirmVariant = 'danger' | 'warning' | 'info';
 export interface ConfirmOptions {
   title: string;
   message: string;
+  readingRegions?: readonly DecisionReadingRegion[];
   confirmText?: string;
   cancelText?: string;
   variant?: ConfirmVariant;
 }
 
-export interface ConfirmRequest extends Required<Pick<ConfirmOptions, 'title' | 'message'>> {
+export interface ConfirmRequest extends Required<Pick<ConfirmOptions, 'title' | 'message'>>, Pick<ConfirmOptions, 'readingRegions'> {
   id: string;
   confirmText: string;
   cancelText: string;
@@ -103,6 +105,7 @@ export function requestConfirm(options: ConfirmOptions): Promise<boolean> {
     confirmText: options.confirmText ?? 'Confirmar',
     cancelText: options.cancelText ?? 'Cancelar',
     variant: options.variant ?? 'danger',
+    readingRegions: options.readingRegions,
   };
 
   const restoreFocusTo = (document.activeElement as HTMLElement | null) ?? null;

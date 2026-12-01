@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"assistente/internal/llm"
+	"gorm.io/gorm"
 )
 
 // MemoryStore é uma implementação em memória de ProviderStore.
@@ -79,7 +80,7 @@ func (s *MemoryStore) Get(_ context.Context, id string) (*llm.ProviderConfig, er
 	defer s.mu.RUnlock()
 	p, ok := s.providers[id]
 	if !ok {
-		return nil, fmt.Errorf("provider '%s' não encontrado", id)
+		return nil, fmt.Errorf("provider '%s': %w", id, gorm.ErrRecordNotFound)
 	}
 	clone := *p
 	clone.ModelAliases = copyStringMap(p.ModelAliases)

@@ -62,10 +62,11 @@ func providerReviewToken(row *database.LLMProvider) (string, error) {
 }
 
 type ProviderRemovalItem struct {
-	ACPConversations []string `json:"acpConversations,omitempty"`
-	Version          string   `json:"version"`
-	Preserve         bool     `json:"preserve"`
-	Consumers        []string `json:"consumers"`
+	ACPConversations       []string `json:"acpConversations,omitempty"`
+	InheritedConversations []string `json:"inheritedConversations,omitempty"`
+	Version                string   `json:"version"`
+	Preserve               bool     `json:"preserve"`
+	Consumers              []string `json:"consumers"`
 }
 
 // ProviderRemovalPreview retorna os slugs exibidos e a versão de cada cadastro local.
@@ -125,12 +126,20 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	if err != nil {
 		return nil, nil, err
 	}
+	inherited, err := providers.InheritedModelConsumers(tx, owner, ids)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, row := range rows {
 		item := versions[row.Slug]
 		for _, c := range conversations[row.ID] {
 			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(item.Version+"/"+c.ConversationID)))
 		}
 		item.ACPConversations = conversationLabels(conversations[row.ID])
+		item.InheritedConversations = inheritedConversationLabels(inherited[row.ID])
+		for _, c := range inherited[row.ID] {
+			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(item.Version+"/"+c.ID)))
+		}
 		versions[row.Slug] = item
 	}
 	var bindings []struct {
@@ -154,7 +163,7 @@ func (i *Inventory) boundProviderVersions(tx *gorm.DB, owner, id string, refs ma
 	for slug, item := range versions {
 		sort.Strings(item.Consumers)
 		item.Consumers = slices.Compact(item.Consumers)
-		item.Preserve = item.Preserve || len(item.Consumers) > 0 || len(item.ACPConversations) > 0
+		item.Preserve = item.Preserve || len(item.Consumers) > 0 || len(item.ACPConversations) > 0 || len(item.InheritedConversations) > 0
 		versions[slug] = item
 	}
 	return rows, versions, nil
@@ -195,7 +204,7 @@ func (i *Inventory) applyProviderRemoval(tx *gorm.DB, ctx context.Context, owner
 		return nil, err
 	}
 	if !maps.EqualFunc(current, reviewed, func(a, b ProviderRemovalItem) bool {
-		return a.Version == b.Version && a.Preserve == b.Preserve && slices.Equal(a.Consumers, b.Consumers) && slices.Equal(a.ACPConversations, b.ACPConversations)
+		return a.Version == b.Version && a.Preserve == b.Preserve && slices.Equal(a.Consumers, b.Consumers) && slices.Equal(a.ACPConversations, b.ACPConversations) && slices.Equal(a.InheritedConversations, b.InheritedConversations)
 	}) || (len(rows) > 0 && choice != "detach" && choice != "remove") {
 		return nil, ErrInstallationChanged
 	}

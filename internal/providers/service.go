@@ -437,7 +437,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*CreateResult,
 			return nil, fmt.Errorf("configuração de agente exige api_format %q", llm.APIFormatACP)
 		}
 	}
-	if s.registry.Get(req.ID) != nil {
+	// Uma revisão persistida pode aguardar a sincronização e estar ausente do registro.
+	stored, lookupErr := s.store.Get(ctx, req.ID)
+	if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+		return nil, lookupErr
+	}
+	if stored != nil || s.registry.Get(req.ID) != nil {
 		return nil, fmt.Errorf("provider com ID '%s' já existe", req.ID)
 	}
 

@@ -75,7 +75,7 @@ func (a *App) wirePlugins() {
 				return fmt.Errorf("gerenciador de provedores indisponível")
 			}
 			return a.providerSvc.RefreshPackagedProvider(ctx, id, admit)
-		}).WithProviderRemoval(func(commit func() ([]string, error)) error {
+		}).WithProviderReplacement(a.providerSvc).WithProviderRemoval(func(commit func() ([]string, error)) error {
 			if a.providerSvc == nil {
 				return fmt.Errorf("gerenciador de provedores indisponível")
 			}

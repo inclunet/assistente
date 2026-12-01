@@ -1054,7 +1054,18 @@ func TestDelegationBindsOriginalDefinitionToChild(t *testing.T) {
 			return p.ConversationID, nil
 		},
 	})
-	result, err := mgr.Run(invocationctx.WithTurnModel(ctx, "p", "aba"), RunParams{AgentSlug: "reviewer", ParentConversationID: "parent-conv", Prompt: "revisar"})
+	db := database.DB()
+	if err := db.AutoMigrate(&database.LLMProvider{}); err != nil {
+		t.Fatal(err)
+	}
+	provider := database.LLMProvider{ID: "p", Slug: "provedor", UserID: "user-a", BaseURL: "https://atual.example"}
+	if err := db.Create(&provider).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Run(invocationctx.WithTurnModel(ctx, "p", "aba", "https://anterior.example"), RunParams{AgentSlug: "reviewer", ParentConversationID: "parent-conv", Prompt: "revisar"}); err == nil {
+		t.Fatal("delegação aceitou um destino alterado depois do início do turno")
+	}
+	result, err := mgr.Run(invocationctx.WithTurnModel(ctx, "p", "aba", provider.BaseURL), RunParams{AgentSlug: "reviewer", ParentConversationID: "parent-conv", Prompt: "revisar"})
 	if err != nil || result.Status != StatusSucceeded {
 		t.Fatal(result, err)
 	}
@@ -1074,7 +1085,7 @@ func TestPluginAgentDefersClearUntilSendIsAdmitted(t *testing.T) {
 			return "", revoked
 		},
 	})
-	conv, err := database.NewConversationRepository(database.DB()).CreateDelegatedConversation(ctx, "Agente", "parent-conv", "ativação", "", "", "")
+	conv, err := database.NewConversationRepository(database.DB()).CreateDelegatedConversation(ctx, "Agente", "parent-conv", "ativação", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

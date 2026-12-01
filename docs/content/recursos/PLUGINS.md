@@ -172,6 +172,10 @@ Um perfil que já estava ativo antes do compartilhamento continua usando sua sel
 
 Se você já confirmou **Usar o cadastro existente**, atualizar o plugin mantém essa escolha quando a definição do provedor continua igual à que você aceitou e à que está na conta. Você pode instalar uma atualização que muda outras partes do plugin sem confirmar o mesmo provedor outra vez.
 
+Se o plugin que forneceu o provedor trouxer uma definição diferente, você pode manter o cadastro atual ou abrir **Substituir** nos detalhes da instalação. Use as áreas de leitura para percorrer a configuração atual, a proposta do pacote e quem usa o provedor antes de confirmar. As conversas com modelo herdado aparecem separadas das conversas com sessão ACP. Uma sessão ACP salva precisa de um provedor ACP. Uma conversa de agente que herdou o modelo continua dependendo do endereço original. Nesse caso, a prévia informa que o endereço será mantido. Você pode atualizar os demais componentes e, se remover o plugin, o provedor usado pela conversa permanece na conta.
+
+Se a substituição for salva, mas o provedor ficar indisponível no aplicativo, escolha **Sincronizar** nos detalhes para carregar a configuração já salva.
+
 ### Arquivos da skill na conversa
 
 Ao ativar uma skill compatível, você permite consultar o README, os modelos e os demais arquivos incluídos na pasta dessa skill. Na conversa, o Assistente lê o arquivo quando precisa dele. A desativação ou troca de revisão invalida o acesso anterior. A leitura usa os formatos aceitos pela ferramenta de leitura do Assistente. Executar scripts ou acessar arquivos externos continua seguindo as permissões da conta. Confira na prévia se a skill exige recursos adicionais para a ativação.

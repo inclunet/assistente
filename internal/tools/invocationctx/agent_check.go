@@ -31,14 +31,14 @@ func CheckAgent(ctx context.Context) error {
 func HasAgentCheck(ctx context.Context) bool { return ctx.Value(agentCheckKey{}) != nil }
 
 // WithTurnModel carries the resolved provider and model to delegated calls.
-func WithTurnModel(ctx context.Context, provider, model string) context.Context {
-	return context.WithValue(ctx, turnModelKey{}, [2]string{provider, model})
+func WithTurnModel(ctx context.Context, provider, model, baseURL string) context.Context {
+	return context.WithValue(ctx, turnModelKey{}, [3]string{provider, model, baseURL})
 }
 
 type turnModelKey struct{}
 
 // TurnModel returns the provider and model actually used by the enclosing turn.
-func TurnModel(ctx context.Context) (provider, model string) {
-	pair, _ := ctx.Value(turnModelKey{}).([2]string)
-	return pair[0], pair[1]
+func TurnModel(ctx context.Context) (provider, model, baseURL string) {
+	pair, _ := ctx.Value(turnModelKey{}).([3]string)
+	return pair[0], pair[1], pair[2]
 }

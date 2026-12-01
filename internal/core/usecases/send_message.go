@@ -857,7 +857,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	// nativo→adapter consegue restaurar as tools no mesmo turno.
 	if len(llmToolDefs) > 0 || len(adapterToolDefs) > 0 {
 		recoveryEnabled, recoveryMaxAttempts := resolveStreamingRecoverySettings(activeProfile)
-		agentCtx := invocationctx.WithTurnModel(convCtx, activeProfile.Chat.LLMProvider, llm.ResolveModel(providerConfig, resolvedModel))
+		agentCtx := invocationctx.WithTurnModel(convCtx, providerConfig.ID, llm.ResolveModel(providerConfig, resolvedModel), providerConfig.BaseURL)
 		if invokedExecutionContext != nil {
 			agentCtx = tools.WithExecutionContext(agentCtx, *invokedExecutionContext)
 		} else if invokedSkillSlug != "" {
