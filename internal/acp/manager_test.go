@@ -476,6 +476,7 @@ func TestAgenteQueNaoRetomaDeixaClaroQueAMemoriaSePerdeu(t *testing.T) {
 	store := newMemoryStore()
 	ctx := context.Background()
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",
@@ -508,6 +509,7 @@ func TestOAvisoDeMemoriaPerdidaEhDadoUmaVezSo(t *testing.T) {
 	store := newMemoryStore()
 	ctx := context.Background()
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",
@@ -574,6 +576,7 @@ func TestSessaoAbertaEmOutroDiretorioNaoEhRetomada(t *testing.T) {
 	store := newMemoryStore()
 	ctx := context.Background()
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",
@@ -597,49 +600,88 @@ func TestSessaoAbertaEmOutroDiretorioNaoEhRetomada(t *testing.T) {
 	}
 }
 
+func TestRetomadaExigeIdentidadeDoProgramaRegistrado(t *testing.T) {
+	for _, key := range []string{"", (ProviderSpec{Command: "outro", ID: testSpec().ID}).processKey()} {
+		ctx := t.Context()
+		store := newMemoryStore()
+		dir := dirDeTeste("projeto")
+		rec := StoredSession{ConversationID: "conv-1", ProviderID: testSpec().ID, WorkDir: dir, SessionID: "privada-do-anterior", ProcessKey: key}
+		if err := store.Save(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+		client := newFakeManagedClient()
+		m := NewManager(ManagerConfig{Store: store, WorkDir: func() (string, error) { return dir, nil }, Dial: func(Config, RequestHandler) (Client, error) { return client, nil }})
+		t.Cleanup(m.Shutdown)
+		conv, err := m.Conversation(ctx, testSpec(), rec.ConversationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opens, loads, _ := client.counters()
+		if opens != 1 || loads != 0 || len(client.closedByID) != 0 || conv.Origin() != SessionRecreated {
+			t.Fatalf("nova=%d retomas=%d encerradas=%v origem=%v", opens, loads, client.closedByID, conv.Origin())
+		}
+		got, err := store.Load(ctx, rec.ConversationID, rec.ProviderID)
+		if err != nil || got == nil || got.ProcessKey != testSpec().processKey() || got.SessionID == rec.SessionID {
+			t.Fatalf("vínculo inesperado: %+v %v", got, err)
+		}
+	}
+}
+
 func TestTrocarOComandoDoProviderDerrubaOAgenteAntigo(t *testing.T) {
-	ctx := context.Background()
-	antigo := newFakeManagedClient()
-	novo := newFakeManagedClient()
-	clientes := []*fakeManagedClient{antigo, novo}
+	for _, tc := range []struct {
+		name  string
+		store SessionStore
+	}{
+		{"persistente", newMemoryStore()}, {"somente memória", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			antigo := newFakeManagedClient()
+			novo := newFakeManagedClient()
+			clientes := []*fakeManagedClient{antigo, novo}
 
-	dials := 0
-	m := NewManager(ManagerConfig{
-		Store:   newMemoryStore(),
-		WorkDir: func() (string, error) { return dirDeTeste("projeto"), nil },
-		Dial: func(Config, RequestHandler) (Client, error) {
-			c := clientes[dials]
-			dials++
-			return c, nil
-		},
-	})
+			dials := 0
+			m := NewManager(ManagerConfig{
+				Store:   tc.store,
+				WorkDir: func() (string, error) { return dirDeTeste("projeto"), nil },
+				Dial: func(Config, RequestHandler) (Client, error) {
+					c := clientes[dials]
+					dials++
+					return c, nil
+				},
+			})
 
-	if _, err := m.Conversation(ctx, testSpec(), "conv-1"); err != nil {
-		t.Fatalf("primeira conversa: %v", err)
-	}
+			if _, err := m.Conversation(ctx, testSpec(), "conv-1"); err != nil {
+				t.Fatalf("primeira conversa: %v", err)
+			}
 
-	trocado := testSpec()
-	trocado.Command = "outro-agente"
-	conv, err := m.Conversation(ctx, trocado, "conv-1")
-	if err != nil {
-		t.Fatalf("conversa após troca: %v", err)
-	}
+			trocado := testSpec()
+			trocado.Command = "outro-agente"
+			novo.newErr = errors.New("nova sessão indisponível")
+			if _, err := m.Conversation(ctx, trocado, "conv-1"); !errors.Is(err, novo.newErr) {
+				t.Fatal(err)
+			}
+			novo.newErr = nil
+			conv, err := m.Conversation(ctx, trocado, "conv-1")
+			if err != nil {
+				t.Fatalf("conversa após troca: %v", err)
+			}
 
-	if dials != 2 {
-		t.Fatalf("processos criados = %d, esperado 2 após a troca de comando", dials)
+			if dials != 2 {
+				t.Fatalf("processos criados = %d, esperado 2 após a troca de comando", dials)
+			}
+			novas, cargas, _ := novo.counters()
+			if novas != 2 || cargas != 0 || conv.Origin() != SessionRecreated || len(novo.closedByID) != 0 {
+				t.Fatalf("troca de programa: novas=%d retomadas=%d encerradas=%v origem=%v", novas, cargas, novo.closedByID, conv.Origin())
+			}
+			if conv.Session().(*fakeManagedSession).cwd != dirDeTeste("projeto") {
+				t.Fatal("a sessão não usou o diretório de trabalho do app")
+			}
+			// O fechamento do processo antigo é assíncrono para não segurar quem pediu
+			// o novo, mas precisa acontecer: senão fica um agente órfão por edição.
+			esperaFechar(t, antigo)
+		})
 	}
-	// A conversa passou a falar com o agente novo — por retomada ou por sessão
-	// nova, o que importa é que a sessão não continuou no processo antigo.
-	novas, cargas, _ := novo.counters()
-	if novas+cargas != 1 {
-		t.Fatalf("o agente novo montou %d sessões (novas=%d, retomadas=%d), esperado 1", novas+cargas, novas, cargas)
-	}
-	if conv.Session().(*fakeManagedSession).cwd != dirDeTeste("projeto") {
-		t.Fatal("a sessão não usou o diretório de trabalho do app")
-	}
-	// O fechamento do processo antigo é assíncrono para não segurar quem pediu
-	// o novo, mas precisa acontecer: senão fica um agente órfão por edição.
-	esperaFechar(t, antigo)
 }
 
 // esperaFechar aguarda o encerramento assíncrono do processo antigo.
@@ -807,6 +849,7 @@ func TestOMesmoDiretorioEscritoDeOutroJeitoRetomaASessao(t *testing.T) {
 
 	registrado := dirDeTeste("projeto")
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",
@@ -1051,6 +1094,7 @@ func TestSessaoQueNaoVoltouEhEncerradaAntesDeSerSubstituida(t *testing.T) {
 	store := newMemoryStore()
 	ctx := context.Background()
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",

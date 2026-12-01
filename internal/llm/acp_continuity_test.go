@@ -49,28 +49,31 @@ func providerDeConversaReaberta(t *testing.T, sessao *agenteFalso, retomaFalha b
 	if retomaFalha {
 		cliente.erroAoRetomar = errors.New("sessão desconhecida")
 	}
-	registro := &registroEmMemoria{linha: &acp.StoredSession{
-		ConversationID: "conversa-1",
-		ProviderID:     "cursor",
-		SessionID:      "sessao-de-ontem",
-		WorkDir:        dir,
-	}}
-	mgr := acp.NewManager(acp.ManagerConfig{
+	registro := &registroEmMemoria{}
+	cfg := acp.ManagerConfig{
 		Store:   registro,
 		WorkDir: func() (string, error) { return dir, nil },
 		Dial: func(acp.Config, acp.RequestHandler) (acp.Client, error) {
 			return cliente, nil
 		},
-	})
+	}
+	mgr := acp.NewManager(cfg)
 	t.Cleanup(mgr.Shutdown)
 
-	return NewACPChatProvider(&ProviderConfig{
+	provider := NewACPChatProvider(&ProviderConfig{
 		ID:         "cursor",
 		Name:       "Cursor",
 		APIFormat:  APIFormatACP,
 		ACPCommand: "cursor-agent",
 		Model:      "auto",
 	}, mgr)
+	primeiro := acp.NewManager(cfg)
+	_, err := primeiro.Conversation(t.Context(), provider.spec(), "conversa-1")
+	primeiro.Shutdown()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provider
 }
 
 func avisosDoTipo(avisos []TurnNotice, kind TurnNoticeKind) int {

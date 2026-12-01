@@ -173,13 +173,13 @@ func TestTrocarACredencialDoCofreSobeOutroProcesso(t *testing.T) {
 	semPar := testSpec()
 	outraEntrada := specComCofre(map[string]string{"OPENAI_API_KEY": "api.anthropic.com"})
 
-	if comPar.sameProcess(semPar) {
+	if comPar.processKey() == semPar.processKey() {
 		t.Error("desligar a passagem deveria pedir processo novo")
 	}
-	if comPar.sameProcess(outraEntrada) {
+	if comPar.processKey() == outraEntrada.processKey() {
 		t.Error("trocar a entrada do cofre deveria pedir processo novo")
 	}
-	if !comPar.sameProcess(specComCofre(map[string]string{"OPENAI_API_KEY": "api.openai.com"})) {
+	if comPar.processKey() != specComCofre(map[string]string{"OPENAI_API_KEY": "api.openai.com"}).processKey() {
 		t.Error("o mesmo par não deveria derrubar o processo de pé")
 	}
 }

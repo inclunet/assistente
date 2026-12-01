@@ -303,6 +303,7 @@ func TestSessaoRetomadaFicaRegistradaParaAnotarATroca(t *testing.T) {
 	store := newMemoryStore()
 	ctx := context.Background()
 	if err := store.Save(ctx, StoredSession{
+		ProcessKey:     testSpec().processKey(),
 		ConversationID: "conv-1",
 		ProviderID:     "cursor",
 		SessionID:      "sess-antiga",
