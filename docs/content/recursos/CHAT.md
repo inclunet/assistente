@@ -397,6 +397,8 @@ substituída são invalidados. Um resumo que já estava sendo gerado não deve
 restaurar esse conteúdo depois. A integração da identidade lógica da resposta
 com todos os consumidores visuais ainda está em andamento.
 
+Ao resumir mensagens antigas e resultados de ferramentas extensos após um turno, o Assistente envia ao modelo o início e o fim de cada texto, com um marcador onde o meio foi omitido. Se as anotações da ferramenta consumirem o espaço disponível, o corpo pode ser omitido para preservar a identificação da fonte ou do erro. Assim, uma decisão no fim de uma mensagem pode chegar ao resumo. Se o próprio resumo exceder o espaço disponível no próximo pedido, o chat também prioriza as duas extremidades. O histórico original continua disponível.
+
 Se você excluir a mensagem que marcava até onde a conversa havia sido resumida, o chat passa a usar as mensagens restantes. Quando o histórico voltar a precisar de compactação, o Assistente refaz o resumo a partir dessas mensagens e preserva as mais recentes conforme o perfil.
 
 Quando uma resposta permanece visível após falha de gravação, **Copiar mensagem**

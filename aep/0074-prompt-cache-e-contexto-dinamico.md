@@ -26,6 +26,8 @@ Ordem arquitetural atual:
 2. AEP-0072 revisada definiu skills como módulos estáticos de instrução/workflow, com modos `base`, `on_demand` e `disabled`.
 3. Esta AEP otimiza cache sobre essa base: skills estáticas no prefixo, contexto dinâmico no sufixo, e controles ativos partindo do perfil.
 
+A seleção pós-turno preserva as extremidades de cada fonte extensa em até 2.000 bytes, incluindo o marcador de omissão. Quando o bloco de resumo persistido excede o orçamento de caracteres do próximo pedido, a seleção das extremidades respeita o envelope e a sanitização existentes. Evidências em `TestBuildSummarizationUserPrompt`, `TestRebuildOrphanedSummary` e `TestContextProviderRespectsSummaryBudget`.
+
 ## Baseline anterior à implementação
 
 Esta seção registra o baseline usado no planejamento. As Fases/PRs abaixo já
