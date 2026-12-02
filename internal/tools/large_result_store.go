@@ -143,7 +143,10 @@ func ProtectModelResultWithRedactor(ctx context.Context, result ToolResult, maxB
 // ProtectToolResult aplica um limite próprio da tool ao corpo. O executor ainda
 // aplicará depois o limite global à mensagem completa, incluindo o envelope.
 func ProtectToolResult(ctx context.Context, result ToolResult, maxContentBytes int) (ToolResult, bool) {
-	return protectModelResult(ctx, result, maxContentBytes, false, nil)
+	policy, _ := ctx.Value(storeRedactorKey{}).(*resultStorePolicy)
+	protected, ok := protectModelResult(ctx, result, maxContentBytes, false, nil)
+	protected.storePolicy = policy
+	return protected, ok
 }
 
 // ContentForModelWithinLimit recompõe um resultado para um budget de contexto
@@ -230,6 +233,19 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 	return "", nil
 }
 
+type storeRedactorKey struct{}
+type resultStorePolicy struct{ redact func(ToolResult) ToolResult }
+
+func resultStoreRedactor(ctx context.Context, result ToolResult) func(ToolResult) ToolResult {
+	if policy, _ := ctx.Value(storeRedactorKey{}).(*resultStorePolicy); policy != nil {
+		return policy.redact
+	}
+	if result.storePolicy != nil {
+		return result.storePolicy.redact
+	}
+	return nil
+}
+
 func redactedStoreCopy(result ToolResult, original string, redactor func(ToolResult) ToolResult) (string, *ResultAnnotations) {
 	result.Content = original
 	safe := redactor(result)
@@ -255,6 +271,17 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	if currentBytes <= maxBytes {
 		return result, true
 	}
+	// O produtor desta mesma execução já armazenou a cópia protegida.
+	// O envelope pode tornar a prévia maior que o teto final. Encurte apenas
+	// o texto visível, mantendo o cursor zero na cópia protegida original.
+	if w := outputWindowOf(result); w != nil && w.ReadRedactedFromStart && result.storePolicy != nil && result.storePolicy == ctx.Value(storeRedactorKey{}) {
+		if _, found := loadModelResult(ctx, w.ResultID); !found || !canReadToolResult(ctx) {
+			return ToolResult{}, false
+		}
+		result = cloneMutableResultFields(result)
+		result.Annotations.OutputWindow = cloneOutputWindow(w)
+		return fitPreviewEnvelope(result, maxBytes)
+	}
 	original := result.Content
 	id := ""
 	var sourceWindow *OutputWindowAnnotation
@@ -277,6 +304,9 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	}
 	storedContent := original
 	storedAnnotations := result.Annotations
+	if redactor == nil {
+		redactor = resultStoreRedactor(ctx, result)
+	}
 	if redactor != nil {
 		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		// Um ID pré-existente pode apontar para bytes gravados sem esta política.
@@ -311,24 +341,29 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	}
 	result.Metadata["truncated"] = true
 	result.Metadata["result_id"] = id
-	if includeEnvelope {
-		modelContent := ContentForModel(result)
-		for len(modelContent) > maxBytes && len(result.Content) > 0 {
-			over := len(modelContent) - maxBytes
-			nextSize := len(result.Content) - over - envelopeFitSlackBytes
-			if nextSize < 0 {
-				nextSize = 0
-			}
-			result.Content = truncateUTF8(result.Content, nextSize)
-			result.Annotations.OutputWindow.Returned = len(result.Content)
-			if !result.Annotations.OutputWindow.ReadRedactedFromStart {
-				result.Annotations.OutputWindow.NextOffset = len(result.Content)
-			}
-			modelContent = ContentForModel(result)
+	if !includeEnvelope {
+		return result, true
+	}
+	return fitPreviewEnvelope(result, maxBytes)
+}
+
+func fitPreviewEnvelope(result ToolResult, maxBytes int) (ToolResult, bool) {
+	modelContent := ContentForModel(result)
+	for len(modelContent) > maxBytes && len(result.Content) > 0 {
+		over := len(modelContent) - maxBytes
+		nextSize := len(result.Content) - over - envelopeFitSlackBytes
+		if nextSize < 0 {
+			nextSize = 0
 		}
-		if len(modelContent) > maxBytes {
-			return ToolResult{}, false
+		result.Content = truncateUTF8(result.Content, nextSize)
+		result.Annotations.OutputWindow.Returned = len(result.Content)
+		if !result.Annotations.OutputWindow.ReadRedactedFromStart {
+			result.Annotations.OutputWindow.NextOffset = len(result.Content)
 		}
+		modelContent = ContentForModel(result)
+	}
+	if len(modelContent) > maxBytes {
+		return ToolResult{}, false
 	}
 	return result, true
 }
@@ -367,6 +402,9 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 	}
 	storedContent := original
 	storedAnnotations := result.Annotations
+	if redactor == nil {
+		redactor = resultStoreRedactor(ctx, result)
+	}
 	if redactor != nil {
 		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		id = ""

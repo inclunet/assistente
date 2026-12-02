@@ -27,6 +27,8 @@ type Tool interface {
 
 // ToolResult representa o resultado da execução de uma ferramenta.
 type ToolResult struct {
+	// Conserva a política da execução se o contexto do modelo precisar criar uma janela depois.
+	storePolicy *resultStorePolicy
 	// SizeGuidance descreve somente parâmetros aceitos pela operação que produziu o resultado.
 	SizeGuidance string `json:"-"`
 

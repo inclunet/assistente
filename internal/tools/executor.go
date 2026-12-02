@@ -199,9 +199,13 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 	// Captura a implementação também para recusas de autorização, sem executá-la.
 	tool, generation, ok := e.registry.GetWithGeneration(toolName)
 	identity, mcpBridge := MCPIdentityOf(tool)
+	var storePolicy *resultStorePolicy
 	defer func() {
 		if mcpBridge {
 			execution.MCPIdentity = &identity
+		}
+		if storePolicy != nil {
+			execution.Result.storePolicy = storePolicy
 		}
 	}()
 
@@ -306,6 +310,10 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 	}
 	producerBudget = min(producerBudget, e.config.MaxResultSize)
 	execCtx := withSecuritySignalCollector(WithMaxResultSize(toolCtx, producerBudget), collector)
+	if e.config.PersistedResultRedactor != nil {
+		storePolicy = &resultStorePolicy{redact: e.config.PersistedResultRedactor}
+		execCtx = context.WithValue(execCtx, storeRedactorKey{}, storePolicy)
+	}
 	execCtx = logging.WithAttrScope(execCtx, []string{"tool_call_id"}, slog.String("tool_call_id", call.ID))
 	var pending atomic.Pointer[confirmationState]
 	execCtx = context.WithValue(execCtx, pendingConfirmationKey{}, &pending)

@@ -852,3 +852,45 @@ func TestExecutorStoresOnlyRedactedErrorPages(t *testing.T) {
 		}
 	}
 }
+
+func TestProducerAndContextWindowsApplyExecutionRedactor(t *testing.T) {
+	ctx := largeResultTestContext()
+	secret := "private-token"
+	for _, tc := range []struct{ size, ceiling int }{{300 << 10, DefaultMaxResultSize}, {5 << 10, DefaultMaxResultSize}, {300 << 10, 1024}} {
+		size := tc.size
+		producerID := ""
+		registry := NewRegistry()
+		registry.MustRegister(&mockTool{name: "producer", exec: func(ctx context.Context, _ json.RawMessage) (ToolResult, error) {
+			result, ok := ProtectToolResult(ctx, ToolResult{Content: strings.Repeat("x", size) + secret, Annotations: &ResultAnnotations{HTTPResponse: &HTTPResponseAnnotation{URL: "https://example.invalid/" + secret}}}, MaxResultSizeFromContext(ctx))
+			if !ok {
+				return ToolResult{}, errors.New("producer failed")
+			}
+			if w := outputWindowOf(result); w != nil {
+				producerID = w.ResultID
+			}
+			return result, nil
+		}})
+		cfg := DefaultExecutorConfig()
+		cfg.MaxResultSize = tc.ceiling
+		cfg.PersistedResultRedactor = func(ToolResult) ToolResult { return ToolResult{Content: "[redacted]"} }
+		got := NewExecutor(registry, cfg).ExecuteOne(ctx, ToolCall{ID: "call", Function: FunctionCall{Name: "producer", Arguments: `{}`}}).Result
+		w := outputWindowOf(got)
+		if size < defaultProducerBudget {
+			if w != nil {
+				t.Fatal("unexpected producer window")
+			}
+			_, w = ContentForModelWithinLimit(ctx, got, 1024, false)
+		}
+		if got.IsError || w == nil || !w.ReadRedactedFromStart {
+			t.Fatalf("%d: no redacted window", size)
+		}
+		if producerID != "" && (w.ResultID != producerID || len(ContentForModel(got)) > tc.ceiling || !strings.Contains(got.Content, "xxx")) {
+			t.Fatal("executor lost live preview or original protected ID")
+		}
+		args, _ := json.Marshal(map[string]any{"result_id": w.ResultID, "offset": 0})
+		page, _ := NewReadToolResult().Execute(ctx, args)
+		if page.Content != "[redacted]" || !page.Annotations.RedactedCopy || strings.Contains(ContentForModel(page), secret) {
+			t.Fatalf("%d: unprotected result", size)
+		}
+	}
+}
