@@ -31,14 +31,20 @@ const (
 	maxEntries = 2048
 	maxDepth   = 32
 	// MaxFileBytes bounds the uncompressed size of one packaged file.
-	MaxFileBytes    = 8 << 20
-	maxPackageBytes = 32 << 20
+	MaxFileBytes = 8 << 20
+	// MaxPackageBytes bounds both the input ZIP and its uncompressed file data.
+	MaxPackageBytes = 32 << 20
 )
+
+// FitsSnapshotLimits reports whether the total file count and uncompressed bytes fit a package.
+func FitsSnapshotLimits(fileCount int, totalBytes int64) bool {
+	return fileCount <= maxEntries && totalBytes <= MaxPackageBytes
+}
 
 // InspectLocal captures package data without running it. Relative file names
 // and lengths are part of the content hash, so moves change the revision.
 func InspectLocal(dir string) (*LocalSnapshot, error) {
-	return inspectLocal(dir, maxEntries, maxDepth, MaxFileBytes, maxPackageBytes)
+	return inspectLocal(dir, maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes)
 }
 
 func inspectLocal(dir string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {
@@ -82,7 +88,7 @@ func InspectRepositoryPackage(directory, expectedRoot, relative string) (*LocalS
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, MaxFileBytes, maxPackageBytes)
+	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes)
 }
 
 func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {
@@ -104,7 +110,7 @@ func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, f
 // and root confinement as an installed package. No plugin manifest is required.
 func DistributionFiles(root *os.Root, budget int64) (map[string][]byte, error) {
 	snapshot := &LocalSnapshot{Files: make(map[string][]byte)}
-	err := collectFiles(root, snapshot, root.Name(), "", maxEntries, maxDepth, MaxFileBytes, min(budget, int64(maxPackageBytes)))
+	err := collectFiles(root, snapshot, root.Name(), "", maxEntries, maxDepth, MaxFileBytes, min(budget, int64(MaxPackageBytes)))
 	return snapshot.Files, err
 }
 

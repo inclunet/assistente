@@ -1,7 +1,9 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +93,9 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if localSnap.Files[".claude-plugin/plugin.json"] != nil || localSnap.Files[".mcp.json"] != nil {
+		t.Fatal("configuração parcial de servidor local")
+	}
 	if !strings.Contains(string(localSnap.Files["mcp.json"]), `"--mode=prod"`) || !strings.Contains(string(localSnap.Files["mcp.json"]), `"--root=."`) || (!strings.Contains(string(localSnap.Files["mcp.json"]), "--require=./server.js") || !strings.Contains(string(localSnap.Files["mcp.json"]), `"./server.js"`)) || string(localSnap.Files["servers/local/server.js"]) != "fixture" || strings.Contains(string(localSnap.Files["mcp.json"]), dist) {
 		t.Fatal("arquivos da distribuição", localSnap.Files)
 	}
@@ -132,9 +137,30 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if _, _, err := restricted.BuildPackage(ctx, BuilderRequest{Name: "notes", Skills: []string{"notes"}}); err == nil || !strings.Contains(err.Error(), "PLUGIN_BUILDER_SKILL_UNAVAILABLE:notes") {
 		t.Fatal("lost tool restriction")
 	}
+	t.Run("preserva texto que o destino interpretaria como comando", func(t *testing.T) {
+		const source = "---\nname: notes\ndescription: Consulta\n---\nExemplo !`echo exemplo`."
+		inventory := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+			return map[string][]byte{"notes/SKILL.md": []byte(source)}, nil
+		})
+		_, result, err := inventory.BuildPackage(ctx, BuilderRequest{Name: "exemplo", Skills: []string{"notes"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Manifest.Format != pluginpackage.AgentPlugins || string(result.Files["skills/notes/SKILL.md"]) != source || result.Files[".claude-plugin/plugin.json"] != nil || result.Files[".mcp.json"] != nil {
+			t.Fatal("o texto original deve permanecer disponível somente no pacote padrão")
+		}
+	})
 	documented := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
 		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("Reference"), "notes/assets/example.bin": {0, 255}}, nil
 	})
+	mixed := BuilderRequest{Name: "documentado-misto", Skills: []string{"notes"}, MCPServers: []string{server.Slug}}
+	_, mixedSnapshot, err := documented.BuildPackage(ctx, mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixedSnapshot.Files["mcp.json"] == nil || mixedSnapshot.Files["skills/notes/SKILL.md"] == nil || mixedSnapshot.Files[".claude-plugin/plugin.json"] != nil || mixedSnapshot.Files[".mcp.json"] != nil {
+		t.Fatal("exportação parcial da seleção mista")
+	}
 	documentedRequest := BuilderRequest{Name: "Documented", Skills: []string{"notes"}}
 	data, snapDocs, err := documented.BuildPackage(ctx, documentedRequest)
 	if err != nil || len(data) == 0 || string(snapDocs.Files["skills/notes/README.md"]) != "Reference" || string(snapDocs.Files["skills/notes/assets/example.bin"]) != "\x00\xff" {
@@ -167,6 +193,50 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				"manual/modelo.bin":   {0, 255},
 			}, nil
 		})
+		_, combined, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Version: "1.0.0", Skills: []string{"manual"}, MCPServers: []string{server.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest struct{ Name, Version string }
+		if err := json.Unmarshal(combined.Files[".claude-plugin/plugin.json"], &manifest); err != nil {
+			t.Fatal(err)
+		}
+		if manifest.Name != combined.Manifest.Name || manifest.Version != combined.Manifest.Version || combined.Manifest.Format != pluginpackage.AgentPlugins {
+			t.Fatal(manifest, combined.Manifest)
+		}
+		for filename, want := range map[string]string{"mcp.json": "streamable-http", ".mcp.json": "http"} {
+			var config struct {
+				Servers map[string]struct{ Type, URL string } `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(combined.Files[filename], &config); err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Servers[server.Slug]; got.Type != want || got.URL != server.URL {
+				t.Fatalf("%s: %+v", filename, got)
+			}
+		}
+		for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {
+			view := *combined
+			view.Manifest.Format = format
+			parts := DiscoverComponents(&view)
+			if len(parts) != 2 {
+				t.Fatalf("%s: %+v", format, parts)
+			}
+			for _, part := range parts {
+				switch part.Key {
+				case "skills/manual":
+					if string(view.Files["skills/manual/refs/guia.md"]) != guide {
+						t.Fatal("guia ausente")
+					}
+				case "mcp/aux":
+					if part.Endpoint != server.URL || part.Reason != "" {
+						t.Fatal(part)
+					}
+				default:
+					t.Fatal(part)
+				}
+			}
+		}
 		packed, preview, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Skills: []string{"manual"}})
 		if err != nil {
 			t.Fatal(err)
@@ -364,5 +434,35 @@ func TestBuilderOffersPortableSkillNames(t *testing.T) {
 	catalog := inventory.BuilderSkillNames()
 	if !catalog.Partial || len(catalog.Names) != 1 || catalog.Names[0] != "notes" {
 		t.Fatal(catalog)
+	}
+}
+
+func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
+	files := map[string][]byte{"plugin.json": []byte("{}")}
+	for pluginpackage.FitsSnapshotLimits(len(files)+1, 2) {
+		files[fmt.Sprintf("skills/manual/refs/%d", len(files))] = nil
+	}
+	if err := addClaudeManifest(files, "manual", BuilderRequest{Name: "manual"}, nativeResources{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files[".claude-plugin/plugin.json"]; ok {
+		t.Fatal("manifesto adicional excede limite do pacote")
+	}
+}
+
+func TestBuilderCountsEncodedArchiveBeforeOfferingSharedFormat(t *testing.T) {
+	files := map[string][]byte{"plugin.json": []byte("{}")}
+	base, err := encodeBuilderZIP(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[".claude-plugin/plugin.json"] = []byte("{}")
+	files[".mcp.json"] = []byte("{}")
+	result, err := builderZIP(files, len(base))
+	if err != nil || !bytes.Equal(result, base) || len(files) != 1 {
+		t.Fatalf("pacote no limite: %d arquivos, %v", len(files), err)
+	}
+	if _, err := builderZIP(files, len(base)-1); err == nil {
+		t.Fatal("aceitou ZIP maior que o limite")
 	}
 }

@@ -327,6 +327,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       inspectFile: 'Leer archivo',
       retryPreview: 'Volver a preparar el paquete',
       builderListPosition: '{{name}} (lista {{position}})',
+      sharedManifests: 'Manifiestos incluidos: Agent Plugins y Claude Code.',
+      standardManifest: 'Manifiesto incluido: Agent Plugins.',
       builderReady: 'Vista previa disponible. Revise los archivos antes de guardar.',
       builderSaved: 'Paquete guardado.',
       builderDestination: 'No se pudo guardar el ZIP en este destino. Elige otra carpeta y vuelve a intentarlo.',

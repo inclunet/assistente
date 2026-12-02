@@ -218,7 +218,7 @@ func OpenLocalArchive(filename string) (*Archive, string, error) {
 		return nil, "", err
 	}
 	defer func() { _ = parent.Close() }()
-	data, err := ReadFile(parent, filepath.Base(filename), maxPackageBytes)
+	data, err := ReadFile(parent, filepath.Base(filename), MaxPackageBytes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -256,7 +256,7 @@ files:
 		if len(snap.Files) >= maxEntries || strings.Count(rel, "/") > maxDepth {
 			return nil, fs.ErrInvalid
 		}
-		data, err := a.Read(path.Join(dir, rel), min(MaxFileBytes, maxPackageBytes-total))
+		data, err := a.Read(path.Join(dir, rel), min(MaxFileBytes, MaxPackageBytes-total))
 		if err != nil {
 			return nil, fmt.Errorf("package archive: %w", err)
 		}
