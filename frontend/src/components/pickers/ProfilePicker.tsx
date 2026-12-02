@@ -56,6 +56,7 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
     const { t } = useTranslation();
     const resolvedLabel = label ?? t('profiles.pickerLabel', 'Perfil');
     const [choice, setChoice] = useState<string | null>(null);
+    const [choosingOrigin, setChoosingOrigin] = useState(false);
     const [profileList, setProfileList] = useState<Array<{ name: string; slug: string; description: string; icon: string; source: string; builtin?: boolean; aliases?: string[]; origins?: Array<{slug: string; name: string; skills?: string[]}> }>>([]);
     const [activeSlug, setActiveSlug] = useState<string>('padrao');
     const [loading, setLoading] = useState(true);
@@ -181,6 +182,7 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
         const profile = profileList.find(p => p.slug === newValue);
         if (profile?.origins?.length) {
           setChoice(newValue);
+          setChoosingOrigin(true);
           return;
         }
         onAnnounce?.(t('profiles.selectedAnnounce', 'Perfil selecionado: {{name}}', { name: profile?.name || newValue }));
@@ -262,14 +264,14 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
         onAfterSelect={onAfterSelect}
       />
       {choiceProfile && origins.length > 0 && <DecisionDialog
-        isOpen
+        isOpen={choosingOrigin}
         title={t('profiles.choosePluginOrigin', { name: choiceProfile.name })}
         description={t('profiles.choosePluginOriginHelp')}
         body={<ul>{origins.map(origin => <li key={origin.slug}>{origin.name}{origin.skills?.length ? ' · ' + origin.skills.join(', ') : ''}</li>)}</ul>}
         actions={[{ id: origins[0].slug, label: origins[0].name }, ...origins.slice(1).map(origin => ({ id: origin.slug, label: origin.name }))]}
-        onCancel={() => setChoice(null)}
+        onCancel={() => setChoosingOrigin(false)}
         onAction={id => {
-          setChoice(null);
+          setChoosingOrigin(false);
           if (!origins.some(origin => origin.slug === id)) return;
           onChange?.(id);
           onAnnounce?.(t('profiles.selectedAnnounce', { name: choiceProfile.name }));

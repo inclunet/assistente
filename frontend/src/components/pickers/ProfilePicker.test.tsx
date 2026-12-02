@@ -5,6 +5,7 @@ import ptBR from '../../locales/pt-BR';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ProfilePicker } from './ProfilePicker';
+import * as focusRestore from '../../lib/deferredDefaultFocus';
 
 const getConversationProfilesSpy = vi.fn();
 const getProfilesSpy = vi.fn();
@@ -91,17 +92,25 @@ describe('ProfilePicker', () => {
     const origins = [{slug:'origem-a', name:'Equipe A'}, {slug:'origem-b', name:'Equipe B'}];
     getConversationProfilesSpy.mockResolvedValueOnce([{name:'Revisor', slug:'compartilhado', source:'plugin', origins}]);
     const change = vi.fn();
+    const restore = vi.spyOn(focusRestore, 'scheduleDefaultFocusRestore');
     const {rerender} = render(<ProfilePicker includePluginProfiles value="" onChange={change} />);
     fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', {name:'Equipe B'}));
     expect(change).toHaveBeenCalledWith('origem-b');
+    expect(restore).toHaveBeenCalled();
     rerender(<ProfilePicker includePluginProfiles value="origem-b" onChange={change} />);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(change).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
     fireEvent.click(await screen.findByRole('button', {name:'Equipe A'}));
     expect(change).toHaveBeenLastCalledWith('origem-a');
+    fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
+    restore.mockClear();
+    fireEvent.keyDown(await screen.findByRole('alertdialog'), {key:'Escape'});
+    await waitFor(() => expect(restore).toHaveBeenCalled());
+    expect(change).toHaveBeenCalledTimes(2);
+    restore.mockRestore();
   });
 
   it('permite tentar novamente após falha de ambas as fontes ao reabrir', async () => {

@@ -182,8 +182,7 @@ func (i *Inventory) profileSkillCatalog(ctx context.Context, rows []database.Plu
 		digests[row.InstallationID] = row.Digest
 	}
 	for id, group := range groups {
-		var err error
-		err = i.withProfileSkills(ctx, id, digests[id], group.required, func(native map[string]bool) error {
+		err := i.withProfileSkills(ctx, id, digests[id], group.required, func(native map[string]bool) error {
 			group.native = native
 			var readErr error
 			group.resolved, readErr = profileSkillBindings(ctx, i.db, group.required, native, id, digests[id])

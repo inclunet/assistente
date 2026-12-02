@@ -58,7 +58,11 @@ func (i *Inventory) localProfilesForPreview(components []Component) (map[string]
 			local[c.Key] = localProfileSnapshot{}
 		}
 	}
-	if len(local) == 0 {
+	return i.readLocalProfiles(local)
+}
+
+func (i *Inventory) readLocalProfiles(local map[string]localProfileSnapshot) (map[string]localProfileSnapshot, error) {
+	if len(local) == 0 || i.profileLinkReview == nil {
 		return local, nil
 	}
 	err := i.profileLinkReview(func(defs profiles.PortableDefinitions, err error) error {
@@ -127,6 +131,7 @@ func matchProfile(tx *gorm.DB, owner, id, digest, key string, raw []byte, resolv
 	if err != nil {
 		return candidate, err
 	}
+	var peerGroup string
 	for _, r := range rows {
 		p, err := readPackageProfile(r.Definition)
 		if err != nil {
@@ -140,10 +145,11 @@ func matchProfile(tx *gorm.DB, owner, id, digest, key string, raw []byte, resolv
 		if group == "" {
 			candidate.legacySlugs = append(candidate.legacySlugs, r.Slug)
 		}
-		if revision != digest || group != "" && candidate.group != "" && candidate.group != group {
+		if revision != digest || group != "" && peerGroup != "" && peerGroup != group {
 			candidate.reason = "profileConflict"
 		}
 		if group != "" {
+			peerGroup = group
 			candidate.group = group
 		}
 		candidate.consumers = append(candidate.consumers, r.Name+" ("+r.Origin+")")
