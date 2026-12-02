@@ -142,6 +142,10 @@ func (i *Inventory) WithListCreated(emit func(context.Context, *database.TaskLis
 }
 
 func (i *Inventory) CreateListFromTemplate(ctx context.Context, id, digest, key, request string, admit commandsecurity.Admission) (string, error) {
+	return i.CreateListFromReviewedTemplate(ctx, id, digest, key, request, "", admit)
+}
+
+func (i *Inventory) CreateListFromReviewedTemplate(ctx context.Context, id, digest, key, request, token string, admit commandsecurity.Admission) (string, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return "", err
@@ -167,6 +171,11 @@ func (i *Inventory) CreateListFromTemplate(ctx context.Context, id, digest, key,
 	if definition == nil {
 		return "", ErrComponentUnavailable
 	}
+	revision, err := definition.TemplateRevision()
+	if err != nil {
+		return "", err
+	}
+	model := templateSlug(definition, key)
 	var listID string
 	publish, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -184,6 +193,18 @@ func (i *Inventory) CreateListFromTemplate(ctx context.Context, id, digest, key,
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		groups, err := templateBindings(tx, owner, []string{model})
+		if err != nil {
+			return err
+		}
+		reason, expected, _ := templateReview(groups[model], id, digest, key, revision)
+		if reason == "templateConflict" || token != expected {
+			return errors.Join(ErrInstallationChanged, errors.New("PLUGIN_TEMPLATE_REVIEW_CHANGED"))
+		}
+		binding := database.PluginTemplateBinding{Generation: uuid.NewString(), InstallationID: id, ComponentKey: key, Digest: digest, ModelSlug: model, ModelRevision: revision}
+		if err := tx.Where("installation_id=? AND component_key=?", id, key).FirstOrCreate(&binding).Error; err != nil {
 			return err
 		}
 		if err := database.CheckTaskListCapacity(ctx, tx); err != nil {

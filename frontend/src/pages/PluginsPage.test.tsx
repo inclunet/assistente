@@ -10,9 +10,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -1305,6 +1305,61 @@ describe('PluginsPage', () => {
     expect(mocks.discard).toHaveBeenCalledWith('reviewed');
     expect(choose).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'plugins.install' })).toBeNull();
+  });
+  it('requires confirmation for a shared template and submits the reviewed binding', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
+    mocks.components.mockResolvedValue([{name: 'Release', key: 'tasklists/release', kind: 'tasklistTemplate', reason: 'templateAlreadyAvailable', templateReview: 'review', templateConsumers: ['Other']}]);
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell', {name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const button = await screen.findByRole('button', {name:'plugins.createList'});
+    await user.click(button);
+    expect(mocks.createSharedList).not.toHaveBeenCalled();
+    mocks.components.mockRejectedValueOnce(new Error('offline'));
+    await user.click(button);
+    await waitFor(() => expect(mocks.createSharedList).toHaveBeenCalledWith('one','sha','tasklists/release',expect.any(String),'review'));
+    expect(mocks.createList).not.toHaveBeenCalled();
+    expect(await screen.findByText('plugins.componentReloadError')).toBeVisible();
+    expect(screen.queryByRole('button', {name:'plugins.createList'})).toBeNull();
+  });
+  it.each([false,true])('restaura o foco após confirmar um modelo compartilhado respeitando navegação durante a espera (%s)', async (moved) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{name:'Release',key:'tasklists/release',kind:'tasklistTemplate',reason:'templateAlreadyAvailable',templateReview:'review',templateConsumers:['Other']},{kind:'profile',name:'Writer',key:'profiles/writer',profileDefinition:'{}'}]);
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    let finish!: () => void;
+    mocks.createSharedList.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
+    render(<><PluginsPage /><ConfirmHost /></>);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const create = await screen.findByRole('button',{name:'plugins.createList'});
+    await user.click(create);
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button',{name:/plugins.useSharedTemplate/}));
+    await waitFor(() => expect(create).toBeDisabled());
+    const next = screen.getByText('plugins.profileSettings');
+    if (moved) next.focus();
+    finish();
+    await waitFor(() => expect(create).toBeEnabled());
+    await waitFor(() => expect(moved ? next : create).toHaveFocus());
+  });
+  it.each([true,false])('informa a recusa do modelo quando a revisão mudou, recarga=%s', async (reloads) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    const model = {name:'Release',key:'tasklists/release',kind:'tasklistTemplate'};
+    mocks.components.mockResolvedValueOnce([model]);
+    if (reloads) mocks.components.mockResolvedValueOnce([{...model,reason:'templateConflict',templateConsumers:['Equipe B']}]);
+    else mocks.components.mockRejectedValueOnce(new Error('offline'));
+    mocks.createList.mockRejectedValueOnce(new Error('PLUGIN_TEMPLATE_REVIEW_CHANGED'));
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.createList'}));
+    expect(await screen.findByText(reloads ? 'plugins.templateChanged' : 'plugins.templateReviewReloadError')).toBeVisible();
+    if (reloads) expect(screen.getByRole('list',{name:'plugins.templateConsumers'})).toHaveTextContent('Equipe B');
+    expect(screen.queryByRole('button',{name:'plugins.createList'})).toBeNull();
   });
   it('reuses the request when retrying creation from a task list template', async () => {
     const user = userEvent.setup();

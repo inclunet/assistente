@@ -377,6 +377,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := updateProviderConsumers(tx, previousDigest, snapshot.Digest, links, providerRequirements); err != nil {
 				return err
 			}
+			if err := tx.Where("installation_id=?", installed.ID).Delete(&database.PluginTemplateBinding{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("installation_id=?", installed.ID).Delete(&database.PluginProfileActivation{}).Error; err != nil {
 				return err
 			}
