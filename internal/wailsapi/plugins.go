@@ -257,6 +257,9 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 
+	if err := inventory.DescribeExistingTemplates(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
+		return nil, err
+	}
 	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
 		return nil, err
 	}
@@ -634,10 +637,14 @@ func (api *Plugins) ChangeInstallation(id, digest, action string) error {
 }
 
 func (api *Plugins) CreateListFromTemplate(id, digest, key, request string) (string, error) {
+	return api.CreateListFromReviewedTemplate(id, digest, key, request, "")
+}
+
+func (api *Plugins) CreateListFromReviewedTemplate(id, digest, key, request, token string) (string, error) {
 	var listID string
 	err := api.mutateComponent(func(ctx context.Context, inventory *plugins.Inventory, admit commandsecurity.Admission) error {
 		var err error
-		listID, err = inventory.CreateListFromTemplate(ctx, id, digest, key, request, admit)
+		listID, err = inventory.CreateListFromReviewedTemplate(ctx, id, digest, key, request, token, admit)
 		return err
 	})
 	if errors.Is(err, database.ErrTaskListCapacity) {

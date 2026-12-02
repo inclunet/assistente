@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -59,10 +59,11 @@ function componentLabel(kind: string) {
   }
 }
 
-function SkillConsumers({component}: {component: plugins.Component}) {
+function ComponentConsumers({component}: {component: plugins.Component}) {
   const {t} = useTranslation();
-  if (!component.skillConsumers?.length) return null;
-  return <ul aria-label={t('plugins.skillInstallations')}>{component.skillConsumers.map(name => <li key={name}>{name}</li>)}</ul>;
+  const consumers = component.templateConsumers ?? component.skillConsumers;
+  if (!consumers?.length) return null;
+  return <ul aria-label={t(component.templateConsumers?.length ? 'plugins.templateConsumers' : 'plugins.skillInstallations')}>{consumers.map(name => <li key={name}>{name}</li>)}</ul>;
 }
 
 const providerFieldLabels: Readonly<Record<string, string>> = {
@@ -132,6 +133,8 @@ function providerDifference(reason?: string) {
 
 function componentRequirement(component: plugins.Component) {
   if (component.hookScript && !component.reason) return undefined;
+  if (component.reason === 'templateConflict') return 'plugins.templateConflict';
+  if (component.reason === 'templateAlreadyAvailable') return 'plugins.templateAlreadyAvailable';
   if (component.reason === 'requiredHookUnavailable') return 'plugins.requiredHookUnavailable';
   if (component.reason === 'hookExecutionPending') return 'plugins.hookExecutionPending';
   if (component.reason === 'hookInspectionLimit') return 'plugins.hookInspectionLimit';
@@ -356,6 +359,7 @@ function InstalledPlugins({ session }: { session: string }) {
   }, [listErrorText, announce]);
   const mounted = useRef(false);
   const [providerRemoval, setProviderRemoval] = useState<{ versions: Awaited<ReturnType<typeof ProviderRemovalPreview>>; opener: HTMLButtonElement } | null>(null);
+  const preserveNavigationAfterCreate = useRef(false);
   const lifecycleOpener = useRef<HTMLElement | null>(null);
   const componentsHeading = useRef<HTMLHeadingElement>(null);
   const openToken = useRef<string | null>(null);
@@ -389,9 +393,15 @@ function InstalledPlugins({ session }: { session: string }) {
   useEffect(() => {
     if (!busy && details && lifecycleOpener.current) {
       const opener = lifecycleOpener.current;
-      (opener.isConnected ? opener : componentsHeading.current)?.focus();
+      const focused = document.activeElement;
+      if (!preserveNavigationAfterCreate.current || !focused || focused === document.body || focused === opener || !focused.isConnected || focused.matches('[role="dialog"], [role="alertdialog"]')) {
+        (opener.isConnected ? opener : componentsHeading.current)?.focus();
+      }
     }
-    if (!busy) lifecycleOpener.current = null;
+    if (!busy) {
+      lifecycleOpener.current = null;
+      preserveNavigationAfterCreate.current = false;
+    }
     if (!details && !preview && !busy && detailsOpener.current) {
       const opener = detailsOpener.current;
       detailsOpener.current = null;
@@ -554,12 +564,27 @@ function InstalledPlugins({ session }: { session: string }) {
         const key = JSON.stringify([session, installation.id, installation.digest, component.key]);
         setCreatedList('');
         const request = listRequests.get(key) ?? crypto.randomUUID();
-        listRequests.set(key, request);
-        await CreateListFromTemplate(installation.id, installation.digest, component.key, request);
+        if (component.reason === 'templateAlreadyAvailable') {
+          const title = t('plugins.useSharedTemplate', { name: component.name });
+          const accepted = await confirm({ title, message: t('plugins.confirmSharedTemplate', { consumers: component.templateConsumers?.join(', ') }), confirmText: title, cancelText: t('common.cancel') });
+          if (!accepted || !mounted.current || !component.templateReview) return;
+          listRequests.set(key, request);
+          await CreateListFromReviewedTemplate(installation.id, installation.digest, component.key, request, component.templateReview);
+        } else {
+          listRequests.set(key, request);
+          await CreateListFromTemplate(installation.id, installation.digest, component.key, request);
+        }
         if (listRequests.get(key) === request) listRequests.delete(key);
         if (mounted.current) {
           setCreatedList(component.name);
           announce(t('plugins.createdList', { name: component.name }));
+          try { await refreshDetails(installation); }
+          catch {
+            if (mounted.current) {
+              setDetails(null);
+              setError('plugins.componentReloadError');
+            }
+          }
         }
         return;
       }
@@ -662,6 +687,16 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
+      if (component.kind === 'tasklistTemplate' && String(cause).includes('PLUGIN_TEMPLATE_REVIEW_CHANGED')) {
+        listRequests.delete(JSON.stringify([session, installation.id, installation.digest, component.key]));
+        try {
+          await refreshDetails(installation);
+          if (mounted.current) setError('plugins.templateChanged');
+        } catch {
+          if (mounted.current) { setDetails(null); setError('plugins.templateReviewReloadError'); }
+        }
+        return;
+      }
       if (String(cause).includes('PLUGIN_MCP_LOGIN_CANCELED')) {
         announce(t('plugins.mcpLoginCanceled'));
         return;
@@ -935,7 +970,7 @@ function InstalledPlugins({ session }: { session: string }) {
       </Button>)}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
-        <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
+        <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<ComponentConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
         {component.editedServer && <p>{t('plugins.editedServer', { name: component.editedServer })}</p>}
         {component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}
         {component.kind === 'skill' && component.requestsShell && <p>{t('plugins.commandPolicy')}</p>}
@@ -960,8 +995,8 @@ function InstalledPlugins({ session }: { session: string }) {
           (component.active && component.slug ?
             <Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link> :
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.prepareJob', {name:component.name})}</Button>)
-          : component.kind === 'tasklistTemplate' && !component.reason ?
-          <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.createList', { name: component.name })}</Button>
+          : component.kind === 'tasklistTemplate' && (!component.reason || component.reason === 'templateAlreadyAvailable') ?
+          <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { preserveNavigationAfterCreate.current = true; lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t('plugins.createList', { name: component.name })}</Button>
           : component.active && (component.kind === 'agent' && component.reason || component.kind === 'skill' && component.reason === 'localSkillUnavailable') ?
           <><p>{t(componentRequirement(component) ?? 'plugins.unavailable', {path:component.entry})}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
             lifecycleOpener.current = event.currentTarget;
@@ -1066,7 +1101,7 @@ function InstalledPlugins({ session }: { session: string }) {
         {preview.authentication && <><dt>{t('plugins.authentication')}</dt><dd>{preview.authentication}</dd></>}
         <dt>SHA-256</dt><dd>{preview.digest}</dd>
       </dl>
-      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
+      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<ComponentConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
       {(preview.diagnostics ?? []).length > 0 && <details>
         <summary>{t('plugins.warnings', { count: preview.diagnostics.length })}</summary>
         <ul>{preview.diagnostics.map(warning => {

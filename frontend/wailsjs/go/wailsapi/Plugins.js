@@ -66,6 +66,10 @@ export function CopyJob(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['CopyJob'](arg1, arg2, arg3, arg4);
 }
 
+export function CreateListFromReviewedTemplate(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['wailsapi']['Plugins']['CreateListFromReviewedTemplate'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function CreateListFromTemplate(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['CreateListFromTemplate'](arg1, arg2, arg3, arg4);
 }

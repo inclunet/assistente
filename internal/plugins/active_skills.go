@@ -137,6 +137,9 @@ func (i *Inventory) InstalledComponents(ctx context.Context, id, digest string) 
 	if err := i.DescribeExistingSkills(ctx, components, snapshot, id); err != nil {
 		return nil, err
 	}
+	if err := i.DescribeExistingTemplates(ctx, components, snapshot, id); err != nil {
+		return nil, err
+	}
 	return components, nil
 }
 

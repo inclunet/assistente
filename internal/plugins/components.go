@@ -19,6 +19,8 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
+	TemplateConsumers      []string                     `json:"templateConsumers,omitempty"`
+	TemplateReview         string                       `json:"templateReview,omitempty"`
 	MCPOAuthReview         string                       `json:"mcpOAuthReview,omitempty"`
 	MCPRequestedOAuth      *portability.MCPServerExport `json:"mcpRequestedOAuth,omitempty"`
 	MCPPreviousEndpoint    string                       `json:"mcpPreviousEndpoint,omitempty"`

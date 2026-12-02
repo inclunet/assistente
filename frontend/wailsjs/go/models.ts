@@ -8258,6 +8258,8 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    templateConsumers?: string[];
+	    templateReview?: string;
 	    mcpOAuthReview?: string;
 	    mcpRequestedOAuth?: portability.MCPServerExport;
 	    mcpPreviousEndpoint?: string;
@@ -8314,6 +8316,8 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.templateConsumers = source["templateConsumers"];
+	        this.templateReview = source["templateReview"];
 	        this.mcpOAuthReview = source["mcpOAuthReview"];
 	        this.mcpRequestedOAuth = this.convertValues(source["mcpRequestedOAuth"], portability.MCPServerExport);
 	        this.mcpPreviousEndpoint = source["mcpPreviousEndpoint"];
@@ -9360,6 +9364,18 @@ export namespace profiles {
 
 export namespace skills {
 	
+	export class SelectionGrant {
+	    Files: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SelectionGrant(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.Files = source["Files"];
+	    }
+	}
 	export class MCPToolDef {
 	    name: string;
 	    description?: string;
