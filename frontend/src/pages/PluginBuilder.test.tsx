@@ -11,7 +11,7 @@ vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
   it('mostra o MCP indisponível na grade e inclui somente os exportáveis', async () => {
@@ -276,7 +276,11 @@ describe('PluginBuilder', () => {
     expect(within(screen.getByRole('dialog')).getByText('Release template content')).toBeVisible();
     await user.keyboard('{Escape}');
     expect(screen.getByText('plugins.sharedManifests')).toBeVisible();
-    expect(screen.getAllByText('plugins.nativePackageCategory').length).toBeGreaterThan(0);
+    const grid = screen.getByRole('grid', {name: 'plugins.components'});
+    for (const [name, category] of [['writer','plugins.builderProfiles (Assistente)'], ['Release','plugins.builderLists (Assistente)'], ['notes','plugins.builderSkills']]) {
+      const row = within(grid).getByText(name).closest('[role="row"]') as HTMLElement;
+      expect(within(row).getByRole('gridcell', {name:category})).toBeVisible();
+    }
     expect(mock.preview.mock.calls[0][0].profiles).toEqual(['writer']);
     expect(mock.preview.mock.calls[0][0].skills).toEqual(['notes']);
     expect(mock.preview.mock.calls[0][0].tasklists[0].includeTasks).toBe(false);
