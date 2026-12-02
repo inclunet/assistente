@@ -480,6 +480,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       inactive: 'La instalación guarda los archivos en esta cuenta. Los componentes permanecen inactivos.',
       warnings: 'Avisos del manifiesto: {{count}}.',
       unknownField: 'Campo desconocido: {{field}}.',
+      invalidAgentPaths: 'El campo agents debe indicar archivos .md dentro del paquete con rutas que comiencen por ./.',
       invalidExtensions: 'El campo extensions debe ser un objeto.',
       unsupportedMetadata: 'Metadato del manifiesto no compatible.',
       files: 'Archivos incluidos ({{count}})',

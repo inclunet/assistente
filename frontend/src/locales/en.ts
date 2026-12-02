@@ -481,6 +481,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       inactive: 'Installation saves the files to this account. Components remain inactive.',
       warnings: 'Manifest warnings: {{count}}.',
       unknownField: 'Unknown field: {{field}}.',
+      invalidAgentPaths: 'The agents field must list .md files inside the package using paths that start with ./.',
       invalidExtensions: 'The extensions field must be an object.',
       unsupportedMetadata: 'Unsupported manifest metadata.',
       files: 'Included files ({{count}})',

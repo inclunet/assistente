@@ -1485,7 +1485,7 @@ describe('PluginsPage', () => {
 
   it('clears a discard error after installation and explains distinct manifest warnings', async () => {
     const user = userEvent.setup();
-    mocks.preview.mockResolvedValueOnce({ token: 'warning', name: 'demo', digest: 'new', files: [], diagnostics: ['unknown manifest field: other', 'invalid extensions object'] });
+    mocks.preview.mockResolvedValueOnce({ token: 'warning', name: 'demo', digest: 'new', files: [], diagnostics: ['unknown manifest field: other', 'invalid extensions object', 'invalid agents declaration'] });
     mocks.discard.mockRejectedValueOnce(new Error('offline'));
     render(<PluginsPage />);
     const choose = await screen.findByRole('button', { name: 'plugins.choose' });
@@ -1495,6 +1495,7 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByText('plugins.warnings'));
     expect(screen.getByText('plugins.unknownField')).toBeVisible();
     expect(screen.getByText('plugins.invalidExtensions')).toBeVisible();
+    expect(screen.getByText('plugins.invalidAgentPaths')).toBeVisible();
     await user.click(screen.getByRole('button', {name:'common.cancel'}));
     expect(await screen.findByText('plugins.discardError')).toBeVisible();
     await waitFor(async () => {

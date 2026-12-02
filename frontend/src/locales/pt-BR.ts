@@ -481,6 +481,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       inactive: 'A instalação guarda os arquivos nesta conta. Os componentes permanecem inativos.',
       warnings: 'Avisos do manifesto: {{count}}.',
       unknownField: 'Campo desconhecido: {{field}}.',
+      invalidAgentPaths: 'O campo agents deve listar arquivos .md dentro do pacote, com caminhos que começam por ./.',
       invalidExtensions: 'O campo extensions precisa ser um objeto.',
       unsupportedMetadata: 'Metadado de manifesto sem suporte.',
       files: 'Arquivos incluídos ({{count}})',

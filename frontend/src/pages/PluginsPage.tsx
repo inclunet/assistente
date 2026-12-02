@@ -898,7 +898,7 @@ function InstalledPlugins({ session }: { session: string }) {
           : component.kind === 'tasklistTemplate' && !component.reason ?
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.createList', { name: component.name })}</Button>
           : component.active && (component.kind === 'agent' && component.reason || component.kind === 'skill' && component.reason === 'localSkillUnavailable') ?
-          <><p>{t(componentRequirement(component) ?? 'plugins.unavailable', {path:component.entry})}</p><Button disabled={busy || details.installation.disabled} onClick={event => {
+          <><p>{t(componentRequirement(component) ?? 'plugins.unavailable', {path:component.entry})}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
             lifecycleOpener.current = event.currentTarget;
             void changeComponent(component);
           }}>{t('plugins.deactivate',{name:component.name})}</Button></>
@@ -1006,7 +1006,8 @@ function InstalledPlugins({ session }: { session: string }) {
           const prefix = 'unknown manifest field: ';
           const message = warning.startsWith(prefix)
             ? t('plugins.unknownField', { field: warning.slice(prefix.length) })
-            : warning === 'invalid extensions object' ? t('plugins.invalidExtensions') : t('plugins.unsupportedMetadata');
+            : warning === 'invalid extensions object' ? t('plugins.invalidExtensions')
+            : warning === 'invalid agents declaration' ? t('plugins.invalidAgentPaths') : t('plugins.unsupportedMetadata');
           return <li key={warning}>{message}</li>;
         })}</ul>
       </details>}

@@ -89,9 +89,11 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 			if format == ClaudeCode {
 				paths, valid := claudeAgentFiles(fields[key])
 				m.AgentFiles = paths
-				if valid {
-					continue
+				if !valid {
+					m.Unmapped = append(m.Unmapped, key)
+					warnings = append(warnings, "invalid agents declaration")
 				}
+				continue
 			}
 		case "metadata":
 			if format == ClaudeCode {

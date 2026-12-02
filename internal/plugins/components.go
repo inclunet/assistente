@@ -93,7 +93,10 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		}
 		defaultAgent := parts[0] == "agents" && len(parts) > 1 && path.Ext(entry) == ".md"
 		if claude && (snapshot.Manifest.AgentFiles[entry] || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
-			c := Component{Key: entry, Entry: entry, Name: strings.TrimPrefix(entry, "agents/"), Kind: "agent"}
+			c := Component{Key: entry, Entry: entry, Name: entry, Kind: "agent"}
+			if snapshot.Manifest.AgentFiles == nil {
+				c.Name = strings.TrimPrefix(entry, "agents/")
+			}
 			if !defaultAgent {
 				c.Key = declaredAgentKeyPrefix + entry
 			}
