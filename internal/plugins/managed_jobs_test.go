@@ -364,7 +364,10 @@ func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(current.Triggers) != 1 || current.Enabled != (job == neighbor || job == fresh && enableBeforeReplay) {
+		// O repositório nativo conserva também o disparo manual de todo job.
+		hasEvent := slices.Contains(current.Triggers, jobs.Trigger{Type: jobs.TriggerEvent, Listen: event})
+		hasManual := slices.Contains(current.Triggers, jobs.Trigger{Type: jobs.TriggerManual})
+		if len(current.Triggers) != 2 || !hasEvent || !hasManual || current.Enabled != (job == neighbor || job == fresh && enableBeforeReplay) {
 			t.Fatalf("gatilhos e habilitação de %s: %+v", job.ID, current)
 		}
 	}
