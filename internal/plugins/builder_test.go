@@ -436,8 +436,9 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 		t.Fatalf("perfil ainda publicado após revogação: %v", err)
 	}
 	// Uma ativação anterior mantém a seleção original mesmo quando o pacote contém o mesmo slug.
-	if err := db.Model(&database.PluginProfileActivation{}).Where("slug=?", entries[0].Slug).UpdateColumn("skill_requirements", nil).Error; err != nil {
-		t.Fatal(err)
+	legacyRow := db.Model(&database.PluginProfileActivation{}).Where("installation_id=? AND digest=? AND component_key=?", installed.ID, installed.Digest, "profiles/writer").UpdateColumn("skill_requirements", nil)
+	if legacyRow.Error != nil || legacyRow.RowsAffected != 1 {
+		t.Fatalf("preparar ativação legada: linhas=%d, erro=%v", legacyRow.RowsAffected, legacyRow.Error)
 	}
 	if err := store.SetProfileActive(reader, installed.ID, installed.Digest, "profiles/writer", true, admit); err != nil {
 		t.Fatal(err)

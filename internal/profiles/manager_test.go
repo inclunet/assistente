@@ -914,3 +914,36 @@ func TestBuilderKeepsExactProfileFromReadableRoot(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkableProfileDoesNotUseShadowedFile(t *testing.T) {
+	home, work := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(work)
+	configdir.ResetForTests()
+	t.Cleanup(configdir.ResetForTests)
+	for _, root := range []string{home, work} {
+		if err := os.MkdirAll(filepath.Join(root, ".assistente", "profiles"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(home, ".assistente", "profiles", "writer.json")
+	if err := os.WriteFile(file, []byte(`{"name":"Home","chat":{"response_timeout":60}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, filepath.Join(work, ".assistente", "profiles", "writer.json")); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	err := NewManager().WithLinkableDefinitions(func(files PortableDefinitions, err error) error {
+		if err != nil || files["writer"] == nil {
+			t.Fatalf("descoberta: %v", err)
+		}
+		if _, err := files["writer"](); err == nil {
+			t.Fatal("a revisão aceitou o arquivo sombreado")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

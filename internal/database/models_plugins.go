@@ -53,6 +53,10 @@ type PluginAgentActivation struct {
 }
 
 type PluginProfileActivation struct {
+	// GroupSlug is the account-facing identity. Slug remains private to the activation.
+	GroupSlug          string `gorm:"index"`
+	AcceptedReuseToken string
+
 	SkillRequirements []byte `json:"-"`
 	InstallationID    string `gorm:"primaryKey"`
 	ComponentKey      string `gorm:"primaryKey"`

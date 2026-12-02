@@ -61,7 +61,19 @@ func (m *Manager) ListForContext(ctx context.Context) ([]ProfileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	items := append(local, installed...)
+	items := local
+	localIndex := make(map[string]int, len(local))
+	for n, profile := range local {
+		localIndex[profile.Slug] = n
+	}
+	for _, profile := range installed {
+		if index, ok := localIndex[profile.Slug]; ok {
+			items[index].Aliases = profile.Aliases
+			items[index].Origins = profile.Origins
+			continue
+		}
+		items = append(items, profile)
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Name == items[j].Name {
 			return items[i].Slug < items[j].Slug

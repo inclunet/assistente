@@ -310,7 +310,16 @@ type ActiveProfile struct {
 }
 
 // ProfileInfo é um resumo leve de um perfil para listagem
+type ProfileOrigin struct {
+	Skills []string `json:"skills,omitempty"`
+	Slug   string   `json:"slug"`
+	Name   string   `json:"name"`
+}
+
 type ProfileInfo struct {
+	Aliases []string        `json:"aliases,omitempty"`
+	Origins []ProfileOrigin `json:"origins,omitempty"`
+
 	Name        string `json:"name"`
 	Slug        string `json:"slug"` // nome do arquivo sem extensão
 	Description string `json:"description"`
