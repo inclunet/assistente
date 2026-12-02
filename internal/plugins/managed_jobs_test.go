@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"testing"
 
@@ -220,11 +221,25 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 	owner := database.WithUserID(t.Context(), "alice")
 	repo := jobs.NewDBRepository(db)
 	admit := func(_ *gorm.DB, publish func() error) error { return publish() }
-	refreshes := map[string]int{}
-	inventory := NewInventory(db).WithJobRefresh(func(_ context.Context, slug string, _ commandsecurity.Admission) error {
-		refreshes[slug]++
+	var published []string
+	inventory := NewInventory(db).WithJobRefresh(func(ctx context.Context, slug string, _ commandsecurity.Admission) error {
+		current, err := repo.GetJob(ctx, slug)
+		if err != nil {
+			return err
+		}
+		if current.Enabled {
+			t.Errorf("publicou job habilitado durante preparação ou revogação: %s", slug)
+		}
+		published = append(published, slug)
 		return nil
 	})
+	checkPublished := func(want ...string) {
+		t.Helper()
+		if !slices.Equal(published, want) {
+			t.Fatalf("publicações: %v; esperado %v", published, want)
+		}
+		published = nil
+	}
 	inspect := func(root string) *pluginpackage.LocalSnapshot {
 		t.Helper()
 		snapshot, err := pluginpackage.InspectLocal(root)
@@ -270,7 +285,7 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := inspect(first.Origin)
-	beforeOld, beforeNeighbor := refreshes[old.ID], refreshes[neighbor.ID]
+	checkPublished(old.ID, neighbor.ID)
 	stopped := errors.New("atualização interrompida")
 	_, err := inventory.InstallReviewed(owner, next.Origin, next.Digest, a.Digest, nil, func(*gorm.DB, func() error) error { return stopped })
 	if !errors.Is(err, stopped) {
@@ -281,10 +296,14 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	checkPublished()
 	updated := install(next, a.Digest)
+	checkPublished(old.ID)
 	fresh := prepare(updated)
+	checkPublished(fresh.ID)
 	repeated := install(next, a.Digest)
 	again := prepare(repeated)
+	checkPublished()
 	if updated.ID != a.ID || repeated.ID != a.ID || fresh.DatabaseID != again.DatabaseID || fresh.DatabaseID == old.DatabaseID || fresh.Enabled {
 		t.Fatalf("retomada alterou a identidade ou habilitou o job: %v, %v", fresh, again)
 	}
@@ -293,9 +312,6 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 	}
 	if err := repo.CheckPluginJobActivation(owner, neighbor); err != nil {
 		t.Fatalf("job homônimo: %v", err)
-	}
-	if refreshes[old.ID] != beforeOld+1 || refreshes[fresh.ID] != 1 || refreshes[neighbor.ID] != beforeNeighbor {
-		t.Fatalf("publicações após a retomada: %v", refreshes)
 	}
 	for _, job := range []*jobs.Job{old, neighbor, fresh} {
 		current, err := repo.GetJob(owner, job.ID)
