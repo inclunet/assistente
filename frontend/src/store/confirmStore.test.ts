@@ -9,6 +9,7 @@ vi.mock('../hooks/useDefaultFocus', () => ({
 
 vi.mock('../lib/modalRegistry', () => ({
   isModalOpen: isModalOpenMock,
+  isTopmostModal: (id: string) => id === 'pai',
 }));
 
 function installDocumentMock() {
@@ -155,6 +156,24 @@ describe('confirmStore', () => {
     await expect(promise).resolves.toBe(true);
     expect(trigger.focus).not.toHaveBeenCalled();
     expect(restoreDefaultFocusMock).not.toHaveBeenCalled();
+  });
+
+  it('restaura o botão quando o modal pai recebeu o foco no próprio contêiner', async () => {
+    vi.resetModules();
+    const mod = await import('./confirmStore');
+    isModalOpenMock.mockReturnValue(true);
+    const container = {};
+    const owner = {getAttribute: () => 'pai'};
+    const trigger = {focus:vi.fn(), closest:(selector: string) => {
+      if (selector === '[data-modal-id]') return owner;
+      return selector === '.modal-content' ? container : null;
+    }};
+    Object.defineProperty(document, 'activeElement', {value:trigger, configurable:true});
+    const pending = mod.requestConfirm({title:'X',message:'Y'});
+    Object.defineProperty(document, 'activeElement', {value:container, configurable:true});
+    mod.useConfirmStore.getState().confirm();
+    await expect(pending).resolves.toBe(true);
+    expect(trigger.focus).toHaveBeenCalledOnce();
   });
 
   it('não restaura foco enquanto outro modal está aberto', async () => {

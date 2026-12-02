@@ -10,9 +10,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, ReuseSkill: mocks.reuseSkill, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -53,6 +53,7 @@ describe('PluginsPage', () => {
     mocks.list.mockResolvedValue([]);
     mocks.preview.mockResolvedValue({ token: 'reviewed', name: 'demo', origin: 'local', digest: '123', files: ['plugin.json'], diagnostics: [] });
     mocks.install.mockResolvedValue({});
+    mocks.installChosen.mockResolvedValue({});
     mocks.discard.mockResolvedValue(undefined);
   });
 
@@ -382,6 +383,74 @@ describe('PluginsPage', () => {
     expect(mocks.repos).not.toHaveBeenCalled();
     await act(async () => finish());
     await waitFor(() => expect(mocks.repos).toHaveBeenCalledOnce());
+  });
+
+  it.each(['substituir','manter','cancelar','sincronização parcial','recuperar provedor'])('só aplica a escolha de substituir na confirmação final (%s)', async choice => {
+    const partial = choice === 'sincronização parcial' || choice === 'recuperar provedor';
+    const selected = choice === 'substituir' || partial;
+    const auth = useAuthStore.getState();
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    onTestFinished(() => useAuthStore.setState(auth,true));
+    const user = userEvent.setup();
+    mocks.preview.mockResolvedValueOnce({token:'revisada',name:'demo',previousInstallationId:'one',digest:'nova',previousDigest:'antes',files:[],diagnostics:[],
+      components:[{key:'providers/equipe',kind:'provider',name:'Equipe',slug:'equipe'}],
+      providerReplacements:{'providers/equipe':{providerId:'native-id',current:'Local',candidate:'Novo',consumers:[],token:'conferido'}}});
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    onTestFinished(() => { while (useConfirmStore.getState().active) useConfirmStore.getState().cancel(); });
+    mocks.list.mockResolvedValue([{id:'one',name:'demo',digest:'nova'}]);
+    const page = render(<><PluginsPage /><ConfirmHost /></>);
+    await user.click(await screen.findByRole('button',{name:'plugins.choose'}));
+    await user.click(screen.getByRole('button',{name:'plugins.folderSource'}));
+    const opener = await screen.findByRole('button',{name:'plugins.reviewProviderChoice'});
+    await user.click(opener);
+    const comparison = within(await screen.findByRole('alertdialog',{name:'plugins.replaceProvider'}));
+    await user.click(comparison.getByRole('button',{name:choice === 'cancelar' ? 'common.cancel' : 'plugins.replaceProvider'}));
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mocks.installChosen).not.toHaveBeenCalled();
+    if (choice === 'manter') await user.click(screen.getByRole('button',{name:'plugins.undoProviderChoice'}));
+    if (partial) mocks.installChosen.mockRejectedValueOnce(new Error('PLUGIN_PROVIDER_SYNC_PENDING\nPLUGIN_PROVIDER_RELOAD[equipe]\nPLUGIN_MCP_SYNC_PENDING'));
+    await user.click(screen.getByRole('button',{name:'plugins.update'}));
+    if (selected) expect(mocks.installChosen).toHaveBeenCalledWith('revisada',['providers/equipe']);
+    else expect(mocks.install).toHaveBeenCalledWith('revisada');
+    if (partial) {
+      const recovery = within(await screen.findByRole('alertdialog',{name:'plugins.syncQuestion'}));
+      expect(recovery.getByText(/plugins.providerUpdateSync/)).toBeInTheDocument();
+      mocks.sync.mockRejectedValueOnce(new Error('offline'));
+      await user.click(recovery.getByRole('button',{name:'plugins.syncNow'}));
+      expect(await screen.findByText('plugins.syncFailed')).toBeInTheDocument();
+      await user.click(screen.getByRole('button',{name:'plugins.retrySync'}));
+      await waitFor(() => expect(screen.queryByRole('button',{name:'plugins.retrySync'})).toBeNull());
+      expect(screen.getByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      page.unmount();
+      const reopened = render(<PluginsPage />);
+      expect(await screen.findByText('plugins.providerUpdateSync')).toBeInTheDocument();
+      (await screen.findByRole('gridcell',{name:/demo/})).focus();
+      await user.keyboard('{Enter}');
+      // A revisão atual já não lista a definição, mas a recuperação usa o ID nativo.
+      mocks.syncSaved.mockRejectedValueOnce(new Error('offline'));
+      await user.click(await screen.findByRole('button',{name:'plugins.syncProvider'}));
+      expect(mocks.syncSaved).toHaveBeenCalledWith('native-id');
+      expect(await screen.findByText('plugins.syncFailed')).toBeInTheDocument();
+      const retry = screen.getByRole('button',{name:'plugins.syncProvider'});
+      await waitFor(() => expect(retry).toHaveFocus());
+      if (choice === 'recuperar provedor') {
+        await user.keyboard('{Enter}');
+        await waitFor(() => expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull());
+        expect(screen.queryByRole('button',{name:'plugins.syncProvider'})).toBeNull();
+        return;
+      }
+      mocks.confirm.mockResolvedValueOnce(true);
+      let finish!: () => void;
+      mocks.lifecycle.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
+      await user.click(await screen.findByRole('button',{name:'plugins.uninstall'}));
+      await waitFor(() => expect(mocks.lifecycle).toHaveBeenCalled());
+      reopened.unmount();
+      await act(async () => finish());
+      render(<PluginsPage />);
+      await screen.findByRole('gridcell',{name:/demo/});
+      expect(screen.queryByText('plugins.providerUpdateSync')).toBeNull();
+      expect(mocks.installChosen).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('keeps the preview open during refresh and restores focus after publication', async () => {

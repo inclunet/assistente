@@ -18,6 +18,7 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
+	ReplacementBlocker     string    `json:"replacementBlocker,omitempty"`
 	InheritedConversations []string  `json:"inheritedConversations,omitempty"`
 	ACPConversations       []string  `json:"acpConversations,omitempty"`
 	ProviderChangedFields  []string  `json:"providerChangedFields,omitempty"`

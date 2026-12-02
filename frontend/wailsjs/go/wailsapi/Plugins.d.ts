@@ -42,6 +42,8 @@ export function DiscardPreview(arg1:string):Promise<void>;
 
 export function InstallReviewed(arg1:string):Promise<database.PluginInstallation>;
 
+export function InstallReviewedWithProviders(arg1:string,arg2:Array<string>):Promise<database.PluginInstallation>;
+
 export function InstalledComponents(arg1:string,arg2:string):Promise<Array<plugins.Component>>;
 
 export function ListInstalled():Promise<Array<database.PluginInstallation>>;
@@ -97,6 +99,8 @@ export function SetSkillActive(arg1:string,arg2:string,arg3:string,arg4:boolean)
 export function SyncMCP(arg1:string):Promise<void>;
 
 export function SyncPendingJobs(arg1:string):Promise<void>;
+
+export function SyncSavedProvider(arg1:string):Promise<void>;
 
 export function TransferProviderSource(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

@@ -8258,6 +8258,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    replacementBlocker?: string;
 	    inheritedConversations?: string[];
 	    acpConversations?: string[];
 	    providerChangedFields?: string[];
@@ -8302,6 +8303,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.replacementBlocker = source["replacementBlocker"];
 	        this.inheritedConversations = source["inheritedConversations"];
 	        this.acpConversations = source["acpConversations"];
 	        this.providerChangedFields = source["providerChangedFields"];
@@ -8380,6 +8382,7 @@ export namespace plugins {
 	    }
 	}
 	export class ProviderReplacementReview {
+	    providerId: string;
 	    acpConversations?: string[];
 	    inheritedConversations?: string[];
 	    current: string;
@@ -8393,6 +8396,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providerId = source["providerId"];
 	        this.acpConversations = source["acpConversations"];
 	        this.inheritedConversations = source["inheritedConversations"];
 	        this.current = source["current"];
@@ -10483,6 +10487,8 @@ export namespace wailsapi {
 		}
 	}
 	export class PluginPreview {
+	    previousInstallationId?: string;
+	    providerReplacements?: Record<string, plugins.ProviderReplacementReview>;
 	    description?: string;
 	    repository?: boolean;
 	    authentication?: string;
@@ -10504,6 +10510,8 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.previousInstallationId = source["previousInstallationId"];
+	        this.providerReplacements = this.convertValues(source["providerReplacements"], plugins.ProviderReplacementReview, true);
 	        this.description = source["description"];
 	        this.repository = source["repository"];
 	        this.authentication = source["authentication"];

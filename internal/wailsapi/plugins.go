@@ -18,20 +18,22 @@ import (
 )
 
 type PluginPreview struct {
-	Description        string              `json:"description,omitempty"`
-	Repository         bool                `json:"repository,omitempty"`
-	Authentication     string              `json:"authentication,omitempty"`
-	EditedMCPServers   []string            `json:"editedMcpServers,omitempty"`
-	AffectedMCPServers []string            `json:"affectedMcpServers,omitempty"`
-	Components         []plugins.Component `json:"components"`
-	Token              string              `json:"token"`
-	Name               string              `json:"name"`
-	Version            string              `json:"version"`
-	Origin             string              `json:"origin"`
-	Digest             string              `json:"digest"`
-	PreviousDigest     string              `json:"previousDigest"`
-	Files              []string            `json:"files"`
-	Diagnostics        []string            `json:"diagnostics"`
+	PreviousInstallationID string                                       `json:"previousInstallationId,omitempty"`
+	ProviderReplacements   map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
+	Description            string                                       `json:"description,omitempty"`
+	Repository             bool                                         `json:"repository,omitempty"`
+	Authentication         string                                       `json:"authentication,omitempty"`
+	EditedMCPServers       []string                                     `json:"editedMcpServers,omitempty"`
+	AffectedMCPServers     []string                                     `json:"affectedMcpServers,omitempty"`
+	Components             []plugins.Component                          `json:"components"`
+	Token                  string                                       `json:"token"`
+	Name                   string                                       `json:"name"`
+	Version                string                                       `json:"version"`
+	Origin                 string                                       `json:"origin"`
+	Digest                 string                                       `json:"digest"`
+	PreviousDigest         string                                       `json:"previousDigest"`
+	Files                  []string                                     `json:"files"`
+	Diagnostics            []string                                     `json:"diagnostics"`
 }
 
 type pluginSelection struct {
@@ -215,16 +217,19 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
-	var matchingInstallation string
 	var bindings plugins.InstallationBindings
 	for _, row := range list {
 		if row.Origin == p.Origin && row.Name == p.Name {
-			matchingInstallation = row.ID
+			p.PreviousInstallationID = row.ID
 			p.PreviousDigest = row.Digest
 			break
 		}
 	}
-	bindings, err = inventory.PreviewProviderDependencies(ctx, matchingInstallation, p.PreviousDigest, snap, p.Components)
+	bindings, err = inventory.PreviewProviderDependencies(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
+	if err != nil {
+		return nil, err
+	}
+	p.ProviderReplacements, err = inventory.PreviewUpdateReplacements(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
 	if err != nil {
 		return nil, err
 	}
@@ -248,11 +253,11 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 			retiring = append(retiring, server.ID)
 		}
 	}
-	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, matchingInstallation, retiring); err != nil {
+	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, p.PreviousInstallationID, retiring); err != nil {
 		return nil, err
 	}
 
-	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, matchingInstallation); err != nil {
+	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
 		return nil, err
 	}
 	for path := range snap.Files {
@@ -296,6 +301,10 @@ func pluginChangeCommitted(err error) bool {
 }
 
 func (api *Plugins) InstallReviewed(token string) (database.PluginInstallation, error) {
+	return api.InstallReviewedWithProviders(token, nil)
+}
+
+func (api *Plugins) InstallReviewedWithProviders(token string, keys []string) (database.PluginInstallation, error) {
 	session, inventory, _, _, err := api.wired()
 	if err != nil {
 		return database.PluginInstallation{}, err
@@ -317,8 +326,19 @@ func (api *Plugins) InstallReviewed(token string) (database.PluginInstallation, 
 			return database.PluginInstallation{}, err
 		}
 		p := selection.preview
+		if len(keys) > len(p.ProviderReplacements) {
+			return database.PluginInstallation{}, plugins.ErrInstallationChanged
+		}
+		selection.bindings.SelectedProviders = map[string]string{}
+		for _, key := range keys {
+			review, ok := p.ProviderReplacements[key]
+			if !ok || review.Token == "" || selection.bindings.SelectedProviders[key] != "" {
+				return database.PluginInstallation{}, plugins.ErrInstallationChanged
+			}
+			selection.bindings.SelectedProviders[key] = review.Token
+		}
 		row, err := inventory.InstallSource(ctx, p.Origin, p.Digest, p.PreviousDigest, &selection.bindings, selection.validate, func() (*pluginpackage.LocalSnapshot, error) { return selection.inspect(ctx) })
-		if pluginChangeCommitted(err) && p.PreviousDigest != "" && p.PreviousDigest != p.Digest {
+		if (pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending)) && p.PreviousDigest != "" && p.PreviousDigest != p.Digest {
 			api.notifySkillsChanged()
 		}
 		return row, err
@@ -445,6 +465,12 @@ func (api *Plugins) SetSkillActive(id, digest, key string, active bool) error {
 		api.notifySkillsChanged()
 	}
 	return err
+}
+
+func (api *Plugins) SyncSavedProvider(providerID string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.SyncSavedProvider(ctx, providerID, admit)
+	})
 }
 
 func (api *Plugins) RegisterProvider(id, digest, key string) error {
