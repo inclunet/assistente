@@ -78,6 +78,8 @@ export function RemoveMCP(arg1:string,arg2:string,arg3:string,arg4:boolean):Prom
 
 export function RemoveRepository(arg1:string,arg2:string):Promise<void>;
 
+export function ReplaceMCPTransport(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function ReplaceProvider(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ReuseMCP(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;

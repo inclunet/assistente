@@ -74,7 +74,8 @@ type ToolCatalog interface {
 
 // serverConnection mantém o estado runtime de um servidor MCP conectado.
 type serverConnection struct {
-	oauthAuthorizationID string // immutable owner captured when the transport is built
+	origin               connectionOrigin // Configuração usada para abrir o transporte.
+	oauthAuthorizationID string           // immutable owner captured when the transport is built
 	sessionCtx           context.Context
 	client               *mcpsdk.Client
 	session              *mcpsdk.ClientSession
@@ -92,6 +93,7 @@ type serverConnection struct {
 // chamada ao SDK. Disconnect espera done antes de retornar, impedindo que uma
 // sessão seja publicada depois de o usuário já tê-la desconectado.
 type connectionAttempt struct {
+	origin               connectionOrigin
 	oauthAuthorizationID string
 	reconnectAttemptID   uint64
 	cancel               context.CancelFunc
@@ -474,7 +476,7 @@ func (m *Manager) LoadConfigs() error {
 		logging.Infof(context.Background(), "mcp.manager", "[MCP] LoadConfigs aguardando usuário autenticado: %v", err)
 		return nil
 	}
-	_, err := m.reconcileConfigsLocked(ctx, repo, false)
+	_, err := m.reconcileConfigsLocked(ctx, repo, reloadAtLogin, "")
 	return err
 }
 
@@ -859,7 +861,7 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 	sessionCtx, sessionCancel := context.WithCancel(sessionBase)
 	sessionCtx = withOAuthInteraction(sessionCtx)
 	sessionCtx = oauthflow.WithNetworkAuthorizer(sessionCtx, m.authorizeOAuthNetwork)
-	attempt := &connectionAttempt{cancel: sessionCancel, done: make(chan struct{}), oauthAuthorizationID: status.Config.OAuthAuthorizationID, reconnectAttemptID: retryAttemptID}
+	attempt := &connectionAttempt{origin: originOf(status.Config), cancel: sessionCancel, done: make(chan struct{}), oauthAuthorizationID: status.Config.OAuthAuthorizationID, reconnectAttemptID: retryAttemptID}
 	m.connectCancels[slug] = attempt
 	stopParentCancel := context.AfterFunc(parentCtx, sessionCancel)
 	status.Status = StatusConnecting
@@ -1052,6 +1054,7 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 
 	sessionDone := make(chan error, 1)
 	conn := &serverConnection{
+		origin:               attempt.origin,
 		oauthAuthorizationID: cfg.OAuthAuthorizationID,
 		sessionCtx:           sessionCtx,
 		client:               client,
@@ -1474,11 +1477,66 @@ func (m *Manager) disconnectWithManagedOwner(ctx context.Context, slug string, o
 	return err
 }
 
-func (m *Manager) disconnectWithRecoveryForAttemptAndOwner(slug string, legacyOnly, cancelRecovery bool, retryAttemptID uint64, managedOwner *managedAttempt, managedOwnerCtx context.Context, retireConfig *ServerConfig) (bool, error) {
+// Uma edição nativa pode atualizar a configuração da próxima conexão enquanto
+// o transporte anterior ainda atende chamadas. Ambos devem refletir o destino.
+type connectionOrigin struct {
+	id, owner, url, grant string
+	transport             TransportType
+	auth                  AuthType
+}
+
+func originOf(cfg ServerConfig) connectionOrigin {
+	cfg.applyDefaults(cfg.Slug)
+	return connectionOrigin{id: cfg.ID, owner: cfg.UserID, url: cfg.URL, grant: cfg.OAuthAuthorizationID, transport: cfg.Transport, auth: cfg.AuthType}
+}
+
+type reloadObservation struct {
+	published           ServerConfig
+	connection, attempt connectionOrigin
+	wanted              *ServerConfig
+}
+
+// A edição nativa pode omitir valores que o carregamento do repositório
+// completa na leitura. Compare o significado da configuração nos dois lados.
+func canonicalReloadConfig(cfg ServerConfig) ServerConfig {
+	cfg.applyDefaults(cfg.Slug)
+	return persistedLegacyConfig(cfg)
+}
+
+func (o reloadObservation) matches(cfg ServerConfig) bool {
+	wanted := originOf(cfg)
+	return reflect.DeepEqual(o.published, canonicalReloadConfig(cfg)) &&
+		(o.connection.id == "" || o.connection == wanted) && (o.attempt.id == "" || o.attempt == wanted)
+}
+
+func (m *Manager) observeReloadLocked(slug string, status *ServerStatus) reloadObservation {
+	o := reloadObservation{published: canonicalReloadConfig(status.Config)}
+	if c := m.connections[slug]; c != nil {
+		o.connection = c.origin
+	}
+	if a := m.connectCancels[slug]; a != nil {
+		o.attempt = a.origin
+	}
+	return o
+}
+
+func (m *Manager) disconnectWithRecoveryForAttemptAndOwner(slug string, legacyOnly, cancelRecovery bool, retryAttemptID uint64, managedOwner *managedAttempt, managedOwnerCtx context.Context, retireConfig *reloadObservation) (bool, error) {
 	m.mu.Lock()
 	if retireConfig != nil {
 		current := m.servers[slug]
-		if current == nil || current.ID != retireConfig.ID || !reflect.DeepEqual(persistedLegacyConfig(current.Config), *retireConfig) {
+		if current == nil || current.ID != retireConfig.published.ID {
+			m.mu.Unlock()
+			return false, nil
+		}
+		now := m.observeReloadLocked(slug, current)
+		unchanged := reflect.DeepEqual(now.published, retireConfig.published)
+		// A publicação nativa da configuração desejada só dispensa a retirada se
+		// o transporte aberto e a tentativa de conexão também forem compatíveis.
+		if retireConfig.wanted != nil && now.matches(*retireConfig.wanted) {
+			m.mu.Unlock()
+			return false, nil
+		}
+		if !unchanged && (retireConfig.wanted == nil || !reflect.DeepEqual(now.published, canonicalReloadConfig(*retireConfig.wanted))) {
 			m.mu.Unlock()
 			return false, nil
 		}
@@ -1622,7 +1680,7 @@ func (m *Manager) disconnectWithRecoveryForAttemptAndOwner(slug string, legacyOn
 		m.markServerToolsUnavailable(slug, "server disconnected")
 	} else {
 		// A descoberta por slug pode encontrar a identidade substituta.
-		m.markServerToolsUnavailableByID(database.WithUserID(context.Background(), retireConfig.UserID), retireConfig.ID, "server disconnected", true)
+		m.markServerToolsUnavailableByID(database.WithUserID(context.Background(), retireConfig.published.UserID), retireConfig.published.ID, "server disconnected", true)
 	}
 	logging.Infof(context.Background(), "mcp.manager", "[MCP] Servidor '%s' desconectado", slug)
 
@@ -3202,13 +3260,31 @@ func sortMCPPromptInfos(infos []MCPPromptInfo) {
 // ReloadPackagedConfigs reconciles the native registry after the package
 // transaction commits. Startup already calls LoadConfigs after login.
 func (m *Manager) ReloadPackagedConfigs(ctx context.Context) error {
+	return m.reloadCurrentConfigs(ctx, reloadPackages, "")
+}
+
+// ReloadAccountConfigs reconciles an explicitly edited local registration and
+// recovers committed changes after a failed publication in this account.
+func (m *Manager) ReloadAccountConfigs(ctx context.Context, serverID string) error {
+	return m.reloadCurrentConfigs(ctx, reloadAccount, serverID)
+}
+
+type configReloadScope int
+
+const (
+	reloadAtLogin configReloadScope = iota
+	reloadPackages
+	reloadAccount
+)
+
+func (m *Manager) reloadCurrentConfigs(ctx context.Context, scope configReloadScope, serverID string) error {
 	m.configReloadMu.Lock()
 	repo := m.repository()
 	if repo == nil {
 		m.configReloadMu.Unlock()
 		return errors.New("repository MCP indisponível")
 	}
-	published, err := m.reconcileConfigsLocked(ctx, repo, true)
+	published, err := m.reconcileConfigsLocked(ctx, repo, scope, serverID)
 	m.configReloadMu.Unlock()
 	if published {
 		m.emit("mcp:config_changed", map[string]string{})
@@ -3218,7 +3294,7 @@ func (m *Manager) ReloadPackagedConfigs(ctx context.Context) error {
 
 // O carregamento completo também retira servidores da conta anterior. O
 // incremental só alcança servidores de pacotes da conta da chamada.
-func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, packagesOnly bool) (bool, error) {
+func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, scope configReloadScope, serverID string) (bool, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return false, err
@@ -3241,11 +3317,11 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 	}
 	// Compare a identidade observada antes da leitura com a do banco. Uma
 	// edição nativa concorrente publica sua própria configuração no runtime.
-	before := map[string]ServerConfig{}
+	before := map[string]reloadObservation{}
 	m.mu.RLock()
 	for slug, status := range m.servers {
-		if !packagesOnly || (strings.HasPrefix(slug, "plugin-") && status.Config.UserID == owner) {
-			before[slug] = persistedLegacyConfig(status.Config)
+		if (serverID == "" || status.Config.ID == serverID) && (scope == reloadAtLogin || (status.Config.UserID == owner && (scope == reloadAccount || strings.HasPrefix(slug, "plugin-")))) {
+			before[slug] = m.observeReloadLocked(slug, status)
 		}
 	}
 	m.mu.RUnlock()
@@ -3258,12 +3334,16 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 	if err := checkScope(); err != nil {
 		return false, err
 	}
+	var reviewed ServerConfig
 	pending := make(map[string]ServerConfig)
 	for _, cfg := range configs {
-		if !packagesOnly || strings.HasPrefix(cfg.Slug, "plugin-") {
+		if (serverID == "" || cfg.ID == serverID) && (scope != reloadPackages || strings.HasPrefix(cfg.Slug, "plugin-")) {
 			cfg.applyDefaults(cfg.Slug)
 			pending[cfg.Slug] = cfg
-			if !packagesOnly {
+			if serverID != "" {
+				reviewed = cfg
+			}
+			if scope == reloadAtLogin {
 				logging.Infof(context.Background(), "mcp.manager", "[MCP] Servidor carregado do DB: %s (%s, transport=%s, enabled=%v, auto_connect=%v)",
 					cfg.Slug, cfg.Name, cfg.Transport, cfg.Enabled, cfg.AutoConnect)
 			}
@@ -3272,9 +3352,12 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 	var cleanupErrs []error
 	retiredAny := false
 	for slug, original := range before {
-		if cfg, ok := pending[slug]; ok && reflect.DeepEqual(persistedLegacyConfig(cfg), original) {
-			delete(pending, slug)
-			continue
+		if cfg, ok := pending[slug]; ok {
+			original.wanted = &cfg
+			if original.matches(cfg) {
+				delete(pending, slug)
+				continue
+			}
 		}
 		retired, err := m.disconnectWithRecoveryForAttemptAndOwner(slug, false, true, 0, nil, nil, &original)
 		if err != nil {
@@ -3296,9 +3379,14 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 			return false, errors.Join(cleanupErr, err)
 		}
 		current := make(map[string]ServerConfig)
+		reviewed = ServerConfig{}
 		for _, cfg := range latest {
-			if _, candidate := pending[cfg.Slug]; candidate {
+			if _, candidate := pending[cfg.Slug]; candidate && (serverID == "" || cfg.ID == serverID) {
+				cfg.applyDefaults(cfg.Slug)
 				current[cfg.Slug] = cfg
+				if serverID != "" {
+					reviewed = cfg
+				}
 			}
 		}
 		pending = current
@@ -3311,6 +3399,20 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 		if m.servers[slug] == nil {
 			cfg.applyDefaults(slug)
 			m.servers[slug] = &ServerStatus{ID: cfg.ID, Slug: slug, Config: cfg, Status: StatusDisconnected, Roots: m.roots, Tools: []MCPToolInfo{}}
+		}
+	}
+	// Uma publicação direcionada só termina quando a configuração lida está
+	// no runtime, inclusive se outra operação ocupou o slug durante a leitura.
+	if serverID != "" {
+		status := m.servers[reviewed.Slug]
+		if reviewed.ID != serverID || status == nil || status.ID != serverID || !m.observeReloadLocked(reviewed.Slug, status).matches(reviewed) {
+			cleanupErr = errors.Join(cleanupErr, errors.New("configuração MCP revisada não publicada no runtime"))
+		}
+	} else if scope == reloadAccount {
+		for slug, status := range m.servers {
+			if status.Config.UserID == owner && !m.observeReloadLocked(slug, status).matches(status.Config) {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("o transporte em uso diverge do cadastro MCP %q", slug))
+			}
 		}
 	}
 	m.mu.Unlock()

@@ -150,6 +150,10 @@ export function RemoveRepository(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['RemoveRepository'](arg1, arg2);
 }
 
+export function ReplaceMCPTransport(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReplaceMCPTransport'](arg1, arg2, arg3, arg4);
+}
+
 export function ReplaceProvider(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['ReplaceProvider'](arg1, arg2, arg3, arg4);
 }

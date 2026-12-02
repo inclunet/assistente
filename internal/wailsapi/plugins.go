@@ -538,6 +538,12 @@ func (api *Plugins) ReuseMCP(id, digest, key, revision string) error {
 	})
 }
 
+func (api *Plugins) ReplaceMCPTransport(id, digest, key, revision string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReplaceMCPTransport(ctx, id, digest, key, revision, admit)
+	})
+}
+
 func (api *Plugins) RemoveMCP(id, digest, key string, preserve bool) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.RemoveMCP(ctx, id, digest, key, preserve, admit)
@@ -568,7 +574,7 @@ func (api *Plugins) SyncMCP(expectedSession string) error {
 		if session, ok := userctx.SessionIDFromContext(ctx); !ok || session != expectedSession {
 			return database.ErrUserScopeRequired
 		}
-		return i.SyncMCP(ctx, admit)
+		return i.RecoverMCP(ctx, admit)
 	})
 }
 

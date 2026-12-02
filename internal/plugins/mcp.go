@@ -12,6 +12,7 @@ import (
 
 	"assistente/internal/authorization"
 	"assistente/internal/commandsecurity"
+	"assistente/internal/credentials"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
 	"assistente/internal/oauthflow"
@@ -173,6 +174,16 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 			conflicts[candidate.ID] = append(conflicts[candidate.ID], n)
 			slugs[candidate.ID] = candidate.Slug
 			c.MCPExistingSlug = candidate.Slug
+			if installation != "" {
+				token, err := reviewTransport(ctx, i.db, candidate, cfg, snap, c.Key, installation, oauth)
+				if err != nil {
+					return err
+				}
+				if token != "" {
+					c.MCPTransportReview = token
+					c.MCPExistingTransport = candidate.Transport
+				}
+			}
 			if string(cfg.Transport) != candidate.Transport {
 				c.MCPChangedFields = append(c.MCPChangedFields, "transport")
 			}
@@ -189,6 +200,32 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 		}
 	}
 	return i.describeMCPConsumers(ctx, owner, components, conflicts, slugs)
+}
+
+func reviewTransport(ctx context.Context, db *gorm.DB, row database.MCPServer, wanted mcp.ServerConfig, snap *pluginpackage.LocalSnapshot, key, installation string, oauth map[string]oauthCandidate) (string, error) {
+	remote := func(t string) bool { return t == string(mcp.TransportSSE) || t == string(mcp.TransportStreamable) }
+	if row.Transport == string(wanted.Transport) || !remote(row.Transport) || !remote(string(wanted.Transport)) || row.URL != wanted.URL {
+		return "", nil
+	}
+	original, err := mcp.ConfigFromServerRecord(row)
+	if err != nil {
+		return "", err
+	}
+	row.Transport = string(wanted.Transport)
+	compatible, err := matchPackagedMCP(ctx, db, row, wanted, snap, key, oauth)
+	if err != nil || compatible == "" {
+		return "", err
+	}
+	before, err := mcpConfigDigest(&original)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal([]string{installation, snap.Digest, key, before, compatible})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, components []Component, conflicts map[string][]int, slugs map[string]string) error {
@@ -298,6 +335,10 @@ func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, comp
 			for _, index := range indexes {
 				components[index].MCPReviewIncomplete = components[index].MCPReviewIncomplete || !complete || !jobsComplete
 				components[index].MCPProfileConsumers = names
+				c := &components[index]
+				if c.MCPReviewIncomplete || len(c.MCPProfileConsumers)+len(c.MCPJobConsumers)+len(c.MCPPluginConsumers) > 0 {
+					c.MCPTransportReview = ""
+				}
 			}
 		}
 		return nil
@@ -421,17 +462,30 @@ func mcpConfigDigest(cfg *mcp.ServerConfig) (string, error) {
 }
 
 func (i *Inventory) RegisterMCP(ctx context.Context, id, digest, key string, admit commandsecurity.Admission) error {
-	return i.registerMCP(ctx, id, digest, key, "", admit)
+	return i.registerMCP(ctx, id, digest, key, "", false, admit)
 }
 
 func (i *Inventory) ReuseMCP(ctx context.Context, id, digest, key, revision string, admit commandsecurity.Admission) error {
 	if revision == "" {
 		return ErrInstallationChanged
 	}
-	return i.registerMCP(ctx, id, digest, key, revision, admit)
+	return i.registerMCP(ctx, id, digest, key, revision, false, admit)
 }
 
-func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision string, admit commandsecurity.Admission) error {
+var ErrMCPReviewChanged = errors.New("PLUGIN_MCP_REVIEW_CHANGED")
+
+func (i *Inventory) ReplaceMCPTransport(ctx context.Context, id, digest, key, revision string, admit commandsecurity.Admission) error {
+	if revision == "" || i.toolConsumers == nil || i.indexToolConsumers == nil || i.syncAccountMCP == nil {
+		return ErrInstallationChanged
+	}
+	err := i.registerMCP(ctx, id, digest, key, revision, true, admit)
+	if errors.Is(err, ErrInstallationChanged) || errors.Is(err, gorm.ErrRecordNotFound) {
+		return errors.Join(ErrMCPReviewChanged, err)
+	}
+	return err
+}
+
+func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision string, replaceTransport bool, admit commandsecurity.Admission) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -464,6 +518,8 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		return err
 	}
 	alreadyRegistered := errors.New("plugin MCP binding already exists")
+	var changedID string
+	var toolSnapshot func(func(map[string][]string, bool) error) error
 	write := func(tx *gorm.DB) error {
 		var install database.PluginInstallation
 		if err := tx.Where("user_id=? AND id=? AND digest=?", owner, id, digest).Take(&install).Error; err != nil {
@@ -475,6 +531,9 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		var binding database.PluginMCPBinding
 		err := tx.Where("installation_id=? AND component_key=?", id, key).Take(&binding).Error
 		if err == nil {
+			if replaceTransport {
+				return ErrInstallationChanged
+			}
 			if binding.Digest != digest {
 				return ErrInstallationChanged
 			}
@@ -513,11 +572,40 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 			for _, row := range candidates {
 				candidate = row
 			}
+			if replaceTransport {
+				token, err := reviewTransport(ctx, tx, candidate, cfg, snap, key, id, oauth)
+				if err != nil {
+					return err
+				}
+				if token != revision {
+					return ErrInstallationChanged
+				}
+				scoped := *i
+				scoped.db = tx
+				scoped.toolConsumers = func(_ profiles.ConsumerIndexer, use func(map[string][]string, bool) error) error {
+					return toolSnapshot(use)
+				}
+				checked := []Component{{MCPTransportReview: token}}
+				if err := scoped.describeMCPConsumers(ctx, owner, checked, map[string][]int{candidate.ID: {0}}, map[string]string{candidate.ID: candidate.Slug}); err != nil {
+					return err
+				}
+				if checked[0].MCPTransportReview == "" {
+					return ErrInstallationChanged
+				}
+				if err := credentials.CheckLegacyOAuthMutation(ctx, tx, owner, candidate.Slug); err != nil {
+					return err
+				}
+				if err := tx.Model(&candidate).Update("transport", string(cfg.Transport)).Error; err != nil {
+					return err
+				}
+				candidate.Transport = string(cfg.Transport)
+				changedID = candidate.ID
+			}
 			current, err := matchPackagedMCP(ctx, tx, candidate, cfg, snap, key, oauth)
 			if err != nil {
 				return err
 			}
-			if current != revision {
+			if current == "" || (!replaceTransport && current != revision) {
 				return ErrInstallationChanged
 			}
 
@@ -582,6 +670,20 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		if failure != nil && !errors.Is(failure, alreadyRegistered) {
 			return failure
 		}
+	} else if replaceTransport {
+		err = i.toolConsumers(i.indexToolConsumers, func(refs map[string][]string, complete bool) error {
+			if !complete {
+				return ErrInstallationChanged
+			}
+			toolSnapshot = func(use func(map[string][]string, bool) error) error {
+				copyRefs := make(map[string][]string, len(refs))
+				for key, names := range refs {
+					copyRefs[key] = slices.Clone(names)
+				}
+				return use(copyRefs, true)
+			}
+			return database.WithSQLiteAdmittedCommit(ctx, i.db, "plugins.mcp.replace_transport", write, admit)
+		})
 	} else {
 		err = database.WithSQLiteAdmittedCommit(ctx, i.db, "plugins.mcp.register", write, admit)
 	}
@@ -590,6 +692,15 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 	}
 	if err != nil {
 		return err
+	}
+	if replaceTransport {
+		if err := admit.Check(); err != nil {
+			return errors.Join(ErrMCPSyncPending, err)
+		}
+		if err := i.syncAccountMCP(ctx, changedID); err != nil {
+			return errors.Join(ErrMCPSyncPending, err)
+		}
+		return nil
 	}
 	if revision != "" {
 		return nil

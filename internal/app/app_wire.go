@@ -40,6 +40,16 @@ func (a *App) wireAllowlist() {
 	}
 }
 
+// Serialize registry publication with login/logout. The manager checks the captured session.
+func (a *App) reloadPluginMCP(ctx context.Context, reload func() error) error {
+	a.authSessionMu.Lock()
+	defer a.authSessionMu.Unlock()
+	if a.mcpMgr == nil {
+		return fmt.Errorf("gerenciador MCP indisponível")
+	}
+	return reload()
+}
+
 func (a *App) wirePlugins() {
 	if a.profileManager != nil && database.DB() != nil {
 		source := plugins.NewInventory(database.DB())
@@ -56,14 +66,9 @@ func (a *App) wirePlugins() {
 			authorizer = a.repositoryNetworkAuthorizer()
 		}
 		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithOAuthProjection(a.credMgr, a.mcpMgr.PublicOAuthRegistration, a.chooseOAuthRemoval).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
-			// Serialize runtime publication with login/logout; ReloadPackagedConfigs
-			// verifies the captured account and session after acquiring this lock.
-			a.authSessionMu.Lock()
-			defer a.authSessionMu.Unlock()
-			if a.mcpMgr == nil {
-				return fmt.Errorf("gerenciador MCP indisponível")
-			}
-			return a.mcpMgr.ReloadPackagedConfigs(ctx)
+			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadPackagedConfigs(ctx) })
+		}).WithMCPAccountSync(func(ctx context.Context, id string) error {
+			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadAccountConfigs(ctx, id) })
 		}).WithRemoteClient(func(ref string) *httpclient.Client {
 			return plugins.RepositoryHTTPClient(a.credMgr, ref, authorizer)
 		}, a.watchRepositorySession).WithJobRefresh(func(ctx context.Context, slug string, admit commandsecurity.Admission) error {

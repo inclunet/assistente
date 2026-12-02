@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
 	"assistente/internal/pluginpackage"
@@ -463,4 +464,78 @@ func TestPackageKeepsExistingConnectionAtSameURL(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].ID != native.ID || rows[0].AuthType != mcp.AuthBearer || rows[0].Transport != mcp.TransportStreamable {
 		t.Fatal(rows, err)
 	}
+	t.Run("substitui somente o transporte revisto e conserva o cadastro manual", func(t *testing.T) {
+		runtime := mcp.NewManager(nil, nil, nil)
+		t.Cleanup(runtime.CloseAll)
+		runtime.SetRepository(mcp.NewDBRepository(db))
+		runtime.SetAuthContextProvider(func() context.Context { return ctx })
+		refs := map[string][]string{}
+		instance := inventory.WithToolConsumers(func(profiles.Profile, map[string][]string, string) {}, func(_ profiles.ConsumerIndexer, use func(map[string][]string, bool) error) error {
+			return use(refs, true)
+		}).WithMCPAccountSync(runtime.ReloadAccountConfigs)
+		review := func() Component {
+			t.Helper()
+			rows, err := instance.InstalledComponents(ctx, installation.ID, snap.Digest)
+			if err != nil || len(rows) != 1 {
+				t.Fatal(rows, err)
+			}
+			return rows[0]
+		}
+		if c := review(); c.MCPTransportReview != "" {
+			t.Fatal("autenticação divergente", c)
+		}
+		if err := db.Model(&native).Update("auth_type", "none").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.LoadConfigs(); err != nil {
+			t.Fatal(err)
+		}
+		token := review().MCPTransportReview
+		if token == "" {
+			t.Fatal("faltou revisão de transporte")
+		}
+		replace := func(admit commandsecurity.Admission) error {
+			return instance.ReplaceMCPTransport(ctx, installation.ID, snap.Digest, "mcp/novo", token, admit)
+		}
+		tool := mcp.BuildToolName(native.Slug, "buscar")
+		refs[tool] = []string{"leitura"}
+		if err := replace(admit); !errors.Is(err, ErrMCPReviewChanged) {
+			t.Fatal("dependência posterior à prévia", err)
+		}
+		delete(refs, tool)
+		expired := errors.New("sessão expirada")
+		if err := replace(func(_ *gorm.DB, _ func() error) error { return expired }); !errors.Is(err, expired) {
+			t.Fatal(err)
+		}
+		if c := review(); c.MCPTransportReview != token || c.Active {
+			t.Fatal("rollback", c)
+		}
+		instance = instance.WithMCPAccountSync(func(context.Context, string) error { return errors.New("runtime indisponível") })
+		if err := replace(admit); !errors.Is(err, ErrMCPSyncPending) {
+			t.Fatalf("publicação após commit: %v", err)
+		}
+		stored, err := mcp.NewDBRepository(db).GetServerByID(ctx, native.ID)
+		if err != nil || stored.Transport != mcp.TransportSSE || !review().Active {
+			t.Fatalf("troca não persistida antes da recuperação: %v", err)
+		}
+		instance = instance.WithMCPAccountSync(runtime.ReloadAccountConfigs)
+		if err := instance.RecoverMCP(ctx, admit); err != nil {
+			t.Fatal(err)
+		}
+		if c := review(); !c.Active || c.Slug != native.Slug || !c.PreserveServer {
+			t.Fatal(c)
+		}
+		servers := runtime.List()
+		if len(servers) != 1 || servers[0].ID != native.ID || servers[0].Transport != mcp.TransportSSE || servers[0].Status != mcp.StatusDisconnected {
+			t.Fatal("registro nativo após a troca", servers)
+		}
+		if err := instance.RemoveMCP(ctx, installation.ID, snap.Digest, "mcp/novo", true, admit); err != nil {
+			t.Fatal(err)
+		}
+		after, err := mcp.NewDBRepository(db).GetServerByID(ctx, native.ID)
+		if err != nil || after.Transport != mcp.TransportSSE || after.Slug != native.Slug {
+			t.Fatal(after, err)
+		}
+	})
+
 }
