@@ -348,26 +348,11 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	if err := addClaudeManifest(files, packageName, request, extension); err != nil {
 		return nil, nil, err
 	}
-	var output bytes.Buffer
-	writer := zip.NewWriter(&output)
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		entry, err := writer.Create(name)
-		if err != nil {
-			return nil, nil, err
-		}
-		if _, err := entry.Write(files[name]); err != nil {
-			return nil, nil, err
-		}
-	}
-	if err := writer.Close(); err != nil {
+	data, err := builderZIP(files, pluginpackage.MaxPackageBytes)
+	if err != nil {
 		return nil, nil, err
 	}
-	archive, err := pluginpackage.OpenArchive(output.Bytes())
+	archive, err := pluginpackage.OpenArchive(data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -398,7 +383,48 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			return nil, nil, ErrComponentUnavailable
 		}
 	}
-	return output.Bytes(), snapshot, nil
+	return data, snapshot, nil
+}
+
+func builderZIP(files map[string][]byte, limit int) ([]byte, error) {
+	for {
+		data, err := encodeBuilderZIP(files)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) <= limit {
+			return data, nil
+		}
+		if _, ok := files[".claude-plugin/plugin.json"]; !ok {
+			return nil, errors.New("PLUGIN_BUILDER_SIZE")
+		}
+		// ZIP headers and filenames also count towards the local archive reader's byte limit.
+		delete(files, ".claude-plugin/plugin.json")
+		delete(files, ".mcp.json")
+	}
+}
+
+func encodeBuilderZIP(files map[string][]byte) ([]byte, error) {
+	var output bytes.Buffer
+	writer := zip.NewWriter(&output)
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		entry, err := writer.Create(name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := entry.Write(files[name]); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
 }
 
 // addClaudeManifest emits a second reader configuration only when every selected

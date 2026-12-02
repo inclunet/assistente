@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -152,6 +153,14 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	documented := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
 		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("Reference"), "notes/assets/example.bin": {0, 255}}, nil
 	})
+	mixed := BuilderRequest{Name: "documentado-misto", Skills: []string{"notes"}, MCPServers: []string{server.Slug}}
+	_, mixedSnapshot, err := documented.BuildPackage(ctx, mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixedSnapshot.Files["mcp.json"] == nil || mixedSnapshot.Files["skills/notes/SKILL.md"] == nil || mixedSnapshot.Files[".claude-plugin/plugin.json"] != nil || mixedSnapshot.Files[".mcp.json"] != nil {
+		t.Fatal("exportação parcial da seleção mista")
+	}
 	documentedRequest := BuilderRequest{Name: "Documented", Skills: []string{"notes"}}
 	data, snapDocs, err := documented.BuildPackage(ctx, documentedRequest)
 	if err != nil || len(data) == 0 || string(snapDocs.Files["skills/notes/README.md"]) != "Reference" || string(snapDocs.Files["skills/notes/assets/example.bin"]) != "\x00\xff" {
@@ -438,5 +447,22 @@ func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
 	}
 	if _, ok := files[".claude-plugin/plugin.json"]; ok {
 		t.Fatal("manifesto adicional excede limite do pacote")
+	}
+}
+
+func TestBuilderCountsEncodedArchiveBeforeOfferingSharedFormat(t *testing.T) {
+	files := map[string][]byte{"plugin.json": []byte("{}")}
+	base, err := encodeBuilderZIP(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[".claude-plugin/plugin.json"] = []byte("{}")
+	files[".mcp.json"] = []byte("{}")
+	result, err := builderZIP(files, len(base))
+	if err != nil || !bytes.Equal(result, base) || len(files) != 1 {
+		t.Fatalf("pacote no limite: %d arquivos, %v", len(files), err)
+	}
+	if _, err := builderZIP(files, len(base)-1); err == nil {
+		t.Fatal("aceitou ZIP maior que o limite")
 	}
 }
