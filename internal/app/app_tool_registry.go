@@ -449,7 +449,7 @@ func (a *App) initToolRegistry() {
 			return nil
 		}
 		return a.mcpMgr
-	}))
+	}, a.approveMCPStdioConfig))
 
 	// Sub-agentes (AEP-0068): opt-in para não inflar o payload padrão, mas
 	// descobrível na UI/catálogo. O gate de profundidade é o próprio profile —

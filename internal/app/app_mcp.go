@@ -32,6 +32,7 @@ func (a *App) initMCP() {
 	// Escritores reais dentro do MCP manager seguem usando RequireUserID.
 	a.mcpMgr.SetAuthContextProvider(a.internalBootstrapCtx)
 	a.mcpMgr.SetPackagedLauncher(a.preparePackagedMCP)
+	a.mcpMgr.SetStdioCommandPolicy(a.checkMCPStdioPolicy)
 	a.mcpMgr.SetCredentialPrompt(a.askRemoteMCPCredential)
 	if a.netTrustMgr != nil {
 		authorizer := nettrust.NewAuthorizer(a.netTrustMgr, &appNetworkPrompter{ask: a.questionnaireMgr.RequestQuestionnaire})

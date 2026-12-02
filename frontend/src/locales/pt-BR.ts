@@ -5269,6 +5269,15 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           'deny-global': 'Negar — Todos os meus workspaces e perfis',
           deny: 'Negar',
         },
+        stdioMcp: {
+          title: 'Salvar servidor MCP local?',
+          command: 'Executável e argumentos',
+          environment: 'Chaves das variáveis de ambiente',
+          manual: 'A conexão automática está desativada.',
+          disabled: 'O servidor será salvo como desativado.',
+          automatic: 'O servidor poderá iniciar automaticamente.',
+          prompt: 'O servidor {{slug}} poderá executar este comando com as variáveis de ambiente configuradas, inclusive automaticamente se essa opção estiver ativa. Permitir salvar esta configuração?',
+        },
         packageMcp: { oauthTitle: 'Conexões OAuth dos plugins', oauthPrompt: 'Este é o último plugin que usa estas conexões. Deseja mantê-las na conta ou remover as conexões e o acesso salvo no Assistente? A revogação no serviço externo é uma ação separada.', keepOAuth: 'Manter conexões', removeOAuth: 'Remover conexões e acesso local', dataTitle: 'Dados dos servidores MCP', dataPrompt: 'Este é o último plugin que usa os dados destes servidores. Deseja mantê-los para uma reinstalação ou apagá-los?', keep: 'Manter dados', delete: 'Apagar dados', title: 'Executar servidor MCP do plugin?', prompt: 'O plugin {{plugin}} solicita executar o servidor {{server}}. Uma decisão lembrada vale para esta revisão.' },
         shell: {
           title: 'Confirmar execução de comando',

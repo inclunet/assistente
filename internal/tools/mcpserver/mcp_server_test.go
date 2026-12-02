@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"assistente/internal/commandsecurity"
 	mcpmgr "assistente/internal/mcp"
+	"assistente/internal/tools"
 
 	"gorm.io/gorm"
 )
@@ -56,6 +58,10 @@ func (m *fakeManager) SaveConfig(slug string, cfg mcpmgr.ServerConfig) error {
 	cfg.Slug = slug
 	m.configs[slug] = cfg
 	return nil
+}
+
+func (m *fakeManager) SaveApprovedStdioConfig(_ context.Context, cfg mcpmgr.ServerConfig, _ *mcpmgr.ServerConfig, admit commandsecurity.Admission) error {
+	return admit(nil, func() error { return m.SaveConfig(cfg.Slug, cfg) })
 }
 
 func (m *fakeManager) DeleteConfig(slug string) error {
@@ -300,8 +306,14 @@ func TestToolGetMissingServerReturnsUserFacingNotFound(t *testing.T) {
 
 func TestToolCreateSavesConfigThroughManager(t *testing.T) {
 	mgr := &fakeManager{}
+	tool := NewWithProvider(func() Manager { return mgr }, func(_ context.Context, cfg mcpmgr.ServerConfig) (commandsecurity.Admission, error) {
+		if mgr.savedSlug != "" || cfg.Command != "npx" || cfg.Slug != "local-files" || cfg.Env["TOKEN"] != "secret" {
+			t.Fatalf("a autorização precisa receber a configuração efetiva antes de salvar, recebido %#v", cfg)
+		}
+		return func(_ *gorm.DB, save func() error) error { return save() }, nil
+	})
 
-	result, err := New(mgr).Execute(context.Background(), json.RawMessage(`{
+	result, err := tool.Execute(context.Background(), json.RawMessage(`{
 		"action":"create",
 		"slug":"local-files",
 		"name":"Local Files",
@@ -327,6 +339,32 @@ func TestToolCreateSavesConfigThroughManager(t *testing.T) {
 		mgr.savedConfig.Env["TOKEN"] != "secret" ||
 		mgr.savedConfig.AutoConnect {
 		t.Fatalf("unexpected saved config: %#v", mgr.savedConfig)
+	}
+}
+
+func TestToolRequiresApprovalBeforeSavingStdio(t *testing.T) {
+	for name, args := range map[string]json.RawMessage{
+		"explicit create": json.RawMessage(`{"action":"create","slug":"new","name":"New","transport":"stdio","command":"test-server"}`),
+		"implicit create": json.RawMessage(`{"slug":"new","name":"New","command":"test-server"}`),
+		"update":          json.RawMessage(`{"action":"update","slug":"local","env":{"SETTING":"new-value"},"auto_connect":true}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			mgr := &fakeManager{configs: map[string]mcpmgr.ServerConfig{
+				"local": {Slug: "local", Name: "Local", Transport: mcpmgr.TransportStdio, Command: "test-server"},
+			}}
+			for _, approval := range []StdioApproval{
+				nil,
+				func(context.Context, mcpmgr.ServerConfig) (commandsecurity.Admission, error) {
+					return nil, errors.New("recusado")
+				},
+			} {
+				tool := NewWithProvider(func() Manager { return mgr }, approval)
+				got, err := tool.Execute(t.Context(), args)
+				if err != nil || !got.IsError || got.Failure == nil || got.Failure.Kind != tools.ErrorKindAuthorization || mgr.savedSlug != "" {
+					t.Fatalf("configuração sem autorização: resultado=%#v, erro=%v, gravação=%q", got, err, mgr.savedSlug)
+				}
+			}
+		})
 	}
 }
 
@@ -395,7 +433,9 @@ func TestToolUpdateMergesEnvAndCanClearExplicitly(t *testing.T) {
 			},
 		},
 	}
-	tool := New(mgr)
+	tool := NewWithProvider(func() Manager { return mgr }, func(context.Context, mcpmgr.ServerConfig) (commandsecurity.Admission, error) {
+		return func(_ *gorm.DB, save func() error) error { return save() }, nil
+	})
 
 	result, err := tool.Execute(context.Background(), json.RawMessage(`{"action":"update","slug":"remote","env":{"NEW":"value"}}`))
 	if err != nil {
