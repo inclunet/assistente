@@ -2,10 +2,12 @@ package database
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,12 +26,14 @@ const (
 // TaskPageQuery descreve uma consulta paginada de tasks. O cursor é opaco para
 // consumidores e fica vinculado à lista, filtro e ordenação que o geraram.
 type TaskPageQuery struct {
-	TaskListID string `json:"task_list_id"`
-	StatusID   *int   `json:"status_id,omitempty"`
-	Limit      int    `json:"limit"`
-	Cursor     string `json:"cursor,omitempty"`
-	Sort       string `json:"sort"`
-	RootOnly   bool   `json:"root_only,omitempty"`
+	Codes      []string `json:"codes,omitempty"`
+	TaskIDs    []string `json:"task_ids,omitempty"`
+	TaskListID string   `json:"task_list_id"`
+	StatusID   *int     `json:"status_id,omitempty"`
+	Limit      int      `json:"limit"`
+	Cursor     string   `json:"cursor,omitempty"`
+	Sort       string   `json:"sort"`
+	RootOnly   bool     `json:"root_only,omitempty"`
 }
 
 // TaskPage contém uma página. No contrato das tools ela é plana e Limit é o
@@ -44,6 +48,7 @@ type TaskPage struct {
 }
 
 type taskPageCursor struct {
+	Batch      string `json:"batch,omitempty"`
 	Version    int    `json:"v"`
 	TaskListID string `json:"task_list_id"`
 	StatusID   *int   `json:"status_id,omitempty"`
@@ -54,7 +59,46 @@ type taskPageCursor struct {
 	ID         string `json:"id"`
 }
 
+// normalizeTaskFilterSet preserva nil (filtro omitido) e limita a entrada antes da deduplicação.
+func normalizeTaskFilterSet(name string, values []string) ([]string, error) {
+	if values == nil {
+		return nil, nil
+	}
+	if len(values) < 1 || len(values) > 100 {
+		return nil, fmt.Errorf("%s deve conter entre 1 e 100 entradas", name)
+	}
+	normalized := make([]string, len(values))
+	for i, value := range values {
+		normalized[i] = strings.TrimSpace(value)
+		if normalized[i] == "" {
+			return nil, fmt.Errorf("%s contém um valor vazio", name)
+		}
+	}
+	slices.Sort(normalized)
+	return slices.Compact(normalized), nil
+}
+
+// Identifica os conjuntos já normalizados sem copiar até 200 valores para o cursor.
+func taskBatchKey(domain string, first, second []string) string {
+	if first == nil && second == nil {
+		return ""
+	}
+	data, _ := json.Marshal([2][]string{first, second})
+	digest := sha256.Sum256(data)
+	return domain + "." + base64.RawURLEncoding.EncodeToString(digest[:])
+}
+
 func normalizeTaskPageQuery(query TaskPageQuery) (TaskPageQuery, error) {
+	var err error
+	if query.Codes != nil && query.TaskIDs != nil {
+		return query, errors.New("codes e task_ids são mutuamente exclusivos")
+	}
+	if query.Codes, err = normalizeTaskFilterSet("codes", query.Codes); err != nil {
+		return query, err
+	}
+	if query.TaskIDs, err = normalizeTaskFilterSet("task_ids", query.TaskIDs); err != nil {
+		return query, err
+	}
 	query.TaskListID = strings.TrimSpace(query.TaskListID)
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	query.Sort = strings.TrimSpace(query.Sort)
@@ -98,7 +142,7 @@ func decodeTaskPageCursor(encoded string, query TaskPageQuery) (*taskPageCursor,
 		return nil, time.Time{}, errors.New("cursor inválido")
 	}
 	if cursor.Version != 1 || cursor.TaskListID != query.TaskListID || cursor.Sort != query.Sort ||
-		cursor.RootOnly != query.RootOnly ||
+		cursor.RootOnly != query.RootOnly || cursor.Batch != taskBatchKey("tasks", query.Codes, query.TaskIDs) ||
 		!sameOptionalInt(cursor.StatusID, query.StatusID) || strings.TrimSpace(cursor.ID) == "" {
 		return nil, time.Time{}, errors.New("cursor não corresponde à lista, filtro e ordenação informados")
 	}
@@ -125,6 +169,7 @@ func sameOptionalInt(left, right *int) bool {
 func encodeTaskPageCursor(query TaskPageQuery, task Task) (string, error) {
 	cursor := taskPageCursor{
 		Version:    1,
+		Batch:      taskBatchKey("tasks", query.Codes, query.TaskIDs),
 		TaskListID: query.TaskListID,
 		StatusID:   query.StatusID,
 		Sort:       query.Sort,
@@ -135,7 +180,7 @@ func encodeTaskPageCursor(query TaskPageQuery, task Task) (string, error) {
 		order := task.Order
 		cursor.Order = &order
 	} else {
-		cursor.CreatedAt = task.CreatedAt.UTC().Format(time.RFC3339Nano)
+		cursor.CreatedAt = task.CreatedAt.Format(time.RFC3339Nano)
 	}
 	raw, err := json.Marshal(cursor)
 	if err != nil {
@@ -176,6 +221,14 @@ func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPag
 	if query.RootOnly {
 		dbQuery = dbQuery.Where("tasks.parent_id IS NULL")
 	}
+	if query.Codes != nil {
+		dbQuery = dbQuery.Where("tasks.code IN ?", query.Codes)
+	}
+	if query.TaskIDs != nil {
+		dbQuery = dbQuery.Where("tasks.id IN ?", query.TaskIDs)
+	}
+	countQuery := dbQuery.Session(&gorm.Session{})
+	dbQuery = dbQuery.Session(&gorm.Session{})
 	if cursor != nil {
 		switch query.Sort {
 		case TaskSortOrderAsc:
@@ -227,13 +280,6 @@ func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPag
 	}
 
 	var totalCount int64
-	countQuery := taskQuery(ctx, db.Model(&Task{})).Where("tasks.task_list_id = ?", query.TaskListID)
-	if query.StatusID != nil {
-		countQuery = countQuery.Where("tasks.status_id = ?", *query.StatusID)
-	}
-	if query.RootOnly {
-		countQuery = countQuery.Where("tasks.parent_id IS NULL")
-	}
 	if err := WithSQLiteBusyRetry(ctx, "tasklist.tasks.page.count", func() error {
 		return countQuery.Count(&totalCount).Error
 	}); err != nil {

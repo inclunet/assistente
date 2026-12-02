@@ -22,6 +22,9 @@ type NullableStringFilter struct {
 // TaskNotePageQuery descreve uma leitura paginada de notas no escopo do
 // usuário. TaskID e os demais filtros são opcionais.
 type TaskNotePageQuery struct {
+	TaskListID       string
+	TaskIDs          []string
+	ExternalIDs      []string
 	TaskID           *string
 	Source           NullableStringFilter
 	Type             *TaskNoteType
@@ -39,6 +42,8 @@ type TaskNotePage struct {
 }
 
 type taskNotePageCursor struct {
+	TaskListID          string        `json:"task_list_id,omitempty"`
+	Batch               string        `json:"batch,omitempty"`
 	Version             int           `json:"v"`
 	TaskID              *string       `json:"task_id,omitempty"`
 	SourceSet           bool          `json:"source_set,omitempty"`
@@ -62,6 +67,19 @@ func normalizeTaskNotePageQuery(query TaskNotePageQuery) (TaskNotePageQuery, err
 		query.TaskID = &taskID
 	}
 	var err error
+	query.TaskListID = strings.TrimSpace(query.TaskListID)
+	if query.TaskIDs != nil && (query.TaskListID == "" || query.TaskID != nil) {
+		return query, errors.New("task_ids exige uma lista e não aceita task_id")
+	}
+	if query.ExternalIDs != nil && query.ExternalID.Set {
+		return query, errors.New("external_ids e external_id são mutuamente exclusivos")
+	}
+	if query.TaskIDs, err = normalizeTaskFilterSet("task_ids", query.TaskIDs); err != nil {
+		return query, err
+	}
+	if query.ExternalIDs, err = normalizeTaskFilterSet("external_ids", query.ExternalIDs); err != nil {
+		return query, err
+	}
 	if query.Source, err = normalizeNullableStringFilter("source", query.Source); err != nil {
 		return query, err
 	}
@@ -122,7 +140,7 @@ func decodeTaskNotePageCursor(encoded string, query TaskNotePageQuery) (*taskNot
 	if err := json.Unmarshal(raw, &cursor); err != nil {
 		return nil, time.Time{}, errors.New("cursor inválido")
 	}
-	if cursor.Version != 1 ||
+	if cursor.Version != 1 || cursor.TaskListID != query.TaskListID || cursor.Batch != taskBatchKey("notes", query.TaskIDs, query.ExternalIDs) ||
 		!sameOptionalString(cursor.TaskID, query.TaskID) ||
 		cursor.SourceSet != query.Source.Set || !sameOptionalString(cursor.Source, query.Source.Value) ||
 		!sameOptionalTaskNoteType(cursor.Type, query.Type) ||
@@ -155,6 +173,8 @@ func sameOptionalTaskNoteType(left, right *TaskNoteType) bool {
 func encodeTaskNotePageCursor(query TaskNotePageQuery, note TaskNote) (string, error) {
 	cursor := taskNotePageCursor{
 		Version:             1,
+		TaskListID:          query.TaskListID,
+		Batch:               taskBatchKey("notes", query.TaskIDs, query.ExternalIDs),
 		TaskID:              query.TaskID,
 		SourceSet:           query.Source.Set,
 		Source:              query.Source.Value,
@@ -164,7 +184,7 @@ func encodeTaskNotePageCursor(query TaskNotePageQuery, note TaskNote) (string, e
 		ExternalParentIDSet: query.ExternalParentID.Set,
 		ExternalParentID:    query.ExternalParentID.Value,
 		Sort:                query.Sort,
-		CreatedAt:           note.CreatedAt.UTC().Format(time.RFC3339Nano),
+		CreatedAt:           note.CreatedAt.Format(time.RFC3339Nano),
 		ID:                  note.ID,
 	}
 	raw, err := json.Marshal(cursor)
@@ -187,6 +207,15 @@ func ListTaskNotesPageWithContext(ctx context.Context, input TaskNotePageQuery) 
 	}
 
 	dbQuery := taskNoteQuery(ctx, db.Model(&TaskNote{}))
+	if query.TaskListID != "" {
+		dbQuery = dbQuery.Where("tasks.task_list_id = ?", query.TaskListID)
+	}
+	if query.TaskIDs != nil {
+		dbQuery = dbQuery.Where("task_notes.task_id IN ?", query.TaskIDs)
+	}
+	if query.ExternalIDs != nil {
+		dbQuery = dbQuery.Where("task_notes.external_id IN ?", query.ExternalIDs)
+	}
 	if query.TaskID != nil {
 		dbQuery = dbQuery.Where("task_notes.task_id = ?", *query.TaskID)
 	}

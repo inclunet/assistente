@@ -200,6 +200,12 @@ O resultado contém `notes`, `has_more` e `next_cursor`. Para continuar, repita
 recebido. O cursor é opaco e não funciona com filtros diferentes. A ordem usa
 `created_at` e o UUID da nota como desempate determinístico.
 
+### Consultar cards e notas em lote
+
+Para localizar cards, use `task_list` com a lista e um conjunto de códigos ou IDs, por exemplo `{"task_list_slug":"minha-lista","codes":["FSD-123","FSD-456"]}`. Cada card na página traz seu `code`. Para consultar notas de vários cards, use `{"list":true,"task_list_slug":"minha-lista","task_ids":["uuid-1","uuid-2"],"source":"jira"}` em `task_note`. Acrescente `external_ids` para selecionar comentários específicos.
+
+Cada conjunto aceita de 1 a 100 entradas. Espaços nas extremidades são removidos, repetições contam como um único valor e a caixa é preservada. Os filtros se combinam por interseção. Para continuar, envie o `next_cursor` com a mesma lista, filtros e ordenação. O `limit` controla apenas a quantidade de resultados por página.
+
 ## Deep Links
 
 Acesse uma lista diretamente via: `assistente://tasklist/{id}`
