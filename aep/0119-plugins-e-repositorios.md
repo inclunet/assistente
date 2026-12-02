@@ -104,7 +104,7 @@ Ao criar uma lista, o modelo passa a ter um vínculo com a instalação. A ident
 
 ### Identidade, armazenamento e dependências
 
-Perfis equivalentes compartilham uma entrada no catálogo. Cada instalação mantém seu vínculo privado, que continua sujeito às concessões da revisão. O chat guarda a origem escolhida na conversa quando os acessos efetivos diferem e abre diretamente quando coincidem. O teste `TestProfileGroupsPreserveEachActivationAcrossUpgrade` cobre o vínculo de uma ativação anterior, a remoção de um consumidor e a permanência do grupo.
+Perfis equivalentes compartilham uma entrada no catálogo. A comparação no destino usa as referências nativas aos provedores da conta depois de resolver os slugs do pacote. Ativações antigas equivalentes preservam todos os seletores privados no mesmo grupo. Se o mesmo slug identificar definições incompatíveis, a ativação fica bloqueada. Cada instalação mantém seu vínculo privado, que continua sujeito às concessões da revisão. O chat guarda a origem escolhida na conversa quando os acessos efetivos diferem e abre diretamente quando coincidem. O teste `TestProfileGroupsPreserveEachActivationAcrossUpgrade` cobre o vínculo de uma ativação anterior, a remoção de um consumidor e a permanência do grupo.
 
 Guardar no banco, por conta, lojas, instalações, origem do artefato, revisão ou digest, versão declarada, escopo de ativação e vínculos entre componentes e registros locais. Guardar manifestos e arquivos distribuídos em cópia versionada. Os serviços existentes continuam responsáveis pelos recursos materializados e por suas permissões.
 

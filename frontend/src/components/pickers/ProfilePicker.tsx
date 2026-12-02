@@ -208,6 +208,9 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
     const selectedSlug = isControlled ? (currentGroup?.slug ?? value ?? '') : activeSlug;
     const choiceProfile = profileList.find(profile => profile.slug === choice);
     const origins = choiceProfile?.origins ?? [];
+    useEffect(() => {
+      if (origins.length === 0) setChoosingOrigin(false);
+    }, [origins.length]);
     const loadingLabel = t('profiles.loading', 'Carregando perfis...');
 
     const loadingState = (

@@ -153,7 +153,7 @@ func encodePortableProfile(data []byte) ([]byte, error) {
 func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.discoverDefinitionsLocked(false, m.readPortableFile)
+	return m.discoverDefinitionsLocked(false, false, m.readPortableFile)
 }
 
 // WithLinkableDefinitions keeps the selected native definitions stable while
@@ -161,7 +161,7 @@ func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 func (m *Manager) WithLinkableDefinitions(use func(PortableDefinitions, error) error) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	definitions, err := m.discoverDefinitionsLocked(false, readProfileFile)
+	definitions, err := m.discoverDefinitionsLocked(false, true, readProfileFile)
 	return use(definitions, err)
 }
 
@@ -181,7 +181,7 @@ type ConsumerIndexer func(Profile, map[string][]string, string)
 func (m *Manager) withProfileConsumers(index func(Profile, map[string][]string, string), use func(map[string][]string, bool) error) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	files, err := m.discoverDefinitionsLocked(true, readProfileFile)
+	files, err := m.discoverDefinitionsLocked(true, false, readProfileFile)
 	refs := make(map[string][]string)
 	complete := err == nil
 	for slug, read := range files {
@@ -200,7 +200,7 @@ func (m *Manager) withProfileConsumers(index func(Profile, map[string][]string, 
 	return use(refs, complete)
 }
 
-func (m *Manager) discoverDefinitionsLocked(consumers bool, read func(string, string) ([]byte, error)) (PortableDefinitions, error) {
+func (m *Manager) discoverDefinitionsLocked(consumers, linking bool, read func(string, string) ([]byte, error)) (PortableDefinitions, error) {
 	if err := m.ensurePortableSnapshotLocked(); err != nil {
 		return nil, err
 	}
@@ -223,6 +223,10 @@ func (m *Manager) discoverDefinitionsLocked(consumers bool, read func(string, st
 		}
 		for _, entry := range entries {
 			name, ok := strings.CutSuffix(entry.Name(), ".json")
+			if linking && ok && Slugify(name) == name && !IsPluginProfile(name) && !entry.Type().IsRegular() {
+				definitions[name] = func() ([]byte, error) { return nil, fs.ErrInvalid }
+				continue
+			}
 			if consumers && ok && !entry.IsDir() && !entry.Type().IsRegular() {
 				partial = errors.Join(partial, fs.ErrInvalid)
 			}

@@ -697,13 +697,14 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
-      if (component.kind === 'tasklistTemplate' && String(cause).includes('PLUGIN_TEMPLATE_REVIEW_CHANGED')) {
-        listRequests.delete(JSON.stringify([session, installation.id, installation.digest, component.key]));
+      const profileChanged = component.kind === 'profile' && String(cause).includes('PLUGIN_PROFILE_REVIEW_CHANGED');
+      if (profileChanged || (component.kind === 'tasklistTemplate' && String(cause).includes('PLUGIN_TEMPLATE_REVIEW_CHANGED'))) {
+        if (!profileChanged) listRequests.delete(JSON.stringify([session, installation.id, installation.digest, component.key]));
         try {
           await refreshDetails(installation);
-          if (mounted.current) setError('plugins.templateChanged');
+          if (mounted.current) setError(profileChanged ? 'plugins.profileReviewChanged' : 'plugins.templateChanged');
         } catch {
-          if (mounted.current) { setDetails(null); setError('plugins.templateReviewReloadError'); }
+          if (mounted.current) { setDetails(null); setError(profileChanged ? 'plugins.componentReloadError' : 'plugins.templateReviewReloadError'); }
         }
         return;
       }

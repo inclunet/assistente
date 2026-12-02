@@ -4,6 +4,8 @@ import (
 	"assistente/internal/commandsecurity"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -164,9 +166,15 @@ func matchProfile(tx *gorm.DB, owner, id, digest, key string, raw []byte, resolv
 	return candidate, nil
 }
 
+var errProfileReviewChanged = fmt.Errorf("PLUGIN_PROFILE_REVIEW_CHANGED: %w", ErrInstallationChanged)
+
 func (i *Inventory) ReuseProfile(ctx context.Context, id, digest, key, token string, admit commandsecurity.Admission) error {
 	if token == "" {
 		return ErrInstallationChanged
 	}
-	return i.setProfileActive(ctx, id, digest, key, true, token, admit)
+	err := i.setProfileActive(ctx, id, digest, key, true, token, admit)
+	if errors.Is(err, ErrInstallationChanged) {
+		return errProfileReviewChanged
+	}
+	return err
 }

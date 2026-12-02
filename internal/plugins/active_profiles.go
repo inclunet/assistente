@@ -85,7 +85,7 @@ func (i *Inventory) setProfileActive(ctx context.Context, id, digest, key string
 				existing := err == nil
 				if existing {
 					if prior.AcceptedReuseToken != token {
-						return ErrInstallationChanged
+						return errProfileReviewChanged
 					}
 					if prior.SkillRequirements == nil {
 						return nil
@@ -104,7 +104,7 @@ func (i *Inventory) setProfileActive(ctx context.Context, id, digest, key string
 						return err
 					}
 					if candidate.reason != "" && candidate.reason != "profileAlreadyAvailable" || candidate.token != token {
-						return ErrInstallationChanged
+						return errProfileReviewChanged
 					}
 					row.GroupSlug = candidate.group
 					row.AcceptedReuseToken = token
@@ -240,9 +240,15 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 	cached := map[string]map[string]string{}
 	result := []profiles.ProfileInfo{}
 	indices := map[string]int{}
-	access := map[string]map[string]bool{}
-	nativeDefinitions := map[string]string{}
-	nativeKeys := map[string]string{}
+	access := []map[string]bool{}
+	keys := make(map[string]localProfileSnapshot, len(rows))
+	for _, row := range rows {
+		keys[row.ComponentKey] = localProfileSnapshot{}
+	}
+	locals, err := i.readLocalProfiles(keys)
+	if err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
 		p, err := i.resolveActivation(ctx, row, cached, groups[row.InstallationID])
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -255,28 +261,50 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 		if group == "" {
 			group = row.Slug
 		}
+		local := locals[row.ComponentKey]
+		nativeSlug := strings.TrimPrefix(row.ComponentKey, "profiles/")
+		linked := false
+		if local.profile != nil && local.err == nil {
+			definition := *p
+			definition.Chat.EnabledSkills = slices.Clone(p.Chat.EnabledSkills)
+			for name, selector := range groups[row.InstallationID].resolved {
+				for n, value := range definition.Chat.EnabledSkills {
+					if value == selector {
+						definition.Chat.EnabledSkills[n] = name
+					}
+				}
+			}
+			localDigest, err := profileDigest(local.profile)
+			if err != nil {
+				return nil, err
+			}
+			resolvedDigest, err := profileDigest(&definition)
+			if err != nil {
+				return nil, err
+			}
+			linked = localDigest == resolvedDigest
+		}
+		displaySlug := group
+		if linked {
+			group = nativeSlug
+			displaySlug = nativeSlug
+		} else if !profiles.IsPluginProfile(group) {
+			group = "detached:" + group
+			displaySlug = row.Slug
+		}
 		idx, ok := indices[group]
 		if !ok {
 			idx = len(result)
 			indices[group] = idx
-			result = append(result, profiles.ProfileInfo{Name: p.Name, Slug: group, Description: p.Description, Icon: p.Icon, Source: "plugin"})
-			access[group] = map[string]bool{}
-			nativeKeys[group] = strings.TrimPrefix(row.ComponentKey, "profiles/")
-			if i.profileLinkReview != nil {
-				definition := *p
-				definition.Chat.EnabledSkills = slices.Clone(p.Chat.EnabledSkills)
-				for name, selector := range groups[row.InstallationID].resolved {
-					for n, value := range definition.Chat.EnabledSkills {
-						if value == selector {
-							definition.Chat.EnabledSkills[n] = name
-						}
-					}
-				}
-				fingerprint, err := profileDigest(&definition)
+			result = append(result, profiles.ProfileInfo{Name: p.Name, Slug: displaySlug, Description: p.Description, Icon: p.Icon, Source: "plugin"})
+			access = append(access, map[string]bool{})
+			if linked {
+				signature, labels, err := profileAccess(local.profile, installationSkillBindings{})
 				if err != nil {
 					return nil, err
 				}
-				nativeDefinitions[group] = fingerprint
+				access[idx][signature] = true
+				result[idx].Origins = append(result[idx].Origins, profiles.ProfileOrigin{Slug: nativeSlug, Name: local.profile.Name, Skills: labels})
 			}
 		}
 		signature, labels, err := profileAccess(p, groups[row.InstallationID])
@@ -289,39 +317,10 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 		}
 		result[idx].Aliases = append(result[idx].Aliases, row.Slug)
 		result[idx].Origins = append(result[idx].Origins, profiles.ProfileOrigin{Slug: row.Slug, Skills: labels, Name: installation.Name + " (" + installation.Origin + ")"})
-		access[group][signature] = true
+		access[idx][signature] = true
 	}
-	keys := make(map[string]localProfileSnapshot, len(nativeKeys))
-	for _, slug := range nativeKeys {
-		keys["profiles/"+slug] = localProfileSnapshot{}
-	}
-	locals, err := i.readLocalProfiles(keys)
-	if err != nil {
-		return nil, err
-	}
-	for n, item := range result {
-		nativeSlug := nativeKeys[item.Slug]
-		local := locals["profiles/"+nativeSlug]
-		var fingerprint string
-		if local.profile != nil && local.err == nil {
-			fingerprint, err = profileDigest(local.profile)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if fingerprint != "" && fingerprint == nativeDefinitions[item.Slug] {
-			result[n].Slug = nativeSlug
-			signature, labels, err := profileAccess(local.profile, installationSkillBindings{})
-			if err != nil {
-				return nil, err
-			}
-			access[item.Slug][signature] = true
-			result[n].Origins = append(result[n].Origins, profiles.ProfileOrigin{Slug: nativeSlug, Name: local.profile.Name, Skills: labels})
-		} else if !profiles.IsPluginProfile(item.Slug) {
-			// Uma definição local alterada, ausente ou ilegível não representa esta instalação.
-			result[n].Slug = item.Aliases[0]
-		}
-		if len(access[item.Slug]) == 1 {
+	for n := range result {
+		if len(access[n]) == 1 {
 			result[n].Origins = nil
 		}
 		sort.Slice(result[n].Origins, func(a, b int) bool { return result[n].Origins[a].Name < result[n].Origins[b].Name })

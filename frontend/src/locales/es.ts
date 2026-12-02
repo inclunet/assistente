@@ -377,6 +377,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       templateConsumers: 'Quién usa la plantilla de lista',
       templateConflict: 'Ya se usa una revisión diferente de esta plantilla.',
       templateReviewReloadError: 'No se creó la lista. Vuelve a abrir los detalles para revisar la plantilla actualizada.',
+      profileReviewChanged: 'El perfil o sus fuentes cambiaron. Revisa los detalles actualizados.',
       templateChanged: 'La plantilla o sus vínculos cambiaron. Revisa los detalles actualizados.',
       useSharedTemplate: 'Usar plantilla y crear lista {{name}}',
       confirmSharedTemplate: '¿Crear una lista independiente con la plantilla usada por {{consumers}}?',

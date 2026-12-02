@@ -210,8 +210,14 @@ func TestProfileGroupsPreserveEachActivationAcrossUpgrade(t *testing.T) {
 			if len(components) != 1 || components[0].Reason != "profileAlreadyAvailable" {
 				t.Fatalf("prévia: %+v", components)
 			}
+			if err := inventory.SetProfileActive(ctx, second.ID, second.Digest, key, true, admit); !errors.Is(err, errProfileReviewChanged) {
+				t.Fatalf("ativação sem prévia atualizada: %v", err)
+			}
 			if err := inventory.ReuseProfile(ctx, second.ID, second.Digest, key, components[0].ProfileReuseToken, admit); err != nil {
 				t.Fatal(err)
+			}
+			if err := inventory.SetProfileActive(ctx, second.ID, second.Digest, key, true, admit); !errors.Is(err, errProfileReviewChanged) {
+				t.Fatalf("ativação já confirmada em outro diálogo: %v", err)
 			}
 			group, err := inventory.ListPluginProfiles(ctx)
 			if err != nil || len(group) != 1 || group[0].Slug == original.Slug || len(group[0].Origins) != 0 || len(group[0].Aliases) != 2 {
@@ -281,6 +287,38 @@ func TestEditedNativeProfileStaysSeparate(t *testing.T) {
 	infos, err = source.ListPluginProfiles(ctx)
 	if err != nil || len(infos) != 2 || reads != 1 {
 		t.Fatal(infos, reads, err)
+	}
+
+}
+
+func TestNativeProfileCombinesLegacyInstallationAliases(t *testing.T) {
+	db := managedJobTestDB(t)
+	ctx := database.WithUserID(t.Context(), "reader")
+	raw := []byte(`{"name":"Writer","chat":{"llm_provider":"$default","response_timeout":60}}`)
+	for _, name := range []string{"first", "second"} {
+		row := database.PluginInstallation{UserID: "reader", Name: name, Digest: "v1", Origin: name}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		activation := database.PluginProfileActivation{InstallationID: row.ID, ComponentKey: "profiles/writer", Slug: profiles.PluginPrefix + row.ID, Digest: "v1", Definition: raw}
+		if err := db.Create(&activation).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := NewInventory(db).WithLocalProfileReview(func(use func(profiles.PortableDefinitions, error) error) error {
+		return use(profiles.PortableDefinitions{"writer": func() ([]byte, error) { return raw, nil }}, nil)
+	})
+	items, err := store.ListPluginProfiles(ctx)
+	if err != nil || len(items) != 1 || items[0].Slug != "writer" || len(items[0].Aliases) != 2 || len(items[0].Origins) != 0 {
+		t.Fatal(items, err)
+	}
+	if err := db.Model(&database.PluginProfileActivation{}).Where("component_key=?", "profiles/writer").Update("group_slug", "writer").Error; err != nil {
+		t.Fatal(err)
+	}
+	store = NewInventory(db)
+	items, err = store.ListPluginProfiles(ctx)
+	if err != nil || len(items) != 1 || !profiles.IsPluginProfile(items[0].Slug) || len(items[0].Aliases) != 2 {
+		t.Fatal(items, err)
 	}
 
 }

@@ -378,6 +378,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       templateConsumers: 'Quem usa o modelo de lista',
       templateConflict: 'Uma revisão diferente deste modelo está em uso.',
       templateReviewReloadError: 'A lista não foi criada. Reabra os detalhes para conferir o modelo atualizado.',
+      profileReviewChanged: 'O perfil ou suas origens mudaram. Confira os detalhes atualizados.',
       templateChanged: 'O modelo ou seus vínculos mudaram. Confira os detalhes atualizados.',
       useSharedTemplate: 'Usar modelo e criar lista {{name}}',
       confirmSharedTemplate: 'Criar uma lista independente com o modelo usado por {{consumers}}?',

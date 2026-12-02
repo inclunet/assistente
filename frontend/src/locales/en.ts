@@ -378,6 +378,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       templateConsumers: 'Plugins using the list template',
       templateConflict: 'A different revision of this template is in use.',
       templateReviewReloadError: 'The list was not created. Reopen the details to review the updated template.',
+      profileReviewChanged: 'The profile or its sources changed. Review the updated details.',
       templateChanged: 'The template or its bindings changed. Review the updated details.',
       useSharedTemplate: 'Use template and create list {{name}}',
       confirmSharedTemplate: 'Create an independent list using the template used by {{consumers}}?',
