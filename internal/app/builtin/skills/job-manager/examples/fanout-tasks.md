@@ -49,7 +49,7 @@ issues fans out into one task per issue.
 
 ## Notes
 
-- If `for_each` does not resolve to an array, the producer emits a **single** event instead of fanning out.
+- If `for_each` does not resolve to an array, the producer records an `invalid_for_each` diagnostic and skips publication. An empty array emits zero events normally.
 - Each fan-out event carries `_fan_out_index` / `_fan_out_total` for ordering/aggregation.
 - A webhook trigger (`{ "type": "webhook", "path": "/fsd" }`) works the same way as the cron producer above.
 

@@ -30,10 +30,11 @@ func isSecretResolutionError(err error) bool {
 
 // TemplateContext e o contexto disponivel durante a resolucao de templates.
 type TemplateContext struct {
-	Event   map[string]any
-	Output  map[string]any
-	Secrets SecretResolver
-	Now     time.Time
+	Event      map[string]any
+	Output     map[string]any
+	ToolOutput map[string]any
+	Secrets    SecretResolver
+	Now        time.Time
 }
 
 // templateFuncs retorna as funcoes custom disponiveis em templates.
@@ -164,7 +165,7 @@ func containsTemplate(s string) bool {
 
 // missingDotRe matches Go template expressions where root variables (event, output, now)
 // are used without the required leading dot: {{ event.x }} instead of {{ .event.x }}.
-var missingDotRe = regexp.MustCompile(`(\{\{-?\s*)(event|output|now)\b`)
+var missingDotRe = regexp.MustCompile(`(\{\{-?\s*)(event|output|tool_output|now)\b`)
 
 // fixTemplateDots adds the missing dot prefix for known root variables.
 // {{ event.x }} -> {{ .event.x }}. Already-correct {{ .event.x }} are untouched.
@@ -202,9 +203,10 @@ func resolveTemplate(tmplStr string, ctx *TemplateContext) (any, error) {
 	}
 
 	data := map[string]any{
-		"event":  ctx.Event,
-		"output": ctx.Output,
-		"now":    ctx.Now,
+		"event":       ctx.Event,
+		"output":      ctx.Output,
+		"tool_output": ctx.ToolOutput,
+		"now":         ctx.Now,
 	}
 
 	var buf bytes.Buffer

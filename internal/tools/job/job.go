@@ -148,7 +148,7 @@ func (t *Tool) Parameters() json.RawMessage {
         "on_success": {"type": "string", "description": "Event name emitted on success."},
         "on_failure": {"type": "string", "description": "Event name emitted on failure."},
         "emit_when": {"type": "string", "description": "Optional Go template; the success event is suppressed when falsy. Evaluated per item when fan-out is used."},
-        "for_each": {"type": "string", "description": "Output array path for fan-out; emits one event per item."},
+        "for_each": {"type": "string", "description": "Array path in the tool output, or event.<path> in the trigger payload. Emits one event per eligible item. Per-item templates can read .output, .event and .tool_output."},
         "payload_template": {"type": "string", "description": "Optional Go template that reshapes the emitted payload."},
         "payload_filter": {
           "type": "object",

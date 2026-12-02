@@ -170,3 +170,11 @@ Esse cancelamento esperado não é registrado como falha de retenção. Erros de
 armazenamento e estouros do prazo operacional continuam aparecendo no log.
 
 Para ler apenas uma entrada de configuração, use a ferramenta `job` com `{"job_id":"meu-job","field":"inputs.jql"}`. A leitura aplica a mesma proteção de segredos da definição completa. Use chaves de objeto separadas por ponto. Sem `field`, a ferramenta lê a definição inteira.
+
+## Publicar um evento por item
+
+Em `events.for_each`, use `data.items` para percorrer o array no resultado da tool ou `event.data.items` para percorrer o array do evento de entrada. O prefixo `event.` é reservado. Caminhos aninhados usam pontos.
+
+Para cada item, `emit_when` decide se ele deve ser publicado e `payload_template` monta o conteúdo. Ambos podem usar `.output` (item atual), `.event` (evento original) e `.tool_output` (resultado completo da tool). Para encaminhar o resultado completo durante o fan-out, selecione-o explicitamente no template.
+
+Um array vazio encerra a publicação normalmente com zero eventos. Um caminho ausente ou que aponte para outro tipo também suprime a publicação e registra `invalid_for_each` na execução. A tool já terminou com sucesso e não será repetida.
