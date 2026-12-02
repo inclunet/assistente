@@ -320,3 +320,43 @@ func TestPackagedReloadPublishesOtherChangesAfterSessionCleanupFailure(t *testin
 		t.Fatalf("retry did not preserve the new server: servers=%v publications=%d", m.servers, publications)
 	}
 }
+
+func TestReloadReviewedTransportPreservesOtherLiveConnection(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	old := ServerConfig{ID: "a", Slug: "a", UserID: "alice", Transport: TransportStreamable}
+	other := ServerConfig{ID: "b", Slug: "b", UserID: "alice", Transport: TransportStreamable}
+	m.servers["a"] = &ServerStatus{ID: "a", Slug: "a", Config: old, Status: StatusDisconnected}
+	live := &ServerStatus{ID: "b", Slug: "b", Config: other, Status: StatusConnected}
+	m.servers["b"] = live
+	old.Transport = TransportSSE
+	other.URL = "https://another.example/mcp"
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) { return []ServerConfig{old, other}, nil }, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if m.servers["a"].Config.Transport != TransportSSE || m.servers["b"] != live || live.Status != StatusConnected {
+		t.Fatal(m.servers)
+	}
+}
+
+func TestTargetedReloadReportsOccupiedSlugForRecovery(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	old := ServerConfig{ID: "old", UserID: "alice", Slug: "shared", Transport: TransportStreamable}
+	next := old
+	next.ID = "new"
+	next.Transport = TransportSSE
+	m.servers[old.Slug] = &ServerStatus{ID: old.ID, Slug: old.Slug, Config: old, Status: StatusDisconnected}
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) { return []ServerConfig{next}, nil }, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, next.ID); err == nil {
+		t.Fatal("colisão de identidade sem aviso")
+	}
+	if err := m.ReloadAccountConfigs(ctx, ""); err != nil || m.servers[next.Slug].ID != next.ID {
+		t.Fatal(m.servers, err)
+	}
+}

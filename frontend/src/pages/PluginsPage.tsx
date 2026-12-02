@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -195,6 +195,7 @@ function JobRequirements({component}: {component: plugins.Component}) {
 function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
+  if (message.includes('PLUGIN_MCP_REVIEW_CHANGED')) return 'plugins.mcpReviewChanged';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
   if (message.includes('PLUGIN_PROVIDER_REPLACEMENT_REQUIREMENTS')) return 'plugins.providerReplacementRequirements';
   if (message.includes('PLUGIN_PROVIDER_INHERITED_MODEL_ENDPOINT')) return 'plugins.providerInheritedModelEndpoint';
@@ -219,7 +220,7 @@ const publications = new Map<string, Promise<void>>();
 type SyncDomain = 'mcp' | 'jobs';
 const domains: SyncDomain[] = ['mcp', 'jobs'];
 const pendingCode = {mcp: 'PLUGIN_MCP_SYNC_PENDING', jobs: 'PLUGIN_JOB_SYNC_PENDING'};
-const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean}>>(() => new Map());
+const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean; needsAccountSync?: boolean}>>(() => new Map());
 
 interface PendingProvider {
   providerId: string;
@@ -239,22 +240,22 @@ function syncKey(session: string, domain: SyncDomain) {
   return session + '/' + domain;
 }
 
-function rememberPending(session: string, cause: unknown, discovery = false) {
+function rememberPending(session: string, cause: unknown, discovery = false, needsAccountSync = false) {
   const next = new Map(usePendingLifecycleSync.getState());
   for (const domain of domains) {
     const key = syncKey(session, domain);
     if (String(cause).includes(pendingCode[domain]) && !(discovery && next.has(key))) {
-      next.set(key, {generation: Symbol(), deferred: false, dataRecovery: discovery && domain === 'mcp'});
+      next.set(key, {generation: Symbol(), deferred: false, dataRecovery: discovery && domain === 'mcp', needsAccountSync: needsAccountSync || next.get(key)?.needsAccountSync});
     }
   }
   usePendingLifecycleSync.setState(next, true);
 }
 
-async function reconcile(session: string, domain: SyncDomain, operation: Promise<void>) {
+async function reconcile(session: string, domain: SyncDomain, operation: Promise<void>, syncsAccount = false) {
   const key = syncKey(session, domain);
   const pending = usePendingLifecycleSync.getState().get(key);
   await operation;
-  if (pending && usePendingLifecycleSync.getState().get(key)?.generation === pending.generation) {
+  if (pending && (!pending.needsAccountSync || syncsAccount) && usePendingLifecycleSync.getState().get(key)?.generation === pending.generation) {
     const next = new Map(usePendingLifecycleSync.getState());
     next.delete(key);
     usePendingLifecycleSync.setState(next, true);
@@ -263,7 +264,7 @@ async function reconcile(session: string, domain: SyncDomain, operation: Promise
 
 async function synchronize(session: string, selected: SyncDomain[]) {
   const results = await Promise.allSettled(selected.map(domain =>
-    reconcile(session, domain, domain === 'jobs' ? SyncPendingJobs(session) : SyncMCP(session))
+    reconcile(session, domain, domain === 'jobs' ? SyncPendingJobs(session) : SyncMCP(session), true)
   ));
   const failed = selected.filter((_, index) => results[index].status === 'rejected');
   if (failed.length) throw new Error(failed.map(domain => pendingCode[domain]).join(' '));
@@ -551,7 +552,16 @@ function InstalledPlugins({ session }: { session: string }) {
         return;
       }
       if (component.kind === 'mcp') {
-        if (component.reason === 'mcpAlreadyAvailable') {
+        if (component.reason === 'mcpConflict' && component.mcpTransportReview) {
+          const title = t('plugins.replaceMcpTransport', {name:component.mcpExistingSlug});
+          const accepted = await confirm({title, message:t('plugins.replaceMcpTransportQuestion',{slug:component.mcpExistingSlug,endpoint:component.endpoint,from:component.mcpExistingTransport,to:component.transport}),confirmText:title,cancelText:t('common.cancel')});
+          if (!accepted || !mounted.current) return;
+          await ReplaceMCPTransport(installation.id,installation.digest,component.key,component.mcpTransportReview).catch(cause => {
+            rememberPending(session,cause,false,true);
+            throw cause;
+          });
+          lifecycleOpener.current = componentsHeading.current;
+        } else if (component.reason === 'mcpAlreadyAvailable') {
           const title = t('plugins.reuseMcp', {name:component.name});
           const accepted = await confirm({title,message:connectionLabel(component,t('plugins.destinationSignIn')),confirmText:title,cancelText:t('common.cancel')});
           if (!accepted || !mounted.current) return;
@@ -620,11 +630,12 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
-      if (installationError(cause) === 'plugins.providerReviewChanged') {
+      const reviewError = installationError(cause);
+      if (reviewError === 'plugins.providerReviewChanged' || reviewError === 'plugins.mcpReviewChanged') {
         await refresh();
         if (mounted.current) {
           setDetails(null);
-          setError('plugins.providerReviewChanged');
+          setError(reviewError);
         }
       } else if (installationError(cause) === 'plugins.syncPending') {
         rememberPending(session, cause);
@@ -929,6 +940,8 @@ function InstalledPlugins({ session }: { session: string }) {
           <Button disabled={busy || details.installation.disabled || (!component.active && !!(component.pendingSkill || component.pendingProvider || component.missingProvider || component.missingAllowlist)) || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.deactivate' : 'plugins.activate', { name: component.name })}</Button>
         </> : component.kind === 'mcp' && component.reason === 'mcpAlreadyAvailable' ?
           <><p>{t('plugins.mcpAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.mcpRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseMcp',{name:component.name})}</Button></>
+          : component.kind === 'mcp' && component.reason === 'mcpConflict' && component.mcpTransportReview ?
+            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t('plugins.replaceMcpTransport',{name:component.mcpExistingSlug})}</Button>
           : component.kind === 'mcp' && !component.reason ? <>
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? (component.preserveServer ? 'plugins.unlinkServer' : 'plugins.removeServer') : 'plugins.registerServer', { name: component.name })}</Button>
           {component.active && !component.preserveServer && component.transport !== 'stdio' && <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component, true)}>{t('plugins.keepServer', { name: component.name })}</Button>}

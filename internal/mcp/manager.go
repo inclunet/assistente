@@ -474,7 +474,7 @@ func (m *Manager) LoadConfigs() error {
 		logging.Infof(context.Background(), "mcp.manager", "[MCP] LoadConfigs aguardando usuário autenticado: %v", err)
 		return nil
 	}
-	_, err := m.reconcileConfigsLocked(ctx, repo, false)
+	_, err := m.reconcileConfigsLocked(ctx, repo, reloadAtLogin, "")
 	return err
 }
 
@@ -3202,13 +3202,31 @@ func sortMCPPromptInfos(infos []MCPPromptInfo) {
 // ReloadPackagedConfigs reconciles the native registry after the package
 // transaction commits. Startup already calls LoadConfigs after login.
 func (m *Manager) ReloadPackagedConfigs(ctx context.Context) error {
+	return m.reloadCurrentConfigs(ctx, reloadPackages, "")
+}
+
+// ReloadAccountConfigs reconciles an explicitly edited local registration and
+// recovers committed changes after a failed publication in this account.
+func (m *Manager) ReloadAccountConfigs(ctx context.Context, serverID string) error {
+	return m.reloadCurrentConfigs(ctx, reloadAccount, serverID)
+}
+
+type configReloadScope int
+
+const (
+	reloadAtLogin configReloadScope = iota
+	reloadPackages
+	reloadAccount
+)
+
+func (m *Manager) reloadCurrentConfigs(ctx context.Context, scope configReloadScope, serverID string) error {
 	m.configReloadMu.Lock()
 	repo := m.repository()
 	if repo == nil {
 		m.configReloadMu.Unlock()
 		return errors.New("repository MCP indisponível")
 	}
-	published, err := m.reconcileConfigsLocked(ctx, repo, true)
+	published, err := m.reconcileConfigsLocked(ctx, repo, scope, serverID)
 	m.configReloadMu.Unlock()
 	if published {
 		m.emit("mcp:config_changed", map[string]string{})
@@ -3218,7 +3236,7 @@ func (m *Manager) ReloadPackagedConfigs(ctx context.Context) error {
 
 // O carregamento completo também retira servidores da conta anterior. O
 // incremental só alcança servidores de pacotes da conta da chamada.
-func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, packagesOnly bool) (bool, error) {
+func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, scope configReloadScope, serverID string) (bool, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return false, err
@@ -3244,7 +3262,7 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 	before := map[string]ServerConfig{}
 	m.mu.RLock()
 	for slug, status := range m.servers {
-		if !packagesOnly || (strings.HasPrefix(slug, "plugin-") && status.Config.UserID == owner) {
+		if (serverID == "" || status.Config.ID == serverID) && (scope == reloadAtLogin || (status.Config.UserID == owner && (scope == reloadAccount || strings.HasPrefix(slug, "plugin-")))) {
 			before[slug] = persistedLegacyConfig(status.Config)
 		}
 	}
@@ -3260,10 +3278,10 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 	}
 	pending := make(map[string]ServerConfig)
 	for _, cfg := range configs {
-		if !packagesOnly || strings.HasPrefix(cfg.Slug, "plugin-") {
+		if (serverID == "" || cfg.ID == serverID) && (scope != reloadPackages || strings.HasPrefix(cfg.Slug, "plugin-")) {
 			cfg.applyDefaults(cfg.Slug)
 			pending[cfg.Slug] = cfg
-			if !packagesOnly {
+			if scope == reloadAtLogin {
 				logging.Infof(context.Background(), "mcp.manager", "[MCP] Servidor carregado do DB: %s (%s, transport=%s, enabled=%v, auto_connect=%v)",
 					cfg.Slug, cfg.Name, cfg.Transport, cfg.Enabled, cfg.AutoConnect)
 			}
@@ -3297,7 +3315,7 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 		}
 		current := make(map[string]ServerConfig)
 		for _, cfg := range latest {
-			if _, candidate := pending[cfg.Slug]; candidate {
+			if _, candidate := pending[cfg.Slug]; candidate && (serverID == "" || cfg.ID == serverID) {
 				current[cfg.Slug] = cfg
 			}
 		}
@@ -3311,6 +3329,8 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, p
 		if m.servers[slug] == nil {
 			cfg.applyDefaults(slug)
 			m.servers[slug] = &ServerStatus{ID: cfg.ID, Slug: slug, Config: cfg, Status: StatusDisconnected, Roots: m.roots, Tools: []MCPToolInfo{}}
+		} else if serverID != "" && m.servers[slug].ID != serverID {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("outra identidade ocupa o slug %q no runtime MCP", slug))
 		}
 	}
 	m.mu.Unlock()

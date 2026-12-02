@@ -8258,6 +8258,8 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    mcpTransportReview?: string;
+	    mcpExistingTransport?: string;
 	    mcpExistingSlug?: string;
 	    mcpChangedFields?: string[];
 	    mcpPluginConsumers?: string[];
@@ -8309,6 +8311,8 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mcpTransportReview = source["mcpTransportReview"];
+	        this.mcpExistingTransport = source["mcpExistingTransport"];
 	        this.mcpExistingSlug = source["mcpExistingSlug"];
 	        this.mcpChangedFields = source["mcpChangedFields"];
 	        this.mcpPluginConsumers = source["mcpPluginConsumers"];

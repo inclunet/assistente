@@ -49,6 +49,7 @@ type Inventory struct {
 	remote             RemoteClient
 	db                 *gorm.DB
 	syncMCP            func(context.Context) error
+	syncAccountMCP     func(context.Context, string) error
 }
 
 func NewInventory(db *gorm.DB) *Inventory { return &Inventory{db: db, queries: &repositoryQueries{}} }
@@ -73,7 +74,21 @@ func (i *Inventory) WithMCPSync(sync func(context.Context) error) *Inventory {
 	copy.syncMCP = sync
 	return &copy
 }
+func (i *Inventory) WithMCPAccountSync(sync func(context.Context, string) error) *Inventory {
+	copy := *i
+	copy.syncAccountMCP = sync
+	return &copy
+}
+func (i *Inventory) RecoverMCP(ctx context.Context, admit commandsecurity.Admission) error {
+	if i.syncAccountMCP == nil {
+		return i.SyncMCP(ctx, admit)
+	}
+	return i.syncMCPData(ctx, admit, func(ctx context.Context) error { return i.syncAccountMCP(ctx, "") })
+}
 func (i *Inventory) SyncMCP(ctx context.Context, admit commandsecurity.Admission) error {
+	return i.syncMCPData(ctx, admit, i.syncMCP)
+}
+func (i *Inventory) syncMCPData(ctx context.Context, admit commandsecurity.Admission, sync func(context.Context) error) error {
 	if err := admit.Check(); err != nil {
 		return errors.Join(ErrMCPSyncPending, err)
 	}
@@ -87,11 +102,11 @@ func (i *Inventory) SyncMCP(ctx context.Context, admit commandsecurity.Admission
 	if err != nil {
 		return errors.Join(ErrMCPSyncPending, err)
 	}
-	if len(pending) > 0 && i.syncMCP == nil {
+	if len(pending) > 0 && sync == nil {
 		return ErrMCPSyncPending
 	}
-	if i.syncMCP != nil {
-		if err := i.syncMCP(ctx); err != nil {
+	if sync != nil {
+		if err := sync(ctx); err != nil {
 			return errors.Join(ErrMCPSyncPending, err)
 		}
 	}
