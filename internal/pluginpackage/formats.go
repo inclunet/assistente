@@ -85,6 +85,14 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 	var warnings []string
 	for key := range fields {
 		switch key {
+		case "agents":
+			if format == ClaudeCode {
+				paths, valid := claudeAgentFiles(fields[key])
+				m.AgentFiles = paths
+				if valid {
+					continue
+				}
+			}
 		case "metadata":
 			if format == ClaudeCode {
 				var object map[string]json.RawMessage
@@ -112,6 +120,29 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 	sort.Strings(m.Unmapped)
 	sort.Strings(warnings)
 	return m, warnings, nil
+}
+
+// An explicit declaration replaces the default directory, even if malformed.
+func claudeAgentFiles(raw json.RawMessage) (map[string]bool, bool) {
+	files := map[string]bool{}
+	var paths []string
+	var single string
+	if json.Unmarshal(raw, &single) == nil && single != "" {
+		paths = []string{single}
+	} else if json.Unmarshal(raw, &paths) != nil || paths == nil {
+		return files, false
+	}
+	if len(paths) > maxEntries {
+		return files, false
+	}
+	for _, item := range paths {
+		name, relative := strings.CutPrefix(item, "./")
+		if !relative || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !strings.HasSuffix(name, ".md") {
+			return map[string]bool{}, false
+		}
+		files[name] = true
+	}
+	return files, true
 }
 
 // CapturedManifest selects the interpreter using only the retained revision.

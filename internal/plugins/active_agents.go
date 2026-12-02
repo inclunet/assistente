@@ -15,6 +15,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Conventional agents retain their existing keys. Explicit files elsewhere can
+// share a path with another kind of component, so their keys have a namespace.
+const declaredAgentKeyPrefix = "agent-file:"
+
 // SetAgentActive grants access only to the exact installed revision.
 func (i *Inventory) SetAgentActive(ctx context.Context, id, digest, key string, active bool, admit commandsecurity.Admission) error {
 	owner, err := database.RequireUserID(ctx)
@@ -36,7 +40,7 @@ func (i *Inventory) SetAgentActive(ctx context.Context, id, digest, key string, 
 				if err != nil {
 					return err
 				}
-				name := slug.Slugify(strings.TrimSuffix(path.Base(key), ".md"), "agent")
+				name := slug.Slugify(strings.TrimSuffix(path.Base(c.Entry), ".md"), "agent")
 				grant = database.PluginAgentActivation{Slug: pluginComponentSlug(id, key, name), InstallationID: id, ComponentKey: key, Digest: digest, Generation: generation.String()}
 				break
 			}
@@ -120,7 +124,7 @@ func (i *Inventory) ResolveAgent(ctx context.Context, generation string) (subage
 	if err != nil {
 		return subagent.RunParams{}, err
 	}
-	raw, exists := snap.Files[grant.ComponentKey]
+	raw, exists := snap.Files[strings.TrimPrefix(grant.ComponentKey, declaredAgentKeyPrefix)]
 	if !exists {
 		return subagent.RunParams{}, ErrComponentUnavailable
 	}

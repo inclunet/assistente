@@ -52,6 +52,13 @@ func readClaudeAgent(raw []byte) (subagent.RunParams, string, error) {
 	if run.AgentInstructions == "" {
 		return run, "instructions", invalid
 	}
+	// Claude expands these placeholders when it loads an agent's Markdown.
+	// The native delegation does not expose host directories to the agent.
+	for _, variable := range []string{"${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"} {
+		if strings.Contains(run.AgentInstructions, variable) {
+			return run, variable, unsupported
+		}
+	}
 	run.Title = name
 	for key, value := range fields {
 		switch key {
