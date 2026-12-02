@@ -278,7 +278,7 @@ Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompl
 
 ## Critérios de aceitação
 
-- [x] Trocar o transporte de um MCP no mesmo endpoint mediante confirmação. `TestPackageKeepsExistingConnectionAtSameURL` cobre dependência nova, recusa no commit, publicação no runtime e preservação do cadastro manual após desvincular.
+- [x] Trocar o transporte de um MCP no mesmo endpoint mediante confirmação. `TestPackageKeepsExistingConnectionAtSameURL` cobre dependência nova, recusa no commit, publicação no runtime e preservação do cadastro manual após desvincular. A recuperação após uma gravação confirmada relê o banco. Os testes de recarga dirigida verificam uma troca de identidade durante a leitura e uma edição posterior do mesmo cadastro.
 
 - [x] Comparar o MCP divergente e identificar consumidores explícitos na conta. O subteste “diferenças e plugins vinculados por conta” de `TestPackagedMCPLifecycle` verifica plugins, jobs, perfis e inspeção incompleta. `TestIndexProfileToolConsumers` cobre a precedência da política e o catálogo genérico.
 

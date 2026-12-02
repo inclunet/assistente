@@ -360,3 +360,46 @@ func TestTargetedReloadReportsOccupiedSlugForRecovery(t *testing.T) {
 		t.Fatal(m.servers, err)
 	}
 }
+
+func TestTargetedReloadDetectsReplacementDuringRead(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	old := ServerConfig{ID: "first", Slug: "shared", UserID: "alice", Transport: TransportStreamable}
+	m.servers[old.Slug] = &ServerStatus{ID: old.ID, Config: old}
+	wanted := old
+	wanted.Transport = TransportSSE
+	concurrent := old
+	concurrent.ID = "second"
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) {
+		m.mu.Lock()
+		m.servers[old.Slug] = &ServerStatus{ID: concurrent.ID, Config: concurrent}
+		m.mu.Unlock()
+		return []ServerConfig{wanted}, nil
+	}, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, old.ID); err == nil || m.servers[old.Slug].ID != concurrent.ID {
+		t.Fatalf("identidade após colisão: %s, erro: %v", m.servers[old.Slug].ID, err)
+	}
+}
+
+func TestTargetedReloadPublishesLatestReadOfSameServer(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	server := ServerConfig{ID: "first", Slug: "shared", UserID: "alice", Transport: TransportStreamable}
+	m.servers[server.Slug] = &ServerStatus{ID: server.ID, Slug: server.Slug, Config: server}
+	server.Transport = TransportSSE
+	reads := 0
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) {
+		reads++
+		if reads == 2 {
+			server.Name = "Atualizado"
+		}
+		return []ServerConfig{server}, nil
+	}, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, server.ID); err != nil || reads != 2 || m.servers[server.Slug].Config.Name != "Atualizado" {
+		t.Fatalf("publicação após %d leituras: %v", reads, err)
+	}
+}

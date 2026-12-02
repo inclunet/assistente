@@ -510,7 +510,16 @@ func TestPackageKeepsExistingConnectionAtSameURL(t *testing.T) {
 		if c := review(); c.MCPTransportReview != token || c.Active {
 			t.Fatal("rollback", c)
 		}
-		if err := replace(admit); err != nil {
+		instance = instance.WithMCPAccountSync(func(context.Context, string) error { return errors.New("runtime indisponível") })
+		if err := replace(admit); !errors.Is(err, ErrMCPSyncPending) {
+			t.Fatalf("publicação após commit: %v", err)
+		}
+		stored, err := mcp.NewDBRepository(db).GetServerByID(ctx, native.ID)
+		if err != nil || stored.Transport != mcp.TransportSSE || !review().Active {
+			t.Fatalf("troca não persistida antes da recuperação: %v", err)
+		}
+		instance = instance.WithMCPAccountSync(runtime.ReloadAccountConfigs)
+		if err := instance.RecoverMCP(ctx, admit); err != nil {
 			t.Fatal(err)
 		}
 		if c := review(); !c.Active || c.Slug != native.Slug || !c.PreserveServer {

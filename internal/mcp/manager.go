@@ -3276,11 +3276,15 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, s
 	if err := checkScope(); err != nil {
 		return false, err
 	}
+	var reviewed ServerConfig
 	pending := make(map[string]ServerConfig)
 	for _, cfg := range configs {
 		if (serverID == "" || cfg.ID == serverID) && (scope != reloadPackages || strings.HasPrefix(cfg.Slug, "plugin-")) {
 			cfg.applyDefaults(cfg.Slug)
 			pending[cfg.Slug] = cfg
+			if serverID != "" {
+				reviewed = cfg
+			}
 			if scope == reloadAtLogin {
 				logging.Infof(context.Background(), "mcp.manager", "[MCP] Servidor carregado do DB: %s (%s, transport=%s, enabled=%v, auto_connect=%v)",
 					cfg.Slug, cfg.Name, cfg.Transport, cfg.Enabled, cfg.AutoConnect)
@@ -3314,9 +3318,14 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, s
 			return false, errors.Join(cleanupErr, err)
 		}
 		current := make(map[string]ServerConfig)
+		reviewed = ServerConfig{}
 		for _, cfg := range latest {
 			if _, candidate := pending[cfg.Slug]; candidate && (serverID == "" || cfg.ID == serverID) {
+				cfg.applyDefaults(cfg.Slug)
 				current[cfg.Slug] = cfg
+				if serverID != "" {
+					reviewed = cfg
+				}
 			}
 		}
 		pending = current
@@ -3329,8 +3338,14 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, s
 		if m.servers[slug] == nil {
 			cfg.applyDefaults(slug)
 			m.servers[slug] = &ServerStatus{ID: cfg.ID, Slug: slug, Config: cfg, Status: StatusDisconnected, Roots: m.roots, Tools: []MCPToolInfo{}}
-		} else if serverID != "" && m.servers[slug].ID != serverID {
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("outra identidade ocupa o slug %q no runtime MCP", slug))
+		}
+	}
+	// Uma publicação direcionada só termina quando a configuração lida está
+	// no runtime, inclusive se outra operação ocupou o slug durante a leitura.
+	if serverID != "" {
+		status := m.servers[reviewed.Slug]
+		if reviewed.ID != serverID || status == nil || status.ID != serverID || !reflect.DeepEqual(persistedLegacyConfig(status.Config), persistedLegacyConfig(reviewed)) {
+			cleanupErr = errors.Join(cleanupErr, errors.New("configuração MCP revisada não publicada no runtime"))
 		}
 	}
 	m.mu.Unlock()
