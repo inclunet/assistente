@@ -81,7 +81,7 @@ func TestPackagedRetirementBlocksWaitingConnect(t *testing.T) {
 	m.SetAuthContextProvider(func() context.Context { return alice })
 	m.servers[slug] = &ServerStatus{ID: id, Slug: slug, Status: StatusConnected, Config: ServerConfig{ID: id, UserID: "alice", Slug: slug, Enabled: true}}
 	m.connections[slug] = &serverConnection{}
-	original := persistedLegacyConfig(m.servers[slug].Config)
+	original := m.observeReloadLocked(slug, m.servers[slug])
 	retired := make(chan error, 1)
 	go func() {
 		_, err := m.disconnectWithRecoveryForAttemptAndOwner(slug, false, true, 0, nil, nil, &original)
@@ -401,5 +401,84 @@ func TestTargetedReloadPublishesLatestReadOfSameServer(t *testing.T) {
 	}, log: func(*MCPServerLog) {}})
 	if err := m.ReloadAccountConfigs(ctx, server.ID); err != nil || reads != 2 || m.servers[server.Slug].Config.Name != "Atualizado" {
 		t.Fatalf("publicação após %d leituras: %v", reads, err)
+	}
+}
+
+func TestTargetedReloadRetiresConnectedTransportAfterNativeSave(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	old := ServerConfig{ID: "a", Slug: "shared", UserID: "alice", Transport: TransportStreamable}
+	next := old
+	next.Transport = TransportSSE
+	m.servers[old.Slug] = &ServerStatus{ID: old.ID, Slug: old.Slug, Config: old, Status: StatusConnected}
+	m.connections[old.Slug] = &serverConnection{origin: originOf(old)}
+	reads := 0
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) {
+		reads++
+		if reads == 1 {
+			m.mu.Lock()
+			m.publishSavedConfigLocked(next)
+			m.mu.Unlock()
+		}
+		return []ServerConfig{next}, nil
+	}, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if conn := m.connections[old.Slug]; conn != nil || m.servers[old.Slug].Status != StatusDisconnected || m.servers[old.Slug].Config.Transport != TransportSSE {
+		t.Fatal("transporte antigo ainda ativo")
+	}
+}
+
+func TestTargetedReloadCorrectsNextConnectionWithMatchingOpenTransport(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	wanted := ServerConfig{ID: "a", Slug: "shared", UserID: "alice", Transport: TransportStreamable}
+	stale := wanted
+	stale.Transport = TransportSSE
+	m.servers[wanted.Slug] = &ServerStatus{ID: stale.ID, Slug: stale.Slug, Config: stale, Status: StatusConnected}
+	m.connections[wanted.Slug] = &serverConnection{origin: originOf(wanted)}
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) { return []ServerConfig{wanted}, nil }, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, wanted.ID); err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.GetConfig(wanted.Slug)
+	if err != nil || next.Transport != wanted.Transport || m.connections[wanted.Slug] != nil || m.servers[wanted.Slug].Status != StatusDisconnected {
+		t.Fatalf("próxima conexão: %#v, erro %v", next, err)
+	}
+}
+
+func TestAccountRecoveryKeepsWarningWhenConcurrentEditPreservesOldSocket(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "alice")
+	m := NewManager(nil, nil, nil)
+	t.Cleanup(m.CloseAll)
+	m.SetAuthContextProvider(func() context.Context { return ctx })
+	old := ServerConfig{ID: "a", Slug: "shared", UserID: "alice", Transport: TransportStreamable, URL: "https://first.example/mcp"}
+	wanted := old
+	wanted.Transport = TransportSSE
+	edited := wanted
+	edited.URL = "https://latest.example/mcp"
+	m.servers[old.Slug] = &ServerStatus{ID: old.ID, Slug: old.Slug, Config: old, Status: StatusConnected}
+	m.connections[old.Slug] = &serverConnection{origin: originOf(old)}
+	reads := 0
+	m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) {
+		reads++
+		if reads == 1 {
+			m.mu.Lock()
+			m.publishSavedConfigLocked(edited)
+			m.mu.Unlock()
+			return []ServerConfig{wanted}, nil
+		}
+		return []ServerConfig{edited}, nil
+	}, log: func(*MCPServerLog) {}})
+	if err := m.ReloadAccountConfigs(ctx, ""); err == nil || m.servers[old.Slug].Config.URL != edited.URL {
+		t.Fatal("edição concorrente perdida ou recuperação incompleta sem aviso", err)
+	}
+	if err := m.ReloadAccountConfigs(ctx, ""); err != nil || m.connections[old.Slug] != nil || m.servers[old.Slug].Config.URL != edited.URL {
+		t.Fatal("nova leitura não publicou a edição", err)
 	}
 }
