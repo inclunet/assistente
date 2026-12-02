@@ -348,37 +348,105 @@ func TestEmitSuccess_FanOutCountsEligibleEventsDroppedWithoutConsumer(t *testing
 	}
 }
 
-func TestEmitSuccess_FanOut_ForEachMissing_FallsBackToSingle(t *testing.T) {
-	eb := NewEventBus()
-
-	executor := mustNewJobExecutor(t, ExecutorConfig{
-		EventBus:       eb,
-		CircuitBreaker: NewCircuitBreaker(),
-	})
-
-	job := &Job{
-		ID: "fallback-job",
-		Events: EventsConfig{
-			OnSuccess: "job.fallback.success",
-			ForEach:   "nonexistent",
-		},
+func TestEmitSuccess_FanOut_EmptyAndInvalidPaths(t *testing.T) {
+	for _, prefix := range []string{"", "event."} {
+		for _, field := range []string{"empty", "missing", "scalar", "null"} {
+			path := prefix + field
+			t.Run(path, func(t *testing.T) {
+				bus := NewEventBus()
+				executor := mustNewJobExecutor(t, ExecutorConfig{EventBus: bus, CircuitBreaker: NewCircuitBreaker()})
+				source := map[string]any{"empty": []any{}, "scalar": "hello", "null": nil}
+				run := &RunLog{Output: source}
+				job := &Job{Events: EventsConfig{OnSuccess: "changed", ForEach: path}}
+				executor.emitSuccess(context.Background(), job, run, &TriggerContext{EventPayload: source})
+				if bus.Stats().EventsDropped != 0 || len(run.EventsEmitted) != 0 {
+					t.Fatal("unexpected publication", run.EventsEmitted)
+				}
+				if field == "empty" {
+					if len(run.DomainEvents) != 0 {
+						t.Fatal(run.DomainEvents)
+					}
+				} else if len(run.DomainEvents) != 1 || run.DomainEvents[0].Type != "invalid_for_each" || !strings.Contains(run.DomainEvents[0].Message, path) {
+					t.Fatal("missing path diagnostic", run.DomainEvents)
+				}
+			})
+		}
 	}
+}
 
-	rl := &RunLog{
-		RunID:  "run-004",
-		JobID:  "fallback-job",
-		Output: map[string]any{"data": "hello"},
+func TestEmitSuccess_InvalidFanOutInSavedRun(t *testing.T) {
+	repo, ctx, _ := setupJobsRepositoryTest(t)
+	job := testRepositoryJob("invalid-fanout", "Invalid fan-out")
+	job.Events = EventsConfig{OnSuccess: "changed", ForEach: "event.missing"}
+	if err := repo.SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
 	}
-
-	collector := newEventCollector(eb, "job.fallback.success", 1)
-	executor.emitSuccess(context.Background(), job, rl, &TriggerContext{Type: TriggerManual})
-	received := collector.wait(t, 2*time.Second)
-
-	if len(received) != 1 {
-		t.Fatalf("expected 1 fallback event, got %d", len(received))
+	registry := tools.NewRegistry()
+	registry.MustRegister(&fakeTool{name: job.Tool, response: `{"ok":true}`})
+	executor := mustNewJobExecutor(t, ExecutorConfig{Repository: repo, ToolRegistry: registry, CircuitBreaker: NewCircuitBreaker(), EventBus: NewEventBus()})
+	run := executor.Execute(ctx, job, &TriggerContext{Type: TriggerManual})
+	detail, err := repo.GetRunDetail(ctx, job.ID, run.RunID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if received[0]["data"] != "hello" {
-		t.Errorf("data: got %v, want 'hello'", received[0]["data"])
+	if detail.Status != RunStatusCompleted || len(detail.DomainEvents) != 1 || detail.DomainEvents[0].Type != "invalid_for_each" || detail.DomainEvents[0].Event != "changed" {
+		t.Fatalf("status=%s error=%s events=%v", detail.Status, run.Error, detail.DomainEvents)
+	}
+}
+
+func TestResolveForEachItems_NativeAndLegacyPaths(t *testing.T) {
+	source := map[string]any{"data": map[string]any{"keys": []string{"a", "b"}, "empty": []string{}}}
+	if items := resolveForEachItems(source, ".data..keys."); len(items) != 2 || items[0] != "a" || items[1] != "b" {
+		t.Fatal(items)
+	}
+	if items := resolveForEachItems(source, "data.empty"); items == nil || len(items) != 0 {
+		t.Fatal(items)
+	}
+}
+
+func TestEmitSuccess_EventFanOut_CompareReferences(t *testing.T) {
+	items := []any{
+		map[string]any{"id": "same", "version": "1"},
+		map[string]any{"id": "changed", "version": "2"},
+		map[string]any{"id": "new", "version": "1"},
+	}
+	for _, path := range []string{"event.issues", "event.data.issues"} {
+		t.Run(path, func(t *testing.T) {
+			bus := NewEventBus()
+			executor := mustNewJobExecutor(t, ExecutorConfig{EventBus: bus, CircuitBreaker: NewCircuitBreaker()})
+			event := map[string]any{"group": "batch"}
+			if path == "event.issues" {
+				event["issues"] = items
+			} else {
+				event["data"] = map[string]any{"issues": items}
+			}
+			run := &RunLog{RunID: "origin", Output: map[string]any{"refs": map[string]any{"same": "1", "changed": "1", "other": "0"}}}
+			job := &Job{ID: "compare", Events: EventsConfig{
+				OnSuccess: "changed", ForEach: path,
+				EmitWhen:        `{{ and (eq .event.group "batch") (ne (index .tool_output.refs .output.id) .output.version) }}`,
+				PayloadTemplate: `{"id":"{{ .output.id }}","group":"{{ .event.group }}","refs":{{ len .tool_output.refs }},"i":{{ .output._fan_out_index }},"n":{{ .output._fan_out_total }}}`,
+			}}
+			received := make(chan map[string]any, len(items))
+			bus.Subscribe("changed", "consumer", func(_ context.Context, _ string, payload map[string]any) { received <- payload })
+			executor.emitSuccess(context.Background(), job, run, &TriggerContext{EventPayload: event})
+			bus.Close()
+			close(received)
+			if len(received) != 2 || len(run.EventsEmitted) != 1 || run.EventsEmitted[0] != "changed x2" {
+				t.Fatalf("delivered %d, recorded %v", len(received), run.EventsEmitted)
+			}
+			want := map[string]float64{"changed": 1, "new": 2}
+			for ev := range received {
+				id, _ := ev["id"].(string)
+				idx, ok := want[id]
+				if !ok || ev["i"] != idx || ev["n"] != float64(3) || ev["refs"] != float64(3) || ev["group"] != "batch" || ev["_chain_id"] != "origin" {
+					t.Fatal(ev)
+				}
+				if _, leaked := ev["tool_output"]; leaked {
+					t.Fatal(ev)
+				}
+				delete(want, id)
+			}
+		})
 	}
 }
 
@@ -395,7 +463,7 @@ func TestEmitSuccess_EmitWhen_ConditionMet_Emits(t *testing.T) {
 		ID: "cond-job",
 		Events: EventsConfig{
 			OnSuccess: "cond.success",
-			EmitWhen:  `{{ eq .output.status "done" }}`,
+			EmitWhen:  `{{ and (eq .output.status "done") (eq .tool_output.id "123") }}`,
 		},
 	}
 
@@ -542,7 +610,7 @@ func TestEmitSuccess_EmitWhen_FanOut_FiltersItems(t *testing.T) {
 		Events: EventsConfig{
 			OnSuccess: "filtered.fanout",
 			ForEach:   "issues",
-			EmitWhen:  `{{ eq .output.priority "high" }}`,
+			EmitWhen:  `{{ and (eq .output.priority "high") (eq (len .tool_output.issues) 3) }}`,
 		},
 	}
 

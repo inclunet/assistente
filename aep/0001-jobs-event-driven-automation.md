@@ -226,7 +226,7 @@ O payload do evento emitido será os campos mapeados. Sem map, vai o output comp
 
 O campo `emit_when` em `events` permite decidir se o evento de sucesso deve ser emitido com base no resultado da tool. É um Go template avaliado após a execução — se falsy, o evento é suprimido.
 
-Contexto disponível: `{{ .output.* }}` (resultado da tool), `{{ .event.* }}` (payload do trigger original), `{{ .now }}`.
+Em `emit_when` e `payload_template`, `.event` contém o evento de entrada, `.tool_output` contém o resultado completo do run e `.now` informa a hora. Sem fan-out, `.output` contém o mesmo resultado. Durante o fan-out, `.output` representa o item atual.
 
 ```yaml
 events:
@@ -244,6 +244,10 @@ events:
 ```
 
 Neste exemplo, de 50 tickets retornados, apenas os com prioridade Critical geram evento.
+
+Em `events.for_each`, use `data.items` para percorrer o array no resultado da tool ou `event.data.items` para percorrer o array do evento de entrada. O prefixo `event.` é reservado. Caminhos aninhados usam pontos.
+
+Um array vazio encerra a publicação normalmente com zero eventos. Um caminho ausente ou que aponte para outro tipo também suprime a publicação e registra `invalid_for_each` na execução. A tool já terminou com sucesso e não será repetida.
 
 **Combinando `when` + `emit_when`:** formam um par simétrico de filtros — `when` na entrada (evita rodar a tool), `emit_when` na saída (evita propagar o evento).
 
