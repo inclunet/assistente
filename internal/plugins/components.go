@@ -11,6 +11,7 @@ import (
 
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/portability"
 	"assistente/internal/skills"
 	"gopkg.in/yaml.v3"
 )
@@ -18,38 +19,41 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
-	MCPTransportReview     string    `json:"mcpTransportReview,omitempty"`
-	MCPExistingTransport   string    `json:"mcpExistingTransport,omitempty"`
-	MCPExistingSlug        string    `json:"mcpExistingSlug,omitempty"`
-	MCPChangedFields       []string  `json:"mcpChangedFields,omitempty"`
-	MCPPluginConsumers     []string  `json:"mcpPluginConsumers,omitempty"`
-	MCPJobConsumers        []string  `json:"mcpJobConsumers,omitempty"`
-	MCPProfileConsumers    []string  `json:"mcpProfileConsumers,omitempty"`
-	MCPReviewIncomplete    bool      `json:"mcpReviewIncomplete,omitempty"`
-	ReplacementBlocker     string    `json:"replacementBlocker,omitempty"`
-	InheritedConversations []string  `json:"inheritedConversations,omitempty"`
-	ACPConversations       []string  `json:"acpConversations,omitempty"`
-	ProviderChangedFields  []string  `json:"providerChangedFields,omitempty"`
-	CanTransferProvider    bool      `json:"canTransferProvider,omitempty"`
-	SkillConsumers         []string  `json:"skillConsumers,omitempty"`
-	SkillReuseToken        string    `json:"skillReuseToken,omitempty"`
-	PreserveServer         bool      `json:"preserveServer,omitempty"`
-	MCPRevision            string    `json:"mcpRevision,omitempty"`
-	ProviderRevision       string    `json:"providerRevision,omitempty"`
-	HookGeneration         string    `json:"hookGeneration,omitempty"`
-	HookScript             string    `json:"hookScript,omitempty"`
-	AgentProblemField      string    `json:"agentProblemField,omitempty"`
-	AgentInstructions      string    `json:"agentInstructions,omitempty"`
-	AgentTools             *[]string `json:"agentTools,omitempty"`
-	CanCreateChatGPT       bool      `json:"canCreateChatGPT,omitempty"`
-	MissingAllowlist       string    `json:"missingAllowlist,omitempty"`
-	RetainsSkillSelection  bool      `json:"retainsSkillSelection,omitempty"`
-	PendingSkill           string    `json:"pendingSkill,omitempty"`
-	PendingProvider        string    `json:"pendingProvider,omitempty"`
-	MissingProvider        string    `json:"missingProvider,omitempty"`
-	ProfileDefinition      string    `json:"profileDefinition,omitempty"`
-	ProcessArgs            []string  `json:"processArgs,omitempty"`
-	Tool                   string    `json:"tool,omitempty"`
+	MCPOAuthReview         string                       `json:"mcpOAuthReview,omitempty"`
+	MCPRequestedOAuth      *portability.MCPServerExport `json:"mcpRequestedOAuth,omitempty"`
+	MCPPreviousEndpoint    string                       `json:"mcpPreviousEndpoint,omitempty"`
+	MCPTransportReview     string                       `json:"mcpTransportReview,omitempty"`
+	MCPExistingTransport   string                       `json:"mcpExistingTransport,omitempty"`
+	MCPExistingSlug        string                       `json:"mcpExistingSlug,omitempty"`
+	MCPChangedFields       []string                     `json:"mcpChangedFields,omitempty"`
+	MCPPluginConsumers     []string                     `json:"mcpPluginConsumers,omitempty"`
+	MCPJobConsumers        []string                     `json:"mcpJobConsumers,omitempty"`
+	MCPProfileConsumers    []string                     `json:"mcpProfileConsumers,omitempty"`
+	MCPReviewIncomplete    bool                         `json:"mcpReviewIncomplete,omitempty"`
+	ReplacementBlocker     string                       `json:"replacementBlocker,omitempty"`
+	InheritedConversations []string                     `json:"inheritedConversations,omitempty"`
+	ACPConversations       []string                     `json:"acpConversations,omitempty"`
+	ProviderChangedFields  []string                     `json:"providerChangedFields,omitempty"`
+	CanTransferProvider    bool                         `json:"canTransferProvider,omitempty"`
+	SkillConsumers         []string                     `json:"skillConsumers,omitempty"`
+	SkillReuseToken        string                       `json:"skillReuseToken,omitempty"`
+	PreserveServer         bool                         `json:"preserveServer,omitempty"`
+	MCPRevision            string                       `json:"mcpRevision,omitempty"`
+	ProviderRevision       string                       `json:"providerRevision,omitempty"`
+	HookGeneration         string                       `json:"hookGeneration,omitempty"`
+	HookScript             string                       `json:"hookScript,omitempty"`
+	AgentProblemField      string                       `json:"agentProblemField,omitempty"`
+	AgentInstructions      string                       `json:"agentInstructions,omitempty"`
+	AgentTools             *[]string                    `json:"agentTools,omitempty"`
+	CanCreateChatGPT       bool                         `json:"canCreateChatGPT,omitempty"`
+	MissingAllowlist       string                       `json:"missingAllowlist,omitempty"`
+	RetainsSkillSelection  bool                         `json:"retainsSkillSelection,omitempty"`
+	PendingSkill           string                       `json:"pendingSkill,omitempty"`
+	PendingProvider        string                       `json:"pendingProvider,omitempty"`
+	MissingProvider        string                       `json:"missingProvider,omitempty"`
+	ProfileDefinition      string                       `json:"profileDefinition,omitempty"`
+	ProcessArgs            []string                     `json:"processArgs,omitempty"`
+	Tool                   string                       `json:"tool,omitempty"`
 
 	JobMaxRunsPerHour      int            `json:"jobMaxRunsPerHour,omitempty"`
 	JobTriggers            []jobs.Trigger `json:"jobTriggers,omitempty"`

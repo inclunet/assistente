@@ -546,64 +546,101 @@ func (m *Manager) authorizeManagedOAuthInAttempt(ctx context.Context, slug strin
 
 func (m *Manager) authorizeOAuthWithStore(ctx context.Context, slug string, cfg ServerConfig, store oauthflow.Store, service *oauthflow.Service) error {
 	_, err := service.AuthorizeUsingCheckpoint(ctx, store, cfg.OAuthAuthorizationID, func(flowCtx context.Context, r oauthflow.Record, checkpoint func(oauthflow.Record) (oauthflow.Record, error)) (oauthflow.Record, error) {
-		// This adapter runs only the existing protocol choreography. It has no vault,
-		// config writer or live connection: only the shared service commits its result.
-		rt := &oauthProtocol{
-			cfg: projectOAuthConfiguration(cfg, r), serverSlug: slug, emitEvent: m.emitEvent,
-			resolvedClientID: r.Client.ID, resolvedClientSecret: r.Client.Secret, clientGrantType: r.Client.GrantType,
-			clientAuthMethod: r.Client.AuthMethod, resourceURL: r.Audience, networkAuthorizer: m.authorizeOAuthNetwork,
-		}
-		rt.registrationCheckpoint = func() error {
-			candidate := r
-			candidate.Client.ID, candidate.Client.Secret = rt.effectiveClientID(), rt.effectiveClientSecret()
-			candidate.Client.GrantType, candidate.Client.Method = rt.clientGrantType, "dcr"
-			candidate.Client.AuthMethod = rt.clientAuthMethod
-			candidate.Endpoints.Authorization, candidate.Endpoints.Token = rt.cfg.OAuth2AuthURL, rt.cfg.OAuth2TokenURL
-			candidate.Endpoints.Device, candidate.Endpoints.Registration = rt.cfg.OAuth2DeviceAuthURL, rt.cfg.OAuth2RegistrationURL
-			candidate.Callback.Host, candidate.Callback.Port = rt.cfg.OAuth2CallbackHost, rt.cfg.OAuth2CallbackPort
-			if candidate.Callback.Port != 0 {
-				candidate.Callback.PortPolicy = "fixed"
-			}
-			candidate.Audience, candidate.RequestedScopes = rt.resourceURL, rt.effectiveScopes()
-			saved, err := checkpoint(candidate)
-			if err == nil {
-				r = saved
-			}
-			return err
-		}
-		if err := rt.authorize(flowCtx); err != nil {
-			return r, err
-		}
-		token := rt.issuedToken
-		if token == nil || token.AccessToken == "" || !strings.EqualFold(token.Type(), "Bearer") {
-			return r, oauthflow.ErrReauthorize
-		}
-		r.Client.ID = rt.effectiveClientID()
-		r.Client.Secret = rt.effectiveClientSecret()
-		r.Client.GrantType = rt.clientGrantType
-		r.Client.AuthMethod = rt.clientAuthMethod
-		if rt.clientGrantType != "" {
-			r.Client.Method = "dcr"
-		}
-		r.Endpoints.Authorization = rt.cfg.OAuth2AuthURL
-		r.Endpoints.Token = rt.cfg.OAuth2TokenURL
-		r.Endpoints.Device = rt.cfg.OAuth2DeviceAuthURL
-		r.Endpoints.Registration = rt.cfg.OAuth2RegistrationURL
-		r.Callback.Host = rt.cfg.OAuth2CallbackHost
-		r.Callback.Port = rt.cfg.OAuth2CallbackPort
-		if r.Client.Method == "dcr" && r.Callback.Port != 0 {
-			r.Callback.PortPolicy = "fixed"
-		}
-		r.Audience = rt.resourceURL
-		r.RequestedScopes = rt.effectiveScopes()
-		r.GrantedScopes = append([]string(nil), rt.oauthCfg.Scopes...)
-		if scope, ok := token.Extra("scope").(string); ok {
-			r.GrantedScopes = strings.Fields(scope)
-		}
-		r.Tokens = oauthflow.Tokens{Access: token.AccessToken, Refresh: token.RefreshToken, Type: "Bearer", ExpiresAt: token.Expiry}
-		return r, nil
+		return m.runOAuthGrant(flowCtx, slug, cfg, r, checkpoint)
 	})
 	return err
+}
+
+// AuthorizeReplacement runs consent for a proposed public registration without
+// changing the live server status or reading its existing tokens.
+func (m *Manager) AuthorizeReplacement(ctx context.Context, cfg ServerConfig, pending oauthflow.Record) (oauthflow.Record, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return oauthflow.Record{}, err
+	}
+	if m.credMgr == nil || owner != pending.UserID || cfg.ID != pending.ConsumerID || cfg.URL != pending.Resource || cfg.OAuthAuthorizationID != pending.ID || cfg.AuthType != AuthOAuth2PKCE || !cfg.OAuthManaged {
+		return oauthflow.Record{}, oauthflow.ErrResource
+	}
+	store, err := m.credMgr.OAuthStore(ctx)
+	if err != nil {
+		return oauthflow.Record{}, err
+	}
+	session, ok := store.(interface {
+		SessionContext(context.Context) (context.Context, context.CancelFunc)
+	})
+	if !ok {
+		return oauthflow.Record{}, oauthflow.ErrConflict
+	}
+	ctx, cancel := session.SessionContext(ctx)
+	defer cancel()
+	stop := context.AfterFunc(m.ctx, cancel)
+	defer stop()
+	service, err := oauthflow.NewConfigured(pending, m.authorizeOAuthNetwork)
+	if err != nil {
+		return oauthflow.Record{}, err
+	}
+	return service.AuthorizeCandidate(ctx, pending, func(flowCtx context.Context, r oauthflow.Record, checkpoint func(oauthflow.Record) (oauthflow.Record, error)) (oauthflow.Record, error) {
+		return m.runOAuthGrant(flowCtx, cfg.Slug, cfg, r, checkpoint)
+	})
+}
+
+func (m *Manager) runOAuthGrant(flowCtx context.Context, slug string, cfg ServerConfig, r oauthflow.Record, checkpoint func(oauthflow.Record) (oauthflow.Record, error)) (oauthflow.Record, error) {
+	// This adapter runs only the existing protocol choreography. It has no vault,
+	// config writer or live connection: only the shared service commits its result.
+	rt := &oauthProtocol{
+		cfg: projectOAuthConfiguration(cfg, r), serverSlug: slug, emitEvent: m.emitEvent,
+		resolvedClientID: r.Client.ID, resolvedClientSecret: r.Client.Secret, clientGrantType: r.Client.GrantType,
+		clientAuthMethod: r.Client.AuthMethod, resourceURL: r.Audience, networkAuthorizer: m.authorizeOAuthNetwork,
+	}
+	rt.registrationCheckpoint = func() error {
+		candidate := r
+		candidate.Client.ID, candidate.Client.Secret = rt.effectiveClientID(), rt.effectiveClientSecret()
+		candidate.Client.GrantType, candidate.Client.Method = rt.clientGrantType, "dcr"
+		candidate.Client.AuthMethod = rt.clientAuthMethod
+		candidate.Endpoints.Authorization, candidate.Endpoints.Token = rt.cfg.OAuth2AuthURL, rt.cfg.OAuth2TokenURL
+		candidate.Endpoints.Device, candidate.Endpoints.Registration = rt.cfg.OAuth2DeviceAuthURL, rt.cfg.OAuth2RegistrationURL
+		candidate.Callback.Host, candidate.Callback.Port = rt.cfg.OAuth2CallbackHost, rt.cfg.OAuth2CallbackPort
+		if candidate.Callback.Port != 0 {
+			candidate.Callback.PortPolicy = "fixed"
+		}
+		candidate.Audience, candidate.RequestedScopes = rt.resourceURL, rt.effectiveScopes()
+		saved, err := checkpoint(candidate)
+		if err == nil {
+			r = saved
+		}
+		return err
+	}
+	if err := rt.authorize(flowCtx); err != nil {
+		return r, err
+	}
+	token := rt.issuedToken
+	if token == nil || token.AccessToken == "" || !strings.EqualFold(token.Type(), "Bearer") {
+		return r, oauthflow.ErrReauthorize
+	}
+	r.Client.ID = rt.effectiveClientID()
+	r.Client.Secret = rt.effectiveClientSecret()
+	r.Client.GrantType = rt.clientGrantType
+	r.Client.AuthMethod = rt.clientAuthMethod
+	if rt.clientGrantType != "" {
+		r.Client.Method = "dcr"
+	}
+	r.Endpoints.Authorization = rt.cfg.OAuth2AuthURL
+	r.Endpoints.Token = rt.cfg.OAuth2TokenURL
+	r.Endpoints.Device = rt.cfg.OAuth2DeviceAuthURL
+	r.Endpoints.Registration = rt.cfg.OAuth2RegistrationURL
+	r.Callback.Host = rt.cfg.OAuth2CallbackHost
+	r.Callback.Port = rt.cfg.OAuth2CallbackPort
+	if r.Client.Method == "dcr" && r.Callback.Port != 0 {
+		r.Callback.PortPolicy = "fixed"
+	}
+	r.Audience = rt.resourceURL
+	r.RequestedScopes = rt.effectiveScopes()
+	r.GrantedScopes = append([]string(nil), rt.oauthCfg.Scopes...)
+	if scope, ok := token.Extra("scope").(string); ok {
+		r.GrantedScopes = strings.Fields(scope)
+	}
+	r.Tokens = oauthflow.Tokens{Access: token.AccessToken, Refresh: token.RefreshToken, Type: "Bearer", ExpiresAt: token.Expiry}
+	return r, nil
 }
 
 // A managed transport uses the caller's consent scope and never legacy credentials.

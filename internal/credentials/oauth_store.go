@@ -102,6 +102,20 @@ func (s *oauthStore) CreateWithAdmittedConsumer(ctx context.Context, r oauthflow
 	return s.createWithConsumer(ctx, r, createConsumer, nil, admit)
 }
 
+// ReplaceWithAdmittedConsumer installs a completed grant under a new identity
+// and retires the previous local grant in the same consumer transaction.
+func (s *oauthStore) ReplaceWithAdmittedConsumer(ctx context.Context, previous oauthflow.Record, next oauthflow.Record, update func(*gorm.DB) error, admit func(*gorm.DB, func() error) error) error {
+	if update == nil || admit == nil || previous.ID == next.ID || previous.ID == "" || previous.UserID != next.UserID || previous.ConsumerID != next.ConsumerID || previous.Integration != next.Integration || next.State != "connected" || next.Tokens.Access == "" {
+		return oauthflow.ErrConflict
+	}
+	return s.createWithConsumer(ctx, next, func(tx *gorm.DB) error {
+		if err := update(tx); err != nil {
+			return err
+		}
+		return s.manager.deleteOAuthEntryTx(ctx, tx, s.userID, previous.ID, &previous.Revision)
+	}, func() { s.manager.forgetOAuthEntry(s.userID, previous.ID) }, admit)
+}
+
 func (s *oauthStore) createWithConsumer(ctx context.Context, r oauthflow.Record, createConsumer func(*gorm.DB) error, publish func(), admit func(*gorm.DB, func() error) error) error {
 	m := s.manager
 	m.mu.Lock()
