@@ -2,10 +2,13 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"testing"
 
@@ -14,6 +17,8 @@ import (
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/sqlite"
+	"assistente/internal/toolinvocations"
+	"assistente/internal/tools"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -41,14 +46,14 @@ func managedJobTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func writeManagedJobPackage(t *testing.T) string {
+func writeManagedJobPackage(t *testing.T, trigger string) string {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, nativeExtension, "jobs")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for path, body := range map[string]string{filepath.Join(root, "plugin.json"): `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"reminders","extensions":{"br.com.inclunet.assistente":{"version":1,"jobs":["review"]}}}`, filepath.Join(dir, "review.yaml"): "id: review\nname: Review\ntool: notify\ntriggers: [{type: manual}]\n"} {
+	for path, body := range map[string]string{filepath.Join(root, "plugin.json"): `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"reminders","extensions":{"br.com.inclunet.assistente":{"version":1,"jobs":["review"]}}}`, filepath.Join(dir, "review.yaml"): "id: review\nname: Review\ntool: notify\ntriggers: [" + trigger + "]\n"} {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +63,7 @@ func writeManagedJobPackage(t *testing.T) string {
 
 func TestManagedJobRevisionAndRecovery(t *testing.T) {
 	db := managedJobTestDB(t)
-	root := writeManagedJobPackage(t)
+	root := writeManagedJobPackage(t, "{type: manual}")
 	owner := database.WithUserID(t.Context(), "alice")
 	other := database.WithUserID(t.Context(), "bob")
 	unavailable := false
@@ -216,13 +221,45 @@ func TestCopyManagedJobAfterRevocation(t *testing.T) {
 	}
 }
 
+// notificationProbe recebe apenas chamadas em memória pelo executor nativo.
+type notificationProbe struct{ calls atomic.Int32 }
+
+func (*notificationProbe) Name() string                { return "notify" }
+func (*notificationProbe) Description() string         { return "Notificação de teste" }
+func (*notificationProbe) Parameters() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (p *notificationProbe) Execute(context.Context, json.RawMessage) (tools.ToolResult, error) {
+	p.calls.Add(1)
+	return tools.ToolResult{Content: "ok"}, nil
+}
+
 func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
+	t.Run("revisão retomada inativa", func(t *testing.T) { checkResumedJobDispatch(t, false) })
+	t.Run("revisão ativada antes da repetição", func(t *testing.T) { checkResumedJobDispatch(t, true) })
+}
+
+func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
+	t.Helper()
 	db := managedJobTestDB(t)
 	owner := database.WithUserID(t.Context(), "alice")
 	repo := jobs.NewDBRepository(db)
 	admit := func(_ *gorm.DB, publish func() error) error { return publish() }
+	if err := db.AutoMigrate(&database.ToolInvocation{}, &database.JobRun{}, &database.JobEvent{}, &database.JobRunEvent{}, &database.ChatMessage{}); err != nil {
+		t.Fatal(err)
+	}
+	// A manutenção iniciada com o gerenciador também deve usar o banco do teste.
+	t.Cleanup(database.SetDB(db))
+	probe := &notificationProbe{}
+	registry := tools.NewRegistry()
+	registry.MustRegister(probe)
+	ledger := toolinvocations.NewService(toolinvocations.NewDBRepository(db), tools.NewExecutor(registry, tools.DefaultExecutorConfig()))
+	manager := jobs.NewManager(jobs.ManagerConfig{MaxConcurrentRuns: 1, Repository: repo, ContextProvider: func() context.Context { return owner }, ToolRegistry: registry, ToolInvocations: ledger})
+	if err := manager.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := sync.OnceFunc(manager.Stop)
+	t.Cleanup(stop)
 	var published []string
-	inventory := NewInventory(db).WithJobRefresh(func(ctx context.Context, slug string, _ commandsecurity.Admission) error {
+	inventory := NewInventory(db).WithJobRefresh(func(ctx context.Context, slug string, admission commandsecurity.Admission) error {
 		current, err := repo.GetJob(ctx, slug)
 		if err != nil {
 			return err
@@ -231,7 +268,7 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 			t.Errorf("publicou job habilitado durante preparação ou revogação: %s", slug)
 		}
 		published = append(published, slug)
-		return nil
+		return manager.RefreshPluginJob(ctx, slug, admission)
 	})
 	checkPublished := func(want ...string) {
 		t.Helper()
@@ -268,16 +305,17 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 		}
 		return job
 	}
-	first := inspect(writeManagedJobPackage(t))
-	second := inspect(writeManagedJobPackage(t))
+	const event = "tasklist.task.updated"
+	const trigger = "{type: event, listen: " + event + "}"
+	first := inspect(writeManagedJobPackage(t, trigger))
+	second := inspect(writeManagedJobPackage(t, trigger))
 	a, b := install(first, ""), install(second, "")
 	if a.ID == b.ID || a.Digest != b.Digest || a.Name != b.Name {
 		t.Fatalf("instalações homônimas: %+v, %+v", a, b)
 	}
 	old, neighbor := prepare(a), prepare(b)
 	for _, job := range []*jobs.Job{old, neighbor} {
-		job.Enabled = true
-		if err := repo.SaveJob(owner, job); err != nil {
+		if err := manager.ToggleJobContext(owner, job.ID, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -301,10 +339,18 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 	checkPublished(old.ID)
 	fresh := prepare(updated)
 	checkPublished(fresh.ID)
+	if fresh.Enabled {
+		t.Fatal("a preparação habilitou o job da revisão nova")
+	}
+	if enableBeforeReplay {
+		if err := manager.ToggleJobContext(owner, fresh.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	repeated := install(next, a.Digest)
 	again := prepare(repeated)
 	checkPublished()
-	if updated.ID != a.ID || repeated.ID != a.ID || fresh.DatabaseID != again.DatabaseID || fresh.DatabaseID == old.DatabaseID || fresh.Enabled {
+	if updated.ID != a.ID || repeated.ID != a.ID || fresh.DatabaseID != again.DatabaseID || fresh.DatabaseID == old.DatabaseID || again.Enabled != enableBeforeReplay {
 		t.Fatalf("retomada alterou a identidade ou habilitou o job: %v, %v", fresh, again)
 	}
 	if err := repo.CheckPluginJobActivation(owner, old); !errors.Is(err, jobs.ErrPluginJobInactive) {
@@ -318,8 +364,37 @@ func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(current.Triggers) != 1 || current.Enabled != (job == neighbor) {
+		// O repositório nativo conserva também o disparo manual de todo job.
+		hasEvent := slices.Contains(current.Triggers, jobs.Trigger{Type: jobs.TriggerEvent, Listen: event})
+		hasManual := slices.Contains(current.Triggers, jobs.Trigger{Type: jobs.TriggerManual})
+		if len(current.Triggers) != 2 || !hasEvent || !hasManual || current.Enabled != (job == neighbor || job == fresh && enableBeforeReplay) {
 			t.Fatalf("gatilhos e habilitação de %s: %+v", job.ID, current)
+		}
+	}
+
+	if err := manager.PublishDomainEvent(owner, event, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Stop drena os handlers que o barramento admitiu em PublishDomainEvent.
+	stop()
+	wantCalls := int32(1)
+	if enableBeforeReplay {
+		wantCalls++
+	}
+	if calls := probe.calls.Load(); calls != wantCalls {
+		t.Fatalf("chamadas da ferramenta após um evento: %d, esperado %d", calls, wantCalls)
+	}
+	for _, job := range []*jobs.Job{old, neighbor, fresh} {
+		runs, err := repo.GetRuns(owner, job.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job == neighbor || (job == fresh && enableBeforeReplay) {
+			if len(runs) != 1 || runs[0].Status != jobs.RunStatusCompleted || runs[0].Trigger.Event != event || runs[0].Trigger.Type != jobs.TriggerEvent {
+				t.Fatalf("histórico do job ativo %s: %+v", job.ID, runs)
+			}
+		} else if len(runs) != 0 {
+			t.Fatalf("job inativo %s recebeu o evento: %+v", job.ID, runs)
 		}
 	}
 }
