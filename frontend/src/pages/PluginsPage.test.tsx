@@ -1452,6 +1452,18 @@ describe('PluginsPage', () => {
     const skill = screen.getByText('Notes').closest('li')!;
     expect(within(skill).getByRole('button', {name: 'plugins.activate'})).toBeEnabled();
   });
+  it('permite revogar um agente ativo que passou a exigir um recurso indisponível', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
+    mocks.components.mockResolvedValue([{key: 'agents/reviewer.md', name: 'Revisor', kind: 'agent', reason: 'agentConfiguration', active: true}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell', {name: /Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const item = (await screen.findByText('Revisor')).closest('li')!;
+    expect(within(item).getByText('plugins.agentConfiguration')).toBeVisible();
+    await user.click(within(item).getByRole('button', {name: 'plugins.deactivate'}));
+    expect(mocks.agent).toHaveBeenCalledWith('one', 'sha', 'agents/reviewer.md', false);
+  });
   it('shows the declared tools and activates a supported agent from the inspected revision', async () => {
     const user = userEvent.setup();
     const agent = {key: 'agents/check.md', name: 'Revisor', kind: 'agent', agentInstructions: 'Leia o arquivo.', agentTools: []};
