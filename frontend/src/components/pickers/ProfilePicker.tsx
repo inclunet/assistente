@@ -176,12 +176,13 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
         // Controlled mode: just call onChange, don't set global profile
         const profile = profileList.find(p => p.slug === newValue);
         if (profile?.origins?.length) {
-          if (profile.origins.some(origin => origin.slug === value)) return;
           setChoice(newValue);
           return;
         }
         onAnnounce?.(t('profiles.selectedAnnounce', 'Perfil selecionado: {{name}}', { name: profile?.name || newValue }));
-        onChange?.(newValue);
+        // Pin an automatic choice too. Later changes to other installations must
+        // not change which permission was used for this selection.
+        onChange?.(profile?.source === 'plugin' && profile.aliases?.length ? profile.aliases[0] : newValue);
         return;
       }
 

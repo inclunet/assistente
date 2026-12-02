@@ -195,6 +195,9 @@ var ErrProfileOriginRequired = errors.New("PLUGIN_PROFILE_ORIGIN_REQUIRED")
 // public skill and revision without changing the selector used at dispatch.
 func profileAccess(p *profiles.Profile, bindings installationSkillBindings) (string, []string, error) {
 	copy := *p
+	copy.Name, copy.Description, copy.Icon = "", "", ""
+	copy.Active = false
+	copy.BuiltinVersion = ""
 	copy.Chat.EnabledSkills = slices.Clone(p.Chat.EnabledSkills)
 	labels := slices.Clone(p.Chat.EnabledSkills)
 	for name, selector := range bindings.resolved {

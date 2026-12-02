@@ -57,6 +57,15 @@ describe('ProfilePicker', () => {
     expect(setActiveSpy).not.toHaveBeenCalled();
   });
 
+  it('guarda a origem efetiva mesmo quando só uma instalação oferece o perfil', async () => {
+    getConversationProfilesSpy.mockResolvedValueOnce([{name:'Revisor',slug:'grupo',source:'plugin',aliases:['privado']}]);
+    const change = vi.fn();
+    render(<ProfilePicker includePluginProfiles value="" onChange={change}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Selecionar-grupo'}));
+    expect(change).toHaveBeenCalledWith('privado');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('guarda a origem escolhida na conversa quando os acessos diferem', async () => {
     const origins = [{slug:'origem-a', name:'Equipe A'}, {slug:'origem-b', name:'Equipe B'}];
     getConversationProfilesSpy.mockResolvedValueOnce([{name:'Revisor', slug:'compartilhado', source:'plugin', origins}]);
@@ -67,9 +76,11 @@ describe('ProfilePicker', () => {
     fireEvent.click(await screen.findByRole('button', {name:'Equipe B'}));
     expect(change).toHaveBeenCalledWith('origem-b');
     rerender(<ProfilePicker includePluginProfiles value="origem-b" onChange={change} />);
-    fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(change).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
+    fireEvent.click(await screen.findByRole('button', {name:'Equipe A'}));
+    expect(change).toHaveBeenLastCalledWith('origem-a');
   });
 
   it('permite tentar novamente após falha de ambas as fontes ao reabrir', async () => {
