@@ -81,6 +81,11 @@ func (a *App) readSelectedSkillFile(ctx context.Context, reference string) ([]by
 	for _, group := range [][]skills.Skill{policy.Base, policy.OnDemand} {
 		for _, skill := range group {
 			if skill.PackageFileSelector == selector && slices.Contains(skill.PackageFileNames, name) {
+				if skill.CheckCommandActivation != nil {
+					if err := skill.CheckCommandActivation(ctx); err != nil {
+						return nil, err
+					}
+				}
 				return plugins.NewInventory(database.DB()).ReadSelectedSkillFile(ctx, selector, name)
 			}
 		}

@@ -426,7 +426,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err != nil || len(active) != 1 || active[0].Content != "Read the list." {
 		t.Fatal(active, err)
 	}
-	if len(profile.Chat.EnabledSkills) != 2 || active[0].SelectionGrants[profile.Chat.EnabledSkills[0]] == nil || profile.Chat.EnabledSkills[1] != "external" {
+	if len(profile.Chat.EnabledSkills) != 2 || active[0].SelectionGrants[profile.Chat.EnabledSkills[0]].Check == nil || profile.Chat.EnabledSkills[1] != "external" {
 		t.Fatal(profile.Chat.EnabledSkills)
 	}
 	if err := store.SetSkillActive(reader, installed.ID, installed.Digest, "skills/notes", false, admit); err != nil {

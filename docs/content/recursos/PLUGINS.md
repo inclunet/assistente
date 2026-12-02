@@ -137,7 +137,7 @@ Quando as definições podem ser comparadas, a prévia e os detalhes listam os c
 
 Configure a credencial da conta em **Provedores** antes de usar um serviço que exija autenticação.
 
-Quando uma skill local de instruções simples tem a mesma definição do pacote, a confirmação usa a skill local e conserva suas permissões. Se o arquivo mudar ou for removido, os detalhes mostram o vínculo pendente. Você pode desativá-lo. Desinstalar o plugin conserva o arquivo local.
+Se uma skill local tiver o mesmo slug, as mesmas instruções e os mesmos arquivos de apoio do pacote, você pode confirmar o uso da cópia local com as permissões que ela já tem. Se um arquivo for alterado, acrescentado, movido ou removido, os detalhes indicam conflito antes da confirmação. Se a skill já estiver vinculada, o vínculo fica pendente. Ao usar o vínculo, o perfil lê os arquivos de apoio da revisão instalada enquanto a cópia local continuar equivalente. Você pode desativá-lo. Desinstalar o plugin conserva o arquivo local.
 
 Se dois plugins oferecem a mesma skill e uma delas já está ativa, escolha **Usar a skill existente** nos detalhes da segunda instalação. Os dois usam o mesmo comando de barra. Cada instalação pode ser desativada separadamente. Uma diferença na definição mantém a nova ativação pendente.
 

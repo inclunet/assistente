@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -416,6 +417,35 @@ func TestRestrictedDelegationDoesNotAdvertiseLoadSkill(t *testing.T) {
 	}
 }
 
+func TestNativeLinkPromptListsOnlyReviewedFiles(t *testing.T) {
+	dir := t.TempDir()
+	native := providerSkill("notes", "Notes.", true)
+	native.Source = "home"
+	native.Path = filepath.Join(dir, "SKILL.md")
+	selector := PluginGrantPrefix + "notes"
+	native.SelectionGrants = map[string]SelectionGrant{
+		selector: {Check: func(context.Context) error { return nil }, Files: []string{"references/a.md"}},
+	}
+	reviewed := filepath.Join(dir, "references", "a.md")
+	excluded := filepath.Join(dir, ".git", "config")
+	provider := NewContextProvider(contextProviderSourceStub{
+		skills: []Skill{native}, files: map[string][]string{"notes": {reviewed, excluded}},
+	})
+	for _, selection := range []string{selector, "notes"} {
+		blocks, err := provider.Build(t.Context(), contextprovider.BuildRequest{EnabledSkills: []string{selection}, ToolCallingEnabled: true})
+		if err != nil || len(blocks) != 1 {
+			t.Fatal(blocks, err)
+		}
+		want := reviewed
+		if selection == selector {
+			want = PackageFilePrefix + selector + "/references%2Fa.md"
+		}
+		if !strings.Contains(blocks[0].Content, want) || strings.Contains(blocks[0].Content, excluded) != (selection == "notes") {
+			t.Fatalf("selection %s: %s", selection, blocks[0].Content)
+		}
+	}
+}
+
 func TestRequiredGrantRecheckedBeforeReusingPrompt(t *testing.T) {
 	for _, source := range []string{"home", "plugin"} {
 		t.Run(source, func(t *testing.T) {
@@ -423,12 +453,12 @@ func TestRequiredGrantRecheckedBeforeReusingPrompt(t *testing.T) {
 			s := providerSkill("notes", "original", true)
 			s.Source = source
 			selector := PluginGrantPrefix + "notes"
-			s.SelectionGrants = map[string]func(context.Context) error{selector: func(context.Context) error {
+			s.SelectionGrants = map[string]SelectionGrant{selector: {Check: func(context.Context) error {
 				if revoked {
 					return errors.New("revoked")
 				}
 				return nil
-			}}
+			}}}
 			provider := NewContextProvider(&contextProviderSourceStub{skills: []Skill{s}})
 			ctx := WithCommandTurn(t.Context(), nil)
 			req := contextprovider.BuildRequest{EnabledSkills: []string{selector}, ToolCallingEnabled: true}

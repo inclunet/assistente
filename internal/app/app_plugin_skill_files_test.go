@@ -121,4 +121,67 @@ func TestReadFileFromLoadedPluginSkill(t *testing.T) {
 	check(profileSlug, false)
 	activate(true)
 	check(profileSlug, false)
+	// A native link uses the same snapshot reader after checking the current
+	// native tree. An existing reference cannot read through a changed link.
+	activate(false)
+	nativeRoot := filepath.Join(root, ".assistente", "skills")
+	for name, contents := range map[string][]byte{
+		"manual/SKILL.md":     snapshot.Files["skills/manual/SKILL.md"],
+		"manual/refs/guia.md": snapshot.Files["skills/manual/refs/guia.md"],
+		"base/SKILL.md":       []byte("---\nname: base\ndescription: Base\n---\nBase."),
+	} {
+		path := filepath.Join(nativeRoot, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := store.WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions)
+	a.skillMgr = skills.NewManagerWithInstalledSkills(linked.ActiveSkills)
+	items, err := linked.InstalledComponents(ctx, installed.ID, installed.Digest)
+	if err != nil || len(items) != 1 || items[0].Reason != "nativeSkillAvailable" {
+		t.Fatal(items, err)
+	}
+	if err := linked.ReuseSkill(ctx, installed.ID, installed.Digest, items[0].Key, items[0].SkillReuseToken, admit); err != nil {
+		t.Fatal(err)
+	}
+	all, err := skills.ListForContext(ctx, a.skillMgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selector string
+	for _, skill := range all {
+		if skill.Slug == "manual" {
+			for key := range skill.SelectionGrants {
+				selector = key
+			}
+		}
+	}
+	if selector == "" {
+		t.Fatal("native link missing")
+	}
+	profile.Name = "Manual local vinculado"
+	profile.Chat.DisableSkills = false
+	profile.Chat.EnabledSkills = []string{"base", selector}
+	linkProfile, err := a.profileManager.Create(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = skillloader.New(a.skillMgr, a.profileManager).Execute(withProfile(linkProfile), json.RawMessage(`{"skill":"manual"}`))
+	reference = skills.PackageFilePrefix + selector + "/refs%2Fguia.md"
+	if err != nil || loaded.IsError || !strings.Contains(loaded.Content, reference) {
+		t.Fatal(loaded, err)
+	}
+	args, err = json.Marshal(map[string]any{"path": reference, "raw": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(linkProfile, true)
+	if err := os.WriteFile(filepath.Join(nativeRoot, "manual", "refs", "guia.md"), []byte("alterado"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(linkProfile, false)
+
 }

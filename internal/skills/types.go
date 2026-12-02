@@ -209,6 +209,12 @@ type MCPToolDef struct {
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 }
 
+// SelectionGrant holds the check and reviewed support files of one installation.
+type SelectionGrant struct {
+	Check func(context.Context) error
+	Files []string
+}
+
 // Skill representa um skill completo com metadados, conteúdo e localização.
 type Skill struct {
 	PackageFileSelector string   `json:"-"`
@@ -216,9 +222,9 @@ type Skill struct {
 	selectedByGrant     bool
 	DefinitionDigest    string `json:"-"`
 	// SelectionGrants maps an installation-specific selector to its dispatch-time check.
-	SelectionGrants        map[string]func(context.Context) error `json:"-"`
-	CheckCommandActivation func(context.Context) error            `json:"-"`
-	PackageFormat          string                                 `json:"-"`
+	SelectionGrants        map[string]SelectionGrant   `json:"-"`
+	CheckCommandActivation func(context.Context) error `json:"-"`
+	PackageFormat          string                      `json:"-"`
 	SkillMetadata
 	Slug    string `json:"slug"`    // nome do diretório
 	Source  string `json:"source"`  // "exe", "home", "workdir"
@@ -229,8 +235,7 @@ type Skill struct {
 // PackageFilePrefix identifica leituras do snapshot instalado no read_file.
 const PackageFilePrefix = "skill-file://"
 
-// PackageFilePaths devolve referências à geração selecionada. O escape impede
-// que nomes no pacote introduzam quebras de linha ou marcação no prompt.
+// PackageFilePaths identifies files in the selected installation and generation.
 func (s Skill) PackageFilePaths() []string {
 	paths := make([]string, 0, len(s.PackageFileNames))
 	for _, name := range s.PackageFileNames {
