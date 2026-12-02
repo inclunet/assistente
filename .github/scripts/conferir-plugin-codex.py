@@ -51,7 +51,8 @@ def main():
             plugin = resposta["plugin"]
             skills = [skill["name"] for skill in plugin["skills"]]
             servidores = plugin["mcpServers"]
-            if skills != ["manual"] or servidores != ["aux"]:
+            # Codex qualifies each skill with its plugin name.
+            if skills != ["manual:manual"] or servidores != ["aux"]:
                 raise RuntimeError(f"Conteúdo descoberto: skills={skills}, servidores={servidores}")
         finally:
             processo.kill()
