@@ -1,4 +1,4 @@
-"""Conferir a descoberta de uma skill e um MCP pelo Codex no pacote de teste do Builder."""
+"""Conferir no Codex a descoberta dos pacotes remoto e local gerados pelo Builder."""
 
 import json
 from pathlib import Path
@@ -29,11 +29,11 @@ def main():
         "name": "builder-ci",
         "interface": {"displayName": "Builder CI"},
         "plugins": [{
-            "name": "manual",
-            "source": {"source": "local", "path": "./pacote"},
+            "name": nome,
+            "source": {"source": "local", "path": caminho},
             "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
             "category": "Productivity",
-        }],
+        } for nome, caminho in [("manual", "./pacote"), ("local-kit", "./local-kit")]],
     }), encoding="utf-8")
 
     codex = pasta / "leitor-codex/node_modules/.bin/codex"
@@ -45,15 +45,16 @@ def main():
                 "capabilities": {"experimentalApi": True},
             })
             enviar(processo, {"method": "initialized"})
-            resposta = solicitar(processo, 2, "plugin/read", {
-                "marketplacePath": str(indice), "pluginName": "manual",
-            })
-            plugin = resposta["plugin"]
-            skills = [skill["name"] for skill in plugin["skills"]]
-            servidores = plugin["mcpServers"]
             # Codex qualifies each skill with its plugin name.
-            if skills != ["manual:manual"] or servidores != ["aux"]:
-                raise RuntimeError(f"Conteúdo descoberto: skills={skills}, servidores={servidores}")
+            esperados = [("manual", ["manual:manual"], ["aux"]), ("local-kit", [], ["local"])]
+            for numero, (nome, skills, servidores) in enumerate(esperados, start=2):
+                resposta = solicitar(processo, numero, "plugin/read", {
+                    "marketplacePath": str(indice), "pluginName": nome,
+                })
+                plugin = resposta["plugin"]
+                descobertas = [skill["name"] for skill in plugin["skills"]]
+                if descobertas != skills or plugin["mcpServers"] != servidores:
+                    raise RuntimeError(f"{nome}: skills={descobertas}, servidores={plugin['mcpServers']}")
         finally:
             processo.kill()
 

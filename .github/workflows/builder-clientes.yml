@@ -25,6 +25,7 @@ jobs:
       TMP: ${{ github.workspace }}/build/bin/ci/scratch
       TEMP: ${{ github.workspace }}/build/bin/ci/scratch
       ASSISTENTE_BUILDER_FIXTURE_ZIP: ${{ github.workspace }}/build/bin/ci/plugin.zip
+      ASSISTENTE_BUILDER_STDIO_ZIP: ${{ github.workspace }}/build/bin/ci/local-kit.zip
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +41,7 @@ jobs:
         run: |
           xvfb-run -a go test -count=1 -run '^TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount$/^skill_de_referência_instalada_em_outra_conta$' ./internal/plugins
           unzip -q "$ASSISTENTE_BUILDER_FIXTURE_ZIP" -d build/bin/ci/pacote
+          unzip -q "$ASSISTENTE_BUILDER_STDIO_ZIP" -d build/bin/ci/local-kit
       - name: Disponibilizar o ZIP sintético para inspeção nos clientes
         uses: actions/upload-artifact@v4
         with:
