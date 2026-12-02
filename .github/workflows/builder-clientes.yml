@@ -1,0 +1,52 @@
+name: Compatibilidade do ZIP do Builder
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/builder-clientes.yml'
+      - '.github/scripts/instalar-pacotes-apt.sh'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar-claude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTMPDIR: ${{ github.workspace }}/build/bin/ci/go-work
+      GOCACHE: ${{ github.workspace }}/build/bin/ci/go-cache
+      TMPDIR: ${{ github.workspace }}/build/bin/ci/scratch
+      TMP: ${{ github.workspace }}/build/bin/ci/scratch
+      TEMP: ${{ github.workspace }}/build/bin/ci/scratch
+      ASSISTENTE_BUILDER_FIXTURE_ZIP: ${{ github.workspace }}/build/bin/ci/plugin.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar diretórios da aferição
+        run: mkdir -p "$GOTMPDIR" "$GOCACHE" "$TMPDIR" build/bin/ci/pacote
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Instalar dependências do backend
+        run: bash .github/scripts/instalar-pacotes-apt.sh libgtk-3-dev libx11-dev xvfb xauth
+      - name: Gerar o ZIP pela implementação do Builder
+        run: |
+          xvfb-run -a go test -count=1 -run '^TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount$/^skill_de_referência_instalada_em_outra_conta$' ./internal/plugins
+          unzip -q "$ASSISTENTE_BUILDER_FIXTURE_ZIP" -d build/bin/ci/pacote
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar o pacote no Claude Code
+        working-directory: build/bin/ci
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+        run: |
+          npm install --prefix cliente --no-fund --no-audit --no-save @anthropic-ai/claude-code@2.1.334
+          cliente/node_modules/.bin/claude --version
+          cliente/node_modules/.bin/claude plugin validate ./pacote
