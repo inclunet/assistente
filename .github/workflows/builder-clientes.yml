@@ -5,9 +5,10 @@ on:
     paths:
       - '.github/workflows/builder-clientes.yml'
       - '.github/scripts/conferir-plugin-codex.py'
-      - 'internal/plugins/**'
-      - 'internal/pluginpackage/**'
-      - 'internal/skills/**'
+      - '.github/scripts/instalar-pacotes-apt.sh'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 
 permissions:
