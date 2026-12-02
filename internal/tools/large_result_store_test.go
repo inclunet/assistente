@@ -53,7 +53,7 @@ func TestProtectModelResultWithRedactorOnlyStoresRedactedCopy(t *testing.T) {
 		t.Fatalf("store reteve segredo: %q", stored)
 	}
 	entry, found := loadModelResultEntry(ctx, protected.Annotations.OutputWindow.ResultID)
-	if !found || entry.provenance != nil || entry.source != nil {
+	if !found || entry.provenance == nil || *entry.provenance != (ResultAnnotations{RedactedCopy: true}) || entry.source != nil {
 		t.Fatalf("proveniência lateral não foi omitida: %+v", entry)
 	}
 	wire, _, _ := strings.Cut(strings.TrimPrefix(ContentForModel(protected), annotationsHeader), contentHeader)
@@ -825,6 +825,30 @@ func TestContextBudgetKeepsExistingLargeRedactedResult(t *testing.T) {
 		final, w := ContentForModelWithinLimit(ctx, preview, 512, strings.HasPrefix(preview.Content, mcpPreviewPrefix))
 		if w != nil || !strings.Contains(final, id) || !strings.Contains(final, "next_offset=0") || !strings.Contains(final, "read_tool_result") {
 			t.Fatal(final)
+		}
+	}
+}
+
+func TestExecutorStoresOnlyRedactedErrorPages(t *testing.T) {
+	sentinel := errors.New("original error")
+	for _, identity := range []MCPToolIdentity{{}, {ServerSlug: "server", ToolName: "source"}} {
+		ctx := largeResultTestContext()
+		registry := NewRegistry()
+		registry.MustRegister(&mockTool{name: "source", identity: identity, exec: func(context.Context, json.RawMessage) (ToolResult, error) {
+			return ToolResult{Content: strings.Repeat("private", 1000), Annotations: &ResultAnnotations{HTTPResponse: &HTTPResponseAnnotation{URL: "https://example.invalid/private"}}}, sentinel
+		}})
+		cfg := DefaultExecutorConfig()
+		cfg.MaxResultSize = 1024
+		cfg.PersistedResultRedactor = func(ToolResult) ToolResult { return ToolResult{Content: "[redacted]"} }
+		got := NewExecutor(registry, cfg).ExecuteOne(ctx, ToolCall{ID: "call", Function: FunctionCall{Name: "source", Arguments: `{}`}})
+		w := outputWindowOf(got.Result)
+		if !errors.Is(got.Error, sentinel) || !got.Result.IsError || w == nil || !w.ReadRedactedFromStart {
+			t.Fatal("invalid error preview", got.Error)
+		}
+		args, _ := json.Marshal(map[string]any{"result_id": w.ResultID, "offset": w.NextOffset, "limit": 4})
+		page, _ := NewReadToolResult().Execute(ctx, args)
+		if page.IsError || page.Content != "[red" || !page.Annotations.RedactedCopy || !page.Annotations.OutputWindow.HasMore || strings.Contains(ContentForModel(page), "private") {
+			t.Fatal(page)
 		}
 	}
 }

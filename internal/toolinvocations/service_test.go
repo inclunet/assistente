@@ -1243,3 +1243,27 @@ func TestPersistedErrorBoundary(t *testing.T) {
 		t.Fatal("invalid diagnostic truncation")
 	}
 }
+
+type budgetProbe struct{ echoTool }
+
+func (budgetProbe) Execute(ctx context.Context, _ json.RawMessage) (tools.ToolResult, error) {
+	budget := tools.MaxResultSizeFromContext(ctx)
+	return tools.ToolResult{RawExact: true, Content: strings.Repeat("x", min(budget, 600<<10)), Metadata: map[string]any{"budget": budget}}, nil
+}
+
+func TestExecutionBudgetOverrideIsPerRequest(t *testing.T) {
+	repo, user, _ := setupRepositoryTest(t)
+	registry := tools.NewRegistry()
+	registry.MustRegister(budgetProbe{})
+	svc := NewService(repo, tools.NewExecutor(registry, tools.DefaultExecutorConfig()))
+	for _, tc := range []struct {
+		id                   string
+		override, want, body int
+	}{{"job", 10 << 20, 10 << 20, 600 << 10}, {"chat", 0, 100 << 10, 100 << 10}} {
+		got := svc.Execute(user, ExecuteRequest{Origin: Origin{Type: OriginChat, ID: "turn-1"}, ExecutionMaxResultSize: tc.override, RequireCompleteResult: tc.override != 0, Call: tools.ToolCall{ID: tc.id, Function: tools.FunctionCall{Name: "echo", Arguments: `{}`}}})
+		result := got.Execution.Result
+		if !got.Persisted || result.IsError || result.Metadata["budget"] != tc.want || len(result.Content) != tc.body {
+			t.Fatalf("%s: budget=%v bytes=%d error=%v", tc.id, result.Metadata["budget"], len(result.Content), got.Execution.Error)
+		}
+	}
+}

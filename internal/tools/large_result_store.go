@@ -230,6 +230,20 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 	return "", nil
 }
 
+func redactedStoreCopy(result ToolResult, original string, redactor func(ToolResult) ToolResult) (string, *ResultAnnotations) {
+	result.Content = original
+	safe := redactor(result)
+	if safe.Content == original {
+		return safe.Content, safe.Annotations
+	}
+	var annotations ResultAnnotations
+	if safe.Annotations != nil {
+		annotations = *safe.Annotations
+	}
+	annotations.RedactedCopy = true
+	return safe.Content, &annotations
+}
+
 func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, includeEnvelope bool, redactor func(ToolResult) ToolResult) (ToolResult, bool) {
 	if maxBytes <= 0 {
 		return ToolResult{}, false
@@ -264,11 +278,7 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	storedContent := original
 	storedAnnotations := result.Annotations
 	if redactor != nil {
-		redactorInput := result
-		redactorInput.Content = original
-		redacted := redactor(redactorInput)
-		storedContent = redacted.Content
-		storedAnnotations = redacted.Annotations
+		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		// Um ID pré-existente pode apontar para bytes gravados sem esta política.
 		// Nunca o reutilize quando a delegação exige redação.
 		id = ""
@@ -358,11 +368,7 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 	storedContent := original
 	storedAnnotations := result.Annotations
 	if redactor != nil {
-		redactorInput := result
-		redactorInput.Content = original
-		redacted := redactor(redactorInput)
-		storedContent = redacted.Content
-		storedAnnotations = redacted.Annotations
+		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		id = ""
 	}
 	if id == "" {
