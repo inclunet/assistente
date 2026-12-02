@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, InstallReviewed, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -93,6 +93,7 @@ function ProviderChangedFields({component}: {component: plugins.Component}) {
   const inherited = component.inheritedConversations ?? [];
   if (!fields.length && !conversations.length && !inherited.length) return null;
   return <>
+    {component.replacementBlocker && <p>{t('plugins.providerNamedDependency', {name:component.replacementBlocker})}</p>}
     {fields.length > 0 && <p>{t('plugins.providerChangedFields', { fields: fields.join(', ') })}</p>}
     {inherited.length > 0 && <><p>{t('plugins.inheritedModelConversations')}</p>
       <ul>{inherited.map((name, index) => <li key={index}>{name}</li>)}</ul></>}
@@ -196,9 +197,6 @@ function discardAbandonedPreview(token: string) {
 
 // Confirmed inventory writes outlive the page that submitted them.
 const listRequests = new Map<string, string>();
-useAuthStore.subscribe((state, previous) => {
-  if (state.user?.sessionId !== previous.user?.sessionId) listRequests.clear();
-});
 
 const publications = new Map<string, Promise<void>>();
 type SyncDomain = 'mcp' | 'jobs';
@@ -206,6 +204,20 @@ const domains: SyncDomain[] = ['mcp', 'jobs'];
 const pendingCode = {mcp: 'PLUGIN_MCP_SYNC_PENDING', jobs: 'PLUGIN_JOB_SYNC_PENDING'};
 const usePendingLifecycleSync = create<ReadonlyMap<string, {generation: symbol; deferred: boolean; dataRecovery?: boolean}>>(() => new Map());
 
+interface PendingProvider {
+  providerId: string;
+  session: string;
+  installationId: string;
+  installationName: string;
+  slug: string;
+  label: string;
+}
+const usePendingProviders = create<readonly PendingProvider[]>(() => []);
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.sessionId === previous.user?.sessionId) return;
+  listRequests.clear();
+  usePendingProviders.setState([],true);
+});
 function syncKey(session: string, domain: SyncDomain) {
   return session + '/' + domain;
 }
@@ -297,12 +309,16 @@ function InstalledPlugins({ session }: { session: string }) {
     }
     usePendingLifecycleSync.setState(next, true);
   };
+  const providerPendings = usePendingProviders();
+  const visibleProviders = providerPendings.filter(p => p.session === session && (!details || details.installation.id === p.installationId));
+  const providerNotice = visibleProviders.length ? t('plugins.providerUpdateSync',{name:visibleProviders.map(p => details ? p.label : p.installationName + ' / ' + p.label).join(', ')}) : '';
   const error = operationError || (pendingSync ? 'plugins.syncPending' : '');
   const [busy, setBusy] = useState(true);
   const errorText = typeof error === 'string' ? (error && t(error)) : t(error.key, {name:error.name});
   useEffect(() => {
-    if (errorText) announce(errorText, 'assertive');
-  }, [errorText, announce]);
+    const message = [errorText, providerNotice].filter(Boolean).join(' ');
+    if (message) announce(message, 'assertive');
+  }, [errorText, providerNotice, announce]);
   const detailsOpener = useRef<HTMLElement | null>(null);
   const listErrorText = listError ? t(listError) : '';
   useEffect(() => {
@@ -489,6 +505,15 @@ function InstalledPlugins({ session }: { session: string }) {
     finally { if (mounted.current) setBusy(false); }
   };
   const [createdList, setCreatedList] = useState('');
+  const confirmProviderReplacement = (title: string, review: plugins.ProviderReplacementReview) => {
+    const consumers = consumerNames(review, t('plugins.providerACPConversations'), t('plugins.inheritedModelConversations'));
+    return confirm({title, message: t('plugins.replaceProviderQuestion'), readingRegions: [
+      {id: 'current', label: t('plugins.currentProviderDefinition'), content: <pre>{review.current}</pre>, autoFocus: true},
+      {id: 'candidate', label: t('plugins.packageProviderDefinition'), content: <pre>{review.candidate}</pre>},
+      {id: 'consumers', label: t('plugins.providerConsumers'), content: consumers.length
+        ? <ul>{consumers.map((name, index) => <li key={index}>{name}</li>)}</ul> : t('plugins.noConsumers')},
+    ], confirmText: title, cancelText: t('common.cancel')});
+  };
   const changeComponent = async (component: plugins.Component, preserve = false, replaceProvider = false) => {
     if (!details || busy || error === 'plugins.syncPendingStale') return;
     setBusy(true);
@@ -536,13 +561,7 @@ function InstalledPlugins({ session }: { session: string }) {
         const review = await PreviewProviderReplacement(installation.id, installation.digest, component.key);
         if (!mounted.current) return;
         const title = t('plugins.replaceProvider', {name: component.name, slug: component.slug});
-        const consumers = consumerNames(review, t('plugins.providerACPConversations'), t('plugins.inheritedModelConversations'));
-        const accepted = await confirm({title, message: t('plugins.replaceProviderQuestion'), readingRegions: [
-          {id: 'current', label: t('plugins.currentProviderDefinition'), content: <pre>{review.current}</pre>, autoFocus: true},
-          {id: 'candidate', label: t('plugins.packageProviderDefinition'), content: <pre>{review.candidate}</pre>},
-          {id: 'consumers', label: t('plugins.providerConsumers'), content: consumers.length
-            ? <ul>{consumers.map((name, index) => <li key={index}>{name}</li>)}</ul> : t('plugins.noConsumers')},
-        ], confirmText: title, cancelText: t('common.cancel')});
+        const accepted = await confirmProviderReplacement(title, review);
         if (!accepted || !mounted.current) return;
         await ReplaceProvider(installation.id, installation.digest, component.key, review.token);
         lifecycleOpener.current = componentsHeading.current;
@@ -566,6 +585,9 @@ function InstalledPlugins({ session }: { session: string }) {
         await ReuseSkill(installation.id,installation.digest,component.key,component.skillReuseToken ?? '');
       } else {
         await SetSkillActive(installation.id, installation.digest, component.key, !component.active);
+      }
+      if (component.kind === 'provider' && !component.canTransferProvider) {
+        usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id || p.slug !== component.slug),true);
       }
       if (!mounted.current) return;
       try {
@@ -631,7 +653,7 @@ function InstalledPlugins({ session }: { session: string }) {
       } else if (!await refresh('plugins.syncReloadError')) {
         return;
       }
-      if (mounted.current) announce(t('plugins.synchronized'));
+      if (mounted.current) announce(providerNotice || t('plugins.synchronized'));
     } catch {
       if (!mounted.current) return;
       if (!details && listError) {
@@ -670,6 +692,9 @@ function InstalledPlugins({ session }: { session: string }) {
         if (cause !== 'plugins.syncPending') throw cause;
         syncPending = true;
       }
+      if (action === 'uninstall') {
+        usePendingProviders.setState(current => current.filter(p => p.session !== session || p.installationId !== installation.id),true);
+      }
       if (!mounted.current) return;
       setItems(rows => rows === null ? null : action === 'uninstall'
         ? rows.filter(row => row.id !== installation.id)
@@ -693,6 +718,48 @@ function InstalledPlugins({ session }: { session: string }) {
       } else setError('plugins.componentError');
     } finally { if (mounted.current) setBusy(false); }
   };
+  const [providerChoices, setProviderChoices] = useState<{token: string; keys: string[]}>();
+  const selectedProviders = providerChoices?.token === preview?.token ? providerChoices?.keys ?? [] : [];
+  const replacementOptions = preview?.components?.filter(component => preview.providerReplacements?.[component.key]) ?? [];
+  const chooseReplacement = async (key: string) => {
+    const review = preview?.providerReplacements?.[key];
+    const component = replacementOptions.find(item => item.key === key);
+    if (!preview || !review || !component || busy) return;
+    const token = preview.token;
+    if (selectedProviders.includes(key)) {
+      setProviderChoices({token, keys: selectedProviders.filter(item => item !== key)});
+      announce(t('plugins.keepProviderChoice', {name: component.name}));
+      return;
+    }
+    setBusy(true);
+    try {
+      const title = t('plugins.replaceProvider', {name: component.name, slug: component.slug});
+      if (await confirmProviderReplacement(title, review) && mounted.current && openToken.current === token) {
+        setProviderChoices({token, keys: [...selectedProviders, key]});
+        announce(t('plugins.chosenProviderReplacement', {name:component.name}));
+      }
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const synchronizeSavedProvider = async (pending: PendingProvider, opener: HTMLButtonElement) => {
+    if (busy) return;
+    lifecycleOpener.current = opener;
+    setBusy(true);
+    setError('');
+    try {
+      await SyncSavedProvider(pending.providerId);
+      usePendingProviders.setState(current => current.filter(p => p !== pending), true);
+      if (mounted.current) {
+        lifecycleOpener.current = componentsHeading.current;
+        announce(t('plugins.synchronized'));
+      }
+    } catch {
+      if (mounted.current) setError('plugins.syncFailed');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
   const sameRevision = Boolean(preview && preview.previousDigest === preview.digest);
   const editedServers = preview?.editedMcpServers ?? [];
   const previewDescription = editedServers.length ? 'plugins.editedUpdate'
@@ -703,17 +770,36 @@ function InstalledPlugins({ session }: { session: string }) {
     if (!preview || busy || sameRevision || editedServers.length > 0) return;
     setError('');
     setBusy(true);
+    const pendingProviders: PendingProvider[] = [];
+    const installationId = preview.previousInstallationId;
+    const updateProviderNotices = () => {
+      if (!installationId || !selectedProviders.length || useAuthStore.getState().user?.sessionId !== session) return;
+      usePendingProviders.setState(current => [
+        ...current.filter(p => p.session !== session || p.installationId !== installationId || !selectedProviders.includes('providers/' + p.slug)),
+        ...pendingProviders,
+      ],true);
+    };
     try {
       openToken.current = null;
-      await publish(session, InstallReviewed(preview.token));
+      const operation = selectedProviders.length ? InstallReviewedWithProviders(preview.token, selectedProviders) : InstallReviewed(preview.token);
+      await publish(session, operation.catch(cause => {
+        for (const c of replacementOptions) {
+          if (installationId && c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
+            pendingProviders.push({providerId:preview.providerReplacements![c.key].providerId, session, installationId, installationName:preview.name, slug:c.slug, label:c.name + ' (' + c.slug + ')'});
+          }
+        }
+        throw cause;
+      }));
+      updateProviderNotices();
       if (!mounted.current) return;
       announce(t('plugins.installedNotice', { name: preview.name }));
       await refresh();
     } catch (cause) {
-      if (!mounted.current) return;
       const failure = String(cause);
-      setError(failure);
-      if (failure === 'plugins.syncPending') await refresh();
+      if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') updateProviderNotices();
+      if (!mounted.current) return;
+      setError(pendingProviders.length && failure === 'plugins.providerSyncPending' ? '' : failure);
+      if (failure === 'plugins.syncPending' || failure === 'plugins.providerSyncPending') await refresh();
     } finally {
       if (mounted.current) { restoreFocus.current = true; setBusy(false); setPreview(null); }
     }
@@ -766,6 +852,7 @@ function InstalledPlugins({ session }: { session: string }) {
       <TabPanel value="builder">{section === 'builder' && <PluginProjects session={session} />}</TabPanel>
     </Tabs>
     {!preview && !details && error && <p>{errorText}</p>}
+    {!preview && !details && providerNotice && <p>{providerNotice}</p>}
     {listErrorText && <p>{listErrorText}</p>}
     {details && <Modal isOpen title={details.installation.name} onClose={() => setDetails(null)} allowClose={!busy} readingMode>
       {error && <p>{errorText}</p>}
@@ -777,6 +864,10 @@ function InstalledPlugins({ session }: { session: string }) {
       </Button>
       <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={event => void changeInstallation('uninstall', event.currentTarget)}>{t('plugins.uninstall', { name: details.installation.name })}</Button>
       {createdList && <p>{t('plugins.createdList', { name: createdList })}</p>}
+      {providerNotice && <p>{providerNotice}</p>}
+      {visibleProviders.map(p => <Button key={p.providerId} disabled={busy} onClick={event => void synchronizeSavedProvider(p, event.currentTarget)}>
+        {t('plugins.syncProvider', {name:p.label})}
+      </Button>)}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<SkillConsumers component={component} /><ProviderChangedFields component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />
@@ -794,7 +885,7 @@ function InstalledPlugins({ session }: { session: string }) {
           <><p>{t('plugins.providerAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.providerRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseProvider',{name:component.name})}</Button></>
           : component.kind === 'provider' && (!component.reason || (component.active && providerDifference(component.reason))) ?
           <>{component.active && <p>{t(providerDifference(component.reason) ?? 'plugins.providerRegistered', { name: component.name })}</p>}
-            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button>
+            {!visibleProviders.some(p => p.slug === component.slug) && <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.syncProvider' : 'plugins.registerProvider', { name: component.name })}</Button>}
             {component.active && ['providerLocalChanged', 'providerBothChanged', 'providerPackageChanged'].includes(component.reason ?? '') &&
               <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
                 lifecycleOpener.current = event.currentTarget;
@@ -845,7 +936,7 @@ function InstalledPlugins({ session }: { session: string }) {
       onAction={id => { if (id === 'cancel') cancelSource(); else void inspect(id === 'zip'); }}
       onCancel={cancelSource} />}
     {syncDialogOpen && <DecisionDialog isOpen
-      title={t('plugins.syncQuestion')} description={t('plugins.syncPrompt')}
+      title={t('plugins.syncQuestion')} description={[providerNotice,t('plugins.syncPrompt')].filter(Boolean).join(' ')}
       actions={[{id:'retry', label:t('plugins.syncNow'), primary:true}, {id:'later', label:t('plugins.syncLater')}]}
       onAction={id => { acknowledgePending(); if (id === 'retry') void retryPendingSync(); }}
       onCancel={acknowledgePending} />}
@@ -884,6 +975,11 @@ function InstalledPlugins({ session }: { session: string }) {
       }} />}
     {preview && !preview.repository && <DecisionDialog isOpen title={t('plugins.preview', { name: preview.name })}
       description={preview.previousDigest && !sameRevision ? t(previewDescription) + ' ' + t('plugins.preserveJobNotice') : t(previewDescription)} allowClose={!busy} size="lg"
+      body={replacementOptions.length ? <div>{replacementOptions.map(c =>
+        <Button key={c.key} disabled={busy || editedServers.length > 0} onClick={() => void chooseReplacement(c.key)}>
+          {t(selectedProviders.includes(c.key) ? 'plugins.undoProviderChoice' : 'plugins.reviewProviderChoice',{name:c.name, slug:c.slug})}
+        </Button>
+      )}</div> : undefined}
       actions={[
         { id: 'install', label: t(preview.previousDigest ? 'plugins.update' : 'plugins.install'), primary: true, polarity: 'affirmative', disabled: busy || sameRevision || editedServers.length > 0 },
         { id: 'cancel', label: t('common.cancel'), disabled: busy },

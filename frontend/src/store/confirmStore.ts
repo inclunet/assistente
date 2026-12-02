@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { DecisionReadingRegion } from '../components/ui/DecisionDialog';
 import { restoreDefaultFocus } from '../hooks/useDefaultFocus';
-import { isModalOpen } from '../lib/modalRegistry';
+import { isModalOpen, isTopmostModal } from '../lib/modalRegistry';
 
 export type ConfirmVariant = 'danger' | 'warning' | 'info';
 
@@ -40,10 +40,16 @@ function nextId(): string {
 
 function safeRestoreFocus(el: HTMLElement | null) {
   requestAnimationFrame(() => {
-    if (isModalOpen()) return;
+    const modalOpen = isModalOpen();
+    if (modalOpen) {
+      const owner = el?.closest?.('[data-modal-id]')?.getAttribute('data-modal-id');
+      if (!owner || !isTopmostModal(owner)) return;
+    }
 
     const activeElement = document.activeElement as HTMLElement | null;
-    const focusIsIdle = !activeElement || activeElement === document.body || !document.contains(activeElement);
+    // O Modal pode focar seu próprio contêiner enquanto o diálogo filho fecha.
+    const onOwnerContainer = modalOpen && activeElement === el?.closest?.('.modal-content');
+    const focusIsIdle = !activeElement || activeElement === document.body || onOwnerContainer || !document.contains(activeElement);
     if (!focusIsIdle && activeElement !== el) return;
 
     try {
@@ -60,7 +66,7 @@ function safeRestoreFocus(el: HTMLElement | null) {
     } catch {
       // O fallback abaixo cobre alvo inválido ou focus() rejeitado.
     }
-    restoreDefaultFocus();
+    if (!modalOpen) restoreDefaultFocus();
   });
 }
 

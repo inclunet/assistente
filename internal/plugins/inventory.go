@@ -120,8 +120,11 @@ func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewe
 
 // InstallationBindings records the relationships presented before updating a package.
 type InstallationBindings struct {
-	Servers   []BoundMCPServer
-	Providers []reviewedProviderBinding
+	// SelectedProviders contém somente escolhas explícitas da prévia consumida.
+	SelectedProviders map[string]string
+	installationID    string
+	Servers           []BoundMCPServer
+	Providers         []reviewedProviderBinding
 }
 
 type reviewedProviderBinding struct {
@@ -195,6 +198,7 @@ func (i *Inventory) PreviewProviderDependencies(ctx context.Context, id, previou
 			if err != nil {
 				return err
 			}
+			bindings.installationID = id
 			required := packageProviderRequirements(snap, components)
 			for _, link := range bindings.Providers {
 				slug := strings.TrimPrefix(link.ComponentKey, "providers/")
@@ -252,7 +256,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 	}
 	publishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err = i.commitWithOAuthRemoval(publishCtx, "plugins.install", oauthPlan, admit, func(tx *gorm.DB, deleteGrants func(*gorm.DB) error) error {
+	install := func(tx *gorm.DB, deleteGrants, apply func(*gorm.DB) error) error {
 		if snapshot.DiscoveryRepositoryID != "" {
 			var repo database.PluginRepository
 			if err := tx.Select("id").Where("user_id=? AND id=? AND revision=?", owner, snapshot.DiscoveryRepositoryID, snapshot.DiscoveryRepositoryRevision).Take(&repo).Error; err != nil {
@@ -278,6 +282,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 		case lookup != nil:
 			return lookup
 		case installed.Digest == snapshot.Digest:
+			if apply != nil {
+				return errProviderReviewChanged
+			}
 			return nil
 		case installed.Digest != previousDigest:
 			return ErrInstallationChanged
@@ -295,6 +302,14 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			}
 			if !slices.Equal(actual, reviewed.Servers) || !slices.Equal(links, reviewed.Providers) {
 				return ErrInstallationChanged
+			}
+			if apply != nil {
+				if installed.ID != reviewed.installationID {
+					return errProviderReviewChanged
+				}
+				if err := apply(tx); err != nil {
+					return err
+				}
 			}
 			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "description": snapshot.Manifest.Description, "hook_generation": installed.HookGeneration + 1})
 			if update.Error != nil {
@@ -338,9 +353,19 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 		revision := database.PluginRevision{InstallationID: installed.ID, Digest: snapshot.Digest, Files: files, ProviderRequirements: requirements}
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&revision).Error
 
-	})
-	if err != nil {
+	}
+	commit := func(apply func(*gorm.DB) error) error {
+		return i.commitWithOAuthRemoval(publishCtx, "plugins.install", oauthPlan, admit, func(tx *gorm.DB, deleteGrants func(*gorm.DB) error) error {
+			return install(tx, deleteGrants, apply)
+		})
+	}
+	if reviewed == nil || len(reviewed.SelectedProviders) == 0 {
+		err = commit(nil)
+	} else {
+		err = i.commitSelectedProviders(publishCtx, reviewed, previousDigest, snapshot, admit, commit)
+	}
+	if err != nil && !errors.Is(err, ErrProviderSyncPending) {
 		return database.PluginInstallation{}, err
 	}
-	return installed, i.refreshRuntime(ctx, revokedJobs, mcpChanged, admit)
+	return installed, errors.Join(err, i.refreshRuntime(ctx, revokedJobs, mcpChanged, admit))
 }

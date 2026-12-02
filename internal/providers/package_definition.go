@@ -274,45 +274,76 @@ func (s *Service) preparePackageReplacement(ctx context.Context, current *databa
 // inventário revalida os consumidores e grava o recibo na mesma transação
 // da edição. A configuração só chega ao runtime após o commit admitido.
 func (s *Service) ReplacePackagedProvider(ctx context.Context, db *gorm.DB, current *database.LLMProvider, raw []byte, admit commandsecurity.Admission, accept func(*gorm.DB) error) (committed bool, err error) {
+	if db == nil || accept == nil {
+		return false, database.ErrUserScopeRequired
+	}
+	return s.WithPackageReplacements(ctx, []PackageReplacement{{Current: current, Definition: raw}}, admit, func(save func(*gorm.DB) error) error {
+		return database.WithSQLiteAdmittedCommit(ctx, db, "plugins.provider.replace", func(tx *gorm.DB) error {
+			if err := accept(tx); err != nil {
+				return err
+			}
+			return save(tx)
+		}, admit)
+	})
+}
+
+type PackageReplacement struct {
+	Current    *database.LLMProvider
+	Definition []byte
+}
+
+// WithPackageReplacements mantém a publicação serializada com as edições nativas.
+// A instalação usa save dentro da mesma transação admitida que grava sua revisão.
+func (s *Service) WithPackageReplacements(ctx context.Context, items []PackageReplacement, admit commandsecurity.Admission, commit func(save func(*gorm.DB) error) error) (bool, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return false, err
 	}
-	if db == nil || current == nil || current.UserID != owner || admit == nil || accept == nil {
+	if admit == nil || commit == nil || len(items) == 0 {
 		return false, database.ErrUserScopeRequired
 	}
 	generation := s.registry.Generation()
 	s.publicationMu.Lock()
 	defer s.publicationMu.Unlock()
-	next, err := s.preparePackageReplacement(ctx, current, raw)
-	if err != nil {
-		return false, err
-	}
-	err = database.WithSQLiteAdmittedCommit(ctx, db, "plugins.provider.replace", func(tx *gorm.DB) error {
-		stored, err := database.NewProviderRepository(tx).GetLLMProvider(ctx, current.ID)
+	next := make([]*database.LLMProvider, len(items))
+	for index, item := range items {
+		if item.Current == nil || item.Current.UserID != owner {
+			return false, database.ErrUserScopeRequired
+		}
+		next[index], err = s.preparePackageReplacement(ctx, item.Current, item.Definition)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if !reflect.DeepEqual(stored, current) {
-			return ErrReviewedProviderChanged
+	}
+	err = commit(func(tx *gorm.DB) error {
+		for index, item := range items {
+			stored, err := database.NewProviderRepository(tx).GetLLMProvider(ctx, item.Current.ID)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(stored, item.Current) {
+				return ErrReviewedProviderChanged
+			}
+			if err := CheckPackageEndpoint(tx, stored, next[index].BaseURL); err != nil {
+				return err
+			}
+			if err := saveNativeProviderTx(ctx, tx, next[index]); err != nil {
+				return err
+			}
 		}
-		if err := CheckPackageEndpoint(tx, stored, next.BaseURL); err != nil {
-			return err
-		}
-		if err := accept(tx); err != nil {
-			return err
-		}
-		return saveNativeProviderTx(ctx, tx, next)
-	}, admit)
+		return nil
+	})
 	if err != nil {
 		return false, err
 	}
-	err = s.refreshPackagedProviderLocked(ctx, current.ID, generation, admit)
-	if err != nil {
-		// A definição antiga não pode alimentar uma edição nativa após o commit.
-		s.registry.ForgetGeneration([]string{current.ID}, generation)
+	var refreshErr error
+	for _, item := range items {
+		if err := s.refreshPackagedProviderLocked(ctx, item.Current.ID, generation, admit); err != nil {
+			s.registry.ForgetGeneration([]string{item.Current.ID}, generation)
+			refreshErr = errors.Join(refreshErr, fmt.Errorf("PLUGIN_PROVIDER_RELOAD[%s]: %w", item.Current.Slug, err))
+		}
 	}
-	return true, err
+	return true, refreshErr
 }
 
 // RefreshPackagedProvider publica o cadastro no registro da sessão que o instalou.
