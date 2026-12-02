@@ -32,9 +32,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Instalar dependências do backend
+        run: bash .github/scripts/instalar-pacotes-apt.sh libgtk-3-dev libx11-dev xvfb xauth
       - name: Gerar o ZIP pela implementação do Builder
         run: |
-          go test -count=1 -run '^TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount$/^skill_de_referência_instalada_em_outra_conta$' ./internal/plugins
+          xvfb-run -a go test -count=1 -run '^TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount$/^skill_de_referência_instalada_em_outra_conta$' ./internal/plugins
           unzip -q "$ASSISTENTE_BUILDER_FIXTURE_ZIP" -d build/bin/ci/pacote
       - uses: actions/setup-node@v4
         with:
