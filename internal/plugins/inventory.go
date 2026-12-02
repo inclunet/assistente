@@ -44,6 +44,7 @@ type Inventory struct {
 	providerConsumers  func(func(map[string][]string, bool) error) error
 	indexToolConsumers profiles.ConsumerIndexer
 	toolConsumers      func(profiles.ConsumerIndexer, func(map[string][]string, bool) error) error
+	profileLinkReview  func(func(profiles.PortableDefinitions, error) error) error
 	profileDefinitions func() (profiles.PortableDefinitions, error)
 	skillLinkReview    func(func(skills.PortableDefinitions, error) error) error
 	builderSkillFiles  func([]string, int) (map[string][]byte, error)
@@ -225,7 +226,11 @@ func (i *Inventory) PreviewUpdateBindings(ctx context.Context, id, digest string
 // usada para a revalidação da instalação.
 func (i *Inventory) PreviewProviderDependencies(ctx context.Context, id, previous string, snap *pluginpackage.LocalSnapshot, components []Component) (InstallationBindings, error) {
 	var bindings InstallationBindings
-	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	local, err := i.localProfilesForPreview(components)
+	if err != nil {
+		return bindings, err
+	}
+	err = i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		reader := *i
 		reader.db = tx
 		retained := map[string]bool{}
@@ -247,7 +252,7 @@ func (i *Inventory) PreviewProviderDependencies(ctx context.Context, id, previou
 		if err := reader.describeExistingProviders(ctx, components, snap, id, retained); err != nil {
 			return err
 		}
-		return reader.describeProfileDependencies(ctx, components, snap, id, retained)
+		return reader.describeProfileDependencies(ctx, components, snap, id, retained, local)
 	})
 	return bindings, err
 }

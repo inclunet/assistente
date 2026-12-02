@@ -136,6 +136,18 @@ func TestNativeProfileUsesDestinationProviderBySlug(t *testing.T) {
 			t.Fatalf("referência de provedor não resolvida no destino: %q", id)
 		}
 	}
+	// O arquivo nativo usa os IDs da conta, enquanto o ZIP usa os slugs.
+	native := *profile
+	if err := native.MapProviderReferences(func(string) (string, error) { return dest.ID, nil }); err != nil {
+		t.Fatal(err)
+	}
+	nativeStore := store.WithLocalProfileReview(func(use func(profiles.PortableDefinitions, error) error) error {
+		return use(profiles.PortableDefinitions{"autor": func() ([]byte, error) { return json.Marshal(&native) }}, nil)
+	})
+	linked, err := nativeStore.ListPluginProfiles(user)
+	if err != nil || len(linked) != 1 || linked[0].Slug != "autor" || len(linked[0].Aliases) != 1 {
+		t.Fatal(linked, err)
+	}
 	if got.Chat.Model != profile.Chat.Model {
 		t.Fatal("modelo escolhido para o chat foi perdido")
 	}
