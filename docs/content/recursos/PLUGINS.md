@@ -212,6 +212,6 @@ O Builder usa uma única seleção e conserva cada arquivo de skill em um só lu
 
 #### Conferir a descoberta no Cursor
 
-No GitHub Actions, abra uma execução de **Compatibilidade do ZIP do Builder** e baixe o artefato **plugin-manual**. Dentro dele está o arquivo `plugin.zip` produzido pelo Builder. Use a pasta de plugins locais de uma instalação de teste do Cursor. Extraia o conteúdo de `plugin.zip` em `~/.cursor/plugins/local/manual/`, com `plugin.json` diretamente nessa pasta. Recarregue a janela e abra **Customize**. A política da sua organização precisa permitir a importação de plugins locais.
+No GitHub Actions, abra uma execução de **Compatibilidade do ZIP do Builder** e baixe o artefato **plugin-manual**. Dentro dele está o arquivo `plugin.zip` produzido pelo Builder. Use uma instalação de teste do Cursor. Antes da importação, confirme em **Customize** que não há outro plugin `manual` e use uma pasta `manual` nova e vazia. Extraia o conteúdo de `plugin.zip` em `~/.cursor/plugins/local/manual/`, com `plugin.json` diretamente nessa pasta. Recarregue a janela e abra **Customize**. A política da sua organização precisa permitir a importação de plugins locais.
 
 Confira se aparece um plugin `manual`, com uma skill `manual` e um servidor MCP `aux`. O servidor da amostra aponta para um endereço ilustrativo. Este procedimento verifica o que o cliente descobre. Para registrar o resultado, inclua a versão do Cursor, o run de onde veio o ZIP e os componentes encontrados. [Instalação local no Cursor](https://cursor.com/docs/plugins)
