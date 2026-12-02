@@ -35,6 +35,11 @@ const (
 	maxPackageBytes = 32 << 20
 )
 
+// FitsSnapshotLimits reports whether the total file count and uncompressed bytes fit a package.
+func FitsSnapshotLimits(fileCount int, totalBytes int64) bool {
+	return fileCount <= maxEntries && totalBytes <= maxPackageBytes
+}
+
 // InspectLocal captures package data without running it. Relative file names
 // and lengths are part of the content hash, so moves change the revision.
 func InspectLocal(dir string) (*LocalSnapshot, error) {

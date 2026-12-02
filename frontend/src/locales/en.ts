@@ -328,6 +328,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       inspectFile: 'Read file',
       retryPreview: 'Prepare package again',
       builderListPosition: '{{name}} (list {{position}})',
+      sharedManifests: 'Included manifests: Agent Plugins and Claude Code.',
+      standardManifest: 'Included manifest: Agent Plugins.',
       builderReady: 'Preview ready. Review the files before saving.',
       builderSaved: 'Package saved.',
       builderDestination: 'Could not save the ZIP at this destination. Choose another folder and try again.',

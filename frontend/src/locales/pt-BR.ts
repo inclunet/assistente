@@ -328,6 +328,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       inspectFile: 'Ler arquivo',
       retryPreview: 'Tentar preparar o pacote novamente',
       builderListPosition: '{{name}} (lista {{position}})',
+      sharedManifests: 'Manifestos incluídos: Agent Plugins e Claude Code.',
+      standardManifest: 'Manifesto incluído: Agent Plugins.',
       builderReady: 'Prévia disponível. Confira os arquivos antes de salvar.',
       builderSaved: 'Pacote salvo.',
       builderDestination: 'Não foi possível salvar o ZIP nesse destino. Escolha outra pasta e tente novamente.',

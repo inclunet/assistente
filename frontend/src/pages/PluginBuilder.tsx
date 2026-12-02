@@ -540,6 +540,7 @@ export default function PluginBuilder({
           {preview && (
             <section aria-label={t('plugins.builderContents')}>
               <p>{preview.name}</p>
+              <p>{t(preview.files?.includes('.claude-plugin/plugin.json') ? 'plugins.sharedManifests' : 'plugins.standardManifest')}</p>
               {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}

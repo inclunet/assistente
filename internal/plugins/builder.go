@@ -345,6 +345,9 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		return nil, nil, err
 	}
 	files["plugin.json"] = raw
+	if err := addClaudeManifest(files, packageName, request, extension); err != nil {
+		return nil, nil, err
+	}
 	var output bytes.Buffer
 	writer := zip.NewWriter(&output)
 	names := make([]string, 0, len(files))
@@ -396,6 +399,92 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		}
 	}
 	return output.Bytes(), snapshot, nil
+}
+
+// addClaudeManifest emits a second reader configuration only when every selected
+// component has a representation in both formats. The payload stays shared.
+func addClaudeManifest(files map[string][]byte, name string, request BuilderRequest, extension nativeResources) error {
+	if len(request.Jobs)+len(request.Providers)+len(request.Profiles)+len(request.TaskLists)+len(extension.MCPOAuth) != 0 {
+		return nil
+	}
+	for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {
+		view := pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: format}, Files: files}
+		for _, c := range DiscoverComponents(&view) {
+			if c.Kind == "invalidSkill" || c.Kind == "skill" && (c.Reason != "" || c.RequestsShell) {
+				return nil
+			}
+		}
+	}
+	var mcpFile []byte
+	if len(request.MCPServers) > 0 {
+		view := pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.AgentPlugins}, Files: files}
+		_, entries, _ := mcpEntries(&view)
+		if len(entries) != len(request.MCPServers) {
+			return nil
+		}
+		for key, raw := range entries {
+			var remote struct {
+				Type string `json:"type"`
+				URL  string `json:"url"`
+			}
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.DisallowUnknownFields()
+			if decoder.Decode(&remote) != nil || remote.URL == "" {
+				return nil
+			}
+			switch remote.Type {
+			case "streamable-http":
+				remote.Type = "http"
+			case "sse":
+			default:
+				return nil
+			}
+			entry, err := json.Marshal(remote)
+			if err != nil {
+				return err
+			}
+			entries[key] = entry
+		}
+		raw, err := json.MarshalIndent(map[string]any{"mcpServers": entries}, "", "  ")
+		if err != nil {
+			return err
+		}
+		mcpFile = raw
+	}
+	meta := map[string]string{"name": name}
+	if request.Description != "" {
+		meta["description"] = request.Description
+	}
+	if request.Version != "" {
+		meta["version"] = request.Version
+	}
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	// Directory import counts directory entries as well as files.
+	dirs := map[string]bool{".claude-plugin": true}
+	for name := range files {
+		for dir := path.Dir(name); dir != "." && !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	count := len(files) + len(dirs) + 1
+	if len(mcpFile) > 0 {
+		count++
+	}
+	size := int64(len(raw)) + int64(len(mcpFile))
+	for _, data := range files {
+		size += int64(len(data))
+	}
+	if !pluginpackage.FitsSnapshotLimits(count, size) {
+		return nil
+	}
+	if len(mcpFile) > 0 {
+		files[".mcp.json"] = mcpFile
+	}
+	files[".claude-plugin/plugin.json"] = raw
+	return nil
 }
 
 func (i *Inventory) BuilderProfileNames() BuilderResourceCatalog {

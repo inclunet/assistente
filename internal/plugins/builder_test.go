@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +92,9 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if localSnap.Files[".claude-plugin/plugin.json"] != nil || localSnap.Files[".mcp.json"] != nil {
+		t.Fatal("configuração parcial de servidor local")
+	}
 	if !strings.Contains(string(localSnap.Files["mcp.json"]), `"--mode=prod"`) || !strings.Contains(string(localSnap.Files["mcp.json"]), `"--root=."`) || (!strings.Contains(string(localSnap.Files["mcp.json"]), "--require=./server.js") || !strings.Contains(string(localSnap.Files["mcp.json"]), `"./server.js"`)) || string(localSnap.Files["servers/local/server.js"]) != "fixture" || strings.Contains(string(localSnap.Files["mcp.json"]), dist) {
 		t.Fatal("arquivos da distribuição", localSnap.Files)
 	}
@@ -167,6 +171,50 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				"manual/modelo.bin":   {0, 255},
 			}, nil
 		})
+		_, combined, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Version: "1.0.0", Skills: []string{"manual"}, MCPServers: []string{server.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest struct{ Name, Version string }
+		if err := json.Unmarshal(combined.Files[".claude-plugin/plugin.json"], &manifest); err != nil {
+			t.Fatal(err)
+		}
+		if manifest.Name != combined.Manifest.Name || manifest.Version != combined.Manifest.Version || combined.Manifest.Format != pluginpackage.AgentPlugins {
+			t.Fatal(manifest, combined.Manifest)
+		}
+		for filename, want := range map[string]string{"mcp.json": "streamable-http", ".mcp.json": "http"} {
+			var config struct {
+				Servers map[string]struct{ Type, URL string } `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(combined.Files[filename], &config); err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Servers[server.Slug]; got.Type != want || got.URL != server.URL {
+				t.Fatalf("%s: %+v", filename, got)
+			}
+		}
+		for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {
+			view := *combined
+			view.Manifest.Format = format
+			parts := DiscoverComponents(&view)
+			if len(parts) != 2 {
+				t.Fatalf("%s: %+v", format, parts)
+			}
+			for _, part := range parts {
+				switch part.Key {
+				case "skills/manual":
+					if string(view.Files["skills/manual/refs/guia.md"]) != guide {
+						t.Fatal("guia ausente")
+					}
+				case "mcp/aux":
+					if part.Endpoint != server.URL || part.Reason != "" {
+						t.Fatal(part)
+					}
+				default:
+					t.Fatal(part)
+				}
+			}
+		}
 		packed, preview, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Skills: []string{"manual"}})
 		if err != nil {
 			t.Fatal(err)
@@ -364,5 +412,18 @@ func TestBuilderOffersPortableSkillNames(t *testing.T) {
 	catalog := inventory.BuilderSkillNames()
 	if !catalog.Partial || len(catalog.Names) != 1 || catalog.Names[0] != "notes" {
 		t.Fatal(catalog)
+	}
+}
+
+func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
+	files := map[string][]byte{"plugin.json": []byte("{}")}
+	for pluginpackage.FitsSnapshotLimits(len(files)+1, 2) {
+		files[fmt.Sprintf("skills/manual/refs/%d", len(files))] = nil
+	}
+	if err := addClaudeManifest(files, "manual", BuilderRequest{Name: "manual"}, nativeResources{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files[".claude-plugin/plugin.json"]; ok {
+		t.Fatal("manifesto adicional excede limite do pacote")
 	}
 }
