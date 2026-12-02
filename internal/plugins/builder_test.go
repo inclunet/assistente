@@ -310,6 +310,35 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if first.Files[".claude-plugin/plugin.json"] != nil {
+		t.Fatal("seleção só de lista recebeu manifesto Claude")
+	}
+	mixedList := req
+	mixedList.MCPServers = []string{server.Slug}
+	_, sharedList, err := store.BuildPackage(ctx, mixedList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(DiscoverComponents(sharedList)) != 2 {
+		t.Fatal("catálogo nativo perdeu a lista ou o MCP")
+	}
+	_, _, vendor, _, err := pluginpackage.LocateManifest(func(name string) ([]byte, error) {
+		if name == ".claude-plugin/plugin.json" {
+			if raw, ok := sharedList.Files[name]; ok {
+				return raw, nil
+			}
+		}
+		return nil, os.ErrNotExist
+	})
+	if err != nil || vendor.Format != pluginpackage.ClaudeCode {
+		t.Fatal(vendor, err)
+	}
+	vendorView := *sharedList
+	vendorView.Manifest = vendor
+	parts := DiscoverComponents(&vendorView)
+	if len(parts) != 1 || parts[0].Key != "mcp/aux" || parts[0].Endpoint != server.URL {
+		t.Fatal(parts)
+	}
 	file := nativeExtension + "/tasklists/release.json"
 	if strings.Contains(string(first.Files[file]), "Publish release") {
 		t.Fatal("tasks included without selection")

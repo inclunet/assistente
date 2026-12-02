@@ -427,10 +427,10 @@ func encodeBuilderZIP(files map[string][]byte) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-// addClaudeManifest emits a second reader configuration only when every selected
-// component has a representation in both formats. The payload stays shared.
+// Claude reads the shared skills and servers. The native extension remains part of
+// the root manifest alone; a native-only selection has no Claude entry point.
 func addClaudeManifest(files map[string][]byte, name string, request BuilderRequest, extension nativeResources) error {
-	if len(request.Jobs)+len(request.Providers)+len(request.Profiles)+len(request.TaskLists)+len(extension.MCPOAuth) != 0 {
+	if len(request.Skills)+len(request.MCPServers) == 0 || len(extension.MCPOAuth) != 0 {
 		return nil
 	}
 	for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {

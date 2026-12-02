@@ -344,6 +344,8 @@ export default function PluginBuilder({
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
   }));
+  const sharedManifest = preview?.files?.includes('.claude-plugin/plugin.json');
+  const nativeCategory = (label: string) => sharedManifest ? t('plugins.nativePackageCategory', { category: label }) : label;
   const included = [
     ...groups.flatMap(group => {
       const names = new Map(identifyResourceOptions(group.options).map(row => [row.id,row.label]));
@@ -351,7 +353,8 @@ export default function PluginBuilder({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || id,
-      category: t('plugins.' + group.tab),
+      category: group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+        ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));
     }),
@@ -359,7 +362,7 @@ export default function PluginBuilder({
       id: 'builderLists/' + item.id,
       file: componentEntries.get('tasklists/' + item.key) ?? '',
       name: listOptions.find(list => list.id === item.id)?.label || item.key || item.id,
-      category: t('plugins.builderLists'),
+      category: nativeCategory(t('plugins.builderLists')),
       remove: () => change(item.id),
     })),
   ];
@@ -540,7 +543,7 @@ export default function PluginBuilder({
           {preview && (
             <section aria-label={t('plugins.builderContents')}>
               <p>{preview.name}</p>
-              <p>{t(preview.files?.includes('.claude-plugin/plugin.json') ? 'plugins.sharedManifests' : 'plugins.standardManifest')}</p>
+              <p>{t(sharedManifest ? 'plugins.sharedManifests' : 'plugins.standardManifest')}</p>
               {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}

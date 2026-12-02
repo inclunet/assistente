@@ -256,7 +256,7 @@ describe('PluginBuilder', () => {
   });
   it('requires a fresh preview when the selection changes and saves the reviewed package',async () => {
     mock.list.mockResolvedValue([{id:'source',title:'Release',slug:'release'}]);
-    mock.preview.mockResolvedValue({name:'release-kit',digest:'digest',files:['plugin.json'],contents:{'plugin.json':'Release template content'},components:[]});
+    mock.preview.mockResolvedValue({name:'release-kit',digest:'digest',files:['plugin.json', '.claude-plugin/plugin.json'],contents:{'plugin.json':'Release template content'},components:[]});
     mock.save.mockRejectedValueOnce('PLUGIN_BUILDER_DESTINATION').mockResolvedValue(true);
     const user=userEvent.setup();
     render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
@@ -275,6 +275,8 @@ describe('PluginBuilder', () => {
     await user.click(await screen.findByRole('button', {name:'plugin.json'}));
     expect(within(screen.getByRole('dialog')).getByText('Release template content')).toBeVisible();
     await user.keyboard('{Escape}');
+    expect(screen.getByText('plugins.sharedManifests')).toBeVisible();
+    expect(screen.getAllByText('plugins.nativePackageCategory').length).toBeGreaterThan(0);
     expect(mock.preview.mock.calls[0][0].profiles).toEqual(['writer']);
     expect(mock.preview.mock.calls[0][0].skills).toEqual(['notes']);
     expect(mock.preview.mock.calls[0][0].tasklists[0].includeTasks).toBe(false);
