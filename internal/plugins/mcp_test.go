@@ -414,10 +414,53 @@ func TestAuthenticatedRemotePackageReusesDestinationConnection(t *testing.T) {
 			if err := db.Create(&row).Error; err != nil {
 				t.Fatal(err)
 			}
-			got, _, err := mcpCandidates(t.Context(), db, row.UserID, []string{"source"}, map[string]mcp.ServerConfig{"source": cfg}, nil, nil, "", "")
+			got, _, err := mcpCandidates(t.Context(), db, row.UserID, []string{"source"}, map[string]mcp.ServerConfig{"source": cfg}, nil, "", "")
 			if err != nil || len(got["source"]) != 1 || got["source"][row.ID].ID != row.ID {
 				t.Fatalf("candidatos=%v erro=%v", got, err)
 			}
+			token, err := matchPackagedMCP(t.Context(), db, got["source"][row.ID], cfg, nil, "mcp/source", nil)
+			if err != nil || token == "" {
+				t.Fatalf("alias com autenticação %s equivalente: revisão=%q erro=%v", scheme, token, err)
+			}
 		})
+	}
+}
+
+func TestPackageKeepsExistingConnectionAtSameURL(t *testing.T) {
+	db := managedJobTestDB(t)
+	inventory := NewInventory(db)
+	ctx := database.WithUserID(t.Context(), "destino")
+	root := t.TempDir()
+	for name, contents := range map[string]string{
+		"plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"leitura"}`,
+		"mcp.json":    `{"$schema":"` + mcpPackageSchema + `","mcpServers":{"novo":{"type":"sse","url":"https://example.org/mcp"}}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := pluginpackage.InspectLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := inventory.InstallLocal(ctx, root, snap.Digest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := database.MCPServer{UserID: "destino", Slug: "anterior", Name: "Existente", Transport: string(mcp.TransportStreamable), URL: "https://example.org/mcp", AuthType: "bearer"}
+	if err := db.Create(&native).Error; err != nil {
+		t.Fatal(err)
+	}
+	components, err := inventory.InstalledComponents(ctx, installation.ID, snap.Digest)
+	if err != nil || len(components) != 1 || components[0].Reason != "mcpConflict" || components[0].MCPExistingSlug != "anterior" {
+		t.Fatal(components, err)
+	}
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	if err := inventory.RegisterMCP(ctx, installation.ID, snap.Digest, "mcp/novo", admit); !errors.Is(err, ErrInstallationChanged) {
+		t.Fatal(err)
+	}
+	rows, err := mcp.NewDBRepository(db).ListServers(ctx)
+	if err != nil || len(rows) != 1 || rows[0].ID != native.ID || rows[0].AuthType != mcp.AuthBearer || rows[0].Transport != mcp.TransportStreamable {
+		t.Fatal(rows, err)
 	}
 }

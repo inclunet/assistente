@@ -31,7 +31,7 @@ type mcpCandidate struct {
 
 // Limit the number of bind variables per query even for large external manifests.
 // A renamed packaged server is still identified by its reviewed component key.
-func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, endpoints map[string]mcp.ServerConfig, oauth map[string]oauthCandidate, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
+func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []string, endpoints map[string]mcp.ServerConfig, retiring map[string]bool, installation, digest string) (map[string]map[string]database.MCPServer, map[string]bool, error) {
 	matches := make(map[string]map[string]database.MCPServer, len(names))
 	installed := map[string]bool{}
 	for _, name := range names {
@@ -67,13 +67,7 @@ func mcpCandidates(ctx context.Context, db *gorm.DB, owner string, names []strin
 				continue
 			}
 			candidateNames := []string{row.Slug, row.Name, strings.TrimPrefix(row.BindingKey, "mcp/")}
-			for _, name := range addresses[row.URL] {
-				if token, err := matchRemoteMCP(db, row.MCPServer, endpoints[name], oauth); err != nil {
-					return nil, nil, err
-				} else if token != "" {
-					candidateNames = append(candidateNames, name)
-				}
-			}
+			candidateNames = append(candidateNames, addresses[row.URL]...)
 			for _, name := range candidateNames {
 				if group, ok := matches[name]; ok && len(group) < 2 {
 					group[row.ID] = row.MCPServer
@@ -146,7 +140,7 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 	if err != nil {
 		return err
 	}
-	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, endpoints, oauth, excluded, installation, snap.Digest)
+	matches, installed, err := mcpCandidates(ctx, i.db, owner, names, endpoints, excluded, installation, snap.Digest)
 	if err != nil {
 		return err
 	}
@@ -506,7 +500,7 @@ func (i *Inventory) registerMCP(ctx context.Context, id, digest, key, revision s
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, endpoints, oauth, nil, "", "")
+		byName, _, err := mcpCandidates(ctx, tx, owner, []string{cfg.Name}, endpoints, nil, "", "")
 		candidates := byName[cfg.Name]
 		if err != nil {
 			return err
