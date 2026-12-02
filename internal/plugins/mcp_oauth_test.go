@@ -169,6 +169,9 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if exported.Manifest.Format != pluginpackage.AgentPlugins || exported.Files[".claude-plugin/plugin.json"] != nil || exported.Files[".mcp.json"] != nil {
+				t.Fatal("a exportação da definição OAuth deve usar somente o formato nativo")
+			}
 			dest := DiscoverComponents(exported)
 			if len(dest) != 1 || !dest[0].RequiresAuthentication || dest[0].Reason != "" {
 				t.Fatalf("componentes reabertos: %+v", dest)
