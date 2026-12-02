@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/builder-clientes.yml'
+      - '.github/scripts/conferir-plugin-codex.py'
       - 'internal/plugins/**'
       - 'internal/pluginpackage/**'
       - 'internal/skills/**'
@@ -13,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  validar-claude:
+  validar-pacote:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -47,3 +48,12 @@ jobs:
           npm install --prefix cliente --no-fund --no-audit --no-save @anthropic-ai/claude-code@2.1.334
           cliente/node_modules/.bin/claude --version
           cliente/node_modules/.bin/claude plugin validate ./pacote
+      - name: Conferir a descoberta do mesmo pacote pelo Codex
+        working-directory: build/bin/ci
+        env:
+          CODEX_HOME: ${{ github.workspace }}/build/bin/ci/codex-home
+        run: |
+          mkdir -p "$CODEX_HOME"
+          npm install --prefix leitor-codex --no-fund --no-audit --no-save @openai/codex@0.172.0
+          leitor-codex/node_modules/.bin/codex --version
+          timeout -k 5s 90s python3 -B "$GITHUB_WORKSPACE/.github/scripts/conferir-plugin-codex.py"
