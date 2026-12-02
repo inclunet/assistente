@@ -84,7 +84,12 @@ func NewCatalogTool(store CatalogToolStore) *CatalogTool {
 func (t *CatalogTool) Name() string { return ToolCatalogName }
 
 func (t *CatalogTool) Description() string {
-	return "Discover and manage authorized on-demand tools. MCP tools marked unavailable with recoverable=true can be loaded: load prepares their connection and, in an interactive desktop turn, authorization. Search never opens authorization. Descriptions may be abbreviated; loading obtains the current full tool definition. Search once with a task query and optional filters; results rank task relevance, profile preferred packages, conversation recency, then stable origin and name. Examples: {\"action\":\"search\",\"query\":\"read files\",\"category\":\"filesystem\",\"risk\":\"read\"}, {\"action\":\"search\",\"query\":\"search Jira\",\"package\":\"mcp:atlassian\"}, {\"action\":\"load\",\"tools\":[\"read_file\"]}, or {\"action\":\"load\",\"tools\":[\"mcp/atlassian/*\"]}. Wildcard load is capped at 20 matches and still obeys profile policy, availability, risk controls and schema budget. Disabled or opt-in tools are never elevated."
+	return `Discover and manage authorized on-demand tools. MCP tools marked unavailable with recoverable=true can be loaded: load prepares their connection and, in an interactive desktop turn, authorization. Search never opens authorization. Descriptions may be abbreviated; loading obtains the current full tool definition.
+
+When the user asks to inspect, configure, or connect an MCP server, load mcp_server by exact name. To use a capability provided by an MCP server, search for the task and load the matching server tool.
+For scheduled or event-driven automation and run history, load job. To organize related jobs or manage their shared enabled state, load job_pipeline. For one-off work, use the underlying tool directly. Load only the tools relevant to the user's request and inspect existing settings before changing them.
+
+Search once with a task query and optional filters; results rank task relevance, profile preferred packages, conversation recency, then stable origin and name. Examples: {"action":"search","query":"read files","category":"filesystem","risk":"read"}, {"action":"search","query":"search Jira","package":"mcp:atlassian"}, {"action":"load","tools":["mcp_server"]}, or {"action":"load","tools":["mcp/atlassian/*"]}. Wildcard load is capped at 20 matches and still obeys profile policy, availability, risk controls and schema budget. A tool disabled by the profile stays disabled; opt-in tools require explicit authorization.`
 }
 
 func (t *CatalogTool) Parameters() json.RawMessage {

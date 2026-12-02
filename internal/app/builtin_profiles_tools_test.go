@@ -10,6 +10,9 @@ import (
 	"assistente/internal/chat"
 	"assistente/internal/profileaccess"
 	"assistente/internal/profiles"
+	"assistente/internal/tools"
+	"assistente/internal/tools/job"
+	"assistente/internal/tools/mcpserver"
 )
 
 type builtinRoutingProfileStore struct {
@@ -38,7 +41,7 @@ func TestBuiltinProfilesDeclareOperationalToolBaselines(t *testing.T) {
 	}{
 		{
 			filename:     "programacao.json",
-			version:      "4.7.0",
+			version:      "4.8.0",
 			defaultState: "on_demand",
 			expectedPolicy: map[string]string{
 				"read_file":        "preloaded",
@@ -53,12 +56,15 @@ func TestBuiltinProfilesDeclareOperationalToolBaselines(t *testing.T) {
 				"profile":          "preloaded",
 				"subagent":         "preloaded",
 				"mcp/*":            "on_demand",
+				"mcp_server":       "on_demand",
+				"job":              "on_demand",
+				"job_pipeline":     "on_demand",
 				"text_edit":        "disabled",
 			},
 		},
 		{
 			filename:     "padrao.json",
-			version:      "4.6.0",
+			version:      "4.7.0",
 			defaultState: "on_demand",
 			expectedPolicy: map[string]string{
 				"read_file":         "preloaded",
@@ -71,16 +77,22 @@ func TestBuiltinProfilesDeclareOperationalToolBaselines(t *testing.T) {
 				"profile":           "preloaded",
 				"subagent":          "preloaded",
 				"mcp/*":             "on_demand",
+				"mcp_server":        "on_demand",
+				"job":               "on_demand",
+				"job_pipeline":      "on_demand",
 				"text_edit":         "disabled",
 			},
 		},
 		{
 			filename:     "editor-texto.json",
-			version:      "4.3.0",
+			version:      "4.4.0",
 			defaultState: "disabled",
 			expectedPolicy: map[string]string{
-				"text_edit": "preloaded",
-				"edit_file": "preloaded",
+				"text_edit":    "preloaded",
+				"edit_file":    "preloaded",
+				"mcp_server":   "on_demand",
+				"job":          "on_demand",
+				"job_pipeline": "on_demand",
 			},
 		},
 		{
@@ -147,6 +159,56 @@ func TestBuiltinProfilesDeclareOperationalToolBaselines(t *testing.T) {
 			}
 			if len(reloaded.Chat.ToolPolicy) != len(tc.expectedPolicy) {
 				t.Fatalf("tool_policy = %#v após instalar, esperado %#v", reloaded.Chat.ToolPolicy, tc.expectedPolicy)
+			}
+		})
+	}
+}
+
+func TestUpgradeBuiltinLiberaAdministracaoSobDemanda(t *testing.T) {
+	registry := tools.NewRegistry()
+	registry.MustRegister(tools.NewCatalogTool(nil))
+	adminTools := []tools.Tool{mcpserver.New(nil), job.NewJob(nil), job.NewPipeline(nil)}
+	for _, tool := range adminTools {
+		registry.MustRegisterDiscoverableOptIn(tool)
+	}
+	selection := chat.NewToolSelectionPolicy(registry)
+
+	for filename, previous := range map[string]string{
+		"padrao.json":       "4.6.0",
+		"programacao.json":  "4.7.0",
+		"editor-texto.json": "4.3.0",
+	} {
+		t.Run(filename, func(t *testing.T) {
+			data, err := fs.ReadFile(builtinProfilesFS, "builtin/profiles/"+filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var embedded profiles.Profile
+			if err := json.Unmarshal(data, &embedded); err != nil {
+				t.Fatal(err)
+			}
+			if !isVersionNewer(embedded.BuiltinVersion, previous) {
+				t.Fatalf("versão %s deve atualizar instalação %s", embedded.BuiltinVersion, previous)
+			}
+			installed := profiles.Profile{BuiltinVersion: previous}
+			upgraded := mergeBuiltinPreservingRuntime(embedded, &installed)
+			cfg := chat.ProfileToolConfig{
+				ToolPolicy:        upgraded.Chat.ToolPolicy,
+				ToolPolicyDefault: upgraded.Chat.ToolPolicyDefault,
+			}
+			plan := selection.PlanTurnToolDefs(t.Context(), nil, nil, cfg)
+			if len(plan.Definitions) != 1 || plan.Definitions[0].Function.Name != tools.ToolCatalogName {
+				t.Fatalf("esperado somente tool_catalog no plano inicial do registry de teste: %+v", plan.Definitions)
+			}
+			policy := selection.ResolveEffectiveToolPolicy(cfg)
+			for _, tool := range adminTools {
+				name := tool.Name()
+				if !strings.Contains(plan.Definitions[0].Function.Description, "load "+name) {
+					t.Errorf("descrição entregue ao modelo não orienta a carregar %s", name)
+				}
+				if got := policy.State(name); got != chat.ToolPolicyOnDemand || !policy.IsVisibleInCatalog(name) || !policy.AllowsRuntimeLoad(name) {
+					t.Errorf("%s = %s, esperado on_demand com descoberta e carregamento", name, got)
+				}
 			}
 		})
 	}

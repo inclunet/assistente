@@ -141,6 +141,13 @@ pré-carregadas por meio de `tool_policy`:
 - `tool_policy_default` — estado de tools não cobertas por outra regra
 - `tool_policy` — mapa de nomes/seletores para `disabled`, `on_demand` ou `preloaded`
 
+Os perfis **Padrão**, **Programação** e **Editor de Texto** oferecem a ferramenta
+administrativa `mcp_server` sob demanda. No chat, peça para listar servidores e
+conexões, consultar logs ou alterar um cadastro. Para usar essa ferramenta num
+canal externo, habilite `mcp_server` no perfil associado ao canal.
+Um canal sem perfil configurado ou com perfil indisponível usa o perfil ativo,
+incluindo a política de ferramentas dele.
+
 ### Seletores aceitos
 
 - `mcp/*` seleciona todas as tools MCP.

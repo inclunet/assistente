@@ -1,5 +1,5 @@
 {
-  "_builtin_version": "4.3.0",
+  "_builtin_version": "4.4.0",
   "name": "Editor de Texto",
   "description": "Perfil para edição dentro do editor de texto e do arquivo aberto.",
   "icon": "create-outline",
@@ -14,7 +14,10 @@
     "tool_policy_default": "disabled",
     "tool_policy": {
       "text_edit": "preloaded",
-      "edit_file": "preloaded"
+      "edit_file": "preloaded",
+      "mcp_server": "on_demand",
+      "job": "on_demand",
+      "job_pipeline": "on_demand"
     },
     "enabled_skills": ["editor-texto", "slides-reveal-markdown"]
   },

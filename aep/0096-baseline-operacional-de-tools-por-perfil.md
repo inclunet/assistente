@@ -95,14 +95,20 @@ O perfil declara também `mcp/*: on_demand`, com a mesma semântica progressiva:
 nenhuma MCP nasce no payload, e novas tools MCP passam a ser descobríveis assim
 que entram no registry.
 
-### D4 — Profiles restritos falham fechados
+### D4 — Perfis restritos com autorização explícita
 
-`Editor de Texto` mantém somente `text_edit` e `edit_file` preloaded, com
-default `disabled`. O escopo da skill e do contexto de superfície permanece
-autoritativo.
+`Editor de Texto` pré-carrega `text_edit` e `edit_file`, com default
+`disabled`. O escopo da skill e do contexto de superfície permanece autoritativo.
 
-`Canais de comunicação` usa default `disabled` e nenhuma tool preloaded. Uma
-capability externa só entra após decisão explícita no próprio profile.
+`Canais de comunicação` usa default `disabled` e nenhuma tool preloaded. Para
+oferecer uma tool no canal, autorize-a no perfil associado a ele. Quando o canal
+fica sem um perfil válido, o fallback existente usa a política do perfil ativo.
+
+`Padrão`, `Programação` e `Editor de Texto` autorizam explicitamente
+`mcp_server`, `job` e `job_pipeline` como `on_demand`. A descrição de
+`tool_catalog` orienta o modelo a carregar essas tools pelo nome quando o
+pedido envolve administração de um servidor MCP, automação persistente ou
+agrupamento de jobs.
 
 ### D5 — Baseline é contrato, não alias de nomes
 
@@ -185,7 +191,10 @@ preferenciais influenciam ranking, mas nunca mudam o estado tri-state.
 - [x] `Padrão` inicia com leitura, busca, web e questionário.
 - [x] `Padrão` e `Programação` declaram `mcp/*: on_demand`, cobrindo MCPs
   futuras sem colocá-las no payload inicial.
-- [x] `Editor de Texto` e `Canais de comunicação` permanecem fail-closed.
+- [x] `Editor de Texto` e `Canais de comunicação` bloqueiam por padrão tools
+  sem autorização explícita.
+- [x] `TestUpgradeBuiltinLiberaAdministracaoSobDemanda` verifica descoberta,
+  carregamento e orientação ao modelo nos três perfis atualizados.
 - [x] Profiles builtin deixam de depender de `enabled_tools: null`.
 - [x] UI representa corretamente o estado efetivo de tools não listadas.
 - [x] Testes backend e frontend cobrem os quatro profiles e a nova semântica.

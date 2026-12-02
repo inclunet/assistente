@@ -7,6 +7,12 @@ weight: 5
 
 Jobs são automações do tipo "uma ferramenta por disparo": cada job chama uma tool do catálogo quando um gatilho acontece, com entradas fixas ou por template.
 
+Os perfis **Padrão**, **Programação** e **Editor de Texto** oferecem `job` e
+`job_pipeline` sob demanda. No chat, você pode pedir para criar uma automação
+agendada ou acionada por evento, consultar falhas de um job ou habilitar um grupo
+de jobs em conjunto. Para usar essas ferramentas num canal externo, habilite-as
+no perfil associado ao canal.
+
 ## Preservar um job de plugin
 
 Abra o job e escolha **Criar cópia independente**. A cópia usa a última versão
