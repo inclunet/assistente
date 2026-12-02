@@ -587,13 +587,34 @@ func TestCoerceInputs(t *testing.T) {
 }
 
 func TestCoerceInputs_NullableSchemaProperty(t *testing.T) {
-	schema := json.RawMessage(`{"type":"object","properties":{"codes":{"type":"array"},"cursor":{"type":["string","null"]}}}`)
-	result := CoerceInputs(map[string]any{"codes": `["FSD-1"]`, "cursor": "next"}, schema)
-	if codes, ok := result["codes"].([]any); !ok || len(codes) != 1 || codes[0] != "FSD-1" {
-		t.Fatalf("codes: got %v (%T)", result["codes"], result["codes"])
+	for _, tc := range []struct {
+		name      string
+		codesType string
+	}{
+		{"nullable sibling", `"array"`},
+		{"array then null", `["array","null"]`},
+		{"null then array", `["null","array"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"codes":{"type":%s},"cursor":{"type":["string","null"]}}}`, tc.codesType))
+			result := CoerceInputs(map[string]any{"codes": `["FSD-1"]`, "cursor": "next"}, schema)
+			if codes, ok := result["codes"].([]any); !ok || len(codes) != 1 || codes[0] != "FSD-1" {
+				t.Fatalf("codes: got %v (%T)", result["codes"], result["codes"])
+			}
+			if result["cursor"] != "next" {
+				t.Fatalf("cursor: got %v", result["cursor"])
+			}
+		})
 	}
-	if result["cursor"] != "next" {
-		t.Fatalf("cursor: got %v", result["cursor"])
+}
+
+func TestCoerceInputs_AmbiguousUnionPreservesInput(t *testing.T) {
+	for _, types := range []string{`["integer","string"]`, `["string","integer"]`} {
+		schema := json.RawMessage(fmt.Sprintf(`{"properties":{"id":{"type":%s}}}`, types))
+		result := CoerceInputs(map[string]any{"id": "00123"}, schema)
+		if result["id"] != "00123" {
+			t.Errorf("types %s: got %v (%T)", types, result["id"], result["id"])
+		}
 	}
 }
 
