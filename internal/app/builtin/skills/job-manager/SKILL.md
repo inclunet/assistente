@@ -286,11 +286,11 @@ See [`troubleshooting.md`](./troubleshooting.md) for runtime (non-template) erro
 
 ## Patterns: fan-out and iteration
 
-`events.for_each` turns one job run into **N events** — one per element of an output array. Use it whenever a single tool call returns a list and you want one downstream job run **per item** (e.g. one task per Jira issue).
+`events.for_each` turns one job run into **N events** — one per eligible element of an output or trigger-event array. Use it whenever a single tool call returns a list and you want one downstream job run **per item** (e.g. one task per Jira issue).
 
 How it works (`resolveForEachItems` + `emitSuccess` in `executor.go`):
 
-1. `for_each` is a **dot-path into the tool output** that must resolve to an array (e.g. `"issues"`, `"data.items"`). If it does not resolve to an array, the job falls back to emitting a **single** event.
+1. `for_each` is a **dot-path into the tool output** that must resolve to an array (e.g. `"issues"`, `"data.items"`). Prefix the path with `event.` to select from the trigger payload instead. An empty array emits nothing. A missing or non-array path suppresses publication and records `invalid_for_each`. Both per-item templates can use `.tool_output` for the full tool result and `.event` for the trigger payload.
 2. For each element:
    - If the element is an object, its keys become the event payload (so a child reads `{{ .event.<key> }}`). If it is a scalar, it is wrapped as `{{ .event.content }}`.
    - Two bookkeeping fields are added: `_fan_out_index` and `_fan_out_total`.
@@ -580,7 +580,7 @@ Create and then disable an ops pipeline:
 - When designing pipelines, define clear, stable event names (e.g. `tickets.fetched`, `report.generated`) so downstream jobs can listen to them.
 - Use `trigger.when` to avoid wasteful tool calls on irrelevant events.
 - Use `events.emit_when` to avoid noisy downstream propagation.
-- For fan-out, set `events.for_each` to the output array path and optionally `emit_when` to filter items per iteration.
+- For fan-out, set `events.for_each` to the output or trigger-event array path and optionally `emit_when` to filter items per iteration.
 - Before enabling a freshly created job, validate it with `dry_run: true`. For repeated mocked executions during development, set `dry_run_config.enabled: true` with a `mock_output`.
 - **Round-tripping a read payload:** `job(read)` returns the persisted shape of `jobs.Job` (`id`, `dry_run`, ...), but the write API uses different keys (`job_id`, `dry_run_config`) and the **type** of `dry_run` also differs (object in the read payload vs. boolean action flag in tool args). To turn a read payload into an update, rename **both** keys: `id` → `job_id` and `dry_run` → `dry_run_config`. Otherwise the tool treats the call as a create (no `job_id`) and/or fails argument parsing on `dry_run` (object → bool mismatch).
 - Always pass structured fields as **real JSON values**, never as stringified JSON. `inputs`, `output`, `events`, `error_policy`, `dry_run_config` are objects; `triggers`, `tags`, `status` are arrays; `enabled`/`max_runs_per_hour`/`limit`/`offset` are a boolean/integers. Send `"inputs": {"task_list_slug": "ops"}`, not `"inputs": "{\"task_list_slug\": \"ops\"}"`. The tool will defensively coerce a stringified value when it is unambiguous, but a non-coercible string (e.g. `"enabled": "yes"`) is rejected with an explanatory error.

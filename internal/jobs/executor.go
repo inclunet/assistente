@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -898,123 +899,106 @@ func (e *JobExecutor) emitSuccess(ctx context.Context, job *Job, rl *RunLog, tri
 	// downstream com capacidade sobrando mutaria o backing array compartilhado.
 	chainHistory := clipHistory(append(trigCtx.ChainHistory, job.ID))
 
-	// Fan-out: se for_each aponta para um campo que é array, emite um evento por item
-	if job.Events.ForEach != "" {
-		items := resolveForEachItems(rl.Output, job.Events.ForEach)
-		if len(items) > 0 {
-			emitted := 0
-			eligible := 0
-			for i, item := range items {
-				itemPayload := make(map[string]any)
-				if m, ok := item.(map[string]any); ok {
-					for k, v := range m {
-						itemPayload[k] = v
-					}
-				} else {
-					itemPayload["content"] = item
-				}
-				itemPayload["_fan_out_index"] = i
-				itemPayload["_fan_out_total"] = len(items)
-
-				// Per-item emit_when filter
-				if !e.checkEmitWhen(ctx, job, itemPayload, trigCtx) {
-					continue
-				}
-				eligible++
-
-				itemPayload = e.applyPayloadTemplate(ctx, job, itemPayload, trigCtx)
-				filtered := e.buildEventPayload(job, itemPayload)
-				enriched := make(map[string]any, len(filtered)+2)
-				for k, v := range filtered {
-					enriched[k] = v
-				}
-				enriched["_chain_id"] = chainID
-				enriched["_chain_history"] = chainHistory
-
-				if e.checkPluginJob(ctx, job) == nil && e.eventBus.Publish(ctx, job.Events.OnSuccess, enriched) {
-					emitted++
-				}
-			}
-
-			if emitted > 0 {
-				rl.addDomainEvent("event_emitted", job.ID, job.Events.OnSuccess,
-					fmt.Sprintf("[%s] -> emitted %q x%d/%d (fan-out on %q)", job.ID, job.Events.OnSuccess, emitted, len(items), job.Events.ForEach), nil)
-				rl.EventsEmitted = append(rl.EventsEmitted, fmt.Sprintf("%s x%d", job.Events.OnSuccess, emitted))
-			} else if eligible == 0 {
-				logger.Info("all fan-out items filtered by emit_when",
-					slog.String("event_name", job.Events.OnSuccess),
-					slog.Int("fan_out_total", len(items)),
-				)
-			}
-			return
+	tmpl := TemplateContext{Event: trigCtx.EventPayload, Output: rl.Output, ToolOutput: rl.Output, Now: time.Now()}
+	publish := func() bool {
+		output := e.applyPayloadTemplate(ctx, job, &tmpl)
+		payload := e.buildEventPayload(job, output)
+		enriched := make(map[string]any, len(payload)+2)
+		for k, v := range payload {
+			enriched[k] = v
 		}
-		logger.Warn("for_each did not resolve to array; emitting single event", slog.String("for_each", job.Events.ForEach))
+		enriched["_chain_id"] = chainID
+		enriched["_chain_history"] = chainHistory
+		return e.checkPluginJob(ctx, job) == nil && e.eventBus.Publish(ctx, job.Events.OnSuccess, enriched)
 	}
 
-	// Single event: emit_when against full output
-	if !e.checkEmitWhen(ctx, job, rl.Output, trigCtx) {
-		logger.Info("emit_when condition not met; skipping event", slog.String("event_name", job.Events.OnSuccess))
+	if path := job.Events.ForEach; path != "" {
+		source := rl.Output
+		if suffix, ok := strings.CutPrefix(path, "event."); ok {
+			source, path = trigCtx.EventPayload, suffix
+		}
+		items := resolveForEachItems(source, path)
+		if items == nil {
+			message := fmt.Sprintf("for_each %q did not resolve to an array; skipped event %q", job.Events.ForEach, job.Events.OnSuccess)
+			logger.Warn(message)
+			rl.addDomainEvent("invalid_for_each", job.ID, job.Events.OnSuccess, message, nil)
+			return
+		}
+		if len(items) == 0 {
+			return
+		}
+		emitted := 0
+		eligible := 0
+		for i, item := range items {
+			itemPayload := make(map[string]any)
+			if m, ok := item.(map[string]any); ok {
+				for k, v := range m {
+					itemPayload[k] = v
+				}
+			} else {
+				itemPayload["content"] = item
+			}
+			itemPayload["_fan_out_index"] = i
+			itemPayload["_fan_out_total"] = len(items)
+
+			tmpl.Output = itemPayload
+			if !e.checkEmitWhen(ctx, job, &tmpl) {
+				continue
+			}
+			eligible++
+			if publish() {
+				emitted++
+			}
+		}
+
+		if emitted > 0 {
+			rl.addDomainEvent("event_emitted", job.ID, job.Events.OnSuccess,
+				fmt.Sprintf("[%s] -> emitted %q x%d/%d (fan-out on %q)", job.ID, job.Events.OnSuccess, emitted, len(items), job.Events.ForEach), nil)
+			rl.EventsEmitted = append(rl.EventsEmitted, fmt.Sprintf("%s x%d", job.Events.OnSuccess, emitted))
+		} else if eligible == 0 {
+			logger.Info("all fan-out items filtered by emit_when",
+				slog.String("event_name", job.Events.OnSuccess),
+				slog.Int("fan_out_total", len(items)),
+			)
+		}
 		return
 	}
 
-	output := e.applyPayloadTemplate(ctx, job, rl.Output, trigCtx)
-	payload := e.buildEventPayload(job, output)
-
-	enriched := make(map[string]any, len(payload)+2)
-	for k, v := range payload {
-		enriched[k] = v
+	if !e.checkEmitWhen(ctx, job, &tmpl) {
+		logger.Info("emit_when condition not met; skipping event", slog.String("event_name", job.Events.OnSuccess))
+		return
 	}
-	enriched["_chain_id"] = chainID
-	enriched["_chain_history"] = chainHistory
-
-	if e.checkPluginJob(ctx, job) == nil && e.eventBus.Publish(ctx, job.Events.OnSuccess, enriched) {
+	if publish() {
 		rl.addDomainEvent("event_emitted", job.ID, job.Events.OnSuccess,
 			fmt.Sprintf("[%s] -> emitted %q", job.ID, job.Events.OnSuccess), nil)
 		rl.EventsEmitted = append(rl.EventsEmitted, job.Events.OnSuccess)
 	}
 }
 
-// resolveForEachItems navega o output usando um path separado por pontos e retorna o array.
-// Ex: "results" -> output["results"], "data.items" -> output["data"]["items"]
-func resolveForEachItems(output map[string]any, path string) []any {
-	parts := splitDotPath(path)
-	var current any = output
-
-	for _, part := range parts {
-		m, ok := current.(map[string]any)
-		if !ok {
-			return nil
-		}
-		current, ok = m[part]
-		if !ok {
-			return nil
-		}
-	}
-
-	arr, ok := current.([]any)
-	if !ok {
+// resolveForEachItems returns nil for a missing path or a non-array JSON value.
+func resolveForEachItems(source map[string]any, path string) []any {
+	// Older jobs may contain leading, repeated or trailing separators.
+	parts := strings.FieldsFunc(path, func(r rune) bool { return r == '.' })
+	if len(parts) == 0 {
 		return nil
 	}
-	return arr
-}
-
-func splitDotPath(path string) []string {
-	var parts []string
-	current := ""
-	for _, c := range path {
-		if c == '.' {
-			if current != "" {
-				parts = append(parts, current)
-				current = ""
+	value, _ := navigatePath(source, strings.Join(parts, "."))
+	if items, ok := value.([]any); ok {
+		return items
+	}
+	// Native publishers can supply typed slices (e.g. []string). Use their
+	// JSON representation so object fields and JSON tags match wire events.
+	switch reflect.ValueOf(value).Kind() {
+	case reflect.Array, reflect.Slice:
+		raw, err := json.Marshal(value)
+		if err == nil {
+			var items []any
+			if json.Unmarshal(raw, &items) == nil {
+				return items
 			}
-		} else {
-			current += string(c)
 		}
 	}
-	if current != "" {
-		parts = append(parts, current)
-	}
-	return parts
+	return nil
 }
 
 func (e *JobExecutor) emitFailure(ctx context.Context, job *Job, rl *RunLog, trigCtx *TriggerContext) {
@@ -1043,16 +1027,12 @@ func (e *JobExecutor) emitFailure(ctx context.Context, job *Job, rl *RunLog, tri
 
 // checkEmitWhen evaluates the emit_when condition against the given data.
 // Returns true if the event should be emitted (condition met or not set).
-// Both .output (tool result or fan-out item) and .event (trigger payload) are available.
-func (e *JobExecutor) checkEmitWhen(ctx context.Context, job *Job, data map[string]any, trigCtx *TriggerContext) bool {
+// The context exposes the candidate payload, trigger event and complete tool output.
+func (e *JobExecutor) checkEmitWhen(ctx context.Context, job *Job, tmplCtx *TemplateContext) bool {
 	if job.Events.EmitWhen == "" {
 		return true
 	}
-	ok, err := EvaluateCondition(job.Events.EmitWhen, &TemplateContext{
-		Event:  trigCtx.EventPayload,
-		Output: data,
-		Now:    time.Now(),
-	})
+	ok, err := EvaluateCondition(job.Events.EmitWhen, tmplCtx)
 	if err != nil {
 		logging.Logger(ctx, "jobs.executor").Warn("emit_when evaluation failed", slog.Any("error", err))
 		return false
@@ -1062,16 +1042,11 @@ func (e *JobExecutor) checkEmitWhen(ctx context.Context, job *Job, data map[stri
 
 // applyPayloadTemplate renderiza o PayloadTemplate contra o output, retornando
 // o resultado parseado como map. Se o template não está definido ou falha,
-// retorna o output original. Both .output and .event are available.
-func (e *JobExecutor) applyPayloadTemplate(ctx context.Context, job *Job, output map[string]any, trigCtx *TriggerContext) map[string]any {
+// retorna o payload candidato original.
+func (e *JobExecutor) applyPayloadTemplate(ctx context.Context, job *Job, tmplCtx *TemplateContext) map[string]any {
+	output := tmplCtx.Output
 	if job.Events.PayloadTemplate == "" {
 		return output
-	}
-
-	tmplCtx := &TemplateContext{
-		Event:  trigCtx.EventPayload,
-		Output: output,
-		Now:    time.Now(),
 	}
 
 	rendered, err := resolveTemplate(job.Events.PayloadTemplate, tmplCtx)

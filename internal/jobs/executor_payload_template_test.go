@@ -16,7 +16,7 @@ import (
 // JSON inválido continuam avisando.
 func TestApplyPayloadTemplate_EmptyRenderIsSilent(t *testing.T) {
 	output := map[string]any{"foo": "bar"}
-	trigCtx := &TriggerContext{EventPayload: map[string]any{}}
+	tmpl := &TemplateContext{Output: output, ToolOutput: output}
 	e := &JobExecutor{}
 
 	cases := []struct {
@@ -59,7 +59,7 @@ func TestApplyPayloadTemplate_EmptyRenderIsSilent(t *testing.T) {
 			defer slog.SetDefault(previous)
 
 			job := &Job{Events: EventsConfig{PayloadTemplate: tc.template}}
-			result := e.applyPayloadTemplate(context.Background(), job, output, trigCtx)
+			result := e.applyPayloadTemplate(context.Background(), job, tmpl)
 
 			if !reflect.DeepEqual(result, tc.wantResult) {
 				t.Fatalf("resultado = %#v, quer %#v", result, tc.wantResult)
