@@ -2,7 +2,7 @@ import { logger } from '../../utils/logger';
 import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, useModalIsTopmost } from '../ui/Modal';
-import { ChatPanel, useEffectiveProfileSlug, type ChatPanelSendContext } from '../chat/ChatPanel';
+import { ChatPanel, type ChatPanelSendContext } from '../chat/ChatPanel';
 import { sendChatSurfaceMessage, useChatConversationInfo } from '../chat/ChatSurfaceController';
 import { ChatMessagingStaleError } from '../../lib/commandChatMessaging';
 import { useWorkspaceChatModalStore } from '../../store/workspaceChatModalStore';
@@ -139,7 +139,7 @@ export function WorkspaceChatModal() {
     const conversationTitle = activeConversation?.title || t('editor.chatModal.conversation');
     return `${t('editor.chatModal.title')} — ${conversationTitle}`;
   }, [activeConversation?.title, activeConversation?.id, t]);
-  const effectiveProfileSlug = useEffectiveProfileSlug(boundTabId ?? undefined);
+  const effectiveProfileSlug = activeConversation?.profileSlug;
 
   const handleClose = useCallback(() => {
     close();

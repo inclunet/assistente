@@ -38,17 +38,10 @@ import (
 	subagenttool "assistente/internal/tools/subagent"
 	tasklisttool "assistente/internal/tools/tasklist"
 	"assistente/internal/tools/web"
-	"assistente/internal/workspace"
 )
 
 type appProfileSwitcher struct {
 	app *App
-}
-
-type workspaceTabProfileUpdatedEvent struct {
-	Workspace   *workspace.Workspace `json:"workspace"`
-	TabID       string               `json:"tabId"`
-	ProfileSlug string               `json:"profileSlug"`
 }
 
 func (s appProfileSwitcher) ValidateTabConversation(tabID, conversationID string) error {
@@ -58,21 +51,11 @@ func (s appProfileSwitcher) ValidateTabConversation(tabID, conversationID string
 	return s.app.workspaceMgr.ValidateTabConversation(tabID, conversationID)
 }
 
-func (s appProfileSwitcher) SwitchTabProfile(tabID, conversationID, profileSlug string) error {
-	if s.app == nil || s.app.workspaceMgr == nil {
-		return fmt.Errorf("workspace indisponível")
-	}
-	if err := s.app.workspaceMgr.UpdateTabProfileForConversation(tabID, conversationID, profileSlug); err != nil {
+func (s appProfileSwitcher) SwitchConversationProfile(ctx context.Context, tabID, conversationID, profileSlug string) error {
+	if err := s.ValidateTabConversation(tabID, conversationID); err != nil {
 		return err
 	}
-	if s.app.emitter != nil {
-		s.app.emitter.Emit("workspace:tab_updated", workspaceTabProfileUpdatedEvent{
-			Workspace:   s.app.workspaceMgr.Active(),
-			TabID:       tabID,
-			ProfileSlug: profileSlug,
-		})
-	}
-	return nil
+	return s.app.profilesCtrl.SetConversationProfile(ctx, conversationID, profileSlug)
 }
 
 func (s appProfileSwitcher) ResetConversationTools(conversationID string) {

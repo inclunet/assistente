@@ -405,6 +405,25 @@ func (r *ConversationRepository) GetConversationWithContext(ctx context.Context,
 // pertencente ao usuário do contexto. Falha fechado sem userID — sem isso
 // um caller distraído lendo conv por ID veria dados de qualquer usuário
 // (ScopeByUser fail-open + First por id = vazamento silencioso).
+// SetConversationProfile changes only a desktop conversation owned by this account.
+func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id, slug string) error {
+	owner, err := RequireUserID(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" {
+		return ErrConversationIDRequired
+	}
+	result := r.db.WithContext(ctx).Model(&Conversation{}).Where("id=? AND user_id=? AND COALESCE(kind,'')<>? AND COALESCE(channel,'') IN ?", id, owner, "subagent", []string{"", "wails"}).Update("profile_slug", slug)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func GetConversationInfoWithContext(ctx context.Context, id string) (*Conversation, error) {
 	return NewConversationRepository(db).GetConversationInfoWithContext(ctx, id)
 }

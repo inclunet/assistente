@@ -514,6 +514,11 @@ type MessagePinChangedEvent struct {
 }
 
 // ConversationRenamedEvent is the payload for conversation:renamed.
+type ConversationProfileChangedEvent struct {
+	ConversationID string `json:"conversationId"`
+	ProfileSlug    string `json:"profileSlug"`
+}
+
 type ConversationRenamedEvent struct {
 	ConversationID string `json:"conversationId"`
 	NewTitle       string `json:"newTitle"`

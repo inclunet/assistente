@@ -5,7 +5,7 @@ import type {
   ChatSurfaceSendContext,
   ChatSurfaceSendHandler,
 } from './ChatSurfaceController';
-import { useWorkspaceStore } from '../../store/workspaceStore';
+import { useChatConversationInfo } from './ChatSurfaceController';
 
 export type ChatPanelSendContext = ChatSurfaceSendContext;
 export type ChatPanelSendHandler = ChatSurfaceSendHandler;
@@ -29,20 +29,8 @@ export interface ChatPanelProps {
   profileSlug?: string;
 }
 
-function profileSlugFrom(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value : undefined;
-}
-
-export function useEffectiveProfileSlug(tabId?: string, overrideProfileSlug?: string): string | undefined {
-  const workspaceTabs = useWorkspaceStore((s) => s.workspace?.tabs);
-  const workspaceProfile = useWorkspaceStore((s) => s.workspace?.defaultProfile);
-  const surfaceTab = tabId
-    ? workspaceTabs?.find((tab) => tab.id === tabId)
-    : undefined;
-  return overrideProfileSlug
-    || profileSlugFrom(surfaceTab?.profileOverride?.slug)
-    || profileSlugFrom(workspaceProfile)
-    || undefined;
+export function useEffectiveProfileSlug(conversationId?: string | null): string | undefined {
+  return useChatConversationInfo(conversationId)?.profileSlug;
 }
 
 export function ChatPanel({
@@ -55,7 +43,7 @@ export function ChatPanel({
   const variant = surface.surfaceType === 'embedded' || surface.surfaceType === 'modal'
     ? 'embedded'
     : 'page';
-  const effectiveProfileSlug = useEffectiveProfileSlug(surface.tabId, profileSlug);
+  const effectiveProfileSlug = useEffectiveProfileSlug(surface.conversationId) ?? profileSlug;
 
   return (
     <ChatSessionView

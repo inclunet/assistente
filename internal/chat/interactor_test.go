@@ -795,7 +795,7 @@ func TestPrepareContext_ResolvePerfilDoWorkspaceQuandoParamsNaoTrazemSlug(t *tes
 
 	inter := NewInteractor(InteractorConfig{
 		Emitter:    spy,
-		ConvRepo:   noopConvRepo{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: qwenSlug}},
 		ProfileMgr: profileMgr,
 		Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{
 			ID:             "ws-1",
@@ -808,9 +808,6 @@ func TestPrepareContext_ResolvePerfilDoWorkspaceQuandoParamsNaoTrazemSlug(t *tes
 						ID:             "tab-chat",
 						Type:           workspace.TabTypeChat,
 						ConversationID: "conv-1",
-						ProfileOverride: map[string]any{
-							"slug": qwenSlug,
-						},
 					},
 				},
 			},
@@ -855,17 +852,16 @@ func TestPrepareContext_WorkspaceOverrideMissingFailsClosed(t *testing.T) {
 	}
 	interactor := NewInteractor(InteractorConfig{
 		Emitter:    &spyEmitter{},
-		ConvRepo:   noopConvRepo{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: "profile-removido"}},
 		ProfileMgr: profileMgr,
 		Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{
 			ID: "ws-1",
 			Tabs: workspace.TabsState{
 				Active: "tab-chat",
 				Items: []workspace.Tab{{
-					ID:              "tab-chat",
-					Type:            workspace.TabTypeChat,
-					ConversationID:  "conv-1",
-					ProfileOverride: map[string]any{"slug": "profile-removido"},
+					ID:             "tab-chat",
+					Type:           workspace.TabTypeChat,
+					ConversationID: "conv-1",
 				}},
 			},
 		}},
@@ -892,15 +888,15 @@ func TestPrepareContext_ModeloDaAbaRespeitaPrecedencia(t *testing.T) {
 	}
 	interactor := NewInteractor(InteractorConfig{
 		Emitter:    &spyEmitter{},
-		ConvRepo:   noopConvRepo{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: slug}},
 		ProfileMgr: profileMgr,
 		Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{
 			ID: "ws-1",
 			Tabs: workspace.TabsState{Items: []workspace.Tab{{
-				ID:              "tab-chat",
-				Type:            workspace.TabTypeChat,
-				ConversationID:  "conv-1",
-				ProfileOverride: map[string]any{"slug": slug, "model": "modelo-aba"},
+				ID:             "tab-chat",
+				Type:           workspace.TabTypeChat,
+				ConversationID: "conv-1",
+				ModelOverride:  "modelo-aba",
 			}}},
 		}},
 	})
@@ -941,10 +937,10 @@ func TestPrepareContext_ModeloDaAbaExigeWailsTabExplicitaEVinculoValido(t *testi
 		ID: "ws-1",
 		Tabs: workspace.TabsState{Items: []workspace.Tab{
 			{
-				ID:              "tab-dona",
-				Type:            workspace.TabTypeChat,
-				ConversationID:  "conv-1",
-				ProfileOverride: map[string]any{"model": "modelo-aba"},
+				ID:             "tab-dona",
+				Type:           workspace.TabTypeChat,
+				ConversationID: "conv-1",
+				ModelOverride:  "modelo-aba",
 			},
 			{
 				ID:             "tab-outra",
@@ -995,10 +991,10 @@ func TestPrepareContext_NaoProcuraModeloPorConversationID(t *testing.T) {
 			ID: "ws-1",
 			Tabs: workspace.TabsState{Items: []workspace.Tab{
 				{
-					ID:              "tab-com-modelo",
-					Type:            workspace.TabTypeChat,
-					ConversationID:  "conv-1",
-					ProfileOverride: map[string]any{"model": "modelo-aba"},
+					ID:             "tab-com-modelo",
+					Type:           workspace.TabTypeChat,
+					ConversationID: "conv-1",
+					ModelOverride:  "modelo-aba",
 				},
 				{
 					ID:             "tab-sem-modelo",
@@ -1875,7 +1871,7 @@ func testParameterPointer[T any](value T) *T { return &value }
 func TestPrepareContext_ModeloDaAbaPreservaIDExato(t *testing.T) {
 	for _, model := range []string{" team/private ", "team/private", "   "} {
 		t.Run(model, func(t *testing.T) {
-			interactor := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: noopConvRepo{}, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{ID: "ws", Tabs: workspace.TabsState{Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv", ProfileOverride: map[string]any{"model": model}}}}}}})
+			interactor := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: noopConvRepo{}, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{ID: "ws", Tabs: workspace.TabsState{Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv", ModelOverride: model}}}}}})
 			prepared, err := interactor.PrepareContext(t.Context(), PrepareContextRequest{ConversationID: "conv", Source: "wails", DefaultModel: "default", Params: ChatParams{SurfaceTabID: "tab"}})
 			if err != nil {
 				t.Fatal(err)
@@ -1917,7 +1913,7 @@ func TestSlashCommandRequiresActiveProviderAndShellAccess(t *testing.T) {
 	}
 }
 
-func TestPrepareContextUsesInstalledTabProfile(t *testing.T) {
+func TestPrepareContextUsesInstalledConversationProfile(t *testing.T) {
 	manager := setupProfileTestEnv(t)
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "profile.db")), &gorm.Config{})
 	if err != nil {
@@ -1940,21 +1936,29 @@ func TestPrepareContextUsesInstalledTabProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager.SetPluginSource(plugins.NewInventory(db))
-	inter := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: noopConvRepo{}, ProfileMgr: manager, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{Tabs: workspace.TabsState{Active: "tab", Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv", ProfileOverride: map[string]any{"slug": row.Slug}}}}}}})
+	conversation := &Conversation{Title: "Conversa existente"}
+	inter := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: &convRepoDeTitulo{conv: conversation}, ProfileMgr: manager, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{Tabs: workspace.TabsState{Active: "tab", Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv"}}}}}})
 	req := PrepareContextRequest{ConversationID: "conv", Source: "wails", Params: ChatParams{SurfaceTabID: "tab"}}
 	ctx := database.WithUserID(t.Context(), "alice")
+	// Uma aba antiga e um cliente antigo ainda podem enviar o perfil anterior.
+	req.Params.ProfileSlug = row.Slug
+	legacy, err := inter.PrepareContext(ctx, req)
+	if err != nil || legacy.Params.ProfileSlug != manager.GetActiveSlug() {
+		t.Fatalf("conversa sem escolha deve usar o padrão: %v, %v", legacy, err)
+	}
+	conversation.ProfileSlug = row.Slug
 	resp, err := inter.PrepareContext(ctx, req)
 	if err != nil || resp.Params.ProfileSlug != row.Slug || *resp.Params.MaxTokens != 123 {
 		t.Fatal(resp, err)
 	}
 	if resp, err := inter.PrepareContext(database.WithUserID(t.Context(), "bob"), req); err == nil || resp != nil {
-		t.Fatal("foreign tab profile", resp, err)
+		t.Fatal("foreign conversation profile", resp, err)
 	}
 	if err := db.Delete(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	if resp, err := inter.PrepareContext(ctx, req); err == nil || resp != nil {
-		t.Fatal("revoked tab profile", resp, err)
+		t.Fatal("revoked conversation profile", resp, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package controllers
 import (
 	"assistente/internal/contextprovider"
 	"assistente/internal/core/ports"
+	"assistente/internal/database"
 	"assistente/internal/logging"
 	"assistente/internal/profiles"
 	"context"
@@ -118,6 +119,19 @@ func (c *ProfilesController) GetProfilesForContext(ctx context.Context) ([]profi
 }
 func (c *ProfilesController) GetProfileForContext(ctx context.Context, slug string) (*profiles.Profile, error) {
 	return c.profileMgr.GetForContext(ctx, slug)
+}
+
+func (c *ProfilesController) SetConversationProfile(ctx context.Context, id, slug string) error {
+	if slug != "" {
+		if _, err := c.GetProfileForContext(ctx, slug); err != nil {
+			return err
+		}
+	}
+	if err := database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug); err != nil {
+		return err
+	}
+	c.emitter.Emit("conversation:profile_changed", ports.ConversationProfileChangedEvent{ConversationID: id, ProfileSlug: slug})
+	return nil
 }
 
 func (c *ProfilesController) GetProfiles() ([]profiles.ProfileInfo, error) {

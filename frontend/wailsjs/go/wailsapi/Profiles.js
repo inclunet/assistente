@@ -50,6 +50,10 @@ export function SetActiveProfile(arg1) {
   return window['go']['wailsapi']['Profiles']['SetActiveProfile'](arg1);
 }
 
+export function SetConversationProfile(arg1, arg2) {
+  return window['go']['wailsapi']['Profiles']['SetConversationProfile'](arg1, arg2);
+}
+
 export function UpdateProfile(arg1, arg2) {
   return window['go']['wailsapi']['Profiles']['UpdateProfile'](arg1, arg2);
 }

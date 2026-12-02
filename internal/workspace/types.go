@@ -21,15 +21,13 @@ const (
 // Toda aba tem um ConversationID dedicado para seu chat inline.
 // Dados específicos do tipo (filePath, sessionId, tasklistId) ficam em State.
 type Tab struct {
-	ID             string  `json:"id" yaml:"id"`
-	Type           TabType `json:"type" yaml:"type"`
-	ConversationID string  `json:"conversation_id,omitempty" yaml:"conversation_id,omitempty"`
-	Title          string  `json:"title" yaml:"title"`
-	Position       int     `json:"position" yaml:"position"`
-	// ProfileOverride guarda ajustes pertencentes à aba. "slug" escolhe o
-	// perfil e "model" substitui apenas o modelo de providers HTTP nativos.
-	ProfileOverride map[string]any `json:"profile_override,omitempty" yaml:"profile_override,omitempty"`
-	State           map[string]any `json:"state,omitempty" yaml:"state,omitempty"`
+	ID             string         `json:"id" yaml:"id"`
+	Type           TabType        `json:"type" yaml:"type"`
+	ConversationID string         `json:"conversation_id,omitempty" yaml:"conversation_id,omitempty"`
+	Title          string         `json:"title" yaml:"title"`
+	Position       int            `json:"position" yaml:"position"`
+	ModelOverride  string         `json:"model_override,omitempty" yaml:"model_override,omitempty"`
+	State          map[string]any `json:"state,omitempty" yaml:"state,omitempty"`
 
 	// ContentID: campo legado para migração de workspaces antigos. Ignorado após load.
 	ContentID string `json:"content_id,omitempty" yaml:"content_id,omitempty"`
@@ -53,12 +51,20 @@ func (t *Tab) UnmarshalYAML(value *yaml.Node) error {
 		}
 	}
 
-	type rawTab Tab
-	var raw rawTab
+	type PlainTab Tab
+	var raw struct {
+		PlainTab      `yaml:",inline"`
+		PreviousModel struct {
+			Model string `yaml:"model"`
+		} `yaml:"profile_override"`
+	}
 	if err := value.Decode(&raw); err != nil {
 		return err
 	}
-	*t = Tab(raw)
+	*t = Tab(raw.PlainTab)
+	if t.ModelOverride == "" {
+		t.ModelOverride = raw.PreviousModel.Model
+	}
 	return nil
 }
 

@@ -136,6 +136,10 @@ function App() {
             }
         }));
 
+        unsubs.push(EventsOn('conversation:profile_changed', (data: {conversationId: string; profileSlug: string}) => {
+            useChatStore.getState().handleConversationProfileChanged(data.conversationId, data.profileSlug);
+        }));
+
         unsubs.push(EventsOn('conversation:renamed', (data: unknown) => {
             const eventData = data as { conversationId?: string; newTitle?: string };
             if (eventData.conversationId && eventData.newTitle) {

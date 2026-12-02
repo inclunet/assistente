@@ -157,35 +157,6 @@ func (i *Interactor) isAgentTitle(conversationID, title string) bool {
 	return i.agentTitles[conversationID] == title
 }
 
-func (i *Interactor) resolveTabProfileSlug(conversationID string, params ChatParams) string {
-	if i.workspace == nil {
-		return ""
-	}
-	ws := i.workspace.Active()
-	if ws == nil {
-		return ""
-	}
-	if params.SurfaceTabID != "" {
-		if slug := profileSlugFromWorkspaceTab(ws.FindTab(params.SurfaceTabID)); slug != "" {
-			return slug
-		}
-	}
-	if conversationID != "" {
-		if slug := profileSlugFromWorkspaceTab(ws.FindTabByConversation(conversationID)); slug != "" {
-			return slug
-		}
-	}
-	return "" // sem override da aba, o turno usa o perfil padrão do aplicativo
-}
-
-func profileSlugFromWorkspaceTab(tab *workspace.Tab) string {
-	if tab == nil || tab.ProfileOverride == nil {
-		return ""
-	}
-	slug, _ := tab.ProfileOverride["slug"].(string)
-	return strings.TrimSpace(slug)
-}
-
 func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, params ChatParams) string {
 	if source != "wails" || i.workspace == nil || strings.TrimSpace(params.SurfaceTabID) == "" {
 		return ""
@@ -198,7 +169,7 @@ func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, par
 	if tab == nil || strings.TrimSpace(tab.ConversationID) != strings.TrimSpace(conversationID) {
 		return ""
 	}
-	model, _ := tab.ProfileOverride["model"].(string)
+	model := tab.ModelOverride
 	if strings.TrimSpace(model) == "" {
 		return ""
 	}
@@ -290,7 +261,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	}
 
 	// 4. Auto-rename conversation if it still has the generic default title
-	var agentGeneration, agentProvider, agentModel, agentInstructions string
+	var agentGeneration, agentProvider, agentModel, agentInstructions, conversationProfile string
 	if conversationCh != nil {
 		result := <-conversationCh
 		conv, convErr := result.conversation, result.err
@@ -298,6 +269,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 			return nil, convErr
 		}
 		if conv != nil {
+			conversationProfile = conv.ProfileSlug
 			agentGeneration = conv.PluginAgentGeneration
 			agentInstructions = conv.PluginAgentInstructions
 			agentProvider, agentModel = conv.PluginAgentProvider, conv.PluginAgentModel
@@ -319,8 +291,8 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	resolvedProfileSlug := strings.TrimSpace(req.Params.ProfileSlug)
 	profileIsAuthoritative := resolvedProfileSlug != "" &&
 		(req.Source == "wails" || req.Source == "subagent")
-	if resolvedProfileSlug == "" && req.Source == "wails" {
-		resolvedProfileSlug = i.resolveTabProfileSlug(req.ConversationID, req.Params)
+	if req.Source == "wails" {
+		resolvedProfileSlug = conversationProfile
 		req.Params.ProfileSlug = resolvedProfileSlug
 		profileIsAuthoritative = resolvedProfileSlug != ""
 	}
@@ -329,7 +301,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	} else if resolvedProfileSlug != "" {
 		activeProfile, err = i.profileMgr.GetForContext(ctx, resolvedProfileSlug)
 		if err != nil {
-			// Subagentes e overrides do workspace recebem um profile já
+			// Subagentes e conversas recebem um perfil já
 			// escolhido (e, quando necessário, autorizado). Fazer fallback
 			// para o global executaria com configuração diferente da decisão
 			// caso o profile fosse removido entre o diálogo e o turno

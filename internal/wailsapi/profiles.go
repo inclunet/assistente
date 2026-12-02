@@ -5,6 +5,8 @@ import (
 	"assistente/internal/contextprovider"
 	"assistente/internal/profiles"
 	"context"
+	"strings"
+
 	"sync"
 )
 
@@ -71,6 +73,19 @@ func (p *Profiles) GetProfile(slug string) (*profiles.Profile, error) {
 	return WithUser(session, func(ctx context.Context) (*profiles.Profile, error) {
 		return ctrl.GetProfileForContext(ctx, slug)
 	})
+}
+
+// SetConversationProfile persists the selected account profile for the conversation.
+func (p *Profiles) SetConversationProfile(conversationID, slug string) error {
+	session, ctrl, err := p.deps()
+	if err != nil {
+		return err
+	}
+	slug = strings.TrimSpace(slug)
+	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, ctrl.SetConversationProfile(ctx, conversationID, slug)
+	})
+	return err
 }
 
 // GetActiveProfile retorna o perfil ativo.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -147,28 +146,23 @@ func (m *Manager) commandSnapshotLocked() (CommandSnapshot, error) {
 		if current.ConversationID != "" && !canonicalSnapshotIdentifier(current.ConversationID) {
 			return CommandSnapshot{}, ErrCommandSnapshotInvalidData
 		}
-		profileOverrideSlug, err := commandProfileOverrideSlug(current)
-		if err != nil {
-			return CommandSnapshot{}, err
-		}
 		stateVersion, err := fingerprintState(current.State)
 		if err != nil {
 			return CommandSnapshot{}, err
 		}
 		semanticTabs = append(semanticTabs, commandTabSemantic{
-			ID:                  current.ID,
-			Type:                current.Type,
-			ConversationID:      current.ConversationID,
-			ProfileOverrideSlug: profileOverrideSlug,
-			StateVersion:        stateVersion,
+			ID:             current.ID,
+			Type:           current.Type,
+			ConversationID: current.ConversationID,
+
+			StateVersion: stateVersion,
 		})
 		if current.ID == activeTabID {
 			activeTabIndex = i
 			activeTab = CommandTabSnapshot{
-				ID:                  current.ID,
-				Type:                current.Type,
-				ConversationID:      current.ConversationID,
-				ProfileOverrideSlug: profileOverrideSlug,
+				ID:             current.ID,
+				Type:           current.Type,
+				ConversationID: current.ConversationID,
 			}
 			activeStateVersion = stateVersion
 		}
@@ -225,21 +219,6 @@ func commandTabSemanticallyChanged(before, after *Tab) bool {
 	if before.ConversationID != after.ConversationID {
 		return true
 	}
-	if _, err := commandProfileOverrideSlug(before); err != nil {
-		return true
-	}
-	if _, err := commandProfileOverrideSlug(after); err != nil {
-		return true
-	}
-	beforeSlug, beforeSlugOK := before.ProfileOverride["slug"]
-	afterSlug, afterSlugOK := after.ProfileOverride["slug"]
-	if !beforeSlugOK || !afterSlugOK {
-		if beforeSlugOK != afterSlugOK {
-			return true
-		}
-	} else if !reflect.DeepEqual(beforeSlug, afterSlug) {
-		return true
-	}
 	beforeState, beforeErr := fingerprintState(before.State)
 	afterState, afterErr := fingerprintState(after.State)
 	if beforeErr != nil || afterErr != nil {
@@ -248,21 +227,6 @@ func commandTabSemanticallyChanged(before, after *Tab) bool {
 		return true
 	}
 	return beforeState != afterState
-}
-
-func commandProfileOverrideSlug(tab *Tab) (string, error) {
-	if tab == nil || tab.ProfileOverride == nil {
-		return "", nil
-	}
-	raw, exists := tab.ProfileOverride["slug"]
-	if !exists {
-		return "", nil
-	}
-	slug, ok := raw.(string)
-	if !ok || !canonicalSnapshotIdentifier(slug) {
-		return "", fmt.Errorf("%w: profile override slug", ErrCommandSnapshotInvalidData)
-	}
-	return slug, nil
 }
 
 func canonicalSnapshotIdentifier(value string) bool {

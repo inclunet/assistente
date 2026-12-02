@@ -190,12 +190,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 		"nested": map[string]any{"value": "a"},
 		"items":  []any{map[string]any{"value": "a"}},
 	}
-	override := map[string]any{
-		"slug":  "ingress-profile",
-		"meta":  map[string]any{"value": "a"},
-		"items": []any{"a"},
-	}
-	tab := Tab{ID: "tab-ingress", Type: TabTypeEditor, State: state, ProfileOverride: override}
+	tab := Tab{ID: "tab-ingress", Type: TabTypeEditor, State: state}
 	if err := manager.AddTab(tab); err != nil {
 		t.Fatalf("AddTab: %v", err)
 	}
@@ -206,8 +201,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 
 	state["nested"].(map[string]any)["value"] = "caller-mutated"
 	state["items"].([]any)[0].(map[string]any)["value"] = "caller-mutated"
-	override["meta"].(map[string]any)["value"] = "caller-mutated"
-	override["items"].([]any)[0] = "caller-mutated"
+
 	afterCallerMutation, err := manager.CommandSnapshot()
 	if err != nil {
 		t.Fatalf("snapshot após mutação do caller de AddTab: %v", err)
@@ -217,10 +211,9 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 	}
 
 	updateState := map[string]any{"nested": map[string]any{"value": "b"}}
-	updateOverride := map[string]any{"meta": map[string]any{"value": "b"}}
+
 	if err := manager.UpdateTab("tab-ingress", map[string]any{
-		"state":            updateState,
-		"profile_override": updateOverride,
+		"state": updateState,
 	}); err != nil {
 		t.Fatalf("UpdateTab: %v", err)
 	}
@@ -229,7 +222,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 		t.Fatalf("snapshot após UpdateTab: %v", err)
 	}
 	updateState["nested"].(map[string]any)["value"] = "caller-mutated"
-	updateOverride["meta"].(map[string]any)["value"] = "caller-mutated"
+
 	afterUpdateCallerMutation, err := manager.CommandSnapshot()
 	if err != nil {
 		t.Fatalf("snapshot após mutação do caller de UpdateTab: %v", err)

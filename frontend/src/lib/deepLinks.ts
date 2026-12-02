@@ -15,7 +15,7 @@ import { announce } from '../hooks/useAnnouncer';
 import { EditorReadFile } from '@wailsjs/go/wailsapi/Editor';
 import { normalizeEditorDocumentResult } from './editorContent';
 import { RunTerminalCommand } from '@wailsjs/go/wailsapi/Terminal';
-import { GetProfile } from '@wailsjs/go/wailsapi/Profiles';
+import { GetProfile, SetConversationProfile } from '@wailsjs/go/wailsapi/Profiles';
 import { BrowserOpenURL } from '@wailsjs/runtime/runtime';
 import { isBackendId } from './idUtils';
 import i18n from './i18n';
@@ -406,10 +406,7 @@ export async function executeDeepLink(
     conversationId: string,
     profileSlugOverride?: string,
   ) => {
-    const profileSlug = profileSlugOverride
-      || (tab.profileOverride?.slug as string | undefined)
-      || wsStore.workspace?.defaultProfile
-      || undefined;
+    const profileSlug = profileSlugOverride;
     const identity = createChatSurfaceIdentity({
       conversationId,
       surfaceType: 'page',
@@ -421,12 +418,8 @@ export async function executeDeepLink(
     };
   };
 
-  // Aplica o perfil informado no deeplink como override da aba-alvo (mesmo
-  // mecanismo do seletor de perfil da toolbar). Valida o slug antes de
-  // persistir; se inválido, avisa e segue sem override (o backend cai no
-  // perfil ativo). Retorna o slug efetivamente aplicado, ou undefined.
-  const applyProfileOverride = async (
-    tabId: string,
+  const applyConversationProfile = async (
+    conversationId: string,
     profile: string | undefined,
   ): Promise<string | undefined> => {
     if (!profile) return undefined;
@@ -445,14 +438,14 @@ export async function executeDeepLink(
       announce(t(msgKey, { profile }));
       return undefined;
     }
-    await wsStore.updateTab(tabId, { profile_override: { slug: profile } });
+    await SetConversationProfile(conversationId, profile);
     return profile;
   };
 
   switch (action.type) {
     case 'conversation:open': {
-      const tab = await openOrCreateChatTab(action.conversationId, action.title);
-      await applyProfileOverride(tab.id, action.profile);
+      await openOrCreateChatTab(action.conversationId, action.title);
+      await applyConversationProfile(action.conversationId, action.profile);
       deps.navigate('/');
       announce(t('deepLink.announcedOpen', { id: action.conversationId }));
       break;
@@ -462,7 +455,7 @@ export async function executeDeepLink(
       const title = action.title || t('chat.newConversation');
       const conversationId = await useChatStore.getState().createConversation(title);
       const tabId = await wsStore.addTab('chat', title, { conversationId });
-      const appliedProfile = await applyProfileOverride(tabId, action.profile);
+      const appliedProfile = await applyConversationProfile(conversationId, action.profile);
       deps.navigate('/');
       if (action.message) {
         const tab: WorkspaceTab = {
@@ -471,7 +464,6 @@ export async function executeDeepLink(
           title,
           position: 0,
           conversationId,
-          ...(appliedProfile ? { profileOverride: { slug: appliedProfile } } : {}),
         };
         const { origin, params } = buildChatTabSendContext(tab, conversationId, appliedProfile);
         await useChatStore.getState().sendMessageToConversation(conversationId, action.message, undefined, params, { origin });
@@ -482,7 +474,7 @@ export async function executeDeepLink(
 
     case 'conversation:send': {
       const tab = await openOrCreateChatTab(action.conversationId);
-      const appliedProfile = await applyProfileOverride(tab.id, action.profile);
+      const appliedProfile = await applyConversationProfile(action.conversationId, action.profile);
       deps.navigate('/');
       await useChatStore.getState().loadConversationSession(action.conversationId);
       const { origin, params } = buildChatTabSendContext(tab, action.conversationId, appliedProfile);

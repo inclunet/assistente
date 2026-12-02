@@ -5,6 +5,13 @@ weight: 3
 
 # Chat
 
+## Escolher o perfil da conversa
+
+Ao atualizar, todas as conversas de chat passam a usar o perfil padrão do aplicativo.
+O histórico é preservado. Para usar outro perfil, abra a conversa e use o seletor
+de perfil na barra de ferramentas. Ao reabrir essa conversa em outra aba, a escolha
+continua valendo.
+
 ## Sair e voltar durante uma resposta
 
 Uma resposta em andamento pertence à conversa. Ao visitar configurações e voltar

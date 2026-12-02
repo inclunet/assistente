@@ -113,7 +113,7 @@ func (f *fakeSwitcher) ValidateTabConversation(_, _ string) error {
 	return f.validateErr
 }
 
-func (f *fakeSwitcher) SwitchTabProfile(tabID, conversationID, profileSlug string) error {
+func (f *fakeSwitcher) SwitchConversationProfile(ctx context.Context, tabID, conversationID, profileSlug string) error {
 	f.tabID, f.conversationID, f.profileSlug = tabID, conversationID, profileSlug
 	return f.err
 }

@@ -135,6 +135,7 @@ interface ChatStore {
   handleConversationDeleted: (conversationId: string) => void;
   handleConversationCleared: (conversationId: string) => void;
   handleConversationRenamed: (conversationId: string, newTitle: string) => void;
+  handleConversationProfileChanged: (id: string, slug: string) => void;
   handleDatabaseReset: () => void;
 
   assignConversationChannel: (conversationId: string, channel: string, contactId: string) => Promise<void>;
@@ -788,6 +789,9 @@ export const useChatStore = create<ChatStore>()((set, get) => {
       }
     },
 
+    handleConversationProfileChanged: (id, slug) => {
+      set(state => patchConversation(state, id, conversation => ({...conversation, profileSlug: slug || undefined})));
+    },
     handleConversationRenamed: (conversationId: string, newTitle: string) => {
       set((state) => patchConversation(state, conversationId, (conversation) => ({
         ...conversation,

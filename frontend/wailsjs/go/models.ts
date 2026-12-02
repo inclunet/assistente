@@ -5359,6 +5359,7 @@ export namespace database {
 	    createdAt: any;
 	    // Go type: time
 	    updatedAt: any;
+	    profileSlug?: string;
 	    userId?: string;
 	    title: string;
 	    channel?: string;
@@ -5382,6 +5383,7 @@ export namespace database {
 	        this.id = source["id"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	        this.profileSlug = source["profileSlug"];
 	        this.userId = source["userId"];
 	        this.title = source["title"];
 	        this.channel = source["channel"];

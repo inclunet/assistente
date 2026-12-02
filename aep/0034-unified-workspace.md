@@ -453,7 +453,7 @@ Perfil padrão do aplicativo (base)
   └── Tab Override (opcional, por aba)
 ```
 
-O aplicativo define o perfil padrão (modelo LLM, skills, comportamento). Cada aba pode sobrescrever campos específicos. O workspace não persiste nem seleciona perfil próprio.
+O aplicativo define o perfil padrão (modelo LLM, skills, comportamento). O chat guarda o perfil escolhido na conversa. Na atualização, todas as conversas existentes começam com o padrão do aplicativo. Os slugs antigos nas abas são ignorados. A [issue #118](https://github.com/inclunet/assistente/issues/118) acompanha a persistência da escolha e a resolução do perfil pelo identificador da conversa em reenvios. Uma aba ainda pode escolher outro modelo. O workspace não persiste nem seleciona perfil próprio.
 
 **Exemplo:**
 - Padrão do aplicativo → perfil `programacao`, modelo `claude-sonnet-4`
