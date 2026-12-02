@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,17 +294,22 @@ func TestNativeSkillLinkNeverPublishesAPackageFallback(t *testing.T) {
 	ctx := database.WithUserID(t.Context(), "reader")
 	raw := "---\nname: notes\ndescription: Notes\n---\nReviewed instructions."
 	local := raw
+	support := map[string][]byte{"references/notes.md": []byte("original")}
 	var discoveryErr error
 	available := true
 	store := NewInventory(managedJobTestDB(t)).WithSkillDefinitions(func() (skills.PortableDefinitions, error) {
 		files := skills.PortableDefinitions{}
 		if available {
-			files["notes"] = func() ([]byte, error) { return []byte(local), nil }
+			files["notes"] = func() (map[string][]byte, error) {
+				tree := maps.Clone(support)
+				tree["SKILL.md"] = []byte(local)
+				return tree, nil
+			}
 		}
 		return files, discoveryErr
 	})
 	store = store.WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
-		return map[string][]byte{"notes/SKILL.md": []byte(raw)}, nil
+		return map[string][]byte{"notes/SKILL.md": []byte(raw), "notes/references/notes.md": []byte("original")}, nil
 	})
 	_, snap, err := store.BuildPackage(ctx, BuilderRequest{Name: "example", Skills: []string{"notes"}})
 	if err != nil {
@@ -330,6 +336,23 @@ func TestNativeSkillLinkNeverPublishesAPackageFallback(t *testing.T) {
 	c := details()
 	if c.Reason != "nativeSkillAvailable" || c.SkillReuseToken == "" {
 		t.Fatal(c)
+	}
+	for _, change := range []string{"edited", "removed", "added"} {
+		switch change {
+		case "edited":
+			support["references/notes.md"] = []byte("changed")
+		case "removed":
+			delete(support, "references/notes.md")
+		case "added":
+			support["other.md"] = []byte("other")
+		}
+		if current := details(); current.Reason != "skillConflict" || current.SkillReuseToken != "" {
+			t.Fatalf("%s: %+v", change, current)
+		}
+		if err := store.ReuseSkill(ctx, install.ID, snap.Digest, c.Key, c.SkillReuseToken, allow); !errors.Is(err, ErrInstallationChanged) {
+			t.Fatalf("%s: %v", change, err)
+		}
+		support = map[string][]byte{"references/notes.md": []byte("original")}
 	}
 	local = raw + "changed"
 	if err := store.ReuseSkill(ctx, install.ID, snap.Digest, c.Key, c.SkillReuseToken, allow); !errors.Is(err, ErrInstallationChanged) {
@@ -382,9 +405,15 @@ func TestNativeSkillLinkNeverPublishesAPackageFallback(t *testing.T) {
 	if len(policy.Base) != 1 || policy.Base[0].CheckCommandActivation == nil {
 		t.Fatal("vínculo local ausente")
 	}
-	if _, found, err := skills.InvokeContext(ctx, "/notes", skills.NewManager(), "conv", policy); !found || err != nil {
+	onDemand := skills.SelectionPolicy{OnDemand: policy.Base}
+	if invocation, found, err := skills.InvokeContext(ctx, "/notes", skills.NewManager(), "conv", onDemand); !found || err != nil || !strings.Contains(invocation.Content, skills.PackageFilePrefix+profileSkillSelector(grant)+"/references%2Fnotes.md") {
 		t.Fatalf("definição revisada: found=%v err=%v", found, err)
 	}
+	delete(support, "references/notes.md")
+	if _, found, err := skills.InvokeContext(ctx, "/notes", skills.NewManager(), "conv", policy); !found || !errors.Is(err, ErrComponentUnavailable) {
+		t.Fatalf("arquivo removido após seleção: found=%v err=%v", found, err)
+	}
+	support["references/notes.md"] = []byte("original")
 	local = raw + "\n!echo changed"
 	if _, found, err := skills.InvokeContext(ctx, "/notes", skills.NewManager(), "conv", policy); !found || !errors.Is(err, ErrComponentUnavailable) {
 		t.Fatalf("edição após selecionar o perfil: found=%v err=%v", found, err)

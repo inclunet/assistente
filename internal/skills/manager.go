@@ -466,13 +466,12 @@ func FilterByNamesOrdered(allSkills []Skill, names []string) ([]Skill, error) {
 	for _, s := range allSkills {
 		skillMap[s.Slug] = s
 		skillMap[s.Name] = s
-		for selector, guard := range s.SelectionGrants {
+		for selector, grant := range s.SelectionGrants {
 			scoped := s
 			scoped.selectedByGrant = true
-			scoped.CheckCommandActivation = guard
-			if scoped.PackageFileSelector != "" {
-				scoped.PackageFileSelector = selector
-			}
+			scoped.CheckCommandActivation = grant.Check
+			scoped.PackageFileNames = grant.Files
+			scoped.PackageFileSelector = selector
 			skillMap[selector] = scoped
 		}
 	}

@@ -15,15 +15,17 @@ import (
 	"assistente/internal/pluginpackage"
 )
 
+const portableSkillEntryLimit = 4096
+
 // PortableDefinitions indexes the exact directory entries discovered for one
-// operation. Only selected definitions are opened.
-type PortableDefinitions map[string]func() ([]byte, error)
+// operation. Each reader returns regular files keyed by skill-relative path.
+type PortableDefinitions map[string]func() (map[string][]byte, error)
 
 func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 	items, err := m.discoverNative()
 	definitions := make(PortableDefinitions, len(items))
 	for _, item := range items {
-		definitions[item.slug] = func() ([]byte, error) { return readPortableDefinition(item) }
+		definitions[item.slug] = func() (map[string][]byte, error) { return readPortableDefinition(item) }
 	}
 	return definitions, err
 }
@@ -37,7 +39,7 @@ func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[stri
 		bySlug[item.slug] = item
 	}
 	files := map[string][]byte{}
-	remainingEntries := 4096
+	remainingEntries := portableSkillEntryLimit
 	for _, key := range selected {
 		if _, exists := files[path.Join(key, skillFile)]; exists {
 			return nil, errors.New("PLUGIN_BUILDER_KEY")
@@ -46,22 +48,18 @@ func (m *Manager) ReadBuilderSkillFiles(selected []string, budget int) (map[stri
 		if !ok {
 			return nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
 		}
-		root, err := openPortableSkillRoot(item)
-		if err == nil {
-			err = collectSkillFiles(root, key, ".", 0, &remainingEntries, &budget, files)
-			_ = root.Close()
-		}
+		err := collectPortableSkill(item, key, &remainingEntries, &budget, files)
 		if errors.Is(err, pluginpackage.ErrTooLarge) {
 			return nil, errors.New("PLUGIN_BUILDER_SIZE")
 		}
-		if err != nil || files[path.Join(key, skillFile)] == nil {
+		if err != nil {
 			return nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", key)
 		}
 	}
 	return files, nil
 }
 
-func collectSkillFiles(root *os.Root, slug, dir string, depth int, entriesLeft, budget *int, files map[string][]byte) error {
+func collectSkillFiles(root *os.Root, prefix, dir string, depth int, entriesLeft, budget *int, files map[string][]byte) error {
 	if depth > 16 {
 		return pluginpackage.ErrTooLarge
 	}
@@ -88,7 +86,7 @@ func collectSkillFiles(root *os.Root, slug, dir string, depth int, entriesLeft, 
 				return os.ErrInvalid
 			}
 			if entry.IsDir() {
-				if err := collectSkillFiles(root, slug, name, depth+1, entriesLeft, budget, files); err != nil {
+				if err := collectSkillFiles(root, prefix, name, depth+1, entriesLeft, budget, files); err != nil {
 					return err
 				}
 				continue
@@ -104,7 +102,7 @@ func collectSkillFiles(root *os.Root, slug, dir string, depth int, entriesLeft, 
 				return os.ErrInvalid
 			}
 			*budget -= len(data)
-			files[path.Join(slug, name)] = data
+			files[path.Join(prefix, name)] = data
 		}
 		if readErr == io.EOF {
 			return nil
@@ -121,32 +119,28 @@ func openPortableSkillRoot(item discoveredSkill) (*os.Root, error) {
 	return base.OpenRoot(item.slug)
 }
 
-func readPortableDefinition(item discoveredSkill) ([]byte, error) {
+func readPortableDefinition(item discoveredSkill) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	entries, budget := portableSkillEntryLimit, pluginpackage.MaxPackageBytes
+	if err := collectPortableSkill(item, "", &entries, &budget, files); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func collectPortableSkill(item discoveredSkill, prefix string, entries, budget *int, files map[string][]byte) error {
 	root, err := openPortableSkillRoot(item)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = root.Close() }()
-	folder, err := root.Open(".")
-	if err != nil {
-		return nil, err
+	if err := collectSkillFiles(root, prefix, ".", 0, entries, budget, files); err != nil {
+		return err
 	}
-	defer func() { _ = folder.Close() }()
-	entries, err := folder.ReadDir(2)
-	if err != nil {
-		return nil, err
+	if _, ok := files[path.Join(prefix, skillFile)]; !ok {
+		return os.ErrNotExist
 	}
-	if len(entries) != 1 || entries[0].Name() != skillFile {
-		return nil, errors.New("SKILL_BUILDER_SUPPORTING_FILES")
-	}
-	data, err := pluginpackage.ReadFile(root, skillFile, 1<<20)
-	if err != nil {
-		return nil, err
-	}
-	if !utf8.Valid(data) {
-		return nil, errors.New("PLUGIN_BUILDER_SKILL_UNAVAILABLE")
-	}
-	return data, nil
+	return nil
 }
 
 // WithLinkableDefinitions keeps application-managed edits coordinated with the
@@ -158,7 +152,7 @@ func (m *Manager) WithLinkableDefinitions(use func(PortableDefinitions, error) e
 	definitions := make(PortableDefinitions, len(items))
 	aliases := map[string]bool{}
 	for _, item := range items {
-		definitions[item.slug] = func() ([]byte, error) { return readPortableDefinition(item) }
+		definitions[item.slug] = func() (map[string][]byte, error) { return readPortableDefinition(item) }
 		alias, err := nativeSelectionName(item)
 		if err != nil {
 			discoveryErr = err
@@ -169,7 +163,7 @@ func (m *Manager) WithLinkableDefinitions(use func(PortableDefinitions, error) e
 		}
 	}
 	for name := range aliases {
-		definitions[name] = func() ([]byte, error) { return nil, errors.New("skill name is a display alias") }
+		definitions[name] = func() (map[string][]byte, error) { return nil, errors.New("skill name is a display alias") }
 	}
 	return use(definitions, discoveryErr)
 }

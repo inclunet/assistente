@@ -66,8 +66,7 @@ type skillCandidate struct {
 	consumers   []string
 }
 
-// Only plain, byte-equivalent native instructions can supply a packaged skill.
-// Read failures and supplemental files leave the component pending.
+// WithLocalSkillReview coordinates acceptance with edits to the native skill.
 func (i *Inventory) WithLocalSkillReview(review func(func(skills.PortableDefinitions, error) error) error) *Inventory {
 	copy := *i
 	copy.skillLinkReview = review
@@ -94,15 +93,15 @@ func localSkillMatch(files skills.PortableDefinitions, discoveryErr error, key, 
 	if read == nil {
 		return skillCandidate{}
 	}
-	raw, err := read()
+	tree, err := read()
 	if err != nil {
 		return skillCandidate{slug: name, conflict: true}
 	}
-	_, body, err := skills.Parse(string(raw))
+	_, body, err := skills.Parse(string(tree["SKILL.md"]))
 	if err != nil || skills.ContainsShellCommands(body) || skills.ContainsClaudeCommand(body) {
 		return skillCandidate{slug: name, conflict: true}
 	}
-	local := format + ":" + pluginpackage.FilesDigest(map[string][]byte{"SKILL.md": raw})
+	local := format + ":" + pluginpackage.FilesDigest(tree)
 	return skillCandidate{slug: name, conflict: local != revision}
 }
 

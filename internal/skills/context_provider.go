@@ -457,7 +457,7 @@ func warnSupportingFiles(ctx context.Context, slug string, err error, promptBuil
 
 func writeSupportingFiles(sb *strings.Builder, source ContextProviderSource, skill Skill, heading string, prefix string, suffix string) error {
 	var supplementary []string
-	if skill.Source == "plugin" {
+	if skill.Source == "plugin" || skill.PackageFileSelector != "" {
 		supplementary = skill.PackageFilePaths()
 	} else {
 		var err error

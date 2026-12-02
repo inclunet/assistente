@@ -264,14 +264,15 @@ func (i *Inventory) ActiveSkills(ctx context.Context, local []skills.Skill) ([]s
 		}
 		if row.SharedSlug != "" && !strings.HasPrefix(public, skills.PluginPrefix) {
 			idx, found := nativeBySlug[public]
-			if !found || row.SkillRevision != row.PackageFormat+":"+result[idx].DefinitionDigest {
+			// Match the instructions loaded in the catalog. The guard below rechecks the full tree at use time.
+			if !found || result[idx].DefinitionDigest != pluginpackage.FilesDigest(map[string][]byte{"SKILL.md": []byte(row.Definition)}) {
 				continue
 			}
 			if result[idx].SelectionGrants == nil {
-				result[idx].SelectionGrants = map[string]func(context.Context) error{}
+				result[idx].SelectionGrants = map[string]skills.SelectionGrant{}
 			}
 			grantGuard := i.skillGrantGuard(owner, row)
-			result[idx].SelectionGrants[profileSkillSelector(row)] = func(ctx context.Context) error {
+			check := func(ctx context.Context) error {
 				if err := grantGuard(ctx); err != nil {
 					return err
 				}
@@ -283,12 +284,13 @@ func (i *Inventory) ActiveSkills(ctx context.Context, local []skills.Skill) ([]s
 					return nil
 				})
 			}
+			result[idx].SelectionGrants[profileSkillSelector(row)] = skills.SelectionGrant{Check: check, Files: row.SupportingFiles}
 			continue
 		}
-		guard := i.skillGrantGuard(owner, row)
+		grant := skills.SelectionGrant{Check: i.skillGrantGuard(owner, row), Files: row.SupportingFiles}
 		selector := profileSkillSelector(row)
 		if idx, ok := bySlug[public]; ok {
-			result[idx].SelectionGrants[selector] = guard
+			result[idx].SelectionGrants[selector] = grant
 			continue
 		}
 		bySlug[public] = len(result)
@@ -302,7 +304,7 @@ func (i *Inventory) ActiveSkills(ctx context.Context, local []skills.Skill) ([]s
 		meta.DisplayName = meta.Name
 		meta.Name = public
 
-		result = append(result, skills.Skill{PackageFileSelector: selector, PackageFileNames: row.SupportingFiles, SelectionGrants: map[string]func(context.Context) error{selector: guard}, CheckCommandActivation: guard, SkillMetadata: *meta, Slug: public, Source: "plugin", PackageFormat: row.PackageFormat, Content: body})
+		result = append(result, skills.Skill{PackageFileSelector: selector, PackageFileNames: row.SupportingFiles, SelectionGrants: map[string]skills.SelectionGrant{selector: grant}, CheckCommandActivation: grant.Check, SkillMetadata: *meta, Slug: public, Source: "plugin", PackageFormat: row.PackageFormat, Content: body})
 	}
 	return result, nil
 }

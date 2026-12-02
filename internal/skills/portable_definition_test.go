@@ -17,7 +17,8 @@ func readSelected(m *Manager, slug string) ([]byte, error) {
 	if read == nil {
 		return nil, os.ErrNotExist
 	}
-	return read()
+	files, err := read()
+	return files[skillFile], err
 }
 
 func TestPortableDefinitionReadsOnlySelectedNativeSkill(t *testing.T) {
@@ -61,8 +62,13 @@ func TestPortableDefinitionReadsOnlySelectedNativeSkill(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "private.env"), []byte("private data"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSelected(manager, "notes"); err == nil || err.Error() != "SKILL_BUILDER_SUPPORTING_FILES" {
-		t.Fatal("expected supporting-file error", err)
+	definitions, err := manager.DiscoverPortableDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := definitions["notes"]()
+	if err != nil || string(tree["private.env"]) != "private data" {
+		t.Fatal("supporting file missing", err)
 	}
 }
 
@@ -94,8 +100,17 @@ func TestBuilderSkillFilesPreserveMarkdownTree(t *testing.T) {
 	if _, err := manager.ReadBuilderSkillFiles([]string{"notes", "notes"}, 128); err == nil {
 		t.Fatal("duplicate selection")
 	}
-	if _, err := readSelected(manager, "notes"); err == nil {
-		t.Fatal("documented definition accepted for native linking")
+	if err := manager.WithLinkableDefinitions(func(defs PortableDefinitions, err error) error {
+		if err != nil {
+			return err
+		}
+		tree, err := defs["notes"]()
+		if err == nil && (len(tree) != len(files) || string(tree["references/example.md"]) != "example") {
+			t.Error("link review did not capture the builder tree")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	image := []byte{0x89, 'P', 'N', 'G', 0xff}
 	if err := os.WriteFile(filepath.Join(folder, "references", "diagram.png"), image, 0600); err != nil {
