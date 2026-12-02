@@ -160,11 +160,15 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
           label: t('profiles.useActiveGlobal'),
         });
       }
+      const localNames = new Set(profileList.filter(profile => profile.source !== 'plugin').map(profile => profile.name));
+      const pluginNames = new Set(profileList.filter(profile => profile.source === 'plugin').map(profile => profile.name));
       for (const profile of profileList) {
         const displayDescription = profileDisplayDescription(t, profile);
         items.push({
           value: profile.slug,
-          label: `${profile.name}`.trim(),
+          label: localNames.has(profile.name) && pluginNames.has(profile.name)
+            ? t(profile.source === 'plugin' ? 'profiles.pluginProfileLabel' : 'profiles.localProfileLabel', {name:profile.name})
+            : profile.name.trim(),
           sublabel: displayDescription || undefined,
         });
       }

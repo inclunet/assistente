@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -219,5 +220,36 @@ func TestProfileGroupsPreserveEachActivationAcrossUpgrade(t *testing.T) {
 	}
 	if _, err := inventory.GetPluginProfile(ctx, group[0].Slug); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEditedNativeProfileStaysSeparate(t *testing.T) {
+	db := managedJobTestDB(t)
+	ctx := database.WithUserID(t.Context(), "reader")
+	raw := []byte(`{"name":"Writer","chat":{"llm_provider":"$default","response_timeout":60}}`)
+	pkg, err := readPackageProfile(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := database.PluginInstallation{UserID: "reader", Name: "team", Digest: "version", Origin: "origin"}
+	if err := db.Create(&installed).Error; err != nil {
+		t.Fatal(err)
+	}
+	private := "plugin--12345678-1234-4234-8234-123456789abc"
+	row := database.PluginProfileActivation{InstallationID: installed.ID, ComponentKey: "profiles/writer", GroupSlug: "writer", Slug: private, Digest: installed.Digest, Definition: raw}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	pkg.Chat.ResponseTimeout = 90
+	edited, err := json.Marshal(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := NewInventory(db).WithLocalProfileReview(func(use func(profiles.PortableDefinitions, error) error) error {
+		return use(profiles.PortableDefinitions{"writer": func() ([]byte, error) { return edited, nil }}, nil)
+	})
+	infos, err := source.ListPluginProfiles(ctx)
+	if err != nil || len(infos) != 1 || infos[0].Slug != "plugin--12345678-1234-4234-8234-123456789abc" || len(infos[0].Origins) != 0 {
+		t.Fatal(infos, err)
 	}
 }

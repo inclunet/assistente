@@ -2410,6 +2410,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       cannotDeleteActive: 'Não é possível excluir o perfil ativo',
       pluginCatalogUnavailable: 'Perfis de plugins indisponíveis. Os perfis locais continuam disponíveis.',
       useActiveGlobal: 'Usar perfil ativo global',
+      pluginProfileLabel: '{{name}} (plugin)',
+      localProfileLabel: '{{name}} (local)',
       choosePluginOrigin: 'Escolher origem de {{name}}',
       choosePluginOriginHelp: 'As origens deste perfil permitem acessos diferentes. Escolha qual usar nesta conversa.',
       pickerLabel: 'Perfil',

@@ -2412,6 +2412,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       cannotDeleteActive: 'No se puede eliminar el perfil activo',
       pluginCatalogUnavailable: 'Los perfiles de plugins no están disponibles. Los perfiles locales siguen disponibles.',
       useActiveGlobal: 'Usar perfil activo global',
+      pluginProfileLabel: '{{name}} (plugin)',
+      localProfileLabel: '{{name}} (local)',
       choosePluginOrigin: 'Elegir el origen de {{name}}',
       choosePluginOriginHelp: 'Los orígenes de este perfil conceden accesos diferentes. Elige cuál usar en esta conversación.',
       pickerLabel: 'Perfil',

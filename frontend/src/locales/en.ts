@@ -2409,6 +2409,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       cannotDeleteActive: 'Cannot delete the active profile',
       pluginCatalogUnavailable: 'Plugin profiles are unavailable. Local profiles are still available.',
       useActiveGlobal: 'Use global active profile',
+      pluginProfileLabel: '{{name}} (plugin)',
+      localProfileLabel: '{{name}} (local)',
       choosePluginOrigin: 'Choose a source for {{name}}',
       choosePluginOriginHelp: 'The sources of this profile grant different access. Choose which one to use in this conversation.',
       pickerLabel: 'Profile',

@@ -1,4 +1,7 @@
 import React from 'react';
+import i18next from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import ptBR from '../../locales/pt-BR';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ProfilePicker } from './ProfilePicker';
@@ -21,7 +24,7 @@ vi.mock('@wailsjs/runtime/runtime', () => ({
 
 vi.mock('./BasePicker', () => ({
   BasePicker: (props: {
-    items: Array<{ value: string }>;
+    items: Array<{ value: string; label: string }>;
     triggerRef?: React.Ref<HTMLButtonElement>;
     onOpen?: () => void;
     onSelect: (value: string) => void;
@@ -38,7 +41,7 @@ vi.mock('./BasePicker', () => ({
       {props.loading ? props.loadingState : null}
       {!props.loading && props.items.length === 0 ? props.emptyState : null}
       {props.items.map((item, i) => (
-        <button key={item.value || `empty-${i}`} onClick={() => props.onSelect(item.value)}>
+        <button title={item.label} key={item.value || `empty-${i}`} onClick={() => props.onSelect(item.value)}>
           {i === 0 ? 'Selecionar' : `Selecionar-${item.value}`}
         </button>
       ))}
@@ -55,6 +58,24 @@ describe('ProfilePicker', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Selecionar-plugin--12345678-1234-4234-8234-123456789abc'}));
     expect(change).toHaveBeenCalledWith('plugin--12345678-1234-4234-8234-123456789abc');
     expect(setActiveSpy).not.toHaveBeenCalled();
+  });
+
+  it('distingue perfis homônimos na opção que a pessoa seleciona', async () => {
+    getConversationProfilesSpy.mockResolvedValueOnce([
+      {name:'Writer',slug:'writer',source:'home'},
+      {name:'Writer',slug:'group',source:'plugin',aliases:['installed']}
+    ]);
+    const change = vi.fn();
+    const locale = i18next.createInstance();
+    await locale.init({ lng: 'pt-BR', resources: { 'pt-BR': ptBR } });
+    render(
+      <I18nextProvider i18n={locale}>
+        <ProfilePicker includePluginProfiles value="" onChange={change} />
+      </I18nextProvider>
+    );
+    fireEvent.click(await screen.findByTitle('Writer (local)'));
+    fireEvent.click(screen.getByTitle('Writer (plugin)'));
+    expect(change.mock.calls).toEqual([['writer'],['installed']]);
   });
 
   it('guarda a origem efetiva mesmo quando só uma instalação oferece o perfil', async () => {

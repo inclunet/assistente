@@ -237,6 +237,7 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 	result := []profiles.ProfileInfo{}
 	indices := map[string]int{}
 	access := map[string]map[string]bool{}
+	nativeDefinitions := map[string]string{}
 	for _, row := range rows {
 		p, err := i.resolveActivation(ctx, row, cached, groups[row.InstallationID])
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -255,6 +256,22 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 			indices[group] = idx
 			result = append(result, profiles.ProfileInfo{Name: p.Name, Slug: group, Description: p.Description, Icon: p.Icon, Source: "plugin"})
 			access[group] = map[string]bool{}
+			if !profiles.IsPluginProfile(group) {
+				definition := *p
+				definition.Chat.EnabledSkills = slices.Clone(p.Chat.EnabledSkills)
+				for name, selector := range groups[row.InstallationID].resolved {
+					for n, value := range definition.Chat.EnabledSkills {
+						if value == selector {
+							definition.Chat.EnabledSkills[n] = name
+						}
+					}
+				}
+				fingerprint, err := profileDigest(&definition)
+				if err != nil {
+					return nil, err
+				}
+				nativeDefinitions[group] = fingerprint
+			}
 		}
 		signature, labels, err := profileAccess(p, groups[row.InstallationID])
 		if err != nil {
@@ -274,7 +291,16 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 				if err != nil {
 					return err
 				}
-				if local == nil {
+				var fingerprint string
+				if local != nil {
+					fingerprint, err = profileDigest(local)
+					if err != nil {
+						return err
+					}
+				}
+				// A local edit creates a distinct definition. Keep the local
+				// profile selectable and expose the installed group separately.
+				if local == nil || fingerprint != nativeDefinitions[item.Slug] {
 					result[n].Slug = result[n].Aliases[0]
 					return nil
 				}
