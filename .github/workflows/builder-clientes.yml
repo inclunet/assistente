@@ -4,9 +4,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/builder-clientes.yml'
-      - 'internal/plugins/**'
-      - 'internal/pluginpackage/**'
-      - 'internal/skills/**'
+      - '.github/scripts/instalar-pacotes-apt.sh'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 
 permissions:
