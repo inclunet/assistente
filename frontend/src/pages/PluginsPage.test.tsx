@@ -1455,7 +1455,8 @@ describe('PluginsPage', () => {
   it('permite revogar um agente ativo que passou a exigir um recurso indisponível', async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
-    mocks.components.mockResolvedValue([{key: 'agents/reviewer.md', name: 'Revisor', kind: 'agent', reason: 'agentConfiguration', active: true}]);
+    const agent = {key: 'agents/reviewer.md', name: 'Revisor', kind: 'agent', reason: 'agentConfiguration'};
+    mocks.components.mockResolvedValueOnce([{...agent, active: true}]).mockResolvedValue([{...agent, active: false}]);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell', {name: /Demo/})).focus();
     await user.keyboard('{Enter}');
@@ -1463,6 +1464,8 @@ describe('PluginsPage', () => {
     expect(within(item).getByText('plugins.agentConfiguration')).toBeVisible();
     await user.click(within(item).getByRole('button', {name: 'plugins.deactivate'}));
     expect(mocks.agent).toHaveBeenCalledWith('one', 'sha', 'agents/reviewer.md', false);
+    await waitFor(() => expect(screen.getByRole('heading', {name: 'plugins.components'})).toHaveFocus());
+    expect(within(item).queryByRole('button')).toBeNull();
   });
   it('shows the declared tools and activates a supported agent from the inspected revision', async () => {
     const user = userEvent.setup();
