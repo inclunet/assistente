@@ -544,6 +544,34 @@ func (api *Plugins) ReplaceMCPTransport(id, digest, key, revision string) error 
 	})
 }
 
+func (api *Plugins) ReplaceMCPOAuth(id, digest, key, revision, request string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		return i.ReplaceMCPOAuth(ctx, id, digest, key, revision, request, admit)
+	})
+}
+
+func (api *Plugins) PrepareMCPOAuth(slug, review string) (string, error) {
+	var request string
+	err := api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		if err := admit.Check(); err != nil {
+			return err
+		}
+		var err error
+		request, err = i.PrepareMCPOAuth(ctx, slug, review)
+		return err
+	})
+	return request, err
+}
+
+func (api *Plugins) CancelMCPOAuth(request string) error {
+	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
+		if err := admit.Check(); err != nil {
+			return err
+		}
+		return i.CancelMCPOAuth(ctx, request)
+	})
+}
+
 func (api *Plugins) RemoveMCP(id, digest, key string, preserve bool) error {
 	return api.mutateComponent(func(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission) error {
 		return i.RemoveMCP(ctx, id, digest, key, preserve, admit)

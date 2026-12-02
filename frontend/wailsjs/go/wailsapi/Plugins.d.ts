@@ -28,6 +28,8 @@ export function BuilderProviders():Promise<Array<plugins.BuilderOption>>;
 
 export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
 
+export function CancelMCPOAuth(arg1:string):Promise<void>;
+
 export function ChangeInstallation(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ChooseBuilderMCPDistribution(arg1:string):Promise<string>;
@@ -51,6 +53,8 @@ export function ListInstalled():Promise<Array<database.PluginInstallation>>;
 export function ListRepositories():Promise<Array<plugins.Repository>>;
 
 export function PrepareJob(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function PrepareMCPOAuth(arg1:string,arg2:string):Promise<string>;
 
 export function PreviewBuilder(arg1:plugins.BuilderRequest):Promise<wailsapi.BuilderPreview>;
 
@@ -77,6 +81,8 @@ export function RegisterProvider(arg1:string,arg2:string,arg3:string):Promise<vo
 export function RemoveMCP(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
 export function RemoveRepository(arg1:string,arg2:string):Promise<void>;
+
+export function ReplaceMCPOAuth(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<void>;
 
 export function ReplaceMCPTransport(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

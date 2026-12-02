@@ -13,8 +13,11 @@ import (
 	"assistente/internal/credentials"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
+	"assistente/internal/oauthflow"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
+	"assistente/internal/profiles"
+
 	"gorm.io/gorm"
 )
 
@@ -47,7 +50,6 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 			allow := func(_ *gorm.DB, commit func() error) error { return commit() }
 			install := func(name, slug string) (database.PluginInstallation, *pluginpackage.LocalSnapshot) {
 				t.Helper()
-				dir := t.TempDir()
 				reg := portability.MCPServerExport{Slug: slug, Name: slug, URL: "https://calendar.example/mcp", Transport: "streamable", AuthType: "oauth2_pkce", OAuth2ClientID: "shared-public-client", Enabled: true}
 				if tc.action == "remove" {
 					reg.OAuth2ClientID = ""
@@ -57,25 +59,7 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 					reg.OAuth2CallbackHost = "localhost"
 					reg.OAuth2CallbackPort = 8765
 				}
-				files := map[string]any{"plugin.json": map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]any{nativeExtension: nativeResources{Version: nativeVersion, MCPOAuth: map[string]portability.MCPServerExport{slug: reg}}}}, "mcp.json": map[string]any{"$schema": mcpPackageSchema, "mcpServers": map[string]any{slug: map[string]string{"type": "streamable-http", "url": reg.URL}}}}
-				for path, file := range files {
-					raw, err := json.Marshal(file)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(dir, path), raw, 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				snap, err := pluginpackage.InspectLocal(dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				plugin, err := inventory.InstallLocal(ctx, dir, snap.Digest, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return plugin, snap
+				return installOAuthPackage(t, ctx, inventory, name, reg)
 			}
 			first, _ := install("first", "calendar")
 			stale := errors.New("expired")
@@ -304,5 +288,169 @@ func TestClaudeRemotePublicClient(t *testing.T) {
 	cfg, reason := packagedConfig(snap, raw, "calendar", nil, true)
 	if reason != "" || !cfg.OAuthManaged || cfg.OAuth2ClientID != "public" || cfg.OAuth2CallbackHost != "localhost" || cfg.OAuth2CallbackPort != 8765 || len(cfg.OAuth2Scopes) != 2 {
 		t.Fatalf("cliente público: %+v %s", cfg, reason)
+	}
+}
+
+func installOAuthPackage(t *testing.T, ctx context.Context, inventory *Inventory, name string, reg portability.MCPServerExport) (database.PluginInstallation, *pluginpackage.LocalSnapshot) {
+	t.Helper()
+	dir := t.TempDir()
+	slug := reg.Slug
+	files := map[string]any{"plugin.json": map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]any{nativeExtension: nativeResources{Version: nativeVersion, MCPOAuth: map[string]portability.MCPServerExport{slug: reg}}}}, "mcp.json": map[string]any{"$schema": mcpPackageSchema, "mcpServers": map[string]any{slug: map[string]string{"type": "streamable-http", "url": reg.URL}}}}
+	for path, file := range files {
+		raw, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, path), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := inventory.InstallLocal(ctx, dir, snap.Digest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plugin, snap
+}
+
+func TestReplaceMCPOAuthKeepsOriginalUntilNewConsent(t *testing.T) {
+	for _, newURL := range []string{"https://old.example/mcp", "https://new.example/mcp"} {
+		t.Run(newURL, func(t *testing.T) {
+			db := managedJobTestDB(t)
+			if err := db.AutoMigrate(&database.CredentialEntry{}, &database.MCPServerLog{}); err != nil {
+				t.Fatal(err)
+			}
+			previous := database.DB()
+			database.SetDB(db)
+			t.Cleanup(func() { database.SetDB(previous) })
+			ctx := database.WithUserID(t.Context(), "owner")
+			vault := credentials.NewManagerWithStore(bytes.Repeat([]byte{7}, 32), credentials.NewDBStore(), true)
+			runtime := mcp.NewManager(nil, vault, nil)
+			runtime.SetRepository(mcp.NewDBRepository(db))
+			runtime.SetAuthContextProvider(func() context.Context { return ctx })
+			t.Cleanup(runtime.CloseAll)
+			reg := portability.MCPServerExport{Slug: "calendar", Name: "calendar", URL: "https://old.example/mcp", Transport: "streamable", AuthType: "oauth2_pkce", OAuth2ClientID: "old-client", Enabled: true}
+			inventory := NewInventory(db).WithMCPSync(func(context.Context) error { return nil }).WithOAuthProjection(vault, runtime.PublicOAuthRegistration, nil).WithMCPAccountSync(runtime.ReloadAccountConfigs).WithToolConsumers(func(profiles.Profile, map[string][]string, string) {}, func(_ profiles.ConsumerIndexer, use func(map[string][]string, bool) error) error {
+				return use(map[string][]string{}, true)
+			})
+			first, _ := installOAuthPackage(t, ctx, inventory, "previous", reg)
+			allow := func(_ *gorm.DB, commit func() error) error { return commit() }
+			key := "mcp/calendar"
+			if err := inventory.RegisterMCP(ctx, first.ID, first.Digest, key, allow); err != nil {
+				t.Fatal(err)
+			}
+			if err := inventory.RemoveMCP(ctx, first.ID, first.Digest, key, true, allow); err != nil {
+				t.Fatal(err)
+			}
+			var original database.MCPServer
+			if err := db.Where("user_id=?", "owner").Take(&original).Error; err != nil {
+				t.Fatal(err)
+			}
+			store, err := vault.OAuthStore(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, err := store.Load(ctx, original.OAuthAuthorizationID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old.Revision++
+			old.State = "connected"
+			old.Tokens = oauthflow.Tokens{Access: "old-secret", Type: "Bearer"}
+			if err := store.CompareAndSwap(ctx, old, old.Revision-1); err != nil {
+				t.Fatal(err)
+			}
+			reg.URL, reg.OAuth2ClientID = newURL, "new-client"
+			second, _ := installOAuthPackage(t, ctx, inventory, "next", reg)
+			loginCalls := 0
+			cancelLogin := true
+			var request string
+			var token string
+			inventory = inventory.WithMCPReplacementLogin(func(ctx context.Context, cfg mcp.ServerConfig, r oauthflow.Record) (oauthflow.Record, error) {
+				loginCalls++
+				still, err := store.Load(ctx, original.OAuthAuthorizationID)
+				if err != nil || still.Tokens.Access != "old-secret" || r.Tokens.Access != "" || r.ID == old.ID || r.Client.ID != "new-client" || r.Resource != newURL || cfg.ID != original.ID {
+					t.Fatalf("isolamento durante o login: %v", err)
+				}
+				if cancelLogin {
+					if _, err := inventory.PrepareMCPOAuth(ctx, original.Slug, token); !errors.Is(err, oauthflow.ErrConflict) {
+						t.Fatalf("tentativa concorrente: %v", err)
+					}
+					if err := inventory.CancelMCPOAuth(ctx, request); err != nil {
+						t.Fatal(err)
+					}
+					<-ctx.Done()
+					return oauthflow.Record{}, ctx.Err()
+				}
+				r.Tokens = oauthflow.Tokens{Access: "new-secret", Type: "Bearer"}
+				r.State = "connected"
+				return r, nil
+			})
+			components, err := inventory.InstalledComponents(ctx, second.ID, second.Digest)
+			if err != nil || len(components) != 1 || components[0].MCPOAuthReview == "" {
+				t.Fatalf("revisão ausente: %v %v", components, err)
+			}
+			token = components[0].MCPOAuthReview
+			book := func() string {
+				t.Helper()
+				r, err := inventory.PrepareMCPOAuth(ctx, original.Slug, token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			request = book()
+			if err := inventory.CancelMCPOAuth(ctx, request); err != nil {
+				t.Fatal(err)
+			}
+			if err := inventory.ReplaceMCPOAuth(ctx, second.ID, second.Digest, key, token, request, allow); !errors.Is(err, ErrMCPLoginCanceled) || loginCalls != 0 {
+				t.Fatalf("cancelamento anterior à chamada: %v", err)
+			}
+
+			if err := db.Model(&second).Update("disabled", true).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := inventory.ReplaceMCPOAuth(ctx, second.ID, second.Digest, key, token, book(), allow); !errors.Is(err, ErrMCPReviewChanged) || loginCalls != 0 {
+				t.Fatalf("instalação desativada abriu o login: chamadas=%d, erro=%v", loginCalls, err)
+			}
+			if err := db.Model(&second).Update("disabled", false).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			request = book()
+			if err := inventory.ReplaceMCPOAuth(ctx, second.ID, second.Digest, key, token, request, allow); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			cancelLogin = false
+			// A autenticação pode terminar depois da expiração da admissão. O cofre e
+			// o cadastro anterior continuam utilizáveis se o commit for recusado.
+			expired := errors.New("admissão expirada")
+			if err := inventory.ReplaceMCPOAuth(ctx, second.ID, second.Digest, key, token, book(), func(tx *gorm.DB, commit func() error) error {
+				if tx == nil {
+					return commit()
+				}
+				return expired
+			}); !errors.Is(err, expired) {
+				t.Fatal(err)
+			}
+
+			if err := inventory.ReplaceMCPOAuth(ctx, second.ID, second.Digest, key, token, book(), allow); err != nil {
+				t.Fatal(err)
+			}
+			all, err := mcp.NewDBRepository(db).ListServers(ctx)
+			if err != nil || len(all) != 1 || all[0].ID != original.ID || all[0].URL != newURL || all[0].OAuthAuthorizationID == old.ID {
+				t.Fatalf("cadastro após troca: %v %v", all, err)
+			}
+			if _, err := store.Load(ctx, old.ID); err == nil {
+				t.Fatal("autorização anterior ainda disponível")
+			}
+			newGrant, err := store.Load(ctx, all[0].OAuthAuthorizationID)
+			if err != nil || newGrant.Tokens.Access != "new-secret" {
+				t.Fatalf("nova autorização indisponível: %v", err)
+			}
+		})
 	}
 }
