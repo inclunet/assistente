@@ -4,17 +4,90 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"assistente/internal/allowlist"
 	"assistente/internal/authorization"
 	"assistente/internal/commandpolicy"
+	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/mcp"
 	"assistente/internal/plugins"
 	"assistente/internal/questionnaire"
 	"assistente/internal/tools/invocationctx"
 )
+
+func (a *App) checkMCPStdioPolicy(ctx context.Context, cfg mcp.ServerConfig) error {
+	policy, err := a.shellCommandPolicy(ctx)
+	if err != nil {
+		return errors.New("política de autorização de comandos indisponível")
+	}
+	if commandpolicy.EvaluateProgram(cfg.Command, cfg.Args, policy) == allowlist.DecisionDeny {
+		return errors.New("execução do MCP negada pela política de comandos")
+	}
+	return nil
+}
+
+func (a *App) approveMCPStdioConfig(ctx context.Context, cfg mcp.ServerConfig) (commandsecurity.Admission, error) {
+	admit, err := a.captureDialogAdmission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkMCPStdioPolicy(ctx, cfg); err != nil {
+		return nil, err
+	}
+	payload, actions := mcpStdioConfigConfirmation(cfg)
+	response, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), payload)
+	if err != nil {
+		return nil, err
+	}
+	choice, err := actions.Parse(response)
+	if err != nil {
+		return nil, err
+	}
+	if choice.Effect != "allow" {
+		return nil, errors.New("configuração MCP stdio recusada")
+	}
+	if err := a.checkMCPStdioPolicy(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return admit, nil
+}
+
+func mcpStdioConfigConfirmation(cfg mcp.ServerConfig) (questionnaire.RequestPayload, questionnaire.AuthorizationActions) {
+	actions := questionnaire.AuthorizationActions{Scopes: []authorization.Scope{authorization.ScopeOnce}}
+	argv, _ := json.MarshalIndent(append([]string{cfg.Command}, cfg.Args...), "", "  ")
+	questions := []questionnaire.Question{{
+		ID: "argv", Type: "readonly_code", Content: string(argv),
+		Prompt: questionnaire.Keyed("app.questionnaire.stdioMcp.command", "Executável e argumentos"),
+	}}
+	if len(cfg.Env) != 0 {
+		keys, _ := json.MarshalIndent(slices.Sorted(maps.Keys(cfg.Env)), "", "  ")
+		questions = append(questions, questionnaire.Question{
+			ID: "env_keys", Type: "readonly_code", Content: string(keys),
+			Prompt: questionnaire.Keyed("app.questionnaire.stdioMcp.environment", "Chaves das variáveis de ambiente"),
+		})
+	}
+	hint := questionnaire.Keyed("app.questionnaire.stdioMcp.manual", "A conexão automática está desativada.")
+	switch {
+	case !cfg.Enabled:
+		hint = questionnaire.Keyed("app.questionnaire.stdioMcp.disabled", "O servidor será salvo como desativado.")
+	case cfg.AutoConnect:
+		hint = questionnaire.Keyed("app.questionnaire.stdioMcp.automatic", "O servidor poderá iniciar automaticamente.")
+	}
+	return questionnaire.RequestPayload{
+		Kind:  questionnaire.KindDecision,
+		Title: questionnaire.Keyed("app.questionnaire.stdioMcp.title", "Salvar servidor MCP local?"),
+		Description: questionnaire.KeyedWith("app.questionnaire.stdioMcp.prompt", map[string]any{"slug": cfg.Slug},
+			"O servidor "+cfg.Slug+" poderá executar este comando com as variáveis de ambiente configuradas, inclusive automaticamente se essa opção estiver ativa. Permitir salvar esta configuração?"),
+		Hint:        hint,
+		Questions:   questions,
+		AllowCancel: true,
+		Actions:     actions.Actions(),
+	}, actions
+}
 
 func (a *App) preparePackagedMCP(ctx context.Context, cfg mcp.ServerConfig, desktop bool) (mcp.LocalProcess, error) {
 	admit, err := a.captureDialogAdmission(ctx)

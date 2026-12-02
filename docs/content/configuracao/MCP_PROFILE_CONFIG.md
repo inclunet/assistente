@@ -148,6 +148,14 @@ canal externo, habilite `mcp_server` no perfil associado ao canal.
 Um canal sem perfil configurado ou com perfil indisponível usa o perfil ativo,
 incluindo a política de ferramentas dele.
 
+Ao cadastrar ou alterar um servidor local `stdio` pelo chat, confirme o
+executável, os argumentos, as chaves de ambiente e a opção de conexão
+automática na janela do Assistente. A confirmação autoriza salvar aquele
+cadastro. A política de comandos também é aplicada antes de iniciar o processo.
+Se o cadastro mudar enquanto o diálogo estiver aberto, consulte a configuração
+atual e solicite a alteração de novo. Se a troca de transporte precisar
+desvincular autenticação existente, conclua essa troca na tela de servidores MCP.
+
 ### Seletores aceitos
 
 - `mcp/*` seleciona todas as tools MCP.

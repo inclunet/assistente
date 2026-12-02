@@ -5269,6 +5269,15 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           'deny-global': 'Deny — All my workspaces and profiles',
           deny: 'Deny',
         },
+        stdioMcp: {
+          title: 'Save local MCP server?',
+          command: 'Executable and arguments',
+          environment: 'Environment variable names',
+          manual: 'Automatic connection is disabled.',
+          disabled: 'The server will be saved as disabled.',
+          automatic: 'The server may start automatically.',
+          prompt: 'Server {{slug}} will be able to run this command with its configured environment variables, including automatically if enabled. Allow saving this configuration?',
+        },
         packageMcp: { oauthTitle: 'Plugin OAuth connections', oauthPrompt: 'This is the last plugin using these connections. Keep them in your account or remove the connections and access stored in the Assistant? Revoking access at the external service is a separate action.', keepOAuth: 'Keep connections', removeOAuth: 'Remove connections and local access', dataTitle: 'MCP server data', dataPrompt: 'This is the last plugin using data from these servers. Keep it for reinstallation or delete it?', keep: 'Keep data', delete: 'Delete data', title: 'Run the plugin’s MCP server?', prompt: 'The plugin {{plugin}} requests permission to run server {{server}}. A remembered decision applies to this revision.' },
         shell: {
           title: 'Confirm command execution',
