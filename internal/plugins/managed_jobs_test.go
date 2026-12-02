@@ -40,19 +40,24 @@ func managedJobTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestManagedJobRevisionAndRecovery(t *testing.T) {
-	db := managedJobTestDB(t)
-	var err error
+func writeManagedJobPackage(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, nativeExtension, "jobs")
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	for path, body := range map[string]string{filepath.Join(root, "plugin.json"): `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"reminders","extensions":{"br.com.inclunet.assistente":{"version":1,"jobs":["review"]}}}`, filepath.Join(dir, "review.yaml"): "id: review\nname: Review\ntool: notify\ntriggers: [{type: manual}]\n"} {
-		if err = os.WriteFile(path, []byte(body), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return root
+}
+
+func TestManagedJobRevisionAndRecovery(t *testing.T) {
+	db := managedJobTestDB(t)
+	root := writeManagedJobPackage(t)
 	owner := database.WithUserID(t.Context(), "alice")
 	other := database.WithUserID(t.Context(), "bob")
 	unavailable := false
@@ -207,5 +212,98 @@ func TestCopyManagedJobAfterRevocation(t *testing.T) {
 	}
 	if _, err := repo.GetJob(owner, copySlug); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("a cópia excluída reapareceu: %v", err)
+	}
+}
+
+func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
+	db := managedJobTestDB(t)
+	owner := database.WithUserID(t.Context(), "alice")
+	repo := jobs.NewDBRepository(db)
+	admit := func(_ *gorm.DB, publish func() error) error { return publish() }
+	refreshes := map[string]int{}
+	inventory := NewInventory(db).WithJobRefresh(func(_ context.Context, slug string, _ commandsecurity.Admission) error {
+		refreshes[slug]++
+		return nil
+	})
+	inspect := func(root string) *pluginpackage.LocalSnapshot {
+		t.Helper()
+		snapshot, err := pluginpackage.InspectLocal(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	install := func(snap *pluginpackage.LocalSnapshot, previous string) database.PluginInstallation {
+		t.Helper()
+		installed, err := inventory.InstallLocal(owner, snap.Origin, snap.Digest, previous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return installed
+	}
+	prepare := func(row database.PluginInstallation) *jobs.Job {
+		t.Helper()
+		slug, err := inventory.PrepareJob(owner, row.ID, row.Digest, "jobs/review", admit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, err := repo.GetJob(owner, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	first := inspect(writeManagedJobPackage(t))
+	second := inspect(writeManagedJobPackage(t))
+	a, b := install(first, ""), install(second, "")
+	if a.ID == b.ID || a.Digest != b.Digest || a.Name != b.Name {
+		t.Fatalf("instalações homônimas: %+v, %+v", a, b)
+	}
+	old, neighbor := prepare(a), prepare(b)
+	for _, job := range []*jobs.Job{old, neighbor} {
+		job.Enabled = true
+		if err := repo.SaveJob(owner, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(first.Origin, "README.md"), []byte("nova revisão"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next := inspect(first.Origin)
+	beforeOld, beforeNeighbor := refreshes[old.ID], refreshes[neighbor.ID]
+	stopped := errors.New("atualização interrompida")
+	_, err := inventory.InstallReviewed(owner, next.Origin, next.Digest, a.Digest, nil, func(*gorm.DB, func() error) error { return stopped })
+	if !errors.Is(err, stopped) {
+		t.Fatalf("interrupção: %v", err)
+	}
+	for _, job := range []*jobs.Job{old, neighbor} {
+		if err := repo.CheckPluginJobActivation(owner, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updated := install(next, a.Digest)
+	fresh := prepare(updated)
+	repeated := install(next, a.Digest)
+	again := prepare(repeated)
+	if updated.ID != a.ID || repeated.ID != a.ID || fresh.DatabaseID != again.DatabaseID || fresh.DatabaseID == old.DatabaseID || fresh.Enabled {
+		t.Fatalf("retomada alterou a identidade ou habilitou o job: %v, %v", fresh, again)
+	}
+	if err := repo.CheckPluginJobActivation(owner, old); !errors.Is(err, jobs.ErrPluginJobInactive) {
+		t.Fatalf("geração anterior: %v", err)
+	}
+	if err := repo.CheckPluginJobActivation(owner, neighbor); err != nil {
+		t.Fatalf("job homônimo: %v", err)
+	}
+	if refreshes[old.ID] != beforeOld+1 || refreshes[fresh.ID] != 1 || refreshes[neighbor.ID] != beforeNeighbor {
+		t.Fatalf("publicações após a retomada: %v", refreshes)
+	}
+	for _, job := range []*jobs.Job{old, neighbor, fresh} {
+		current, err := repo.GetJob(owner, job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(current.Triggers) != 1 || current.Enabled != (job == neighbor) {
+			t.Fatalf("gatilhos e habilitação de %s: %+v", job.ID, current)
+		}
 	}
 }
