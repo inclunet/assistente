@@ -180,7 +180,7 @@ func (t *GetMessagesTool) Execute(ctx context.Context, args json.RawMessage) (to
 
 	return tools.ToolResult{
 		Content:    string(encoded),
-		Structured: true,
+		Structured: true, SizeGuidance: "Reduza ids ou desative include_tool_results.",
 		Metadata: map[string]any{
 			"requested": len(params.IDs),
 			"returned":  len(payload.Messages),

@@ -306,3 +306,5 @@ trabalho realizado enquanto o banco está reservado para escrita e a disputa com
 novas chamadas de ferramentas. Conversas e execuções válidas continuam preservadas.
 Se o aplicativo for reiniciado, a verificação recomeça com segurança; nenhuma ação
 é necessária para retomar a limpeza.
+
+O teto padrão de entrega de resultados é 512 KiB. O espaço disponível na conversa pode ser menor. Quando houver uma prévia retomável, use `read_tool_result` com o `result_id` e o `next_offset` indicados. Resultados nativos estruturados e leituras exatas precisam caber por inteiro. O limite próprio de escrita de `write_file` é 5 MiB. Para argumentos grandes, o histórico registra a omissão do conteúdo e o tamanho dos argumentos, e a ferramenta escreve o arquivo completo.

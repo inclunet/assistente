@@ -792,7 +792,7 @@ func (e *JobExecutor) executeTool(ctx context.Context, job *Job, rl *RunLog, gen
 			ID:   originID,
 		},
 		DryRun: rl == nil,
-		// Jobs podem precisar processar JSON > 100KB (output maps/encadeamento).
+		// Jobs podem precisar processar JSON acima do teto interativo (output maps/encadeamento).
 		// Executa com budget maior e exige resultado integral; a auditoria omite
 		// explicitamente o payload quando seu limite separado não comporta tudo.
 		ExecutionMaxResultSize: JobExecutionMaxResultSizeBytes,

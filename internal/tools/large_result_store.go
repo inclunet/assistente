@@ -51,9 +51,19 @@ var modelResultStore = &largeResultStore{
 	order: list.New(),
 }
 
+func canReadToolResult(ctx context.Context) bool {
+	if ValidateExecutionContextToolAccess(ctx, "read_tool_result") != nil {
+		return false
+	}
+	if rt, ok := ToolCatalogRuntimeFromContext(ctx); ok {
+		return containsString(rt.PreloadedNames, "read_tool_result") || containsString(rt.ControlPlane, "read_tool_result") || containsString(rt.VisibleNames, "read_tool_result")
+	}
+	return true
+}
+
 func storeModelResult(ctx context.Context, content string, annotations ...*ResultAnnotations) (string, bool) {
 	owner, ok := largeResultOwnerFromContext(ctx)
-	if !ok || len(content) > largeResultStoreBytes || !utf8.ValidString(content) {
+	if !ok || !canReadToolResult(ctx) || len(content) > largeResultStoreBytes || !utf8.ValidString(content) {
 		return "", false
 	}
 	s := modelResultStore
@@ -133,7 +143,10 @@ func ProtectModelResultWithRedactor(ctx context.Context, result ToolResult, maxB
 // ProtectToolResult aplica um limite próprio da tool ao corpo. O executor ainda
 // aplicará depois o limite global à mensagem completa, incluindo o envelope.
 func ProtectToolResult(ctx context.Context, result ToolResult, maxContentBytes int) (ToolResult, bool) {
-	return protectModelResult(ctx, result, maxContentBytes, false, nil)
+	policy, _ := ctx.Value(storeRedactorKey{}).(*resultStorePolicy)
+	protected, ok := protectModelResult(ctx, result, maxContentBytes, false, nil)
+	protected.storePolicy = policy
+	return protected, ok
 }
 
 // ContentForModelWithinLimit recompõe um resultado para um budget de contexto
@@ -145,6 +158,34 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 	if len(content) <= maxBytes {
 		return content, nil
 	}
+	if w := outputWindowOf(result); w != nil && w.ReadRedactedFromStart && canReadToolResult(ctx) {
+		if entry, ok := loadModelResultEntry(ctx, w.ResultID); ok {
+			// A única versão integral disponível é a protegida. Reaplique a quota
+			// sobre essa versão, inclusive quando ela já couber inteira.
+			annotations := resumableProvenance(entry.provenance)
+			if annotations == nil {
+				annotations = &ResultAnnotations{}
+			}
+			annotations.RedactedCopy = true
+			result = ToolResult{Content: entry.content, IsError: result.IsError, Annotations: annotations}
+			content = ContentForModel(result)
+			if len(content) <= maxBytes {
+				return content, nil
+			}
+			hint := fmt.Sprintf("[redacted_copy] Cópia protegida de %d bytes, budget de contexto %d bytes. read_tool_result: result_id=%s, next_offset=0 (use offset=0).", len(content), maxBytes, w.ResultID)
+			if len(hint) <= maxBytes {
+				return hint, nil
+			}
+			compact := fmt.Sprintf("read_tool_result: result_id=%s, offset=0", w.ResultID)
+			if len(compact) <= maxBytes {
+				return compact, nil
+			}
+			if marker := "[redacted_copy]"; len(marker) <= maxBytes {
+				return marker, nil
+			}
+			return "", nil
+		}
+	}
 	hasWindow := result.Annotations != nil && result.Annotations.OutputWindow != nil
 	if !mcpBridge && (result.RawExact || result.Structured || (!hasWindow && IsCanonicalJSON(result.Content))) {
 		code := "result_too_large"
@@ -153,10 +194,11 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 			code = "raw_result_too_large"
 			kind = "raw"
 		}
-		failure := fmt.Sprintf(
-			"[%s] Resultado %s integral não cabe no contexto disponível; reduza o escopo da chamada ou use a paginação suportada pela própria tool.",
-			code, kind,
-		)
+		failure := fmt.Sprintf("[%s] Resultado %s: %d bytes, budget de contexto %d bytes. Sem retomada deste resultado. %s", code, kind, len(content), maxBytes, result.SizeGuidance)
+		if hasWindow && result.RawExact && result.Annotations.OutputWindow.ResultID != "" {
+			w := result.Annotations.OutputWindow
+			failure = fmt.Sprintf("[%s] Página de %d bytes, budget de contexto %d bytes. read_tool_result: result_id=%s, offset=%d; reduza limit.", code, len(content), maxBytes, w.ResultID, w.Offset)
+		}
 		if len(failure) <= maxBytes {
 			return failure, nil
 		}
@@ -181,11 +223,41 @@ func ContentForModelWithinLimit(ctx context.Context, result ToolResult, maxBytes
 	if ok {
 		return ContentForModel(protected), protected.Annotations.OutputWindow
 	}
-	failure := "[result_storage_limit] Resultado retomável indisponível; execute novamente a tool de origem."
+	failure := fmt.Sprintf("[result_storage_limit] Resultado de %d bytes, budget de contexto %d bytes. Sem retomada disponível.", len(content), maxBytes)
 	if len(failure) <= maxBytes {
 		return failure, nil
 	}
+	if marker := "[result_storage_limit]"; len(marker) <= maxBytes {
+		return marker, nil
+	}
 	return "", nil
+}
+
+type storeRedactorKey struct{}
+type resultStorePolicy struct{ redact func(ToolResult) ToolResult }
+
+func resultStoreRedactor(ctx context.Context, result ToolResult) func(ToolResult) ToolResult {
+	if policy, _ := ctx.Value(storeRedactorKey{}).(*resultStorePolicy); policy != nil {
+		return policy.redact
+	}
+	if result.storePolicy != nil {
+		return result.storePolicy.redact
+	}
+	return nil
+}
+
+func redactedStoreCopy(result ToolResult, original string, redactor func(ToolResult) ToolResult) (string, *ResultAnnotations) {
+	result.Content = original
+	safe := redactor(result)
+	if safe.Content == original {
+		return safe.Content, safe.Annotations
+	}
+	var annotations ResultAnnotations
+	if safe.Annotations != nil {
+		annotations = *safe.Annotations
+	}
+	annotations.RedactedCopy = true
+	return safe.Content, &annotations
 }
 
 func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, includeEnvelope bool, redactor func(ToolResult) ToolResult) (ToolResult, bool) {
@@ -199,6 +271,17 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	if currentBytes <= maxBytes {
 		return result, true
 	}
+	// O produtor desta mesma execução já armazenou a cópia protegida.
+	// O envelope pode tornar a prévia maior que o teto final. Encurte apenas
+	// o texto visível, mantendo o cursor zero na cópia protegida original.
+	if w := outputWindowOf(result); w != nil && w.ReadRedactedFromStart && result.storePolicy != nil && result.storePolicy == ctx.Value(storeRedactorKey{}) {
+		if _, found := loadModelResult(ctx, w.ResultID); !found || !canReadToolResult(ctx) {
+			return ToolResult{}, false
+		}
+		result = cloneMutableResultFields(result)
+		result.Annotations.OutputWindow = cloneOutputWindow(w)
+		return fitPreviewEnvelope(result, maxBytes)
+	}
 	original := result.Content
 	id := ""
 	var sourceWindow *OutputWindowAnnotation
@@ -208,7 +291,7 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 			// Janela nativa (read_file, buscas/listagens): preserve a página
 			// atual no store e mantenha seu cursor como origem da continuação.
 			sourceWindow = cloneOutputWindow(existing)
-		} else if stored, found := loadModelResult(ctx, existing.ResultID); found {
+		} else if stored, found := loadModelResult(ctx, existing.ResultID); found && canReadToolResult(ctx) {
 			original = stored
 			id = existing.ResultID
 			sourceWindow = existing.SourceWindow
@@ -221,12 +304,11 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	}
 	storedContent := original
 	storedAnnotations := result.Annotations
+	if redactor == nil {
+		redactor = resultStoreRedactor(ctx, result)
+	}
 	if redactor != nil {
-		redactorInput := result
-		redactorInput.Content = original
-		redacted := redactor(redactorInput)
-		storedContent = redacted.Content
-		storedAnnotations = redacted.Annotations
+		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		// Um ID pré-existente pode apontar para bytes gravados sem esta política.
 		// Nunca o reutilize quando a delegação exige redação.
 		id = ""
@@ -242,35 +324,46 @@ func protectModelResult(ctx context.Context, result ToolResult, maxBytes int, in
 	preview := truncateUTF8(original, maxBytes)
 	result = cloneMutableResultFields(result)
 	result.Annotations.OutputWindow = &OutputWindowAnnotation{
-		HasMore:       true,
-		Unit:          "bytes",
-		Offset:        0,
-		Returned:      len(preview),
-		Total:         originalBytes,
-		NextOffset:    len(preview),
-		ResultID:      id,
+		HasMore:    true,
+		Unit:       "bytes",
+		Offset:     0,
+		Returned:   len(preview),
+		Total:      originalBytes,
+		NextOffset: len(preview),
+		ResultID:   id, ContinuationTool: "read_tool_result",
 		OriginalBytes: originalBytes,
 		SourceWindow:  sourceWindow,
 	}
 	result.Content = preview
+	if storedContent != original {
+		result.Annotations.OutputWindow.ReadRedactedFromStart = true
+		result.Annotations.OutputWindow.NextOffset = 0
+	}
 	result.Metadata["truncated"] = true
 	result.Metadata["result_id"] = id
-	if includeEnvelope {
-		modelContent := ContentForModel(result)
-		for len(modelContent) > maxBytes && len(result.Content) > 0 {
-			over := len(modelContent) - maxBytes
-			nextSize := len(result.Content) - over - envelopeFitSlackBytes
-			if nextSize < 0 {
-				nextSize = 0
-			}
-			result.Content = truncateUTF8(result.Content, nextSize)
-			result.Annotations.OutputWindow.Returned = len(result.Content)
+	if !includeEnvelope {
+		return result, true
+	}
+	return fitPreviewEnvelope(result, maxBytes)
+}
+
+func fitPreviewEnvelope(result ToolResult, maxBytes int) (ToolResult, bool) {
+	modelContent := ContentForModel(result)
+	for len(modelContent) > maxBytes && len(result.Content) > 0 {
+		over := len(modelContent) - maxBytes
+		nextSize := len(result.Content) - over - envelopeFitSlackBytes
+		if nextSize < 0 {
+			nextSize = 0
+		}
+		result.Content = truncateUTF8(result.Content, nextSize)
+		result.Annotations.OutputWindow.Returned = len(result.Content)
+		if !result.Annotations.OutputWindow.ReadRedactedFromStart {
 			result.Annotations.OutputWindow.NextOffset = len(result.Content)
-			modelContent = ContentForModel(result)
 		}
-		if len(modelContent) > maxBytes {
-			return ToolResult{}, false
-		}
+		modelContent = ContentForModel(result)
+	}
+	if len(modelContent) > maxBytes {
+		return ToolResult{}, false
 	}
 	return result, true
 }
@@ -299,7 +392,7 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 		if existing.ResultID == "" {
 			return ToolResult{}, false
 		}
-		if stored, found := loadModelResult(ctx, existing.ResultID); found {
+		if stored, found := loadModelResult(ctx, existing.ResultID); found && canReadToolResult(ctx) {
 			original = stored
 			id = existing.ResultID
 			sourceWindow = existing.SourceWindow
@@ -309,12 +402,11 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 	}
 	storedContent := original
 	storedAnnotations := result.Annotations
+	if redactor == nil {
+		redactor = resultStoreRedactor(ctx, result)
+	}
 	if redactor != nil {
-		redactorInput := result
-		redactorInput.Content = original
-		redacted := redactor(redactorInput)
-		storedContent = redacted.Content
-		storedAnnotations = redacted.Annotations
+		storedContent, storedAnnotations = redactedStoreCopy(result, original, redactor)
 		id = ""
 	}
 	if id == "" {
@@ -333,8 +425,12 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 	result = cloneMutableResultFields(result)
 	result.Annotations.OutputWindow = &OutputWindowAnnotation{
 		HasMore: true, Unit: "bytes", Offset: 0, Returned: len(preview),
-		Total: len(original), NextOffset: len(preview), ResultID: id,
+		Total: len(original), NextOffset: len(preview), ResultID: id, ContinuationTool: "read_tool_result",
 		OriginalBytes: len(original), SourceWindow: sourceWindow,
+	}
+	if storedContent != original {
+		result.Annotations.OutputWindow.ReadRedactedFromStart = true
+		result.Annotations.OutputWindow.NextOffset = 0
 	}
 	result.Metadata["truncated"] = true
 	result.Metadata["result_id"] = id
@@ -348,7 +444,9 @@ func ProtectExternalModelResultWithRedactor(ctx context.Context, result ToolResu
 		preview = truncateUTF8(original, budget)
 		result.Content = mcpPreviewPrefix + preview + mcpPreviewSuffix
 		result.Annotations.OutputWindow.Returned = len(preview)
-		result.Annotations.OutputWindow.NextOffset = len(preview)
+		if !result.Annotations.OutputWindow.ReadRedactedFromStart {
+			result.Annotations.OutputWindow.NextOffset = len(preview)
+		}
 		modelContent = ContentForModel(result)
 	}
 	if len(modelContent) > maxBytes {
@@ -396,7 +494,7 @@ func resumableProvenance(annotations *ResultAnnotations) *ResultAnnotations {
 		projection.Warnings = append([]string(nil), annotations.DocumentProjection.Warnings...)
 		cloned.DocumentProjection = &projection
 	}
-	if cloned.HTTPResponse == nil && cloned.DocumentProjection == nil {
+	if !cloned.RedactedCopy && cloned.HTTPResponse == nil && cloned.DocumentProjection == nil {
 		return nil
 	}
 	return &cloned
@@ -420,8 +518,8 @@ func (t *ReadToolResult) CatalogMetadata() CatalogMetadata {
 // ReadPageRetry guarda somente as medidas de uma página que a ferramenta já
 // autorizou e leu. Não transporta o corpo nem substitui a validação do LRU.
 type ReadPageRetry struct {
-	id                                                        string
-	offset, firstRune, returned, envelopeBytes, executorBytes int
+	id                                                                       string
+	offset, firstRune, returned, envelopeBytes, executorBytes, observedBytes int
 }
 
 func newReadPageRetry(page ToolResult, executorBytes int) *ReadPageRetry {
@@ -433,17 +531,22 @@ func newReadPageRetry(page ToolResult, executorBytes int) *ReadPageRetry {
 	annotations, window := *page.Annotations, *w
 	// Uma releitura menor é intermediária. O tamanho dos dois inteiros
 	// variáveis do JSON será somado para o limite efetivamente sugerido.
+	window.ContinuationTool = "read_tool_result"
 	window.HasMore, window.Returned, window.NextOffset = true, 1, 1
 	annotations.OutputWindow = &window
-	return &ReadPageRetry{id: w.ResultID, offset: w.Offset, firstRune: first, returned: w.Returned,
+	return &ReadPageRetry{id: w.ResultID, offset: w.Offset, observedBytes: len(ContentForModel(page)), firstRune: first, returned: w.Returned,
 		envelopeBytes: ContentForModelSize(0, &annotations, true) - 2, executorBytes: executorBytes}
 }
 
 // Guidance sugere uma única releitura no mesmo offset. O executor limita os
 // bytes model-facing; o agente também verifica o espaço da próxima iteração.
-func (p *ReadPageRetry) Guidance(fits func(hint, args string, pageBytes int) bool) string {
+func (p *ReadPageRetry) Guidance(contextBytes int, fits func(hint, args string, pageBytes int) bool) string {
+	detail := fmt.Sprintf(" Página %d bytes, teto do executor %d bytes.", p.observedBytes, p.executorBytes)
+	if contextBytes > 0 && p.observedBytes <= p.executorBytes {
+		detail = fmt.Sprintf(" Página %d bytes, budget de contexto %d bytes.", p.observedBytes, contextBytes)
+	}
 	hint := func(limit int) string {
-		return fmt.Sprintf("[raw_result_too_large] read_tool_result: mesmo result_id, offset=%d, limit=%d.", p.offset, limit)
+		return fmt.Sprintf("[raw_result_too_large] read_tool_result: mesmo result_id, offset=%d, limit=%d.", p.offset, limit) + detail
 	}
 	// Acima do limite escolhido, corpo, envelope e instrução só crescem.
 	// No meio de um caractere, a ferramenta recua até o UTF-8 completo.
@@ -502,7 +605,7 @@ func (t *ReadToolResult) Execute(ctx context.Context, raw json.RawMessage) (Tool
 	entry, ok := loadModelResultEntry(ctx, args.ResultID)
 	if !ok {
 		return ToolResult{
-			Content: "Resultado grande não encontrado ou expirado; execute novamente a tool de origem.",
+			Content: "Resultado indisponível para esta chamada. Não é possível retomar por este identificador.",
 			IsError: true,
 			Failure: &ToolFailure{Code: "large_result_not_found", Kind: ErrorKindNotFound, Retryable: false},
 		}, nil
@@ -559,6 +662,9 @@ func (t *ReadToolResult) Execute(ctx context.Context, raw json.RawMessage) (Tool
 		ResultID:      args.ResultID,
 		OriginalBytes: len(content),
 		SourceWindow:  cloneOutputWindow(entry.source),
+	}
+	if hasMore {
+		annotations.OutputWindow.ContinuationTool = "read_tool_result"
 	}
 	return ToolResult{
 		Content:     page,

@@ -168,3 +168,5 @@ desfaz a mutação da tasklist já concluída.
 Ao fechar o aplicativo, a manutenção é cancelada e seu término é aguardado.
 Esse cancelamento esperado não é registrado como falha de retenção. Erros de
 armazenamento e estouros do prazo operacional continuam aparecendo no log.
+
+Para ler apenas uma entrada de configuração, use a ferramenta `job` com `{"job_id":"meu-job","field":"inputs.jql"}`. A leitura aplica a mesma proteção de segredos da definição completa. Use chaves de objeto separadas por ponto. Sem `field`, a ferramenta lê a definição inteira.

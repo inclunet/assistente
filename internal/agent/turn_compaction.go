@@ -36,7 +36,7 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 	}
 	budget := check(r.messages)
 	if budget.OriginalTokens <= budget.AvailableTokens {
-		guideReadPageRetries(executions, original, contents, budget.AvailableTokens-budget.OriginalTokens)
+		guideReadPageRetries(executions, original, contents, budget.AvailableTokens-budget.OriginalTokens, nil)
 		return true
 	}
 	var elapsed time.Duration
@@ -119,6 +119,15 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 			return false
 		}
 	}
+	var contextQuotas map[int]int
+	for i, execution := range executions {
+		if execution.ReadPageRetry != nil && i < len(contents) && contents[i] != original[i] {
+			if contextQuotas == nil {
+				contextQuotas = make(map[int]int)
+			}
+			contextQuotas[i] = len(contents[i])
+		}
+	}
 	reduction = reconcileToolContentsWithContracts(ctx, executions, contents)
 	used := 0
 	for i, content := range contents {
@@ -130,13 +139,13 @@ func (r *agenticLoopRunner) prepareToolContext(ctx context.Context, iteration in
 	if used > budget.AvailableTokens {
 		return false
 	}
-	guideReadPageRetries(executions, original, contents, budget.AvailableTokens-used)
+	guideReadPageRetries(executions, original, contents, budget.AvailableTokens-used, contextQuotas)
 	return true
 }
 
 // O lote atual, a reserva de saída e o overhead de seus resultados já foram
 // descontados. Modelamos uma releitura isolada na iteração seguinte.
-func guideReadPageRetries(executions []tools.ToolExecutionResult, original, contents []string, freeTokens int) {
+func guideReadPageRetries(executions []tools.ToolExecutionResult, original, contents []string, freeTokens int, contextQuotas map[int]int) {
 	type candidate struct {
 		index, quota int
 		render       func(string) string
@@ -158,14 +167,14 @@ func guideReadPageRetries(executions []tools.ToolExecutionResult, original, cont
 		oldCost := estimateTokens(contents[i])
 		// Reserve espaço para todas as dicas antes de prometer a próxima
 		// página. Isso impede que uma segunda dica gaste a folga da primeira.
-		upper := estimateTokens(render(execution.ReadPageRetry.Guidance(nil)))
+		upper := estimateTokens(render(execution.ReadPageRetry.Guidance(contextQuotas[i], nil)))
 		growth := min(freeTokens, max(0, upper-oldCost))
 		freeTokens -= growth
 		candidates = append(candidates, candidate{i, oldCost + growth, render})
 	}
 	for _, c := range candidates {
 		execution := executions[c.index]
-		hint := execution.ReadPageRetry.Guidance(func(hint, args string, pageBytes int) bool {
+		hint := execution.ReadPageRetry.Guidance(contextQuotas[c.index], func(hint, args string, pageBytes int) bool {
 			hintCost := estimateTokens(c.render(hint))
 			if hintCost > c.quota {
 				return false

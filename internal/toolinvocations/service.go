@@ -14,6 +14,13 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	defaultPersistInputBytes  = 64 << 10
+	defaultPersistOutputBytes = 100 << 10
+	defaultPersistErrorBytes  = 8 << 10
+	maxDisplayMetadataBytes   = 32 << 10
+)
+
 type Service struct {
 	mutationCoordinator MutationCoordinator
 	repo                Repository
@@ -73,10 +80,9 @@ func NewService(repo Repository, executor *tools.Executor, configuredMetrics ...
 		now:                  time.Now,
 		metrics:              metrics,
 		persistOpTimeout:     3 * time.Second,
-		persistMaxResultSize: tools.DefaultMaxResultSize,
-		// Mantém o mesmo limite de persistência do Output para consistência.
-		persistMaxErrorSize: tools.DefaultMaxResultSize,
-		persistMaxInputSize: tools.DefaultMaxResultSize,
+		persistMaxResultSize: defaultPersistOutputBytes,
+		persistMaxErrorSize:  defaultPersistErrorBytes,
+		persistMaxInputSize:  defaultPersistInputBytes,
 	}
 }
 
@@ -236,11 +242,14 @@ func (s *Service) executorForRequest(req ExecuteRequest) *tools.Executor {
 	if expectedGeneration == 0 {
 		expectedGeneration = cfg.ExpectedToolGeneration
 	}
-	if effectiveMax == cfg.MaxResultSize && req.RequireCompleteResult == cfg.RequireCompleteResult && expectedGeneration == cfg.ExpectedToolGeneration && len(req.SensitivePaths.Output) == 0 {
+	if req.ExecutionMaxResultSize <= 0 && effectiveMax == cfg.MaxResultSize && req.RequireCompleteResult == cfg.RequireCompleteResult && expectedGeneration == cfg.ExpectedToolGeneration && len(req.SensitivePaths.Output) == 0 {
 		return s.executor
 	}
 	// Config por request: pode aumentar OU reduzir o budget.
 	cfg.MaxResultSize = effectiveMax
+	if req.ExecutionMaxResultSize > 0 {
+		cfg.ProducerBudget = req.ExecutionMaxResultSize
+	}
 	cfg.RequireCompleteResult = req.RequireCompleteResult
 	cfg.ExpectedToolGeneration = expectedGeneration
 	if len(req.SensitivePaths.Output) > 0 {
@@ -616,7 +625,7 @@ func (s *Service) buildInvocationDisplayMetadata(call tools.ToolCall, iteration 
 	if strings.TrimSpace(call.Function.Arguments) != "" {
 		arguments = redactArgumentsJSON(call.Function.Arguments)
 	}
-	return buildInvocationDisplayMetadata(call, arguments, iteration, durationMs, external, s.persistMaxInputSize, identity)
+	return buildInvocationDisplayMetadata(call, arguments, iteration, durationMs, external, maxDisplayMetadataBytes, identity)
 }
 
 // buildInvocationMetadata acrescenta somente o contrato de apresentação

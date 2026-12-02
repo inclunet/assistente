@@ -192,7 +192,7 @@ func TestLifecycleObservationValidationBeforeDatabase(t *testing.T) {
 		{"invalid", "{", "JSON object"},
 		{"null", "null", "JSON object"},
 		{"array", "[]", "JSON object"},
-		{"oversized-invalid", strings.Repeat("{", tools.DefaultMaxResultSize+1), "size limit"},
+		{"oversized-invalid", strings.Repeat("{", maxDisplayMetadataBytes+1), "size limit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base, user, _ := setupRepositoryTest(t)

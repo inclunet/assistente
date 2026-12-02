@@ -207,7 +207,7 @@ func (t *FeedRead) Execute(ctx context.Context, args json.RawMessage) (tools.Too
 	// política é centralizada no executor (cobre chat e jobs).
 	return tools.ToolResult{
 		Content:    string(encoded),
-		Structured: true,
+		Structured: true, SizeGuidance: "Use max_items e since.",
 		Metadata: map[string]any{
 			"url":        a.URL,
 			"feed_type":  canonical.FeedType,

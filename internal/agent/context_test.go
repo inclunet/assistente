@@ -420,6 +420,9 @@ func TestReadToolResultRetryFitsNextIteration(t *testing.T) {
 			if _, body, ok := strings.Cut(hint, "Conteúdo da tool:\n"); ok {
 				hint = body
 			}
+			if !strings.Contains(hint, "bytes") || (!strings.Contains(hint, "teto do executor") && !strings.Contains(hint, "budget de contexto")) {
+				t.Fatal("sem medidas:", hint)
+			}
 			var gotOffset, limit int
 			if _, err := fmt.Sscanf(hint, "[raw_result_too_large] read_tool_result: mesmo result_id, offset=%d, limit=%d.", &gotOffset, &limit); err != nil || gotOffset != offset || limit < 4 || limit >= 34200 {
 				t.Fatalf("orientação inválida: %q", hint)

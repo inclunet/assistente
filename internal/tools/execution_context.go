@@ -83,9 +83,8 @@ func ToolCatalogRuntimeFromContext(ctx context.Context) (ToolCatalogRuntime, boo
 
 type maxResultSizeKey struct{}
 
-// WithMaxResultSize injeta no ctx o limite efetivo de tamanho de resultado que o
-// executor aplicará a esta execução (ele varia por chamador: jobs usam um budget
-// maior que o default). É chamado pelo executor antes de Tool.Execute.
+// WithMaxResultSize informa o orçamento de produção da ferramenta. O executor
+// aplica separadamente seu teto final ao resultado com envelope.
 func WithMaxResultSize(ctx context.Context, size int) context.Context {
 	return context.WithValue(ctx, maxResultSizeKey{}, size)
 }
@@ -94,12 +93,12 @@ func WithMaxResultSize(ctx context.Context, size int) context.Context {
 // executor. Tools que produzem saída estruturada (ex.: JSON canônico) podem usá-lo
 // para falhar de forma controlada em vez de serem truncadas para um payload
 // inválido. Quando ausente (ex.: tool chamada fora do executor) retorna
-// DefaultMaxResultSize.
+// o orçamento padrão de produção, independente do teto de entrega.
 func MaxResultSizeFromContext(ctx context.Context) int {
 	if v, ok := ctx.Value(maxResultSizeKey{}).(int); ok && v > 0 {
 		return v
 	}
-	return DefaultMaxResultSize
+	return defaultProducerBudget
 }
 
 // ExplicitMaxResultSizeFromContext distingue o budget injetado pelo executor
