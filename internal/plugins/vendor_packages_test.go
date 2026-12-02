@@ -278,14 +278,80 @@ func TestClaudeAgentFilesAppearInPreviewWithoutActivation(t *testing.T) {
 	}
 }
 
+func TestClaudeDeclaredAgentPaths(t *testing.T) {
+	t.Run("arquivos explícitos com sufixos iguais preservam a origem", func(t *testing.T) {
+		files := map[string][]byte{
+			".claude-plugin/plugin.json": []byte(`{"name":"kit","agents":["./agents/roles/reviewer.md","./roles/reviewer.md"]}`),
+			"agents/roles/reviewer.md":   []byte("interno"),
+			"roles/reviewer.md":          []byte("externo"),
+		}
+		_, manifest, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: files})
+		if len(parts) != 2 || parts[0].Name == parts[1].Name {
+			t.Fatal(parts)
+		}
+		for _, part := range parts {
+			if part.Name != part.Entry {
+				t.Fatal(part)
+			}
+		}
+	})
+	for _, variable := range []string{"${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"} {
+		raw := []byte("---\nname: reader\ndescription: Read\n---\nRead " + variable + "/manual.md")
+		if _, field, err := readClaudeAgent(raw); err == nil || field != variable {
+			t.Fatalf("variável do agente %s: %q, %v", variable, field, err)
+		}
+	}
+	for _, tc := range []struct {
+		value, entry, reason string
+	}{
+		{`"./roles/missing.md"`, "roles/missing.md", "missingPackageFile"},
+		{`["./roles/missing.md","./roles/missing.md"]`, "roles/missing.md", "missingPackageFile"},
+		{`[]`, "", ""},
+		{`null`, "", "invalid"},
+		{`["./roles/missing.md","./../outside.md"]`, "", "invalid"},
+		{`"./roles"`, "", "invalid"},
+	} {
+		files := map[string][]byte{
+			".claude-plugin/plugin.json": []byte(`{"name":"kit","agents":` + tc.value + `}`),
+			"agents/unlisted.md":         []byte("example"),
+		}
+		_, manifest, warnings, err := pluginpackage.CapturedManifest(files)
+		if err != nil || (len(warnings) > 0) != (tc.reason == "invalid") {
+			t.Fatalf("%s: %v, %v", tc.value, warnings, err)
+		}
+		if tc.reason == "invalid" && warnings[0] != "invalid agents declaration" {
+			t.Fatalf("%s: %v", tc.value, warnings)
+		}
+		parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: files})
+		if tc.entry == "" && len(parts) != 0 || tc.entry != "" && (len(parts) != 1 || parts[0].Entry != tc.entry || parts[0].Reason != tc.reason) {
+			t.Fatalf("%s: %+v", tc.value, parts)
+		}
+	}
+}
+
 func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
+	t.Run("pasta padrão", func(t *testing.T) {
+		testClaudeAgentGrant(t, `{"name":"equipe"}`, "agents/reviewer.md", "agents/reviewer.md")
+	})
+	t.Run("lista explícita", func(t *testing.T) {
+		testClaudeAgentGrant(t, `{"name":"equipe","agents":["./roles/reviewer.md","./agents/unsupported.md"]}`, "roles/reviewer.md", "agent-file:roles/reviewer.md")
+	})
+}
+
+func testClaudeAgentGrant(t *testing.T, manifest, reviewer, key string) {
+	t.Helper()
 	store := NewInventory(managedJobTestDB(t))
 	user := database.WithUserID(t.Context(), "owner")
 	other := database.WithUserID(t.Context(), "other")
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		".claude-plugin/plugin.json": `{"name":"equipe"}`,
-		"agents/reviewer.md":         "---\nname: reviewer\ndescription: Review\ntools: Read, Grep\nmodel: inherit\n---\nReview the change.",
+		".claude-plugin/plugin.json": manifest,
+		reviewer:                     "---\nname: reviewer\ndescription: Review\ntools: Read, Grep\nmodel: inherit\n---\nReview the change.",
+		"agents/unlisted.md":         "---\nname: unlisted\ndescription: Edit\n---\nEdit.",
 		"agents/unsupported.md":      "---\nname: writer\ndescription: Edit\ntools: [UnknownTool]\n---\nEdit.",
 	} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
@@ -311,7 +377,11 @@ func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
 	if err := toggle("agents/unsupported.md", true); err == nil {
 		t.Fatal("ativou uma restrição desconhecida")
 	}
-	key := "agents/reviewer.md"
+	if reviewer != key {
+		if err := toggle("agents/unlisted.md", true); err == nil {
+			t.Fatal("ativou agente da pasta padrão apesar da lista explícita")
+		}
+	}
 	if err := toggle(key, true); err != nil {
 		t.Fatal(err)
 	}

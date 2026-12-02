@@ -1452,6 +1452,21 @@ describe('PluginsPage', () => {
     const skill = screen.getByText('Notes').closest('li')!;
     expect(within(skill).getByRole('button', {name: 'plugins.activate'})).toBeEnabled();
   });
+  it('permite revogar um agente ativo que passou a exigir um recurso indisponível', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
+    const agent = {key: 'agents/reviewer.md', name: 'Revisor', kind: 'agent', reason: 'agentConfiguration'};
+    mocks.components.mockResolvedValueOnce([{...agent, active: true}]).mockResolvedValue([{...agent, active: false}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell', {name: /Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const item = (await screen.findByText('Revisor')).closest('li')!;
+    expect(within(item).getByText('plugins.agentConfiguration')).toBeVisible();
+    await user.click(within(item).getByRole('button', {name: 'plugins.deactivate'}));
+    expect(mocks.agent).toHaveBeenCalledWith('one', 'sha', 'agents/reviewer.md', false);
+    await waitFor(() => expect(screen.getByRole('heading', {name: 'plugins.components'})).toHaveFocus());
+    expect(within(item).queryByRole('button')).toBeNull();
+  });
   it('shows the declared tools and activates a supported agent from the inspected revision', async () => {
     const user = userEvent.setup();
     const agent = {key: 'agents/check.md', name: 'Revisor', kind: 'agent', agentInstructions: 'Leia o arquivo.', agentTools: []};
@@ -1470,7 +1485,7 @@ describe('PluginsPage', () => {
 
   it('clears a discard error after installation and explains distinct manifest warnings', async () => {
     const user = userEvent.setup();
-    mocks.preview.mockResolvedValueOnce({ token: 'warning', name: 'demo', digest: 'new', files: [], diagnostics: ['unknown manifest field: other', 'invalid extensions object'] });
+    mocks.preview.mockResolvedValueOnce({ token: 'warning', name: 'demo', digest: 'new', files: [], diagnostics: ['unknown manifest field: other', 'invalid extensions object', 'invalid agents declaration'] });
     mocks.discard.mockRejectedValueOnce(new Error('offline'));
     render(<PluginsPage />);
     const choose = await screen.findByRole('button', { name: 'plugins.choose' });
@@ -1480,6 +1495,7 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByText('plugins.warnings'));
     expect(screen.getByText('plugins.unknownField')).toBeVisible();
     expect(screen.getByText('plugins.invalidExtensions')).toBeVisible();
+    expect(screen.getByText('plugins.invalidAgentPaths')).toBeVisible();
     await user.click(screen.getByRole('button', {name:'common.cancel'}));
     expect(await screen.findByText('plugins.discardError')).toBeVisible();
     await waitFor(async () => {

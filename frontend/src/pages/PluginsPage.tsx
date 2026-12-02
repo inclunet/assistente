@@ -897,8 +897,11 @@ function InstalledPlugins({ session }: { session: string }) {
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.prepareJob', {name:component.name})}</Button>)
           : component.kind === 'tasklistTemplate' && !component.reason ?
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.createList', { name: component.name })}</Button>
-          : component.kind === 'skill' && component.active && component.reason === 'localSkillUnavailable' ?
-          <><p>{t('plugins.localSkillUnavailable')}</p><Button disabled={busy || details.installation.disabled} onClick={() => void changeComponent(component)}>{t('plugins.deactivate',{name:component.name})}</Button></>
+          : component.active && (component.kind === 'agent' && component.reason || component.kind === 'skill' && component.reason === 'localSkillUnavailable') ?
+          <><p>{t(componentRequirement(component) ?? 'plugins.unavailable', {path:component.entry})}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
+            lifecycleOpener.current = event.currentTarget;
+            void changeComponent(component);
+          }}>{t('plugins.deactivate',{name:component.name})}</Button></>
           : component.kind === 'skill' && (component.reason === 'skillAlreadyAvailable' || component.reason === 'nativeSkillAvailable') ?
           <><p>{t(component.reason === 'nativeSkillAvailable' ? 'plugins.nativeSkillAvailable' : 'plugins.skillAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.skillReuseToken} onClick={() => void changeComponent(component)}>{t('plugins.reuseSkill',{name:component.name})}</Button></>
           : (component.kind === 'profile' || component.kind === 'skill'  || component.kind === 'agent') && !component.reason ? <>
@@ -1003,7 +1006,8 @@ function InstalledPlugins({ session }: { session: string }) {
           const prefix = 'unknown manifest field: ';
           const message = warning.startsWith(prefix)
             ? t('plugins.unknownField', { field: warning.slice(prefix.length) })
-            : warning === 'invalid extensions object' ? t('plugins.invalidExtensions') : t('plugins.unsupportedMetadata');
+            : warning === 'invalid extensions object' ? t('plugins.invalidExtensions')
+            : warning === 'invalid agents declaration' ? t('plugins.invalidAgentPaths') : t('plugins.unsupportedMetadata');
           return <li key={warning}>{message}</li>;
         })}</ul>
       </details>}
