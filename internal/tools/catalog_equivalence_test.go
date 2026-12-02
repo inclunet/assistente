@@ -103,7 +103,7 @@ func builtinsUnderTest() []tools.Tool {
 		job.NewJobWithProvider(nil),
 		job.NewPipelineWithProvider(nil),
 		memory.New(nil),
-		mcpserver.NewWithProvider(nil),
+		mcpserver.NewWithProvider(nil, nil),
 		messaging.NewSendMessageTool(nil),
 		messaging.NewValidatePairingCodeTool(),
 		deeplink.NewOpenDeepLink(nil),

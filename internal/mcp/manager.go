@@ -26,6 +26,7 @@ import (
 	"assistente/internal/portability"
 	"assistente/internal/toolcatalog"
 	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
 	"assistente/internal/userctx"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -142,6 +143,7 @@ type Manager struct {
 	networkAuthorizer      oauthflow.NetworkAuthorizer
 	roots                  []Root // workspace roots globais
 	connectTimeout         time.Duration
+	stdioCommandPolicy     func(context.Context, ServerConfig) error
 
 	// transportFactory existe para testes de lifecycle sem processos ou rede
 	// externa. Em produção, createTransport usa os transports oficiais.
@@ -377,6 +379,11 @@ func (m *Manager) SetAuthContextProvider(provider func() context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.authContext = provider
+}
+
+// SetStdioCommandPolicy installs the launch policy before connections can start.
+func (m *Manager) SetStdioCommandPolicy(check func(context.Context, ServerConfig) error) {
+	m.stdioCommandPolicy = check
 }
 
 func (m *Manager) credentialContext() context.Context {
@@ -946,7 +953,11 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 			}
 		}
 	} else {
-		transport, err = m.createTransport(sessionCtx, slug, cfg)
+		transportCtx := sessionCtx
+		if inv, ok := invocationctx.Get(parentCtx); cfg.Transport == TransportStdio && ok && inv.ProfileSlug != "" {
+			transportCtx = invocationctx.With(sessionCtx, invocationctx.InvocationContext{ProfileSlug: inv.ProfileSlug})
+		}
+		transport, err = m.createTransport(transportCtx, slug, cfg)
 	}
 	if err != nil {
 		if sessionCtx.Err() != nil {
@@ -1922,12 +1933,24 @@ func (m *Manager) SaveConfig(slug string, cfg ServerConfig) error {
 	if err := repo.SaveServer(ctx, &cfg); err != nil {
 		return fmt.Errorf("erro ao salvar config: %w", err)
 	}
-	roots := m.GetWorkspaceRoots()
+	m.publishSavedConfig(cfg)
+	logging.Infof(context.Background(), "mcp.manager", "[MCP] Configuração salva no DB: %s", slug)
+	m.emit("mcp:config_changed", map[string]string{"slug": slug})
+	return nil
+}
+
+func (m *Manager) publishSavedConfig(cfg ServerConfig) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.publishSavedConfigLocked(cfg)
+}
+
+func (m *Manager) publishSavedConfigLocked(cfg ServerConfig) {
+	slug := cfg.Slug
 	if existing, ok := m.servers[slug]; ok {
 		existing.ID = cfg.ID
 		existing.Config = cfg
-		existing.Roots = roots
+		existing.Roots = m.roots
 	} else {
 		m.servers[slug] = &ServerStatus{
 			ID:     cfg.ID,
@@ -1935,13 +1958,9 @@ func (m *Manager) SaveConfig(slug string, cfg ServerConfig) error {
 			Config: cfg,
 			Status: StatusDisconnected,
 			Tools:  []MCPToolInfo{},
-			Roots:  roots,
+			Roots:  m.roots,
 		}
 	}
-	m.mu.Unlock()
-	logging.Infof(context.Background(), "mcp.manager", "[MCP] Configuração salva no DB: %s", slug)
-	m.emit("mcp:config_changed", map[string]string{"slug": slug})
-	return nil
 }
 
 // DuplicateConfig cria uma copia da configuracao de um servidor MCP.
@@ -2098,6 +2117,11 @@ func (m *Manager) createTransport(ctx context.Context, slug string, cfg ServerCo
 	case TransportStdio:
 		if cfg.Command == "" {
 			return nil, fmt.Errorf("campo 'command' é obrigatório para transport stdio")
+		}
+		if m.stdioCommandPolicy != nil {
+			if err := m.stdioCommandPolicy(ctx, cfg); err != nil {
+				return nil, err
+			}
 		}
 
 		cmd := exec.CommandContext(ctx, cfg.Command, cfg.Args...)

@@ -52,6 +52,19 @@ sondagens ativas para permanecer conectada.
 
 #### Contrato de lifecycle da sessão
 
+A tool administrativa `mcp_server` pede confirmação no desktop antes de
+persistir um cadastro novo ou alterado de servidor local `stdio`, incluindo as
+opções de habilitação e autoconexão. O diálogo mostra executável, argumentos
+e chaves das variáveis de ambiente. A autorização se aplica ao cadastro
+apresentado. A transação compara o cadastro anterior ao confirmar a edição e
+revalida a sessão no commit. Antes de criar o transport local, o gerenciador respeita vetos da
+política de comandos para todas as tentativas de conexão, inclusive as
+automáticas. Esse contrato é coberto por
+`TestToolRequiresApprovalBeforeSavingStdio` e
+`TestStdioCommandPolicyRunsBeforeCreatingTransport`.
+`TestApprovedStdioSaveRequiresCurrentSnapshotAndSession` cobre conflitos de
+edição, conta e sessão.
+
 O contexto entregue a `Client.Connect` dura por toda a sessão MCP. Ele não pode
 ser um `context.WithTimeout` cancelado no retorno do handshake, porque
 transports como SSE associam a requisição longa a esse contexto. O timeout de
