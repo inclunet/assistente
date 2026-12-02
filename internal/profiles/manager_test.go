@@ -800,6 +800,30 @@ func TestConsumerDiscoveryIncludesNonPortableFilename(t *testing.T) {
 	}
 }
 
+func TestToolConsumersUseExplicitProfileSelection(t *testing.T) {
+	manager := setupProfileTestEnv(t)
+	dir := filepath.Join(configdir.GetHomeDir(), "profiles")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for filename, raw := range map[string]string{
+		"geral.json": `{"name":"Geral","chat":{}}`,
+		"relatorio.json": `{"name":"Relatorio","chat":{"enabled_tools":["mcp_busca__ler","mcp_busca__ler"]}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filename), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manager.WithToolConsumers(func(refs map[string][]string, complete bool) error {
+		if !complete || !slices.Equal(refs["mcp_busca__ler"], []string{"relatorio"}) {
+			t.Errorf("seleção explícita: %v, completa=%v", refs, complete)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBuilderRejectsLinkedProfileDirectory(t *testing.T) {
 	manager := setupProfileTestEnv(t)
 	outside := t.TempDir()

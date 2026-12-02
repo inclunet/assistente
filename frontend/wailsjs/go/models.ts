@@ -8258,6 +8258,12 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    mcpExistingSlug?: string;
+	    mcpChangedFields?: string[];
+	    mcpPluginConsumers?: string[];
+	    mcpJobConsumers?: string[];
+	    mcpProfileConsumers?: string[];
+	    mcpReviewIncomplete?: boolean;
 	    replacementBlocker?: string;
 	    inheritedConversations?: string[];
 	    acpConversations?: string[];
@@ -8303,6 +8309,12 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mcpExistingSlug = source["mcpExistingSlug"];
+	        this.mcpChangedFields = source["mcpChangedFields"];
+	        this.mcpPluginConsumers = source["mcpPluginConsumers"];
+	        this.mcpJobConsumers = source["mcpJobConsumers"];
+	        this.mcpProfileConsumers = source["mcpProfileConsumers"];
+	        this.mcpReviewIncomplete = source["mcpReviewIncomplete"];
 	        this.replacementBlocker = source["replacementBlocker"];
 	        this.inheritedConversations = source["inheritedConversations"];
 	        this.acpConversations = source["acpConversations"];

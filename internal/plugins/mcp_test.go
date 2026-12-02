@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"assistente/internal/database"
@@ -103,6 +104,62 @@ func TestPackagedMCPLifecycle(t *testing.T) {
 		t.Fatal(servers)
 	}
 	slug := register()
+	t.Run("diferenças e plugins vinculados por conta", func(t *testing.T) {
+		var server database.MCPServer
+		if err := db.Where("user_id=? AND slug=?", "alice", slug).Take(&server).Error; err != nil {
+			t.Fatal(err)
+		}
+		tool := database.ToolCatalog{MCPServerID: &server.ID, Name: "consulta", DisplayName: "Consulta", Origin: "mcp"}
+		if err := db.Create(&tool).Error; err != nil {
+			t.Fatal(err)
+		}
+		job := database.Job{UserID: "alice", Name: "Resumo", Slug: "resumo", ToolCatalogID: tool.ID, ToolName: tool.Name}
+		if err := db.Create(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+		defer db.Delete(&tool)
+		defer db.Delete(&job)
+		admin := database.ToolCatalog{Name: "mcp_server", DisplayName: "MCP", Origin: "builtin"}
+		if err := db.Create(&admin).Error; err != nil {
+			t.Fatal(err)
+		}
+		defer db.Delete(&admin)
+		input, _ := json.Marshal(map[string]string{"action": "connect", "slug": slug})
+		connect := database.Job{UserID: "alice", Name: "Conectar", Slug: "conectar", ToolCatalogID: admin.ID, ToolName: admin.Name, Inputs: string(input)}
+		if err := db.Create(&connect).Error; err != nil {
+			t.Fatal(err)
+		}
+		defer db.Delete(&connect)
+		reload := database.Job{UserID: "alice", Name: "Recarregar", Slug: "recarregar", ToolCatalogID: admin.ID, ToolName: admin.Name, Inputs: `{"action":"reload","slug":"{{.server}}"}`}
+		if err := db.Create(&reload).Error; err != nil {
+			t.Fatal(err)
+		}
+		defer db.Delete(&reload)
+		review := store.WithToolConsumers(func(use func(map[string][]string, bool) error) error {
+			return use(map[string][]string{mcp.BuildToolName(slug, tool.Name): {"assistente"}, "mcp_server": {"geral"}}, true)
+		})
+		proposed := &pluginpackage.LocalSnapshot{Manifest: snap.Manifest, Files: map[string][]byte{
+			"mcp.json": []byte(`{"$schema":"` + mcpPackageSchema + `","mcpServers":{"sample":{"type":"sse","url":"https://novo.example.org/mcp"}}}`),
+		}}
+		for _, who := range []context.Context{alice, bob} {
+			items := DiscoverComponents(proposed)
+			if err := review.DescribeExistingMCP(who, items, proposed, "", nil); err != nil || len(items) != 1 {
+				t.Fatal(items, err)
+			}
+			item := items[0]
+			if who == bob {
+				if item.Reason != "" || len(item.MCPPluginConsumers) != 0 || len(item.MCPChangedFields) != 0 {
+					t.Fatal("comparação de outra conta", item)
+				}
+			} else if item.Reason != "mcpConflict" || item.MCPRevision != "" || item.MCPExistingSlug != slug ||
+				item.MCPReviewIncomplete || !slices.Equal(item.MCPJobConsumers, []string{"resumo", "conectar"}) ||
+				!slices.Equal(item.MCPProfileConsumers, []string{"assistente"}) ||
+				!slices.Equal(item.MCPChangedFields, []string{"transport", "url"}) ||
+				!slices.Equal(item.MCPPluginConsumers, []string{snap.Manifest.Name + " (" + snap.Origin + ")"}) {
+				t.Fatal(item)
+			}
+		}
+	})
 	t.Run("compartilhamento por revisão", func(t *testing.T) {
 		pkg2 := t.TempDir()
 		if err := os.WriteFile(filepath.Join(pkg2, "plugin.json"), []byte(`{"$schema":"`+pluginpackage.ManifestSchema+`","name":"segundo"}`), 0600); err != nil {

@@ -219,3 +219,7 @@ Confira se aparece um plugin `manual`, com uma skill `manual` e um servidor MCP 
 ### Agentes declarados pelo Claude Code
 
 Ao instalar um plugin do Claude Code, a prévia mostra os agentes que o manifesto lista, inclusive os que estão fora da pasta padrão. Quando o autor omite a lista, o Assistente procura os arquivos Markdown em `agents/`. Escolha o agente nos detalhes para ativá-lo. Se faltar o arquivo, uma ferramenta ou uma variável de caminho do Claude Code, os detalhes indicam o requisito antes da ativação.
+
+### Quando um servidor MCP já existe
+
+Se um servidor equivalente já estiver cadastrado na conta, você pode confirmar o uso da conexão existente. Se a configuração for diferente, a prévia e os detalhes indicam diferenças identificadas no transporte, no endereço ou no método de autenticação e mostram os plugins vinculados ao cadastro, os jobs ligados a suas ferramentas pelo catálogo e os perfis que selecionam essas ferramentas. Acesso genérico ao catálogo não conta como dependência. Se houver vários candidatos, o Assistente informa a ambiguidade. Nesses casos, o servidor atual continua em uso e o componente do novo plugin fica pendente.

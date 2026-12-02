@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"assistente/internal/authorization"
@@ -16,6 +17,7 @@ import (
 	"assistente/internal/oauthflow"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
+	"assistente/internal/profiles"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -148,16 +150,19 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 	if err != nil {
 		return err
 	}
+	conflicts := make(map[string][]int)
+	slugs := make(map[string]string)
 	for n := range components {
 		c := &components[n]
 		rows := matches[c.Name]
 		if c.Kind != "mcp" || c.Reason != "" || c.Active || len(rows) == 0 || installed[c.Key] {
 			continue
 		}
-		c.Reason = "mcpConflict"
 		if len(rows) != 1 {
+			c.Reason = "mcpAmbiguous"
 			continue
 		}
+		c.Reason = "mcpConflict"
 		cfg, _ := packagedConfig(snap, servers[c.Name], c.Name, clients, validClients)
 		var candidate database.MCPServer
 		for _, row := range rows {
@@ -170,9 +175,131 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 		if revision != "" {
 			c.Reason = "mcpAlreadyAvailable"
 			c.MCPRevision = revision
+		} else {
+			conflicts[candidate.ID] = append(conflicts[candidate.ID], n)
+			slugs[candidate.ID] = candidate.Slug
+			c.MCPExistingSlug = candidate.Slug
+			if string(cfg.Transport) != candidate.Transport {
+				c.MCPChangedFields = append(c.MCPChangedFields, "transport")
+			}
+			if cfg.URL != candidate.URL {
+				c.MCPChangedFields = append(c.MCPChangedFields, "url")
+			}
+			if string(cfg.AuthType) != candidate.AuthType || cfg.OAuthManaged != candidate.OAuthManaged {
+				c.MCPChangedFields = append(c.MCPChangedFields, "authentication")
+			}
 		}
 	}
-	return nil
+	return i.describeMCPConsumers(ctx, owner, components, conflicts, slugs)
+}
+
+func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, components []Component, conflicts map[string][]int, slugs map[string]string) error {
+	if len(conflicts) == 0 {
+		return nil
+	}
+	var ids []string
+	for id := range conflicts {
+		ids = append(ids, id)
+	}
+	for len(ids) > 0 {
+		n := min(200, len(ids))
+		var consumers []struct{ ServerID, Name, Origin string }
+		err := i.db.WithContext(ctx).Table("plugin_mcp_bindings b").Select("b.server_id,p.name,p.origin").
+			Joins("JOIN plugin_installations p ON p.id=b.installation_id AND p.digest=b.digest").
+			Where("p.user_id=? AND b.server_id IN ?", owner, ids[:n]).Group("b.server_id,p.id,p.name,p.origin").Order("p.name,p.origin").Scan(&consumers).Error
+		if err != nil {
+			return err
+		}
+		for _, consumer := range consumers {
+			for _, index := range conflicts[consumer.ServerID] {
+				components[index].MCPPluginConsumers = append(components[index].MCPPluginConsumers, consumer.Name+" ("+consumer.Origin+")")
+			}
+		}
+		var jobs []struct{ ServerID, Slug string }
+		err = i.db.WithContext(ctx).Table("jobs j").Select("t.mcp_server_id AS server_id,j.slug").
+			Joins("JOIN tool_catalog t ON t.id=j.tool_catalog_id").
+			Where("j.user_id=? AND t.mcp_server_id IN ?", owner, ids[:n]).Order("j.slug").Scan(&jobs).Error
+		if err != nil {
+			return err
+		}
+		for _, job := range jobs {
+			for _, index := range conflicts[job.ServerID] {
+				components[index].MCPJobConsumers = append(components[index].MCPJobConsumers, job.Slug)
+			}
+		}
+		ids = ids[n:]
+	}
+	var administrative []struct{ Slug, Inputs string }
+	if err := i.db.WithContext(ctx).Table("jobs j").Select("j.slug,j.inputs").
+		Joins("JOIN tool_catalog t ON t.id=j.tool_catalog_id").
+		Where("j.user_id=? AND t.origin='builtin' AND t.name='mcp_server'", owner).
+		Order("j.slug").Scan(&administrative).Error; err != nil {
+		return err
+	}
+	bySlug := make(map[string][]int, len(conflicts))
+	for id, indexes := range conflicts {
+		bySlug[slugs[id]] = indexes
+	}
+	jobsComplete := true
+	for _, job := range administrative {
+		var args struct{ Slug, Action string }
+		if strings.TrimSpace(job.Inputs) == "" {
+			continue
+		}
+		if json.Unmarshal([]byte(job.Inputs), &args) != nil {
+			jobsComplete = false
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(args.Action)) {
+		case "list", "reload":
+			continue
+		}
+		if strings.Contains(args.Slug, "{{") {
+			jobsComplete = false
+			continue
+		}
+		for _, index := range bySlug[strings.TrimSpace(args.Slug)] {
+			components[index].MCPJobConsumers = append(components[index].MCPJobConsumers, job.Slug)
+		}
+	}
+	query, err := i.profileQuery(ctx)
+	if err != nil {
+		return err
+	}
+	var activated []database.PluginProfileActivation
+	if err := query.Select("plugin_profile_activations.slug,plugin_profile_activations.definition").Find(&activated).Error; err != nil {
+		return err
+	}
+	read := func(refs map[string][]string, complete bool) error {
+		for _, row := range activated {
+			p, err := profiles.ReadPortableDefinition(row.Definition)
+			if err != nil {
+				complete = false
+				continue
+			}
+			p.IndexToolConsumers(refs, row.Slug)
+		}
+		for id, indexes := range conflicts {
+			var names []string
+			prefix := mcp.BuildToolName(slugs[id], "")
+			for tool, consumers := range refs {
+				if strings.HasPrefix(tool, prefix) && len(tool) > len(prefix) {
+					names = append(names, consumers...)
+				}
+			}
+			slices.Sort(names)
+			names = slices.Compact(names)
+			for _, index := range indexes {
+				components[index].MCPReviewIncomplete = !complete || !jobsComplete
+				components[index].MCPProfileConsumers = names
+			}
+		}
+		return nil
+	}
+	if i.toolConsumers == nil {
+		return read(map[string][]string{}, false)
+	}
+	return i.toolConsumers(read)
 }
 
 var ErrComponentEdited = errors.New("PLUGIN_COMPONENT_EDITED")
