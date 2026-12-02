@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -211,4 +212,61 @@ func ptrString(value string) *string {
 
 func ptrTaskNoteType(value TaskNoteType) *TaskNoteType {
 	return &value
+}
+
+func TestTaskNoteBatchPaginationAndOwnership(t *testing.T) {
+	db := setupTaskNotePaginationTestDB(t)
+	ctx := WithUserID(t.Context(), "owner")
+	base := time.Date(2026, 9, 5, 15, 0, 0, 0, time.FixedZone("local", -3*3600))
+	notes := make([]TaskNote, 100)
+	for i := range notes {
+		notes[i] = TaskNote{UUIDModel: UUIDModel{ID: fmt.Sprintf("n%03d", i), CreatedAt: base}, Type: TaskNoteCustomer, Content: "ok", ExternalSource: "test", ExternalID: fmt.Sprint(i)}
+	}
+	seedTaskNotePage(t, db, "owner", "list", "first", notes)
+	seedTaskNotePage(t, db, "owner", "other", "foreign-list", []TaskNote{{Content: "hidden"}})
+	seedTaskNotePage(t, db, "other-user", "private", "foreign-user", []TaskNote{{Content: "hidden"}})
+	for _, id := range []string{"second", "excluded"} {
+		task := Task{UUIDModel: UUIDModel{ID: id}, TaskListID: "list", Title: id, StatusID: 1}
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		note := TaskNote{UUIDModel: UUIDModel{ID: id, CreatedAt: base.Add(time.Minute)}, TaskID: id, UserID: "owner", Content: id}
+		if err := db.Create(&note).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := TaskNotePageQuery{TaskListID: "list", TaskIDs: []string{"first", "second", "foreign-list", "foreign-user"}}
+	page, err := ListTaskNotesPageWithContext(ctx, q)
+	if err != nil || len(page.Notes) != 100 || !page.HasMore {
+		t.Fatalf("first page: %d %v", len(page.Notes), err)
+	}
+	q.Cursor = page.NextCursor
+	q.TaskIDs = []string{"foreign-user", " first ", "foreign-list", "first", "second"}
+	next, err := ListTaskNotesPageWithContext(ctx, q)
+	if err != nil || next.HasMore || len(next.Notes) != 1 || next.Notes[0].TaskID != "second" {
+		t.Fatalf("continuation: %+v %v", next, err)
+	}
+	for _, changed := range []TaskNotePageQuery{{TaskListID: "other", TaskIDs: q.TaskIDs}, {TaskListID: "list", TaskIDs: []string{"first"}}, {TaskListID: "list", TaskIDs: q.TaskIDs, ExternalIDs: []string{"1"}}} {
+		changed.Cursor = q.Cursor
+		if _, err := ListTaskNotesPageWithContext(ctx, changed); err == nil {
+			t.Fatal("accepted different selection")
+		}
+	}
+	q.Cursor = ""
+	q.ExternalIDs = []string{"1", "2", "missing"}
+	q.Limit = 1
+	first, err := ListTaskNotesPageWithContext(ctx, q)
+	if err != nil || !first.HasMore {
+		t.Fatal(first, err)
+	}
+	q.ExternalIDs = []string{"missing", "2", " 1 "}
+	q.Cursor = first.NextCursor
+	last, err := ListTaskNotesPageWithContext(ctx, q)
+	if err != nil || len(last.Notes) != 1 || last.HasMore || last.Notes[0].ID == first.Notes[0].ID {
+		t.Fatal(last, err)
+	}
+	denied, err := ListTaskNotesPageWithContext(WithUserID(t.Context(), "other-user"), TaskNotePageQuery{TaskListID: "list", TaskIDs: []string{"first", "foreign-user"}})
+	if err != nil || len(denied.Notes) != 0 {
+		t.Fatal(denied, err)
+	}
 }

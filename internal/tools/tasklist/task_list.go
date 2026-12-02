@@ -25,7 +25,24 @@ type workflowArg struct {
 	StatusMigration    map[int]int         `json:"status_migration,omitempty"`
 }
 
+// Um conjunto omitido não filtra. null explícito não é um conjunto válido.
+type batchFilter []string
+
+func (b *batchFilter) UnmarshalJSON(raw []byte) error {
+	var values []string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return err
+	}
+	if values == nil {
+		return fmt.Errorf("batch filter must be an array")
+	}
+	*b = values
+	return nil
+}
+
 type taskListArgs struct {
+	Codes             batchFilter     `json:"codes,omitempty"`
+	TaskIDs           batchFilter     `json:"task_ids,omitempty"`
 	TaskListID        *string         `json:"task_list_id,omitempty"`
 	TaskListSlug      string          `json:"task_list_slug,omitempty"`
 	Slug              *string         `json:"slug,omitempty"`
@@ -66,7 +83,8 @@ func (t *TaskListTool) Description() string {
 Use when: you need the board/list itself, workflow status IDs, list-level policy, lightweight status counts, or a bounded task page. With no parameters it lists lists; task_list_id/task_list_slug reads legacy full details; summary_only avoids returning tasks. For automation, use status_id plus limit and sort, then continue with next_cursor while has_more is true.
 Do not use: use task for one card, task_note for a card's comments/history, or update_plan for the current conversation's simple execution plan. A job_pipeline groups automations, not tasks.
 Persistence, risk, and cost: writes persist in the database. Workflow changes can affect every task and removed statuses require status_migration; custom actions can later publish events or open links. Legacy full details may be large. Paged reads are flat (subtasks carry parent_id), database-backed, and capped at 100.
-Resolution: if both task_list_id and task_list_slug are supplied they must identify the same list. Paging cursors are opaque and bound to the list, status filter, and sort. created_at plus id is the stable ordering key. duplicate copies configuration but not tasks. Omitted policy/action fields are preserved; validation_policy {} and custom_actions [] clear them.
+Resolution: if both task_list_id and task_list_slug are supplied they must identify the same list. Paging cursors are opaque and bound to the list, normalized filters, and sort. created_at plus id is the stable ordering key. duplicate copies configuration but not tasks. Omitted policy/action fields are preserved; validation_policy {} and custom_actions [] clear them.
+Batch reads: codes or task_ids (mutually exclusive) require a list, enable paging without limit, and intersect with status_id. Supply 1-100 nonblank strings, independently of page size. Values are trimmed, case-sensitive and deduplicated; order is irrelevant. Only reads; incompatible with summary_only, duplicate and writes. Example: {"task_list_slug":"release","codes":["FSD-123","FSD-456"]}.
 Examples: list {}; summarize {"task_list_slug":"release","summary_only":true}; oldest open page {"task_list_slug":"release","status_id":1,"limit":20,"sort":"created_at:asc"}; continue {"task_list_slug":"release","status_id":1,"limit":20,"sort":"created_at:asc","cursor":"<next_cursor>"}; create {"title":"Release","slug":"release"}.`
 }
 
@@ -86,6 +104,8 @@ func (t *TaskListTool) Parameters() json.RawMessage {
 				"type": "string",
 				"description": "On create/duplicate: optional slug for the new list. On update: set slug; send empty string to clear. Omit to leave slug unchanged on update"
 			},
+			"codes": {"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","minLength":1,"pattern":"\\S"},"description":"Paged read by card codes; requires a list; exclusive with task_ids, summary_only and writes. Intersects with status_id."},
+			"task_ids": {"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","minLength":1,"pattern":"\\S"},"description":"Paged read by task UUIDs; same restrictions as codes. Example: task_ids [uuid-1, uuid-2]."},
 			"summary_only": {
 				"type": "boolean",
 				"description": "When true, returns only task counts per status (lightweight). Requires task_list_id or task_list_slug"
@@ -99,11 +119,11 @@ func (t *TaskListTool) Parameters() json.RawMessage {
 				"type": "integer",
 				"minimum": 1,
 				"maximum": 100,
-				"description": "Maximum tasks in a paged read (1-100). Supplying a non-null status_id, limit, cursor, or sort enables paged mode; null is treated as omitted, and limit defaults to 100 when omitted"
+				"description": "Maximum tasks in a paged read (1-100). Supplying a batch filter or non-null status_id, limit, cursor, or sort enables paged mode; null is treated as omitted, and limit defaults to 100 when omitted"
 			},
 			"cursor": {
 				"type": ["string", "null"],
-				"description": "Opaque next_cursor from a previous response. It is bound to the same task list, status_id, and sort; do not construct or modify it"
+				"description": "Opaque next_cursor from a previous response. It is bound to the same task list, normalized batch selection, status_id, and sort; do not construct or modify it"
 			},
 			"sort": {
 				"type": ["string", "null"],
@@ -273,7 +293,10 @@ func (t *TaskListTool) Execute(ctx context.Context, args json.RawMessage) (tools
 	idPtr := taskListIDPtrForResolve(params.TaskListID)
 	slugRef := strings.TrimSpace(params.TaskListSlug)
 	hasListRef := idPtr != nil || slugRef != ""
-	hasPageQuery := params.StatusID != nil || params.Limit != nil || params.Cursor != nil || params.Sort != nil
+	if params.Codes != nil && params.TaskIDs != nil {
+		return tools.ToolResult{Content: "codes and task_ids are mutually exclusive", IsError: true}, nil
+	}
+	hasPageQuery := params.Codes != nil || params.TaskIDs != nil || params.StatusID != nil || params.Limit != nil || params.Cursor != nil || params.Sort != nil
 
 	if params.TaskListID != nil && strings.TrimSpace(*params.TaskListID) == "" && slugRef == "" {
 		return tools.ToolResult{Content: "task_list_id must be a non-empty string or null", IsError: true}, nil
@@ -282,13 +305,13 @@ func (t *TaskListTool) Execute(ctx context.Context, args json.RawMessage) (tools
 		return tools.ToolResult{Content: "summary_only requires task_list_id or task_list_slug", IsError: true}, nil
 	}
 	if hasPageQuery && !hasListRef {
-		return tools.ToolResult{Content: "status_id, limit, cursor, and sort require task_list_id or task_list_slug", IsError: true}, nil
+		return tools.ToolResult{Content: "codes, task_ids, status_id, limit, cursor, and sort require task_list_id or task_list_slug", IsError: true}, nil
 	}
 	if hasPageQuery && params.SummaryOnly {
-		return tools.ToolResult{Content: "summary_only cannot be combined with status_id, limit, cursor, or sort", IsError: true}, nil
+		return tools.ToolResult{Content: "summary_only cannot be combined with codes, task_ids, status_id, limit, cursor, or sort", IsError: true}, nil
 	}
 	if hasPageQuery && isWrite {
-		return tools.ToolResult{Content: "status_id, limit, cursor, and sort are read-only parameters and cannot be combined with writes", IsError: true}, nil
+		return tools.ToolResult{Content: "codes, task_ids, status_id, limit, cursor, and sort are read-only parameters and cannot be combined with writes", IsError: true}, nil
 	}
 	if params.Limit != nil && (*params.Limit < 1 || *params.Limit > database.MaxTaskPageLimit) {
 		return tools.ToolResult{Content: fmt.Sprintf("limit must be between 1 and %d", database.MaxTaskPageLimit), IsError: true}, nil
@@ -606,6 +629,8 @@ func (t *TaskListTool) pagedDetails(ctx context.Context, taskListID string, para
 	page, err := t.mgr.ListTasksPage(ctx, database.TaskPageQuery{
 		TaskListID: taskListID,
 		StatusID:   params.StatusID,
+		Codes:      params.Codes,
+		TaskIDs:    params.TaskIDs,
 		Limit:      limit,
 		Cursor:     cursor,
 		Sort:       sort,
@@ -616,6 +641,7 @@ func (t *TaskListTool) pagedDetails(ctx context.Context, taskListID string, para
 	taskList := page.TaskList
 
 	type pagedTaskInfo struct {
+		Code        string  `json:"code"`
 		ID          string  `json:"id"`
 		Title       string  `json:"title"`
 		Description string  `json:"description,omitempty"`
@@ -626,6 +652,7 @@ func (t *TaskListTool) pagedDetails(ctx context.Context, taskListID string, para
 	tasks := make([]pagedTaskInfo, len(page.Tasks))
 	for i, task := range page.Tasks {
 		tasks[i] = pagedTaskInfo{
+			Code:        task.Code,
 			ID:          task.ID,
 			Title:       task.Title,
 			Description: task.Description,
