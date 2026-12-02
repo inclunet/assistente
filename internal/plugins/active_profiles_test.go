@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/profiles"
@@ -300,7 +302,7 @@ func TestNativeProfileCombinesLegacyInstallationAliases(t *testing.T) {
 		if err := db.Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
-		activation := database.PluginProfileActivation{InstallationID: row.ID, ComponentKey: "profiles/writer", Slug: profiles.PluginPrefix + row.ID, Digest: "v1", Definition: raw}
+		activation := database.PluginProfileActivation{InstallationID: row.ID, ComponentKey: "profiles/writer", Slug: profiles.PluginPrefix + uuid.NewString(), Digest: "v1", Definition: raw}
 		if err := db.Create(&activation).Error; err != nil {
 			t.Fatal(err)
 		}
