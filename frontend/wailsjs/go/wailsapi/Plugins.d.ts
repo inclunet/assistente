@@ -90,6 +90,8 @@ export function ReplaceProvider(arg1:string,arg2:string,arg3:string,arg4:string)
 
 export function ReuseMCP(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function ReuseProfile(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function ReuseProvider(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ReuseSkill(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;

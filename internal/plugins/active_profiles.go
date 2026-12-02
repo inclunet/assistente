@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"slices"
+	"sort"
+	"strings"
 	"time"
 
 	"assistente/internal/allowlist"
@@ -21,6 +24,10 @@ import (
 )
 
 func (i *Inventory) SetProfileActive(ctx context.Context, id, digest, key string, active bool, admit commandsecurity.Admission) error {
+	return i.setProfileActive(ctx, id, digest, key, active, "", admit)
+}
+
+func (i *Inventory) setProfileActive(ctx context.Context, id, digest, key string, active bool, token string, admit commandsecurity.Admission) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -59,40 +66,72 @@ func (i *Inventory) SetProfileActive(ctx context.Context, id, digest, key string
 	}
 	publish, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return i.withProfileSkills(ctx, id, digest, requiredSkills, func(native map[string]bool) error {
-		return database.WithSQLiteAdmittedCommit(publish, i.db, "plugins.profile.activation", func(tx *gorm.DB) error {
-			var installed database.PluginInstallation
-			if err := tx.Where("id=? AND user_id=? AND digest=?", id, owner, digest).Take(&installed).Error; err != nil {
-				return err
-			}
-			if !active {
-				return tx.Where("installation_id=? AND component_key=?", id, key).Delete(&database.PluginProfileActivation{}).Error
-			}
-			if installed.Disabled {
-				return ErrInstallationDisabled
-			}
-			// Repeating an earlier activation is not consent to replace its selectors.
-			var legacy int64
-			if err := tx.Model(&database.PluginProfileActivation{}).Where("installation_id=? AND digest=? AND component_key=? AND skill_requirements IS NULL", id, digest, key).Count(&legacy).Error; err != nil {
-				return err
-			}
-			if legacy > 0 {
-				return nil
-			}
-			p, err := resolveProfile(ctx, tx, row.Definition, requirements, id, digest)
-			if err != nil {
-				return err
-			}
-			bindings, err := profileSkillBindings(ctx, tx, requiredSkills, native, id, digest)
-			if err != nil {
-				return err
-			}
-			if err := applyProfileSkillBindings(p, requiredSkills, bindings); err != nil {
-				return err
-			}
-			return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "installation_id"}, {Name: "component_key"}}, DoNothing: true}).Create(&row).Error
-		}, admit)
-	})
+	commit := func(local *profiles.Profile, localErr error) error {
+		return i.withProfileSkills(ctx, id, digest, requiredSkills, func(native map[string]bool) error {
+			return database.WithSQLiteAdmittedCommit(publish, i.db, "plugins.profile.activation", func(tx *gorm.DB) error {
+				var installed database.PluginInstallation
+				if err := tx.Where("id=? AND user_id=? AND digest=?", id, owner, digest).Take(&installed).Error; err != nil {
+					return err
+				}
+				if !active {
+					return tx.Where("installation_id=? AND component_key=?", id, key).Delete(&database.PluginProfileActivation{}).Error
+				}
+				if installed.Disabled {
+					return ErrInstallationDisabled
+				}
+				// Repeating an earlier activation is not consent to replace its selectors.
+				var prior database.PluginProfileActivation
+				err := tx.Where("installation_id=? AND digest=? AND component_key=?", id, digest, key).Take(&prior).Error
+				existing := err == nil
+				if existing {
+					if prior.AcceptedReuseToken != token {
+						return ErrInstallationChanged
+					}
+					if prior.SkillRequirements == nil {
+						return nil
+					}
+				}
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				p, err := resolveProfile(ctx, tx, row.Definition, requirements, id, digest)
+				if err != nil {
+					return err
+				}
+				if !existing {
+					candidate, err := matchProfile(tx, owner, id, digest, key, row.Definition, p, local, localErr)
+					if err != nil {
+						return err
+					}
+					if candidate.reason != "" && candidate.reason != "profileAlreadyAvailable" || candidate.token != token {
+						return ErrInstallationChanged
+					}
+					row.GroupSlug = candidate.group
+					row.AcceptedReuseToken = token
+					if row.GroupSlug == "" {
+						row.GroupSlug = profiles.PluginPrefix + uuid.NewString()
+					}
+					if len(candidate.legacySlugs) > 0 {
+						if err := tx.Model(&database.PluginProfileActivation{}).Where("slug IN ?", candidate.legacySlugs).Update("group_slug", row.GroupSlug).Error; err != nil {
+							return err
+						}
+					}
+				}
+				bindings, err := profileSkillBindings(ctx, tx, requiredSkills, native, id, digest)
+				if err != nil {
+					return err
+				}
+				if err := applyProfileSkillBindings(p, requiredSkills, bindings); err != nil {
+					return err
+				}
+				return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "installation_id"}, {Name: "component_key"}}, DoNothing: true}).Create(&row).Error
+			}, admit)
+		})
+	}
+	if !active {
+		return commit(nil, nil)
+	}
+	return i.reviewLocalProfile(key, commit)
 }
 
 func (i *Inventory) profileQuery(ctx context.Context) (*gorm.DB, error) {
@@ -108,15 +147,74 @@ func (i *Inventory) GetPluginProfile(ctx context.Context, slug string) (*profile
 	if err != nil {
 		return nil, err
 	}
-	var row database.PluginProfileActivation
-	if err := q.Where("plugin_profile_activations.slug=?", slug).Take(&row).Error; err != nil {
+	var rows []database.PluginProfileActivation
+	if err := q.Where("(plugin_profile_activations.slug=? OR group_slug=?)", slug, slug).Order("plugin_profile_activations.slug").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	groups, err := i.profileSkillCatalog(ctx, []database.PluginProfileActivation{row})
+	if len(rows) == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	groups, err := i.profileSkillCatalog(ctx, rows)
 	if err != nil {
 		return nil, err
 	}
-	return i.resolveActivation(ctx, row, make(map[string]map[string]string), groups[row.InstallationID])
+	cache := map[string]map[string]string{}
+	var chosen *profiles.Profile
+	var access string
+	for _, row := range rows {
+		p, err := i.resolveActivation(ctx, row, cache, groups[row.InstallationID])
+		if row.Slug == slug {
+			return p, err
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		signature, _, err := profileAccess(p, groups[row.InstallationID])
+		if err != nil {
+			return nil, err
+		}
+		if chosen != nil && access != signature {
+			return nil, ErrProfileOriginRequired
+		}
+		if chosen == nil {
+			access, chosen = signature, p
+		}
+	}
+	if chosen == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return chosen, nil
+}
+
+var ErrProfileOriginRequired = errors.New("PLUGIN_PROFILE_ORIGIN_REQUIRED")
+
+// The activation selector carries the installation's grant. Compare its
+// public skill and revision without changing the selector used at dispatch.
+func profileAccess(p *profiles.Profile, bindings installationSkillBindings) (string, []string, error) {
+	copy := *p
+	copy.Chat.EnabledSkills = slices.Clone(p.Chat.EnabledSkills)
+	labels := slices.Clone(p.Chat.EnabledSkills)
+	for name, selector := range bindings.resolved {
+		for n, value := range p.Chat.EnabledSkills {
+			if value == selector {
+				revision := bindings.required[name]
+				copy.Chat.EnabledSkills[n] = name + "\x00" + revision
+				labels[n] = name
+				if bindings.native[name] {
+					copy.Chat.EnabledSkills[n] = name
+					continue
+				}
+				if _, hash, ok := strings.Cut(revision, ":"); ok && len(hash) >= 8 {
+					labels[n] = name + " (" + hash[:8] + ")"
+				}
+			}
+		}
+	}
+	signature, err := profileDigest(&copy)
+	return signature, labels, err
 }
 
 func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileInfo, error) {
@@ -128,12 +226,14 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 	if err := q.Order("plugin_profile_activations.slug").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	result := make([]profiles.ProfileInfo, 0, len(rows))
-	cached := make(map[string]map[string]string)
 	groups, err := i.profileSkillCatalog(ctx, rows)
 	if err != nil {
 		return nil, err
 	}
+	cached := map[string]map[string]string{}
+	result := []profiles.ProfileInfo{}
+	indices := map[string]int{}
+	access := map[string]map[string]bool{}
 	for _, row := range rows {
 		p, err := i.resolveActivation(ctx, row, cached, groups[row.InstallationID])
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -142,7 +242,55 @@ func (i *Inventory) ListPluginProfiles(ctx context.Context) ([]profiles.ProfileI
 		if err != nil {
 			return nil, errors.Join(ErrComponentUnavailable, err)
 		}
-		result = append(result, profiles.ProfileInfo{Name: p.Name, Slug: row.Slug, Description: p.Description, Icon: p.Icon, Source: "plugin"})
+		group := row.GroupSlug
+		if group == "" {
+			group = row.Slug
+		}
+		idx, ok := indices[group]
+		if !ok {
+			idx = len(result)
+			indices[group] = idx
+			result = append(result, profiles.ProfileInfo{Name: p.Name, Slug: group, Description: p.Description, Icon: p.Icon, Source: "plugin"})
+			access[group] = map[string]bool{}
+		}
+		signature, labels, err := profileAccess(p, groups[row.InstallationID])
+		if err != nil {
+			return nil, err
+		}
+		var installation database.PluginInstallation
+		if err := i.db.WithContext(ctx).Select("name", "origin").Where("id=?", row.InstallationID).Take(&installation).Error; err != nil {
+			return nil, err
+		}
+		result[idx].Aliases = append(result[idx].Aliases, row.Slug)
+		result[idx].Origins = append(result[idx].Origins, profiles.ProfileOrigin{Slug: row.Slug, Skills: labels, Name: installation.Name + " (" + installation.Origin + ")"})
+		access[group][signature] = true
+	}
+	for n, item := range result {
+		if !profiles.IsPluginProfile(item.Slug) {
+			err := i.reviewLocalProfile("profiles/"+item.Slug, func(local *profiles.Profile, err error) error {
+				if err != nil {
+					return err
+				}
+				if local == nil {
+					result[n].Slug = result[n].Aliases[0]
+					return nil
+				}
+				signature, labels, err := profileAccess(local, installationSkillBindings{})
+				if err != nil {
+					return err
+				}
+				access[item.Slug][signature] = true
+				result[n].Origins = append(result[n].Origins, profiles.ProfileOrigin{Slug: item.Slug, Name: local.Name, Skills: labels})
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		if len(access[item.Slug]) == 1 {
+			result[n].Origins = nil
+		}
+		sort.Slice(result[n].Origins, func(a, b int) bool { return result[n].Origins[a].Name < result[n].Origins[b].Name })
 	}
 	return result, nil
 }
@@ -295,10 +443,14 @@ func (e missingProfileAllowlist) Unwrap() error { return gorm.ErrRecordNotFound 
 
 // DescribeProfileDependencies resolves the displayed revision without activating a profile.
 func (i *Inventory) DescribeProfileDependencies(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, id string) error {
-	return i.describeProfileDependencies(ctx, components, snapshot, id, nil)
+	local, err := i.localProfilesForPreview(components)
+	if err != nil {
+		return err
+	}
+	return i.describeProfileDependencies(ctx, components, snapshot, id, nil, local)
 }
 
-func (i *Inventory) describeProfileDependencies(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, id string, retained map[string]bool) error {
+func (i *Inventory) describeProfileDependencies(ctx context.Context, components []Component, snapshot *pluginpackage.LocalSnapshot, id string, retained map[string]bool, local map[string]localProfileSnapshot) error {
 	required := packageProviderRequirements(snapshot, components)
 	// Na prévia, esses vínculos já foram comprovados para a candidata na mesma
 	// transação. Na execução, a resolução sempre confere o vínculo persistido.
@@ -348,6 +500,27 @@ func (i *Inventory) describeProfileDependencies(ctx context.Context, components 
 			definition := snapshot.Files[components[n].Entry]
 			p, err := resolveProfile(ctx, i.db, definition, required, id, snapshot.Digest)
 			if err == nil {
+				c := &components[n]
+				var count int64
+				query, err := i.profileQuery(ctx)
+				if err != nil {
+					return err
+				}
+				if err := query.Where("p.id=? AND p.digest=? AND component_key=?", id, snapshot.Digest, c.Key).Count(&count).Error; err != nil {
+					return err
+				}
+				if count == 0 {
+					owner, err := database.RequireUserID(ctx)
+					if err != nil {
+						return err
+					}
+					selected := local[c.Key]
+					match, err := matchProfile(i.db.WithContext(ctx), owner, id, snapshot.Digest, c.Key, definition, p, selected.profile, selected.err)
+					c.Reason, c.ProfileReuseToken, c.ProfileConsumers = match.reason, match.token, match.consumers
+					if err != nil {
+						return err
+					}
+				}
 				deps := bundledProfileSkills(p, skillRevs)
 				if legacy[components[n].Key] && len(deps) > 0 {
 					components[n].RetainsSkillSelection = true

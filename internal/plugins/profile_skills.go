@@ -157,6 +157,7 @@ func (i *Inventory) readProfileSkillBindings(ctx context.Context, id, digest str
 type installationSkillBindings struct {
 	required map[string]string
 	resolved map[string]string
+	native   map[string]bool
 }
 
 func (i *Inventory) profileSkillCatalog(ctx context.Context, rows []database.PluginProfileActivation) (map[string]installationSkillBindings, error) {
@@ -182,7 +183,12 @@ func (i *Inventory) profileSkillCatalog(ctx context.Context, rows []database.Plu
 	}
 	for id, group := range groups {
 		var err error
-		group.resolved, err = i.readProfileSkillBindings(ctx, id, digests[id], group.required)
+		err = i.withProfileSkills(ctx, id, digests[id], group.required, func(native map[string]bool) error {
+			group.native = native
+			var readErr error
+			group.resolved, readErr = profileSkillBindings(ctx, i.db, group.required, native, id, digests[id])
+			return readErr
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -57,6 +57,21 @@ describe('ProfilePicker', () => {
     expect(setActiveSpy).not.toHaveBeenCalled();
   });
 
+  it('guarda a origem escolhida na conversa quando os acessos diferem', async () => {
+    const origins = [{slug:'origem-a', name:'Equipe A'}, {slug:'origem-b', name:'Equipe B'}];
+    getConversationProfilesSpy.mockResolvedValueOnce([{name:'Revisor', slug:'compartilhado', source:'plugin', origins}]);
+    const change = vi.fn();
+    const {rerender} = render(<ProfilePicker includePluginProfiles value="" onChange={change} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', {name:'Equipe B'}));
+    expect(change).toHaveBeenCalledWith('origem-b');
+    rerender(<ProfilePicker includePluginProfiles value="origem-b" onChange={change} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Selecionar-compartilhado'}));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
   it('permite tentar novamente após falha de ambas as fontes ao reabrir', async () => {
     const installed = [{name:'Writer', slug:'installed'}];
     getConversationProfilesSpy.mockResolvedValueOnce(installed).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(installed);

@@ -2,6 +2,7 @@ import { logger } from '../../utils/logger';
 import { useState, useEffect, forwardRef, useImperativeHandle, useLayoutEffect, useCallback, useRef, type ReactNode } from 'react';
 import { MessageOutlined, WarningOutlined } from '@ant-design/icons';
 import { ComboboxItem } from './Combobox';
+import { DecisionDialog } from '../ui/DecisionDialog';
 import { Button } from '../ui/Button';
 import { BasePicker } from './BasePicker';
 import { GetConversationProfiles, GetProfiles, GetActiveProfileSlug, SetActiveProfile } from '@wailsjs/go/wailsapi/Profiles';
@@ -54,7 +55,8 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
     const isControlled = value !== undefined;
     const { t } = useTranslation();
     const resolvedLabel = label ?? t('profiles.pickerLabel', 'Perfil');
-    const [profileList, setProfileList] = useState<Array<{ name: string; slug: string; description: string; icon: string; source: string; builtin?: boolean }>>([]);
+    const [choice, setChoice] = useState<string | null>(null);
+    const [profileList, setProfileList] = useState<Array<{ name: string; slug: string; description: string; icon: string; source: string; builtin?: boolean; aliases?: string[]; origins?: Array<{slug: string; name: string; skills?: string[]}> }>>([]);
     const [activeSlug, setActiveSlug] = useState<string>('padrao');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -173,6 +175,11 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
       if (isControlled) {
         // Controlled mode: just call onChange, don't set global profile
         const profile = profileList.find(p => p.slug === newValue);
+        if (profile?.origins?.length) {
+          if (profile.origins.some(origin => origin.slug === value)) return;
+          setChoice(newValue);
+          return;
+        }
         onAnnounce?.(t('profiles.selectedAnnounce', 'Perfil selecionado: {{name}}', { name: profile?.name || newValue }));
         onChange?.(newValue);
         return;
@@ -190,7 +197,10 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
     };
 
     // Effective selected value
-    const selectedSlug = isControlled ? (value || '') : activeSlug;
+    const currentGroup = profileList.find(profile => value && (profile.aliases?.includes(value) || profile.origins?.some(origin => origin.slug === value)));
+    const selectedSlug = isControlled ? (currentGroup?.slug ?? value ?? '') : activeSlug;
+    const choiceProfile = profileList.find(profile => profile.slug === choice);
+    const origins = choiceProfile?.origins ?? [];
     const loadingLabel = t('profiles.loading', 'Carregando perfis...');
 
     const loadingState = (
@@ -246,6 +256,20 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
         comboboxWrapperProps={{ 'data-picker': 'profile' } as React.HTMLAttributes<HTMLDivElement>}
         onAfterSelect={onAfterSelect}
       />
+      {choiceProfile && origins.length > 0 && <DecisionDialog
+        isOpen
+        title={t('profiles.choosePluginOrigin', { name: choiceProfile.name })}
+        description={t('profiles.choosePluginOriginHelp')}
+        body={<ul>{origins.map(origin => <li key={origin.slug}>{origin.name}{origin.skills?.length ? ' · ' + origin.skills.join(', ') : ''}</li>)}</ul>}
+        actions={[{ id: origins[0].slug, label: origins[0].name }, ...origins.slice(1).map(origin => ({ id: origin.slug, label: origin.name }))]}
+        onCancel={() => setChoice(null)}
+        onAction={id => {
+          setChoice(null);
+          if (!origins.some(origin => origin.slug === id)) return;
+          onChange?.(id);
+          onAnnounce?.(t('profiles.selectedAnnounce', { name: choiceProfile.name }));
+        }}
+      />}
       </>
     );
   }

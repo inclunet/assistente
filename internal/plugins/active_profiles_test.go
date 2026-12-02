@@ -127,3 +127,97 @@ func TestInstalledProfileAccountAndRevision(t *testing.T) {
 		t.Fatal("survived uninstall")
 	}
 }
+
+func TestProfileAccessComparesAuthorizationsWithoutChangingSelectors(t *testing.T) {
+	native := &profiles.Profile{}
+	native.Chat.EnabledSkills = []string{"nota"}
+	plugin := *native
+	plugin.Chat.EnabledSkills = []string{"private-selector"}
+	bindings := installationSkillBindings{required: map[string]string{"nota": "native:12345678"}, resolved: map[string]string{"nota": "private-selector"}, native: map[string]bool{"nota": true}}
+	nativeSig, _, err := profileAccess(native, installationSkillBindings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, labels, err := profileAccess(&plugin, bindings)
+	if err != nil || signature != nativeSig || len(labels) != 1 || labels[0] != "nota" {
+		t.Fatal(signature, labels, err)
+	}
+	delete(bindings.native, "nota")
+	other, _, err := profileAccess(&plugin, bindings)
+	if err != nil || other == nativeSig || plugin.Chat.EnabledSkills[0] != "private-selector" {
+		t.Fatal(other, err)
+	}
+}
+
+func TestProfileGroupsPreserveEachActivationAcrossUpgrade(t *testing.T) {
+	db := managedJobTestDB(t)
+	inventory := NewInventory(db)
+	ctx := database.WithUserID(t.Context(), "colleague")
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	install := func(name string) database.PluginInstallation {
+		t.Helper()
+		root := t.TempDir()
+		dir := filepath.Join(root, nativeExtension, "profiles")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"` + name + `","extensions":{"br.com.inclunet.assistente":{"version":1,"profiles":["writer"]}}}`
+		if err := os.WriteFile(filepath.Join(root, "plugin.json"), []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "writer.json"), []byte(`{"name":"Writer","chat":{"llm_provider":"$default","response_timeout":60,"disable_tools":true}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := pluginpackage.InspectLocal(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := inventory.InstallLocal(ctx, root, snap.Digest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	first, second := install("first"), install("second")
+	const key = "profiles/writer"
+	if err := inventory.SetProfileActive(ctx, first.ID, first.Digest, key, true, admit); err != nil {
+		t.Fatal(err)
+	}
+	var original database.PluginProfileActivation
+	if err := db.Where("installation_id=?", first.ID).Take(&original).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&original).Update("group_slug", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	snap, err := inventory.installedSnapshot(ctx, second.ID, second.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := DiscoverComponents(snap)
+	if err := inventory.DescribeProfileDependencies(ctx, components, snap, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(components) != 1 || components[0].Reason != "profileAlreadyAvailable" {
+		t.Fatalf("prévia: %+v", components)
+	}
+	if err := inventory.ReuseProfile(ctx, second.ID, second.Digest, key, components[0].ProfileReuseToken, admit); err != nil {
+		t.Fatal(err)
+	}
+	group, err := inventory.ListPluginProfiles(ctx)
+	if err != nil || len(group) != 1 || group[0].Slug == original.Slug || len(group[0].Origins) != 0 || len(group[0].Aliases) != 2 {
+		t.Fatal(group, err)
+	}
+	if _, err := inventory.GetPluginProfile(ctx, original.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if err := inventory.ChangeInstallation(ctx, first.ID, first.Digest, "disable", admit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.GetPluginProfile(ctx, original.Slug); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := inventory.GetPluginProfile(ctx, group[0].Slug); err != nil {
+		t.Fatal(err)
+	}
+}

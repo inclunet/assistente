@@ -102,6 +102,8 @@ Entregar em sequência: vínculos e prévia de provedores, MCP, skills, perfis, 
 
 ### Identidade, armazenamento e dependências
 
+Perfis equivalentes compartilham uma entrada no catálogo. Cada instalação mantém seu vínculo privado, que continua sujeito às concessões da revisão. O chat guarda a origem escolhida na conversa quando os acessos efetivos diferem e abre diretamente quando coincidem. O teste `TestProfileGroupsPreserveEachActivationAcrossUpgrade` cobre o vínculo de uma ativação anterior, a remoção de um consumidor e a permanência do grupo.
+
 Guardar no banco, por conta, lojas, instalações, origem do artefato, revisão ou digest, versão declarada, escopo de ativação e vínculos entre componentes e registros locais. Guardar manifestos e arquivos distribuídos em cópia versionada. Os serviços existentes continuam responsáveis pelos recursos materializados e por suas permissões.
 
 Usar a origem canônica do pacote e seu identificador declarado para distinguir homônimos. Registrar separadamente a loja de descoberta. Mudança de origem exige decisão explícita antes de uma atualização. Cada componente possui uma chave estável dentro do pacote. Na instalação, referências como job → perfil são resolvidas no escopo autorizado para IDs locais. Uma seleção de workspace ou perfil só restringe o acesso já concedido à conta.

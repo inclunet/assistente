@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, ReuseProfile, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -61,8 +61,9 @@ function componentLabel(kind: string) {
 
 function SkillConsumers({component}: {component: plugins.Component}) {
   const {t} = useTranslation();
-  if (!component.skillConsumers?.length) return null;
-  return <ul aria-label={t('plugins.skillInstallations')}>{component.skillConsumers.map(name => <li key={name}>{name}</li>)}</ul>;
+  const consumers = component.profileConsumers ?? component.skillConsumers;
+  if (!consumers?.length) return null;
+  return <ul aria-label={t(component.profileConsumers?.length ? 'plugins.profileConsumers' : 'plugins.skillInstallations')}>{consumers.map(name => <li key={name}>{name}</li>)}</ul>;
 }
 
 const providerFieldLabels: Readonly<Record<string, string>> = {
@@ -140,6 +141,9 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'localSkillDiscoveryUnavailable') return 'plugins.localSkillDiscoveryUnavailable';
   if (component.reason === 'localSkillUnavailable') return 'plugins.localSkillUnavailable';
   if (component.reason === 'skillConflict') return 'plugins.skillConflict';
+  if (component.reason === 'profileConflict') return 'plugins.profileConflict';
+  if (component.reason === 'profileDiscoveryUnavailable') return 'plugins.profileDiscoveryUnavailable';
+  if (component.reason === 'profileAlreadyAvailable') return 'plugins.profileAlreadyAvailable';
   if (component.reason === 'skillAlreadyAvailable') return 'plugins.skillAlreadyAvailable';
   if (component.reason === 'mcpAlreadyAvailable') return 'plugins.mcpAlreadyAvailable';
   if (component.reason === 'missingPackageFile') return 'plugins.missingPackageFile';
@@ -636,7 +640,14 @@ function InstalledPlugins({ session }: { session: string }) {
       } else if (component.kind === 'agent') {
         await SetAgentActive(installation.id, installation.digest, component.key, !component.active);
       } else if (component.kind === 'profile') {
-        await SetProfileActive(installation.id, installation.digest, component.key, !component.active);
+        if (component.reason === 'profileAlreadyAvailable' && component.profileReuseToken) {
+          const title = t('plugins.reuseProfile', {name:component.name});
+          const accepted = await confirm({title, message:t('plugins.profileAlreadyAvailable'), confirmText:title, cancelText:t('common.cancel')});
+          if (!accepted || !mounted.current) return;
+          await ReuseProfile(installation.id, installation.digest, component.key, component.profileReuseToken);
+        } else {
+          await SetProfileActive(installation.id, installation.digest, component.key, !component.active);
+        }
        } else if (component.kind === 'skill' && (component.reason === 'skillAlreadyAvailable' || component.reason === 'nativeSkillAvailable')) {
         const title = t('plugins.reuseSkill',{name:component.name});
         const accepted = await confirm({title,message:component.reason === 'nativeSkillAvailable' ? t('plugins.confirmNativeSkill',{name:component.name}) : t('plugins.confirmReuseSkill',{name:component.name,consumers:component.skillConsumers?.join(', ')}),confirmText:title,cancelText:t('common.cancel')});
@@ -967,6 +978,8 @@ function InstalledPlugins({ session }: { session: string }) {
             lifecycleOpener.current = event.currentTarget;
             void changeComponent(component);
           }}>{t('plugins.deactivate',{name:component.name})}</Button></>
+          : component.kind === 'profile' && component.reason === 'profileAlreadyAvailable' ?
+          <><p>{t('plugins.profileAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.profileReuseToken || !!(component.pendingSkill || component.pendingProvider || component.missingProvider || component.missingAllowlist)} onClick={() => void changeComponent(component)}>{t('plugins.reuseProfile',{name:component.name})}</Button></>
           : component.kind === 'skill' && (component.reason === 'skillAlreadyAvailable' || component.reason === 'nativeSkillAvailable') ?
           <><p>{t(component.reason === 'nativeSkillAvailable' ? 'plugins.nativeSkillAvailable' : 'plugins.skillAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.skillReuseToken} onClick={() => void changeComponent(component)}>{t('plugins.reuseSkill',{name:component.name})}</Button></>
           : (component.kind === 'profile' || component.kind === 'skill'  || component.kind === 'agent') && !component.reason ? <>

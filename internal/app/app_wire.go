@@ -52,7 +52,7 @@ func (a *App) reloadPluginMCP(ctx context.Context, reload func() error) error {
 
 func (a *App) wirePlugins() {
 	if a.profileManager != nil && database.DB() != nil {
-		source := plugins.NewInventory(database.DB())
+		source := plugins.NewInventory(database.DB()).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions)
 		if a.skillMgr != nil {
 			source = source.WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions)
 		}
@@ -86,7 +86,7 @@ func (a *App) wirePlugins() {
 				return fmt.Errorf("gerenciador de provedores indisponível")
 			}
 			return a.providerSvc.RemovePackagedProviders(commit)
-		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
+		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
 	}
 }
 

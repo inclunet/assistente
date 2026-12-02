@@ -156,6 +156,15 @@ func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 	return m.discoverDefinitionsLocked(false, m.readPortableFile)
 }
 
+// WithLinkableDefinitions keeps the selected native definitions stable while
+// the plugin inventory compares and commits a reviewed profile binding.
+func (m *Manager) WithLinkableDefinitions(use func(PortableDefinitions, error) error) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	definitions, err := m.discoverDefinitionsLocked(false, readProfileFile)
+	return use(definitions, err)
+}
+
 // WithProviderConsumers holds the native profile read lock through the decision that uses its snapshot.
 func (m *Manager) WithProviderConsumers(use func(map[string][]string, bool) error) error {
 	return m.withProfileConsumers(Profile.IndexProviderConsumers, use)

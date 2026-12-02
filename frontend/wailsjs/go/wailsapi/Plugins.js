@@ -174,6 +174,10 @@ export function ReuseMCP(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['ReuseMCP'](arg1, arg2, arg3, arg4);
 }
 
+export function ReuseProfile(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Plugins']['ReuseProfile'](arg1, arg2, arg3, arg4);
+}
+
 export function ReuseProvider(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['ReuseProvider'](arg1, arg2, arg3, arg4);
 }

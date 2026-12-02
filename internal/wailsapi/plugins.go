@@ -441,6 +441,12 @@ func (api *Plugins) SetProfileActive(id, digest, key string, active bool) error 
 	})
 }
 
+func (api *Plugins) ReuseProfile(id, digest, key, token string) error {
+	return api.withRepositorySession(func(ctx context.Context, inventory *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
+		return inventory.ReuseProfile(ctx, id, digest, key, token, admit)
+	})
+}
+
 func (api *Plugins) SetAgentActive(id, digest, key string, active bool) error {
 	return api.mutateComponent(func(ctx context.Context, inventory *plugins.Inventory, admit commandsecurity.Admission) error {
 		return inventory.SetAgentActive(ctx, id, digest, key, active, admit)
