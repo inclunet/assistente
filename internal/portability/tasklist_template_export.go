@@ -3,8 +3,11 @@ package portability
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"assistente/internal/database"
 	"gorm.io/gorm"
@@ -103,4 +106,31 @@ func (list TaskListExport) MarshalTemplate() ([]byte, error) {
 	}
 	omitProgress(object)
 	return json.MarshalIndent(object, "", "  ")
+}
+
+// TemplateRevision compares the portable definition, including the order of
+// initial tasks, independently of JSON layout and database instance IDs.
+func (list TaskListExport) TemplateRevision() (string, error) {
+	list.ValidationPolicy = strings.TrimSpace(list.ValidationPolicy)
+	if list.ValidationPolicy != "" {
+		var policy map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(list.ValidationPolicy), &policy); err != nil {
+			return "", err
+		}
+		canonical, err := json.Marshal(policy)
+		if err != nil {
+			return "", err
+		}
+		if len(policy) == 0 {
+			list.ValidationPolicy = ""
+		} else {
+			list.ValidationPolicy = string(canonical)
+		}
+	}
+	raw, err := list.MarshalTemplate()
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
 }

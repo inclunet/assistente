@@ -65,6 +65,18 @@ type PluginProfileActivation struct {
 	Definition        []byte `gorm:"not null" json:"-"`
 }
 
+// PluginTemplateBinding records which model revision an installation uses.
+// Instantiated lists remain independent of the installation and its receipts.
+type PluginTemplateBinding struct {
+	Generation     string             `gorm:"not null"`
+	InstallationID string             `gorm:"primaryKey"`
+	ComponentKey   string             `gorm:"primaryKey"`
+	Digest         string             `gorm:"not null"`
+	ModelSlug      string             `gorm:"not null;index"`
+	ModelRevision  string             `gorm:"not null"`
+	Installation   PluginInstallation `gorm:"foreignKey:InstallationID;constraint:OnDelete:CASCADE"`
+}
+
 // PluginListReceipt records an accepted request independently of the created list.
 type PluginListReceipt struct {
 	InstallationID string             `gorm:"primaryKey"`

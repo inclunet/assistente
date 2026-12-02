@@ -22,6 +22,8 @@ type Component struct {
 	ProfileReuseToken string   `json:"profileReuseToken,omitempty"`
 	ProfileConsumers  []string `json:"profileConsumers,omitempty"`
 
+	TemplateConsumers      []string                     `json:"templateConsumers,omitempty"`
+	TemplateReview         string                       `json:"templateReview,omitempty"`
 	MCPOAuthReview         string                       `json:"mcpOAuthReview,omitempty"`
 	MCPRequestedOAuth      *portability.MCPServerExport `json:"mcpRequestedOAuth,omitempty"`
 	MCPPreviousEndpoint    string                       `json:"mcpPreviousEndpoint,omitempty"`

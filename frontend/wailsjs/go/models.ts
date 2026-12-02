@@ -8260,6 +8260,8 @@ export namespace plugins {
 	export class Component {
 	    profileReuseToken?: string;
 	    profileConsumers?: string[];
+	    templateConsumers?: string[];
+	    templateReview?: string;
 	    mcpOAuthReview?: string;
 	    mcpRequestedOAuth?: portability.MCPServerExport;
 	    mcpPreviousEndpoint?: string;
@@ -8318,6 +8320,8 @@ export namespace plugins {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.profileReuseToken = source["profileReuseToken"];
 	        this.profileConsumers = source["profileConsumers"];
+	        this.templateConsumers = source["templateConsumers"];
+	        this.templateReview = source["templateReview"];
 	        this.mcpOAuthReview = source["mcpOAuthReview"];
 	        this.mcpRequestedOAuth = this.convertValues(source["mcpRequestedOAuth"], portability.MCPServerExport);
 	        this.mcpPreviousEndpoint = source["mcpPreviousEndpoint"];

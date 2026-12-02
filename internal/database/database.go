@@ -235,6 +235,7 @@ func InitPath(path string) error {
 		&PluginProfileActivation{},
 		&PluginMCPBinding{},
 		&PluginProviderBinding{},
+		&PluginTemplateBinding{},
 		&PluginListReceipt{},
 		&PluginJobCopyReceipt{},
 		&AuthorizationRule{},

@@ -107,6 +107,9 @@ Escolha **Adicionar loja por URL**. Uma mudança no arquivo exige **Atualizar** 
 
 Abra os detalhes de um plugin instalado que forneça um modelo de lista de tarefas. Escolha **Criar lista a partir de** e o nome do modelo. A nova lista fica em **Listas de tarefas**, com os estados de workflow e as tarefas iniciais que o autor incluiu. Se a criação for confirmada enquanto você estiver fora da página, criar outra lista ao voltar inicia um novo pedido. Enquanto o resultado estiver incerto, tentar novamente reutiliza o pedido anterior. Se o slug do modelo já estiver em uso nessa conta, a cópia recebe o primeiro sufixo livre a partir de `-2`. Se a confirmação falhar, você pode tentar novamente na mesma sessão, inclusive depois de sair da página. Ao atingir o limite de listas da conta, exclua uma lista antes de criar outra. Suas notas e seu progresso continuam disponíveis quando você atualiza, desativa ou desinstala o plugin.
 
+Se outro plugin já usa o mesmo modelo na conta, os detalhes identificam quem o usa. Confirme para criar sua própria lista com esse modelo. Cada lista mantém suas tarefas, notas e progresso. Quando outro plugin usa uma definição diferente com o mesmo slug, a criação pelo novo modelo fica pendente. Remover um plugin preserva as listas já criadas e o modelo em uso pelos demais.
+
+
 ## Conferir jobs incluídos no pacote
 
 A prévia identifica o nome do job, a ferramenta solicitada e os tipos de acionador. Os jobs em YAML também podem declarar eventos e atalhos. Para definições com webhook, a prévia e o editor preservam o caminho configurado. O agendador atual não oferece um endpoint para dispará-lo. Uma definição inválida ou um acionador incompatível aparece com diagnóstico nos detalhes. Preparar e habilitar um job são ações separadas.

@@ -97,6 +97,9 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 			if err := removeMCPBindings(publishCtx, tx, id, "", false); err != nil {
 				return err
 			}
+			if err := tx.Where("installation_id=?", id).Delete(&database.PluginTemplateBinding{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("installation_id=?", id).Delete(&database.PluginProfileActivation{}).Error; err != nil {
 				return err
 			}

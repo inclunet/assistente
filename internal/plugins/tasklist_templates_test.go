@@ -29,7 +29,7 @@ func TestTemplateListSurvivesUpdateAndUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.Job{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.PluginListReceipt{}, &database.MCPServer{}, &database.TaskList{}, &database.TaskListWorkflow{}, &database.Task{}, &database.TaskNote{}); err != nil {
+	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.Job{}, &database.PluginProfileActivation{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.PluginTemplateBinding{}, &database.PluginListReceipt{}, &database.MCPServer{}, &database.TaskList{}, &database.TaskListWorkflow{}, &database.Task{}, &database.TaskNote{}); err != nil {
 		t.Fatal(err)
 	}
 	var notified []string
@@ -231,5 +231,117 @@ func TestTaskListTemplateDiagnostics(t *testing.T) {
 				t.Fatalf("excessive declarations expanded to %d components", len(got))
 			}
 		})
+	}
+}
+
+func TestTemplateRevisionIgnoresValidationPolicyFormatting(t *testing.T) {
+	empty, err := (portability.TaskListExport{}).TemplateRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []string{" ", "null", "{}"} {
+		got, err := (portability.TaskListExport{ValidationPolicy: policy}).TemplateRevision()
+		if err != nil || got != empty {
+			t.Fatal(policy, got, err)
+		}
+	}
+	var previous string
+	for n, policy := range []string{`{"task_code_regex":"x","future":true}`, `{ "future": true, "task_code_regex": "x" }`, `{"task_code_regex":"y","future":true}`} {
+		definition := portability.TaskListExport{ValidationPolicy: policy}
+		revision, err := definition.TemplateRevision()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 && previous != revision || n == 2 && previous == revision {
+			t.Fatalf("revisão da política %d: %s (anterior %s)", n, revision, previous)
+		}
+		previous = revision
+	}
+}
+
+func TestSharedTemplateKeepsSeparateListsAndRejectsConflictingRevision(t *testing.T) {
+	db := managedJobTestDB(t)
+	if err := db.AutoMigrate(&database.PluginListReceipt{}, &database.TaskList{}, &database.TaskListWorkflow{}, &database.Task{}, &database.TaskNote{}); err != nil {
+		t.Fatal(err)
+	}
+	store := NewInventory(db)
+	ctx := database.WithUserID(t.Context(), "reader")
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	install := func(name, title string) database.PluginInstallation {
+		t.Helper()
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, nativeExtension, "tasklists"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"` + name + `","extensions":{"br.com.inclunet.assistente":{"version":1,"tasklists":["release"]}}}`
+		model := `{"slug":"release","title":"` + title + `","workflow":{"statuses":[{"id":1,"label":"Open"},{"id":2,"label":"Done"}],"initialStatusId":1,"allowedTransitions":{"1":[2]}}}`
+		for path, raw := range map[string]string{"plugin.json": manifest, nativeExtension + "/tasklists/release.json": model} {
+			if err := os.WriteFile(filepath.Join(root, path), []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snap, err := pluginpackage.InspectLocal(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := store.InstallLocal(ctx, root, snap.Digest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	const key = "tasklists/release"
+	a, b, c := install("first", "Release"), install("second", "Release"), install("third", "Different")
+	first, err := store.CreateListFromTemplate(ctx, a.ID, a.Digest, key, uuid.NewString(), admit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := func(row database.PluginInstallation) Component {
+		t.Helper()
+		snap, err := store.installedSnapshot(ctx, row.ID, row.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := DiscoverComponents(snap)
+		if err := store.DescribeExistingTemplates(ctx, items, snap, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != 1 {
+			t.Fatal(items)
+		}
+		return items[0]
+	}
+	shared := details(b)
+	if shared.Reason != "templateAlreadyAvailable" || len(shared.TemplateConsumers) != 1 || shared.TemplateReview == "" {
+		t.Fatal(shared)
+	}
+	if _, err := store.CreateListFromTemplate(ctx, b.ID, b.Digest, key, uuid.NewString(), admit); !errors.Is(err, ErrInstallationChanged) {
+		t.Fatal(err)
+	}
+	other := install("other", "Release")
+	if _, err := store.CreateListFromReviewedTemplate(ctx, other.ID, other.Digest, key, uuid.NewString(), shared.TemplateReview, admit); !errors.Is(err, ErrInstallationChanged) {
+		t.Fatalf("aceite trocado entre instalações: %v", err)
+	}
+	second, err := store.CreateListFromReviewedTemplate(ctx, b.ID, b.Digest, key, uuid.NewString(), shared.TemplateReview, admit)
+	if err != nil || first == second {
+		t.Fatal(second, err)
+	}
+	if cmp := details(c); cmp.Reason != "templateConflict" || len(cmp.TemplateConsumers) != 2 {
+		t.Fatal(cmp)
+	}
+	if _, err := store.CreateListFromTemplate(ctx, c.ID, c.Digest, key, uuid.NewString(), admit); !errors.Is(err, ErrInstallationChanged) {
+		t.Fatal(err)
+	}
+	if err := store.ChangeInstallation(ctx, a.ID, a.Digest, "uninstall", admit); err != nil {
+		t.Fatal(err)
+	}
+	if item := details(b); item.Reason != "" {
+		t.Fatal(item)
+	}
+	for _, id := range []string{first, second} {
+		var saved database.TaskList
+		if err := db.Where("id=? AND user_id=?", id, "reader").Take(&saved).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
