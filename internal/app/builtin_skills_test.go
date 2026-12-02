@@ -212,7 +212,7 @@ func TestEditorTextoProfileEnablesSlidesRevealMarkdownOnDemand(t *testing.T) {
 	if err := json.Unmarshal(data, &profile); err != nil {
 		t.Fatalf("parse editor-texto profile: %v", err)
 	}
-	if profile.BuiltinVersion != "4.3.0" {
+	if profile.BuiltinVersion != "4.4.0" {
 		t.Fatalf("unexpected builtin version: %q", profile.BuiltinVersion)
 	}
 	if profile.Chat.LLMProvider != profiles.DefaultProviderSentinel {
@@ -232,8 +232,11 @@ func TestEditorTextoProfileEnablesSlidesRevealMarkdownOnDemand(t *testing.T) {
 		t.Fatalf("editor-texto should fail closed, got default %q", profile.Chat.ToolPolicyDefault)
 	}
 	wantPolicy := map[string]string{
-		"text_edit": "preloaded",
-		"edit_file": "preloaded",
+		"text_edit":    "preloaded",
+		"edit_file":    "preloaded",
+		"mcp_server":   "on_demand",
+		"job":          "on_demand",
+		"job_pipeline": "on_demand",
 	}
 	if len(profile.Chat.ToolPolicy) != len(wantPolicy) {
 		t.Fatalf("unexpected tool_policy: %#v", profile.Chat.ToolPolicy)

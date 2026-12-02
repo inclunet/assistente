@@ -26,7 +26,11 @@ func TestCatalogToolDescriptionExplainsDiscoveryAndPolicyBoundaries(t *testing.T
 		"wildcard",
 		"profile policy",
 		"schema budget",
-		"disabled or opt-in tools are never elevated",
+		"opt-in tools require explicit authorization",
+		"inspect, configure, or connect an mcp server, load mcp_server",
+		"scheduled or event-driven automation and run history, load job",
+		"shared enabled state, load job_pipeline",
+		"for one-off work, use the underlying tool directly",
 	} {
 		if !strings.Contains(description, concept) {
 			t.Errorf("Description() deve documentar %q", concept)

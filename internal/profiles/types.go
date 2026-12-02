@@ -348,6 +348,9 @@ func DefaultToolPolicy() map[string]string {
 		"profile":           "preloaded",
 		"subagent":          "preloaded",
 		"mcp/*":             "on_demand",
+		"mcp_server":        "on_demand",
+		"job":               "on_demand",
+		"job_pipeline":      "on_demand",
 		"text_edit":         "disabled",
 	}
 }

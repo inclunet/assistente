@@ -109,6 +109,12 @@ func (r *DBRepository) SaveServer(ctx context.Context, cfg *ServerConfig) error 
 // allowManagedDetach is reserved for the shared store's atomic detach callback.
 // A stale legacy configuration callback cannot transfer ownership backwards.
 func (r *DBRepository) saveServer(ctx context.Context, cfg *ServerConfig, allowManagedDetach bool) error {
+	return saveServerWithTransaction(ctx, cfg, allowManagedDetach, func(write func(*gorm.DB) error) error {
+		return r.db.WithContext(ctx).Transaction(write)
+	})
+}
+
+func saveServerWithTransaction(ctx context.Context, cfg *ServerConfig, allowManagedDetach bool, transact func(func(*gorm.DB) error) error) error {
 	userID, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -128,7 +134,7 @@ func (r *DBRepository) saveServer(ctx context.Context, cfg *ServerConfig, allowM
 		return err
 	}
 
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return transact(func(tx *gorm.DB) error {
 		if err := credentials.CheckLegacyOAuthMutation(ctx, tx, userID, cfg.Slug); err != nil {
 			return err
 		}

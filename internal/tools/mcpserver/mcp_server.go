@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"assistente/internal/commandsecurity"
 	mcpmgr "assistente/internal/mcp"
 	"assistente/internal/tools"
 
@@ -21,6 +22,7 @@ type Manager interface {
 	List() []mcpmgr.ServerInfo
 	GetConfig(slug string) (*mcpmgr.ServerConfig, error)
 	SaveConfig(slug string, cfg mcpmgr.ServerConfig) error
+	SaveApprovedStdioConfig(context.Context, mcpmgr.ServerConfig, *mcpmgr.ServerConfig, commandsecurity.Admission) error
 	DeleteConfig(slug string) error
 	DuplicateConfig(slug string) (string, error)
 	ConnectWithContext(context.Context, string) error
@@ -32,8 +34,12 @@ type Manager interface {
 
 type ManagerProvider func() Manager
 
+// StdioApproval reviews the effective configuration and returns a guard for its save.
+type StdioApproval func(context.Context, mcpmgr.ServerConfig) (commandsecurity.Admission, error)
+
 type Tool struct {
-	mgr ManagerProvider
+	mgr          ManagerProvider
+	approveStdio StdioApproval
 }
 
 type request struct {
@@ -68,11 +74,11 @@ type request struct {
 }
 
 func New(mgr Manager) *Tool {
-	return NewWithProvider(func() Manager { return mgr })
+	return NewWithProvider(func() Manager { return mgr }, nil)
 }
 
-func NewWithProvider(provider ManagerProvider) *Tool {
-	return &Tool{mgr: provider}
+func NewWithProvider(provider ManagerProvider, approveStdio StdioApproval) *Tool {
+	return &Tool{mgr: provider, approveStdio: approveStdio}
 }
 
 func (t *Tool) Name() string { return ToolName }
@@ -88,7 +94,7 @@ func (t *Tool) CatalogMetadata() tools.CatalogMetadata {
 }
 
 func (t *Tool) Description() string {
-	return "Inspect or manage the current user's persisted MCP server configurations and runtime connections. Use list/get/logs to diagnose a server, or create/update/connect/disconnect/reconnect/reload/delete/duplicate only when the user asks to change MCP setup. Do not use this to discover or invoke a server's tools; use tool_catalog and the loaded MCP tools instead. Mutations can start local processes, make network connections, change future tool availability, or permanently delete configuration; inspect first when intent or slug is uncertain. Environment values may contain secrets: send them only for create/update and never echo them because reads redact values. Examples: {} lists servers; {\"action\":\"logs\",\"slug\":\"github\",\"limit\":50} diagnoses one; {\"action\":\"disconnect\",\"slug\":\"github\"} changes runtime state."
+	return "Inspect or manage the current user's persisted MCP server configurations and runtime connections. Use list/get/logs to diagnose a server, or create/update/connect/disconnect/reconnect/reload/delete/duplicate only when the user asks to change MCP setup. Saving a local stdio configuration requires desktop approval before it can run, including automatic startup. If approval is denied or unavailable, stop and report the outcome. Do not use this to discover or invoke a server's tools; use tool_catalog and the loaded MCP tools instead. Mutations can start local processes, make network connections, change future tool availability, or permanently delete configuration; inspect first when intent or slug is uncertain. Environment values may contain secrets: send them only for create/update and never echo them because reads redact values. Examples: {} lists servers; {\"action\":\"logs\",\"slug\":\"github\",\"limit\":50} diagnoses one; {\"action\":\"disconnect\",\"slug\":\"github\"} changes runtime state."
 }
 
 func (t *Tool) Parameters() json.RawMessage {
@@ -161,9 +167,9 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 	case "get":
 		return getServer(mgr, slug)
 	case "create":
-		return saveServer(ctx, mgr, req, true)
+		return t.saveServer(ctx, mgr, req, true)
 	case "update":
-		return saveServer(ctx, mgr, req, false)
+		return t.saveServer(ctx, mgr, req, false)
 	case "delete":
 		return deleteServer(mgr, slug)
 	case "duplicate":
@@ -333,7 +339,7 @@ func getServer(mgr Manager, slug string) (tools.ToolResult, error) {
 	return tools.ToolResult{Content: string(data), Metadata: map[string]any{"slug": slug, "action": "get"}, Structured: true}, nil
 }
 
-func saveServer(_ context.Context, mgr Manager, req request, create bool) (tools.ToolResult, error) {
+func (t *Tool) saveServer(ctx context.Context, mgr Manager, req request, create bool) (tools.ToolResult, error) {
 	slug := strings.TrimSpace(req.Slug)
 	if slug == "" {
 		return tools.ToolResult{Content: "slug é obrigatório para criar ou atualizar servidor MCP", IsError: true}, nil
@@ -346,6 +352,7 @@ func saveServer(_ context.Context, mgr Manager, req request, create bool) (tools
 	}
 
 	var cfg mcpmgr.ServerConfig
+	var previous *mcpmgr.ServerConfig
 	if create {
 		if _, err := mgr.GetConfig(slug); err == nil {
 			return tools.ToolResult{Content: fmt.Sprintf("servidor MCP %q já existe", slug), IsError: true}, nil
@@ -368,20 +375,42 @@ func saveServer(_ context.Context, mgr Manager, req request, create bool) (tools
 		}
 		if existing != nil {
 			cfg = *existing
+			previous = existing
 		}
 	}
 	applyConfigFields(&cfg, slug, req)
 	if err := validateConfigForSave(cfg); err != nil {
 		return tools.ToolResult{Content: err.Error(), IsError: true}, nil
 	}
-	if err := mgr.SaveConfig(slug, cfg); err != nil {
-		return tools.ToolResult{Content: fmt.Sprintf("erro ao salvar servidor MCP %q: %v", slug, err), IsError: true}, nil
+	var saveErr error
+	if cfg.Transport == mcpmgr.TransportStdio || (cfg.Transport == "" && cfg.URL == "") {
+		if t.approveStdio == nil {
+			return stdioApprovalRequired(), nil
+		}
+		admit, err := t.approveStdio(ctx, cfg)
+		if err != nil || admit == nil {
+			return stdioApprovalRequired(), nil
+		}
+		saveErr = mgr.SaveApprovedStdioConfig(ctx, cfg, previous, admit)
+	} else {
+		saveErr = mgr.SaveConfig(slug, cfg)
+	}
+	if saveErr != nil {
+		return tools.ToolResult{Content: fmt.Sprintf("erro ao salvar servidor MCP %q: %v", slug, saveErr), IsError: true}, nil
 	}
 	action := "updated"
 	if create {
 		action = "created"
 	}
 	return actionResult(action, slug), nil
+}
+
+func stdioApprovalRequired() tools.ToolResult {
+	return tools.ToolResult{
+		Content: "A configuração MCP stdio não recebeu autorização para ser salva.",
+		IsError: true,
+		Failure: &tools.ToolFailure{Code: "mcp_stdio_authorization_required", Kind: tools.ErrorKindAuthorization},
+	}
 }
 
 func applyConfigFields(cfg *mcpmgr.ServerConfig, slug string, req request) {
