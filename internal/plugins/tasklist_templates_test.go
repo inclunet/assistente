@@ -246,7 +246,7 @@ func TestTemplateRevisionIgnoresValidationPolicyFormatting(t *testing.T) {
 		}
 	}
 	var previous string
-	for n, policy := range []string{`{"task_code_regex":"x","future":true}`, `{ "future": true, "task_code_regex": "x" }`, `{"task_code_regex":"y","future":true}`} {
+	for n, policy := range []string{`{"task_code_regex":"x","future":true}`, `{ "future": true, "task_code_regex": "\u0078" }`, `{"task_code_regex":"y","future":true}`} {
 		definition := portability.TaskListExport{ValidationPolicy: policy}
 		revision, err := definition.TemplateRevision()
 		if err != nil {
