@@ -327,6 +327,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       inspectFile: 'Leer archivo',
       retryPreview: 'Volver a preparar el paquete',
       builderListPosition: '{{name}} (lista {{position}})',
+      nativePackageCategory: '{{category}} (solo en Assistente)',
       sharedManifests: 'Manifiestos incluidos: Agent Plugins y Claude Code.',
       standardManifest: 'Manifiesto incluido: Agent Plugins.',
       builderReady: 'Vista previa disponible. Revise los archivos antes de guardar.',

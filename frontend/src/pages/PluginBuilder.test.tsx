@@ -11,7 +11,7 @@ vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number})=>key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
   it('mostra o MCP indisponível na grade e inclui somente os exportáveis', async () => {
@@ -256,7 +256,7 @@ describe('PluginBuilder', () => {
   });
   it('requires a fresh preview when the selection changes and saves the reviewed package',async () => {
     mock.list.mockResolvedValue([{id:'source',title:'Release',slug:'release'}]);
-    mock.preview.mockResolvedValue({name:'release-kit',digest:'digest',files:['plugin.json'],contents:{'plugin.json':'Release template content'},components:[]});
+    mock.preview.mockResolvedValue({name:'release-kit',digest:'digest',files:['plugin.json', '.claude-plugin/plugin.json'],contents:{'plugin.json':'Release template content'},components:[]});
     mock.save.mockRejectedValueOnce('PLUGIN_BUILDER_DESTINATION').mockResolvedValue(true);
     const user=userEvent.setup();
     render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
@@ -275,6 +275,12 @@ describe('PluginBuilder', () => {
     await user.click(await screen.findByRole('button', {name:'plugin.json'}));
     expect(within(screen.getByRole('dialog')).getByText('Release template content')).toBeVisible();
     await user.keyboard('{Escape}');
+    expect(screen.getByText('plugins.sharedManifests')).toBeVisible();
+    const grid = screen.getByRole('grid', {name: 'plugins.components'});
+    for (const [name, category] of [['writer','plugins.builderProfiles (Assistente)'], ['Release','plugins.builderLists (Assistente)'], ['notes','plugins.builderSkills']]) {
+      const row = within(grid).getByText(name).closest('[role="row"]') as HTMLElement;
+      expect(within(row).getByRole('gridcell', {name:category})).toBeVisible();
+    }
     expect(mock.preview.mock.calls[0][0].profiles).toEqual(['writer']);
     expect(mock.preview.mock.calls[0][0].skills).toEqual(['notes']);
     expect(mock.preview.mock.calls[0][0].tasklists[0].includeTasks).toBe(false);

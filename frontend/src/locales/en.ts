@@ -328,6 +328,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       inspectFile: 'Read file',
       retryPreview: 'Prepare package again',
       builderListPosition: '{{name}} (list {{position}})',
+      nativePackageCategory: '{{category}} (Assistente only)',
       sharedManifests: 'Included manifests: Agent Plugins and Claude Code.',
       standardManifest: 'Included manifest: Agent Plugins.',
       builderReady: 'Preview ready. Review the files before saving.',
