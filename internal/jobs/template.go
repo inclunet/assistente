@@ -399,7 +399,7 @@ func CoerceInputs(inputs map[string]any, schemaJSON json.RawMessage) map[string]
 
 	var schema struct {
 		Properties map[string]struct {
-			Type string `json:"type"`
+			Type json.RawMessage `json:"type"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal(schemaJSON, &schema); err != nil {
@@ -420,7 +420,19 @@ func CoerceInputs(inputs map[string]any, schemaJSON json.RawMessage) map[string]
 			continue
 		}
 
-		switch prop.Type {
+		var propType string
+		if err := json.Unmarshal(prop.Type, &propType); err != nil {
+			var types []string
+			if json.Unmarshal(prop.Type, &types) == nil {
+				for _, typ := range types {
+					if typ != "null" {
+						propType = typ
+						break
+					}
+				}
+			}
+		}
+		switch propType {
 		case "integer":
 			if n, err := strconv.ParseInt(str, 10, 64); err == nil {
 				result[k] = n
