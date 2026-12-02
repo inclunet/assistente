@@ -1215,7 +1215,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0017](0017-http-request-security.md) | HTTP Request Security | 🚧 In Progress |
 | [0018](0018-http-unified-client.md) | Cliente HTTP Unificado | 🚧 In Progress |
 | [0019](0019-http-client-centralization.md) | Centralização do Cliente HTTP | 🚧 In Progress |
-| [0020](0020-mcp-implementation.md) | Implementação do Model Context Protocol (MCP) — núcleo e extensões | 🚧 In Progress |
+| [0020](0020-mcp-implementation.md) | Implementação do Model Context Protocol (MCP) — núcleo, extensões e política de execução local | 🚧 In Progress |
 | [0021](0021-mcp-native-mode.md) | MCP Modo Nativo (v9; plano estável, identidade MCP e diagnóstico sem ruído de rotina entregues; qualificação real pendente) | 🚧 In Progress |
 | [0022](0022-welcome-wizard.md) | Welcome Wizard — provas de conexão no serviço de provedores, com falha de transporte local (issue #1008) | ✅ Done |
 | [0023](0023-deep-links.md) | Deep Links Internos (`assistente://`) | ✅ Done |
