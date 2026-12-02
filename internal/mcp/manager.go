@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -867,6 +869,10 @@ func (m *Manager) connectWithContextForRetry(parentCtx context.Context, slug str
 	status.Status = StatusConnecting
 	status.Error = ""
 	cfg := status.Config
+	if cfg.Transport == TransportStdio {
+		// O processo e a reconciliação devem observar os mesmos argumentos e ambiente.
+		cfg.Args, cfg.Env = attempt.origin.args, attempt.origin.env
+	}
 	m.mu.Unlock()
 
 	defer func() {
@@ -1483,11 +1489,24 @@ type connectionOrigin struct {
 	id, owner, url, grant string
 	transport             TransportType
 	auth                  AuthType
+	command               string
+	args                  []string
+	env                   map[string]string
 }
 
 func originOf(cfg ServerConfig) connectionOrigin {
 	cfg.applyDefaults(cfg.Slug)
-	return connectionOrigin{id: cfg.ID, owner: cfg.UserID, url: cfg.URL, grant: cfg.OAuthAuthorizationID, transport: cfg.Transport, auth: cfg.AuthType}
+	origin := connectionOrigin{id: cfg.ID, owner: cfg.UserID, url: cfg.URL, grant: cfg.OAuthAuthorizationID, transport: cfg.Transport, auth: cfg.AuthType}
+	if cfg.Transport == TransportStdio {
+		origin.command = cfg.Command
+		if len(cfg.Args) > 0 {
+			origin.args = slices.Clone(cfg.Args)
+		}
+		if len(cfg.Env) > 0 {
+			origin.env = maps.Clone(cfg.Env)
+		}
+	}
+	return origin
 }
 
 type reloadObservation struct {
@@ -1506,7 +1525,31 @@ func canonicalReloadConfig(cfg ServerConfig) ServerConfig {
 func (o reloadObservation) matches(cfg ServerConfig) bool {
 	wanted := originOf(cfg)
 	return reflect.DeepEqual(o.published, canonicalReloadConfig(cfg)) &&
-		(o.connection.id == "" || o.connection == wanted) && (o.attempt.id == "" || o.attempt == wanted)
+		(o.connection.id == "" || reflect.DeepEqual(o.connection, wanted)) && (o.attempt.id == "" || reflect.DeepEqual(o.attempt, wanted))
+}
+
+// Uma edição só de nome pode chegar pelo banco antes de ser publicada na
+// memória. Preserve a conexão sem sobrescrever outra edição durante a leitura.
+func (m *Manager) publishStdioRename(original reloadObservation, cfg ServerConfig) bool {
+	if cfg.Transport != TransportStdio || cfg.Name == original.published.Name {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	status := m.servers[cfg.Slug]
+	if status == nil || status.ID != cfg.ID {
+		return false
+	}
+	now := m.observeReloadLocked(cfg.Slug, status)
+	if !reflect.DeepEqual(now.published, original.published) {
+		return false
+	}
+	now.published.Name = cfg.Name
+	if !now.matches(cfg) {
+		return false
+	}
+	status.Config.Name = cfg.Name
+	return true
 }
 
 func (m *Manager) observeReloadLocked(slug string, status *ServerStatus) reloadObservation {
@@ -3354,7 +3397,7 @@ func (m *Manager) reconcileConfigsLocked(ctx context.Context, repo Repository, s
 	for slug, original := range before {
 		if cfg, ok := pending[slug]; ok {
 			original.wanted = &cfg
-			if original.matches(cfg) {
+			if original.matches(cfg) || m.publishStdioRename(original, cfg) {
 				delete(pending, slug)
 				continue
 			}

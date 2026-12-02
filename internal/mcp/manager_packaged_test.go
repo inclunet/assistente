@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -480,5 +481,50 @@ func TestAccountRecoveryKeepsWarningWhenConcurrentEditPreservesOldSocket(t *test
 	}
 	if err := m.ReloadAccountConfigs(ctx, ""); err != nil || m.connections[old.Slug] != nil || m.servers[old.Slug].Config.URL != edited.URL {
 		t.Fatal("nova leitura não publicou a edição", err)
+	}
+}
+
+func TestAccountRecoveryChecksStdioLaunchConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		edit    func(*ServerConfig)
+		restart bool
+	}{
+		{"comando", func(c *ServerConfig) { c.Command = "outro" }, true},
+		{"argumentos", func(c *ServerConfig) { c.Args[0], c.Args[1] = c.Args[1], c.Args[0] }, true},
+		{"ambiente", func(c *ServerConfig) { c.Env["MODE"] = "novo" }, true},
+		{"nome", func(c *ServerConfig) { c.Name = "Novo nome" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := database.WithUserID(t.Context(), "alice")
+			m := NewManager(nil, nil, nil)
+			t.Cleanup(m.CloseAll)
+			m.SetAuthContextProvider(func() context.Context { return ctx })
+			cfg := ServerConfig{ID: "server", UserID: "alice", Slug: "local", Name: "Local", Transport: TransportStdio, Command: "programa", Args: []string{"a", "b"}, Env: map[string]string{"MODE": "inicial"}}
+			m.servers[cfg.Slug] = &ServerStatus{ID: cfg.ID, Slug: cfg.Slug, Config: cfg, Status: StatusConnected}
+			live := &serverConnection{origin: originOf(cfg)}
+			m.connections[cfg.Slug] = live
+			tc.edit(&cfg)
+			// Nas trocas de lançamento a edição nativa já foi publicada. A
+			// renomeação chega pelo banco, antes da publicação em memória.
+			if tc.restart {
+				m.publishSavedConfig(cfg)
+			}
+			m.SetRepository(packagedListRepo{list: func(context.Context) ([]ServerConfig, error) { return []ServerConfig{cfg}, nil }, log: func(*MCPServerLog) {}})
+			if err := m.ReloadAccountConfigs(ctx, ""); err != nil {
+				t.Fatal(err)
+			}
+			if tc.restart {
+				if m.connections[cfg.Slug] != nil || m.servers[cfg.Slug].Status != StatusDisconnected {
+					t.Fatal("conexão anterior permaneceu ativa")
+				}
+			} else if m.connections[cfg.Slug] != live {
+				t.Fatal("edição de nome encerrou a conexão")
+			}
+			next, err := m.GetConfig(cfg.Slug)
+			if err != nil || !reflect.DeepEqual(canonicalReloadConfig(*next), canonicalReloadConfig(cfg)) {
+				t.Fatal("configuração da próxima conexão incorreta", err)
+			}
+		})
 	}
 }
