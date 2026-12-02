@@ -18,6 +18,12 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
+	MCPExistingSlug        string    `json:"mcpExistingSlug,omitempty"`
+	MCPChangedFields       []string  `json:"mcpChangedFields,omitempty"`
+	MCPPluginConsumers     []string  `json:"mcpPluginConsumers,omitempty"`
+	MCPJobConsumers        []string  `json:"mcpJobConsumers,omitempty"`
+	MCPProfileConsumers    []string  `json:"mcpProfileConsumers,omitempty"`
+	MCPReviewIncomplete    bool      `json:"mcpReviewIncomplete,omitempty"`
 	ReplacementBlocker     string    `json:"replacementBlocker,omitempty"`
 	InheritedConversations []string  `json:"inheritedConversations,omitempty"`
 	ACPConversations       []string  `json:"acpConversations,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"assistente/internal/profiles"
 	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
 )
@@ -482,5 +483,34 @@ func toolPolicyNameRank(name string) int {
 		return 1
 	default:
 		return 10
+	}
+}
+
+// IndexProfileToolConsumers records explicit selections using the same normalized
+// rules and legacy allowlist precedence as the turn's effective policy.
+func IndexProfileToolConsumers(p profiles.Profile, refs map[string][]string, name string) {
+	if p.Chat.DisableTools {
+		return
+	}
+	configured := normalizeToolPolicyMap(p.Chat.ToolPolicy)
+	if len(configured) > 0 {
+		for key, state := range configured {
+			if normalizeToolPolicyState(state) == ToolPolicyDisabled {
+				continue
+			}
+			s, _ := ParseToolPolicySelector(key)
+			if s.Kind == ToolPolicySelectorLiteral || s.Kind == ToolPolicySelectorMCPServer {
+				refs[key] = append(refs[key], name)
+			}
+		}
+		return
+	}
+	seen := map[string]bool{}
+	for _, raw := range p.Chat.EnabledTools {
+		key := strings.TrimSpace(raw)
+		if !strings.Contains(key, "/") && key != "" && !seen[key] {
+			refs[key] = append(refs[key], name)
+			seen[key] = true
+		}
 	}
 }

@@ -1002,6 +1002,19 @@ describe('PluginsPage', () => {
     expect(mocks.toggle).toHaveBeenCalledWith('one','sha','skills/nota',false);
   });
 
+  it('identifica as referências explícitas de um MCP divergente nos detalhes', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one', name:'Demo', digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'mcp', name:'Busca', key:'mcp/busca', reason:'mcpConflict',
+      mcpChangedFields:['url'], mcpJobConsumers:['relatorio'], mcpPluginConsumers:['leitura'], mcpProfileConsumers:['revisor']}]);
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell', {name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('plugins.mcpConflict')).toBeVisible();
+    for (const name of ['relatorio','leitura','revisor']) expect(screen.getByText(name)).toBeVisible();
+    expect(screen.queryByRole('button', {name:'plugins.reuseMcp'})).toBeNull();
+  });
+
   it('confirma o uso de um servidor equivalente sem registrar outro servidor', async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);

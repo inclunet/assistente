@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"assistente/internal/credentials"
@@ -119,6 +120,11 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 			if err := store.CompareAndSwap(ctx, r, oldRevision); err != nil {
 				t.Fatal(err)
 			}
+			claude := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.ClaudeCode}, Files: map[string][]byte{".mcp.json": []byte(`{"mcpServers":{"calendar":{"type":"http","url":"https://calendar.example/mcp","oauth":{"clientId":"different-public-client"}}}}`)}}
+			review := DiscoverComponents(claude)
+			if err := inventory.DescribeExistingMCP(ctx, review, claude, "", nil); err != nil || len(review) != 1 || review[0].Reason != "mcpConflict" || !slices.Equal(review[0].MCPChangedFields, []string{"authentication"}) {
+				t.Fatal("comparação OAuth do manifesto Claude", review, err)
+			}
 			second, snap := install("second", "alias")
 			components := DiscoverComponents(snap)
 			if err := inventory.DescribeExistingMCP(ctx, components, snap, second.ID, nil); err != nil {
@@ -131,7 +137,11 @@ func TestPluginOAuthSharedConnectionRemoval(t *testing.T) {
 				_, servers, _ := mcpEntries(snap)
 				clients, ok := packagedOAuth(snap)
 				want, _ := packagedConfig(snap, servers["alias"], "alias", clients, ok)
+				current := clients["alias"]
 				want.OAuth2CallbackPort++
+				if samePackageOAuth(current, want) {
+					t.Fatal("a prévia omitiu a diferença de autenticação")
+				}
 				projections, err := inventory.oauthCandidates(ctx, "owner", map[string]mcp.ServerConfig{"alias": want})
 				if err != nil {
 					t.Fatal(err)

@@ -158,6 +158,18 @@ func (m *Manager) DiscoverPortableDefinitions() (PortableDefinitions, error) {
 
 // WithProviderConsumers holds the native profile read lock through the decision that uses its snapshot.
 func (m *Manager) WithProviderConsumers(use func(map[string][]string, bool) error) error {
+	return m.withProfileConsumers(Profile.IndexProviderConsumers, use)
+}
+
+// WithToolConsumers indexes only explicit tool selections and holds the read
+// lock until the caller has finished using the snapshot.
+func (m *Manager) WithToolConsumers(index ConsumerIndexer, use func(map[string][]string, bool) error) error {
+	return m.withProfileConsumers(index, use)
+}
+
+type ConsumerIndexer func(Profile, map[string][]string, string)
+
+func (m *Manager) withProfileConsumers(index func(Profile, map[string][]string, string), use func(map[string][]string, bool) error) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	files, err := m.discoverDefinitionsLocked(true, readProfileFile)
@@ -174,7 +186,7 @@ func (m *Manager) WithProviderConsumers(use func(map[string][]string, bool) erro
 			complete = false
 			continue
 		}
-		p.IndexProviderConsumers(refs, slug)
+		index(*p, refs, slug)
 	}
 	return use(refs, complete)
 }
