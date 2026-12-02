@@ -1486,6 +1486,7 @@ type connectionOrigin struct {
 }
 
 func originOf(cfg ServerConfig) connectionOrigin {
+	cfg.applyDefaults(cfg.Slug)
 	return connectionOrigin{id: cfg.ID, owner: cfg.UserID, url: cfg.URL, grant: cfg.OAuthAuthorizationID, transport: cfg.Transport, auth: cfg.AuthType}
 }
 
@@ -1495,14 +1496,21 @@ type reloadObservation struct {
 	wanted              *ServerConfig
 }
 
+// A edição nativa pode omitir valores que o carregamento do repositório
+// completa na leitura. Compare o significado da configuração nos dois lados.
+func canonicalReloadConfig(cfg ServerConfig) ServerConfig {
+	cfg.applyDefaults(cfg.Slug)
+	return persistedLegacyConfig(cfg)
+}
+
 func (o reloadObservation) matches(cfg ServerConfig) bool {
 	wanted := originOf(cfg)
-	return reflect.DeepEqual(o.published, persistedLegacyConfig(cfg)) &&
+	return reflect.DeepEqual(o.published, canonicalReloadConfig(cfg)) &&
 		(o.connection.id == "" || o.connection == wanted) && (o.attempt.id == "" || o.attempt == wanted)
 }
 
 func (m *Manager) observeReloadLocked(slug string, status *ServerStatus) reloadObservation {
-	o := reloadObservation{published: persistedLegacyConfig(status.Config)}
+	o := reloadObservation{published: canonicalReloadConfig(status.Config)}
 	if c := m.connections[slug]; c != nil {
 		o.connection = c.origin
 	}
@@ -1528,7 +1536,7 @@ func (m *Manager) disconnectWithRecoveryForAttemptAndOwner(slug string, legacyOn
 			m.mu.Unlock()
 			return false, nil
 		}
-		if !unchanged && (retireConfig.wanted == nil || !reflect.DeepEqual(now.published, persistedLegacyConfig(*retireConfig.wanted))) {
+		if !unchanged && (retireConfig.wanted == nil || !reflect.DeepEqual(now.published, canonicalReloadConfig(*retireConfig.wanted))) {
 			m.mu.Unlock()
 			return false, nil
 		}
