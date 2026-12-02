@@ -65,7 +65,7 @@ func (a *App) wirePlugins() {
 			// Repository requests originate in the desktop manager, outside a conversation.
 			authorizer = a.repositoryNetworkAuthorizer()
 		}
-		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithOAuthProjection(a.credMgr, a.mcpMgr.PublicOAuthRegistration, a.chooseOAuthRemoval).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
+		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithOAuthProjection(a.credMgr, a.mcpMgr.PublicOAuthRegistration, a.chooseOAuthRemoval).WithMCPReplacementLogin(a.mcpMgr.AuthorizeReplacement).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
 			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadPackagedConfigs(ctx) })
 		}).WithMCPAccountSync(func(ctx context.Context, id string) error {
 			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadAccountConfigs(ctx, id) })

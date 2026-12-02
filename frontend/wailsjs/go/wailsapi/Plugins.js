@@ -50,6 +50,10 @@ export function BuilderSkillNames() {
   return window['go']['wailsapi']['Plugins']['BuilderSkillNames']();
 }
 
+export function CancelMCPOAuth(arg1) {
+  return window['go']['wailsapi']['Plugins']['CancelMCPOAuth'](arg1);
+}
+
 export function ChangeInstallation(arg1, arg2, arg3) {
   return window['go']['wailsapi']['Plugins']['ChangeInstallation'](arg1, arg2, arg3);
 }
@@ -96,6 +100,10 @@ export function ListRepositories() {
 
 export function PrepareJob(arg1, arg2, arg3) {
   return window['go']['wailsapi']['Plugins']['PrepareJob'](arg1, arg2, arg3);
+}
+
+export function PrepareMCPOAuth(arg1, arg2) {
+  return window['go']['wailsapi']['Plugins']['PrepareMCPOAuth'](arg1, arg2);
 }
 
 export function PreviewBuilder(arg1) {
@@ -148,6 +156,10 @@ export function RemoveMCP(arg1, arg2, arg3, arg4) {
 
 export function RemoveRepository(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['RemoveRepository'](arg1, arg2);
+}
+
+export function ReplaceMCPOAuth(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['wailsapi']['Plugins']['ReplaceMCPOAuth'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function ReplaceMCPTransport(arg1, arg2, arg3, arg4) {

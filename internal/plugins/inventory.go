@@ -1,11 +1,14 @@
 package plugins
 
 import (
+	"assistente/internal/mcp"
+	"assistente/internal/oauthflow"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"assistente/internal/authorization"
@@ -27,11 +30,13 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
-	providerService    *providers.Service
-	vault              *credentials.Manager
-	projectOAuth       func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
-	chooseOAuthRemoval func(context.Context, []string) (string, error)
-	chooseMCPData      func(context.Context, []string) (string, error)
+	oauthBookings        *sync.Map
+	providerService      *providers.Service
+	vault                *credentials.Manager
+	authorizeReplacement func(context.Context, mcp.ServerConfig, oauthflow.Record) (oauthflow.Record, error)
+	projectOAuth         func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
+	chooseOAuthRemoval   func(context.Context, []string) (string, error)
+	chooseMCPData        func(context.Context, []string) (string, error)
 
 	removeProviders    func(func() ([]string, error)) error
 	refreshProvider    func(context.Context, string, commandsecurity.Admission) error
@@ -52,7 +57,9 @@ type Inventory struct {
 	syncAccountMCP     func(context.Context, string) error
 }
 
-func NewInventory(db *gorm.DB) *Inventory { return &Inventory{db: db, queries: &repositoryQueries{}} }
+func NewInventory(db *gorm.DB) *Inventory {
+	return &Inventory{db: db, queries: &repositoryQueries{}, oauthBookings: &sync.Map{}}
+}
 
 func (i *Inventory) WithToolConsumers(index profiles.ConsumerIndexer, snapshot func(profiles.ConsumerIndexer, func(map[string][]string, bool) error) error) *Inventory {
 	copy := *i
@@ -66,6 +73,12 @@ func (i *Inventory) WithOAuthProjection(vault *credentials.Manager, project func
 	copy.projectOAuth = project
 	copy.chooseOAuthRemoval = choose
 	copy.vault = vault
+	return &copy
+}
+
+func (i *Inventory) WithMCPReplacementLogin(login func(context.Context, mcp.ServerConfig, oauthflow.Record) (oauthflow.Record, error)) *Inventory {
+	copy := *i
+	copy.authorizeReplacement = login
 	return &copy
 }
 

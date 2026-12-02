@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -331,6 +331,18 @@ function InstalledPlugins({ session }: { session: string }) {
   const visibleProviders = providerPendings.filter(p => p.session === session && (!details || details.installation.id === p.installationId));
   const providerNotice = visibleProviders.length ? t('plugins.providerUpdateSync',{name:visibleProviders.map(p => details ? p.label : p.installationName + ' / ' + p.label).join(', ')}) : '';
   const error = operationError || (pendingSync ? 'plugins.syncPending' : '');
+  const [oauthRequest, setOAuthRequest] = useState('');
+  const activeOAuthRequest = useRef('');
+  const cancelOAuthButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (oauthRequest) cancelOAuthButton.current?.focus(); }, [oauthRequest]);
+  useEffect(() => () => {
+    const request = activeOAuthRequest.current;
+    if (request) void CancelMCPOAuth(request).catch(() => undefined);
+  }, []);
+  const cancelOAuthLogin = () => {
+    const current = activeOAuthRequest.current;
+    if (current) void CancelMCPOAuth(current).catch(() => setError('plugins.listError'));
+  };
   const [busy, setBusy] = useState(true);
   const errorText = typeof error === 'string' ? (error && t(error)) : t(error.key, {name:error.name});
   useEffect(() => {
@@ -552,14 +564,34 @@ function InstalledPlugins({ session }: { session: string }) {
         return;
       }
       if (component.kind === 'mcp') {
-        if (component.reason === 'mcpConflict' && component.mcpTransportReview) {
-          const title = t('plugins.replaceMcpTransport', {name:component.mcpExistingSlug});
-          const accepted = await confirm({title, message:t('plugins.replaceMcpTransportQuestion',{slug:component.mcpExistingSlug,endpoint:component.endpoint,from:component.mcpExistingTransport,to:component.transport}),confirmText:title,cancelText:t('common.cancel')});
+        if (component.reason === 'mcpConflict' && (component.mcpTransportReview || component.mcpOAuthReview)) {
+          const oauth = component.mcpOAuthReview;
+          const title = t(oauth ? 'plugins.replaceMcpOAuth' : 'plugins.replaceMcpTransport', {name:component.mcpExistingSlug});
+          const requested = component.mcpRequestedOAuth;
+          const automatic = t('plugins.automaticClient');
+          const message = oauth
+            ? t('plugins.replaceMcpOAuthQuestion', {
+              from: component.mcpPreviousEndpoint, to: component.endpoint,
+              client: requested?.oauth2ClientId || automatic, authorize: requested?.oauth2AuthUrl || automatic,
+              token: requested?.oauth2TokenUrl || automatic, device: requested?.oauth2DeviceAuthUrl || automatic,
+              registration: requested?.oauth2RegistrationUrl || automatic, scopes: requested?.oauth2Scopes?.join(', ') || automatic,
+              callback: [requested?.oauth2CallbackHost || automatic, requested?.oauth2CallbackPort].filter(Boolean).join(':'),
+            })
+            : t('plugins.replaceMcpTransportQuestion',{slug:component.mcpExistingSlug,endpoint:component.endpoint,from:component.mcpExistingTransport,to:component.transport});
+          const accepted = await confirm({title, message, confirmText:title,cancelText:t('common.cancel')});
           if (!accepted || !mounted.current) return;
-          await ReplaceMCPTransport(installation.id,installation.digest,component.key,component.mcpTransportReview).catch(cause => {
+          const request = oauth ? await PrepareMCPOAuth(component.mcpExistingSlug || '',oauth) : '';
+          if (oauth && !mounted.current) { await CancelMCPOAuth(request); return; }
+          if (oauth && request) { activeOAuthRequest.current = request; setOAuthRequest(request); }
+          try {
+            if (oauth) await ReplaceMCPOAuth(installation.id, installation.digest, component.key, oauth, request);
+            else await ReplaceMCPTransport(installation.id, installation.digest, component.key, component.mcpTransportReview || '');
+          } catch (cause) {
             rememberPending(session,cause,false,true);
             throw cause;
-          });
+          } finally {
+            if (request) { activeOAuthRequest.current = ''; if (mounted.current) setOAuthRequest(''); }
+          }
           lifecycleOpener.current = componentsHeading.current;
         } else if (component.reason === 'mcpAlreadyAvailable') {
           const title = t('plugins.reuseMcp', {name:component.name});
@@ -630,6 +662,10 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
+      if (String(cause).includes('PLUGIN_MCP_LOGIN_CANCELED')) {
+        announce(t('plugins.mcpLoginCanceled'));
+        return;
+      }
       const reviewError = installationError(cause);
       if (reviewError === 'plugins.providerReviewChanged' || reviewError === 'plugins.mcpReviewChanged') {
         await refresh();
@@ -882,8 +918,9 @@ function InstalledPlugins({ session }: { session: string }) {
     {!preview && !details && error && <p>{errorText}</p>}
     {!preview && !details && providerNotice && <p>{providerNotice}</p>}
     {listErrorText && <p>{listErrorText}</p>}
-    {details && <Modal isOpen title={details.installation.name} onClose={() => setDetails(null)} allowClose={!busy} readingMode>
+    {details && <Modal isOpen title={details.installation.name} onClose={() => { if (oauthRequest) cancelOAuthLogin(); else setDetails(null); }} allowClose={!busy || !!oauthRequest} readingMode>
       {error && <p>{errorText}</p>}
+      {oauthRequest && <Button ref={cancelOAuthButton} onClick={cancelOAuthLogin}>{t('plugins.cancelMcpSignIn')}</Button>}
       {syncAction}
       <p>{t('plugins.origin')}: {details.installation.origin}</p>
       {details.installation.disabled && <p>{t('plugins.disabledNotice')}</p>}
@@ -940,8 +977,8 @@ function InstalledPlugins({ session }: { session: string }) {
           <Button disabled={busy || details.installation.disabled || (!component.active && !!(component.pendingSkill || component.pendingProvider || component.missingProvider || component.missingAllowlist)) || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? 'plugins.deactivate' : 'plugins.activate', { name: component.name })}</Button>
         </> : component.kind === 'mcp' && component.reason === 'mcpAlreadyAvailable' ?
           <><p>{t('plugins.mcpAlreadyAvailable')}</p><Button disabled={busy || details.installation.disabled || !component.mcpRevision} onClick={() => void changeComponent(component)}>{t('plugins.reuseMcp',{name:component.name})}</Button></>
-          : component.kind === 'mcp' && component.reason === 'mcpConflict' && component.mcpTransportReview ?
-            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t('plugins.replaceMcpTransport',{name:component.mcpExistingSlug})}</Button>
+          : component.kind === 'mcp' && component.reason === 'mcpConflict' && (component.mcpTransportReview || component.mcpOAuthReview) ?
+            <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t(component.mcpOAuthReview ? 'plugins.replaceMcpOAuth' : 'plugins.replaceMcpTransport',{name:component.mcpExistingSlug})}</Button>
           : component.kind === 'mcp' && !component.reason ? <>
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t(component.active ? (component.preserveServer ? 'plugins.unlinkServer' : 'plugins.removeServer') : 'plugins.registerServer', { name: component.name })}</Button>
           {component.active && !component.preserveServer && component.transport !== 'stdio' && <Button disabled={busy || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component, true)}>{t('plugins.keepServer', { name: component.name })}</Button>}

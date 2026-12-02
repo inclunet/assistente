@@ -10,9 +10,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -31,7 +31,7 @@ vi.mock('react-i18next', async () => {
   const {default: ptBR} = await import('../locales/pt-BR');
   const i18n = createInstance();
   await i18n.init({lng:'pt-BR', resources:{'pt-BR':ptBR}, interpolation:{escapeValue:false}});
-  const translated = new Set(['plugins.providerACPConversations', 'plugins.transferProviderQuestion', 'plugins.providerUsedBy', 'plugins.replaceProviderQuestion']);
+  const translated = new Set(['plugins.replaceMcpOAuthQuestion','plugins.providerACPConversations', 'plugins.transferProviderQuestion', 'plugins.providerUsedBy', 'plugins.replaceProviderQuestion']);
   function t(key: string, options?: Record<string, string | number>) {
     if (translated.has(key)) return i18n.t(key, options);
     if (key === 'plugins.providerChangedFields') return key + ' ' + options?.fields;
@@ -1016,20 +1016,43 @@ describe('PluginsPage', () => {
     expect(screen.queryByRole('button', {name:'plugins.reuseMcp'})).toBeNull();
   });
 
-  it('confirma a troca de transporte pelo servidor e pela revisão exibidos', async () => {
+  it.each(['transport','oauth'])('confirma a troca MCP %s pelo servidor e pela revisão exibidos', async kind => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
-    mocks.components.mockResolvedValue([{kind:'mcp',name:'Busca',key:'mcp/busca',reason:'mcpConflict',mcpTransportReview:'rev',mcpExistingSlug:'nativo',mcpExistingTransport:'sse',transport:'streamable-http',endpoint:'https://example.org/mcp'}]);
+    mocks.components.mockResolvedValue([{kind:'mcp',name:'Busca',key:'mcp/busca',reason:'mcpConflict',...(kind === 'oauth' ? {mcpOAuthReview:'rev',mcpRequestedOAuth:{oauth2ClientId:'public-client',oauth2TokenUrl:'https://identity.example/token'}} : {mcpTransportReview:'rev'}),mcpExistingSlug:'nativo',mcpExistingTransport:'sse',transport:'streamable-http',endpoint:'https://example.org/mcp'}]);
     mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     render(<PluginsPage />);
     (await screen.findByRole('gridcell',{name:/Demo/})).focus();
     await user.keyboard('{Enter}');
-    const change=await screen.findByRole('button',{name:'plugins.replaceMcpTransport'});
+    const change=await screen.findByRole('button',{name:kind === 'oauth' ? 'plugins.replaceMcpOAuth' : 'plugins.replaceMcpTransport'});
     await user.click(change);
-    expect(mocks.replaceMcpTransport).not.toHaveBeenCalled();
+    expect(kind === "oauth" ? mocks.replaceMcpOAuth : mocks.replaceMcpTransport).not.toHaveBeenCalled();
     await user.click(change);
-    expect(mocks.replaceMcpTransport).toHaveBeenCalledWith('one','sha','mcp/busca','rev');
+    if (kind === 'oauth') expect(mocks.replaceMcpOAuth).toHaveBeenCalledWith('one','sha','mcp/busca','rev',expect.any(String));
+    else expect(mocks.replaceMcpTransport).toHaveBeenCalledWith('one','sha','mcp/busca','rev');
     expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it('permite cancelar no diálogo enquanto o navegador aguarda o login', async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'mcp',name:'Busca',key:'mcp/busca',reason:'mcpConflict',mcpOAuthReview:'rev',mcpExistingSlug:'nativo',endpoint:'https://example.org/mcp',mcpPreviousEndpoint:'https://example.org/mcp',mcpRequestedOAuth:{oauth2ClientId:'public-client',oauth2TokenUrl:'https://identity.example/token',oauth2Scopes:['calendar.read']}}]);
+    mocks.confirm.mockResolvedValue(true);
+    let interrupt!: (cause:Error) => void;
+    mocks.replaceMcpOAuth.mockImplementationOnce(() => new Promise((_,reject) => { interrupt = reject; }));
+    mocks.cancelMcpOAuth.mockImplementationOnce(async () => { interrupt(new Error('PLUGIN_MCP_LOGIN_CANCELED')); });
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.replaceMcpOAuth'}));
+    const confirmation = mocks.confirm.mock.lastCall?.[0].message;
+    expect(confirmation).toContain('https://identity.example/token');
+    expect(confirmation).toContain('calendar.read');
+    const cancel = await screen.findByRole('button',{name:'plugins.cancelMcpSignIn'});
+    expect(cancel).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(mocks.cancelMcpOAuth).toHaveBeenCalledWith(mocks.replaceMcpOAuth.mock.lastCall?.[4]);
+    await waitFor(() => expect(mocks.announce).toHaveBeenCalledWith('plugins.mcpLoginCanceled'));
   });
 
   it('confirma o uso de um servidor equivalente sem registrar outro servidor', async () => {

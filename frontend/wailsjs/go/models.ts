@@ -8258,6 +8258,9 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    mcpOAuthReview?: string;
+	    mcpRequestedOAuth?: portability.MCPServerExport;
+	    mcpPreviousEndpoint?: string;
 	    mcpTransportReview?: string;
 	    mcpExistingTransport?: string;
 	    mcpExistingSlug?: string;
@@ -8311,6 +8314,9 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mcpOAuthReview = source["mcpOAuthReview"];
+	        this.mcpRequestedOAuth = this.convertValues(source["mcpRequestedOAuth"], portability.MCPServerExport);
+	        this.mcpPreviousEndpoint = source["mcpPreviousEndpoint"];
 	        this.mcpTransportReview = source["mcpTransportReview"];
 	        this.mcpExistingTransport = source["mcpExistingTransport"];
 	        this.mcpExistingSlug = source["mcpExistingSlug"];
@@ -8777,6 +8783,82 @@ export namespace portability {
 	        this.warnings = this.convertValues(source["warnings"], LocalizedMessage);
 	        this.errors = this.convertValues(source["errors"], LocalizedMessage);
 	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class MCPServerExport {
+	    id?: string;
+	    slug: string;
+	    name: string;
+	    description?: string;
+	    transport: string;
+	    command?: string;
+	    args?: string[];
+	    env?: Record<string, string>;
+	    url?: string;
+	    authType?: string;
+	    oauth2ClientId?: string;
+	    oauth2AuthUrl?: string;
+	    oauth2TokenUrl?: string;
+	    oauth2Scopes?: string[];
+	    oauth2CallbackPort?: number;
+	    oauth2CallbackHost?: string;
+	    oauth2RegistrationUrl?: string;
+	    oauth2DeviceAuthUrl?: string;
+	    disableSse?: boolean;
+	    preferBridge?: boolean;
+	    enabled: boolean;
+	    autoConnect: boolean;
+	    // Go type: time
+	    createdAt?: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPServerExport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.slug = source["slug"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.transport = source["transport"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.env = source["env"];
+	        this.url = source["url"];
+	        this.authType = source["authType"];
+	        this.oauth2ClientId = source["oauth2ClientId"];
+	        this.oauth2AuthUrl = source["oauth2AuthUrl"];
+	        this.oauth2TokenUrl = source["oauth2TokenUrl"];
+	        this.oauth2Scopes = source["oauth2Scopes"];
+	        this.oauth2CallbackPort = source["oauth2CallbackPort"];
+	        this.oauth2CallbackHost = source["oauth2CallbackHost"];
+	        this.oauth2RegistrationUrl = source["oauth2RegistrationUrl"];
+	        this.oauth2DeviceAuthUrl = source["oauth2DeviceAuthUrl"];
+	        this.disableSse = source["disableSse"];
+	        this.preferBridge = source["preferBridge"];
+	        this.enabled = source["enabled"];
+	        this.autoConnect = source["autoConnect"];
+	        this.createdAt = this.convertValues(source["createdAt"], null);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
