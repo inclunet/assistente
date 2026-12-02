@@ -17,6 +17,7 @@ import (
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
 	"assistente/internal/profiles"
+	"assistente/internal/userctx"
 
 	"gorm.io/gorm"
 )
@@ -401,6 +402,13 @@ func TestReplaceMCPOAuthKeepsOriginalUntilNewConsent(t *testing.T) {
 					t.Fatal(err)
 				}
 				return r
+			}
+			request = book()
+			if err := inventory.ReplaceMCPOAuth(userctx.WithSessionID(ctx, "outra"), second.ID, second.Digest, key, token, request, allow); !errors.Is(err, ErrMCPReviewChanged) || loginCalls != 0 {
+				t.Fatalf("outra sessão retomou reserva: %v", err)
+			}
+			if err := inventory.CancelMCPOAuth(ctx, request); err != nil {
+				t.Fatal(err)
 			}
 			request = book()
 			if err := inventory.CancelMCPOAuth(ctx, request); err != nil {

@@ -15,6 +15,7 @@ import (
 	"assistente/internal/mcp"
 	"assistente/internal/oauthflow"
 	"assistente/internal/portability"
+	"assistente/internal/userctx"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -22,7 +23,7 @@ import (
 var ErrMCPLoginCanceled = errors.New("PLUGIN_MCP_LOGIN_CANCELED")
 
 // ReplaceMCPOAuth authenticates outside both the inventory writer and vault lock.
-func (i *Inventory) ReplaceMCPOAuth(ctx context.Context, id, digest, key, review, request string, admit commandsecurity.Admission) error {
+func (i *Inventory) ReplaceMCPOAuth(ctx context.Context, id, digest, key, review, request string, admit commandsecurity.Admission) (result error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -34,7 +35,8 @@ func (i *Inventory) ReplaceMCPOAuth(ctx context.Context, id, digest, key, review
 		return ErrMCPLoginCanceled
 	}
 	booking := value.(*mcpLoginBooking)
-	if booking.review != review || booking.request != request || !booking.started.CompareAndSwap(false, true) {
+	sessionID, _ := userctx.SessionIDFromContext(ctx)
+	if booking.sessionID != sessionID || booking.review != review || booking.request != request || !booking.started.CompareAndSwap(false, true) {
 		return ErrMCPReviewChanged
 	}
 	defer i.releaseMCPBooking(bookingKey, booking)
@@ -42,6 +44,11 @@ func (i *Inventory) ReplaceMCPOAuth(ctx context.Context, id, digest, key, review
 	defer cancel()
 	unwatch := context.AfterFunc(booking.ctx, cancel)
 	defer unwatch()
+	defer func() {
+		if result != nil && booking.ctx.Err() != nil && !errors.Is(result, ErrMCPSyncPending) {
+			result = errors.Join(ErrMCPLoginCanceled, result)
+		}
+	}()
 	if booking.ctx.Err() != nil {
 		return errors.Join(ErrMCPLoginCanceled, context.Canceled)
 	}
@@ -201,12 +208,13 @@ func (i *Inventory) ReplaceMCPOAuth(ctx context.Context, id, digest, key, review
 // A booking exists before its cancel button is enabled, even if the renderer
 // exits between the two IPC calls. A lost renderer cannot retain it indefinitely.
 type mcpLoginBooking struct {
-	request  string
-	review   string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	started  atomic.Bool
-	commitMu sync.Mutex
+	sessionID string
+	request   string
+	review    string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	started   atomic.Bool
+	commitMu  sync.Mutex
 }
 
 func (i *Inventory) PrepareMCPOAuth(ctx context.Context, slug, review string) (string, error) {
@@ -226,13 +234,29 @@ func (i *Inventory) PrepareMCPOAuth(ctx context.Context, slug, review string) (s
 		return "", err
 	}
 	key := [2]string{owner, server.ID}
-	lifetime, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	booking := &mcpLoginBooking{request: server.ID + ":" + id.String(), review: review, ctx: lifetime, cancel: cancel}
+	if i.vault == nil {
+		return "", ErrComponentUnavailable
+	}
+	store, err := i.vault.OAuthStore(ctx)
+	if err != nil {
+		return "", err
+	}
+	session, ok := store.(interface {
+		SessionContext(context.Context) (context.Context, context.CancelFunc)
+	})
+	if !ok {
+		return "", ErrComponentUnavailable
+	}
+	bound, unbind := session.SessionContext(context.WithoutCancel(ctx))
+	lifetime, expire := context.WithTimeout(bound, 10*time.Minute)
+	cancel := func() { expire(); unbind() }
+	sessionID, _ := userctx.SessionIDFromContext(ctx)
+	booking := &mcpLoginBooking{request: server.ID + ":" + id.String(), review: review, ctx: lifetime, cancel: cancel, sessionID: sessionID}
 	if _, busy := i.oauthBookings.LoadOrStore(key, booking); busy {
 		cancel()
 		return "", oauthflow.ErrConflict
 	}
-	context.AfterFunc(lifetime, func() { i.oauthBookings.CompareAndDelete(key, booking) })
+	context.AfterFunc(lifetime, func() { cancel(); i.oauthBookings.CompareAndDelete(key, booking) })
 	return booking.request, nil
 }
 
@@ -252,7 +276,8 @@ func (i *Inventory) CancelMCPOAuth(ctx context.Context, request string) error {
 	key := [2]string{owner, serverID}
 	if v, ok := i.oauthBookings.Load(key); ok {
 		booking := v.(*mcpLoginBooking)
-		if booking.request == request {
+		sessionID, _ := userctx.SessionIDFromContext(ctx)
+		if booking.request == request && booking.sessionID == sessionID {
 			i.releaseMCPBooking(key, booking)
 		}
 	}
