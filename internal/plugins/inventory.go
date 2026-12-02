@@ -37,7 +37,8 @@ type Inventory struct {
 	refreshProvider    func(context.Context, string, commandsecurity.Admission) error
 	refreshJob         func(context.Context, string, commandsecurity.Admission) error
 	providerConsumers  func(func(map[string][]string, bool) error) error
-	toolConsumers      func(func(map[string][]string, bool) error) error
+	indexToolConsumers profiles.ConsumerIndexer
+	toolConsumers      func(profiles.ConsumerIndexer, func(map[string][]string, bool) error) error
 	profileDefinitions func() (profiles.PortableDefinitions, error)
 	skillLinkReview    func(func(skills.PortableDefinitions, error) error) error
 	builderSkillFiles  func([]string, int) (map[string][]byte, error)
@@ -52,8 +53,9 @@ type Inventory struct {
 
 func NewInventory(db *gorm.DB) *Inventory { return &Inventory{db: db, queries: &repositoryQueries{}} }
 
-func (i *Inventory) WithToolConsumers(snapshot func(func(map[string][]string, bool) error) error) *Inventory {
+func (i *Inventory) WithToolConsumers(index profiles.ConsumerIndexer, snapshot func(profiles.ConsumerIndexer, func(map[string][]string, bool) error) error) *Inventory {
 	copy := *i
+	copy.indexToolConsumers = index
 	copy.toolConsumers = snapshot
 	return &copy
 }

@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"assistente/internal/profiles"
 	"context"
 	"encoding/json"
 	"errors"
@@ -135,7 +136,7 @@ func TestPackagedMCPLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer db.Delete(&reload)
-		review := store.WithToolConsumers(func(use func(map[string][]string, bool) error) error {
+		review := store.WithToolConsumers(nil, func(_ profiles.ConsumerIndexer, use func(map[string][]string, bool) error) error {
 			return use(map[string][]string{mcp.BuildToolName(slug, tool.Name): {"assistente"}, "mcp_server": {"geral"}}, true)
 		})
 		proposed := &pluginpackage.LocalSnapshot{Manifest: snap.Manifest, Files: map[string][]byte{
@@ -158,6 +159,16 @@ func TestPackagedMCPLifecycle(t *testing.T) {
 				!slices.Equal(item.MCPPluginConsumers, []string{snap.Manifest.Name + " (" + snap.Origin + ")"}) {
 				t.Fatal(item)
 			}
+		}
+		action, _ := json.Marshal(map[string]string{"action": `{{ "list" }}`, "slug": slug})
+		dynamic := database.Job{UserID: "alice", Name: "Dinâmico", Slug: "dinamico", ToolCatalogID: admin.ID, ToolName: admin.Name, Inputs: string(action)}
+		if err := db.Create(&dynamic).Error; err != nil {
+			t.Fatal(err)
+		}
+		defer db.Delete(&dynamic)
+		items := DiscoverComponents(proposed)
+		if err := review.DescribeExistingMCP(alice, items, proposed, "", nil); err != nil || !items[0].MCPReviewIncomplete || slices.Contains(items[0].MCPJobConsumers, dynamic.Slug) {
+			t.Fatal("ação dinâmica com destino literal", items, err)
 		}
 	})
 	t.Run("compartilhamento por revisão", func(t *testing.T) {

@@ -3,8 +3,13 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
+	"assistente/internal/configdir"
+	"assistente/internal/profiles"
 	"assistente/internal/tools"
 )
 
@@ -183,5 +188,57 @@ func TestEffectiveToolPolicyDistingueBuiltinMCPServerDePonteCanonica(t *testing.
 	}
 	if got := effectiveResolved.State("mcp_atlassian__search"); got != ToolPolicyOnDemand {
 		t.Fatalf("ponte MCP canônica deveria continuar on_demand no resolve, got %s", got)
+	}
+}
+
+func TestIndexProfileToolConsumers(t *testing.T) {
+	var p profiles.Profile
+	p.Chat.EnabledTools = []string{" mcp_old__one ", "mcp_old__one"}
+	refs := map[string][]string{}
+	IndexProfileToolConsumers(p, refs, "legacy")
+	if len(refs["mcp_old__one"]) != 1 {
+		t.Fatal(refs)
+	}
+	p.Chat.ToolPolicy = map[string]string{"mcp/other/*": "disabled", "mcp:other/*": "preloaded", "mcp/*": "on_demand", "mcp:search/*": "on_demand", "mcp_report__read": "preloaded"}
+	refs = map[string][]string{}
+	IndexProfileToolConsumers(p, refs, "configured")
+	if len(refs) != 2 || len(refs["mcp/search/*"]) != 1 || len(refs["mcp_report__read"]) != 1 {
+		t.Fatal(refs)
+	}
+	p.Chat.DisableTools = true
+	refs = map[string][]string{}
+	IndexProfileToolConsumers(p, refs, "disabled")
+	if len(refs) != 0 {
+		t.Fatal(refs)
+	}
+}
+
+func TestToolConsumersUseExplicitProfileSelection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(home)
+	configdir.ResetForTests()
+	t.Cleanup(configdir.ResetForTests)
+	manager := profiles.NewManager()
+	dir := filepath.Join(configdir.GetHomeDir(), "profiles")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for filename, raw := range map[string]string{
+		"geral.json":     `{"name":"Geral","chat":{}}`,
+		"relatorio.json": `{"name":"Relatorio","chat":{"enabled_tools":["mcp_busca__ler","mcp_busca__ler"]}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filename), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manager.WithToolConsumers(IndexProfileToolConsumers, func(refs map[string][]string, complete bool) error {
+		if !complete || !slices.Equal(refs["mcp_busca__ler"], []string{"relatorio"}) {
+			t.Errorf("seleção explícita: %v, completa=%v", refs, complete)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -163,19 +163,11 @@ func (m *Manager) WithProviderConsumers(use func(map[string][]string, bool) erro
 
 // WithToolConsumers indexes only explicit tool selections and holds the read
 // lock until the caller has finished using the snapshot.
-func (m *Manager) WithToolConsumers(use func(map[string][]string, bool) error) error {
-	return m.withProfileConsumers(Profile.IndexToolConsumers, use)
+func (m *Manager) WithToolConsumers(index ConsumerIndexer, use func(map[string][]string, bool) error) error {
+	return m.withProfileConsumers(index, use)
 }
 
-func (p Profile) IndexToolConsumers(refs map[string][]string, name string) {
-	seen := map[string]bool{}
-	for _, tool := range p.Chat.EnabledTools {
-		if !seen[tool] {
-			refs[tool] = append(refs[tool], name)
-			seen[tool] = true
-		}
-	}
-}
+type ConsumerIndexer func(Profile, map[string][]string, string)
 
 func (m *Manager) withProfileConsumers(index func(Profile, map[string][]string, string), use func(map[string][]string, bool) error) error {
 	m.mu.RLock()

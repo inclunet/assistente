@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"reflect"
 	"slices"
 
 	"assistente/internal/database"
@@ -86,6 +87,29 @@ func matchRemoteMCP(db *gorm.DB, row database.MCPServer, wanted mcp.ServerConfig
 		return "", err
 	}
 	applyPublicOAuth(&cfg, projected.public)
+	normalizeOAuthComparison(&cfg, &wanted)
+	wanted.OAuthAuthorizationID = cfg.OAuthAuthorizationID
+	wanted.ID, wanted.UserID, wanted.Name, wanted.Description, wanted.Slug = cfg.ID, cfg.UserID, cfg.Name, cfg.Description, cfg.Slug
+	wanted.Enabled, wanted.AutoConnect = cfg.Enabled, cfg.AutoConnect
+	a, err := mcpConfigDigest(&cfg)
+	if err != nil {
+		return "", err
+	}
+	b, err := mcpConfigDigest(&wanted)
+	if err != nil || a != b {
+		return "", err
+	}
+	return nativeDigest, nil
+}
+
+func samePackageOAuth(current portability.MCPServerExport, wanted mcp.ServerConfig) bool {
+	cfg := wanted
+	applyPublicOAuth(&cfg, current)
+	normalizeOAuthComparison(&cfg, &wanted)
+	return reflect.DeepEqual(cfg, wanted)
+}
+
+func normalizeOAuthComparison(cfg, wanted *mcp.ServerConfig) {
 	// Omissão de metadados delega a escolha ao discovery. O login pode
 	// materializar esses valores sem alterar a declaração do consumidor.
 	if wanted.OAuth2CallbackPort == 0 {
@@ -108,22 +132,11 @@ func matchRemoteMCP(db *gorm.DB, row database.MCPServer, wanted mcp.ServerConfig
 	}
 	if len(wanted.OAuth2Scopes) == 0 {
 		cfg.OAuth2Scopes = nil
+		wanted.OAuth2Scopes = nil
 	} else {
 		cfg.OAuth2Scopes = append([]string(nil), cfg.OAuth2Scopes...)
 		wanted.OAuth2Scopes = append([]string(nil), wanted.OAuth2Scopes...)
 		slices.Sort(cfg.OAuth2Scopes)
 		slices.Sort(wanted.OAuth2Scopes)
 	}
-	wanted.OAuthAuthorizationID = cfg.OAuthAuthorizationID
-	wanted.ID, wanted.UserID, wanted.Name, wanted.Description, wanted.Slug = cfg.ID, cfg.UserID, cfg.Name, cfg.Description, cfg.Slug
-	wanted.Enabled, wanted.AutoConnect = cfg.Enabled, cfg.AutoConnect
-	a, err := mcpConfigDigest(&cfg)
-	if err != nil {
-		return "", err
-	}
-	b, err := mcpConfigDigest(&wanted)
-	if err != nil || a != b {
-		return "", err
-	}
-	return nativeDigest, nil
 }

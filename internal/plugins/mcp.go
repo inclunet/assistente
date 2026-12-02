@@ -185,7 +185,11 @@ func (i *Inventory) DescribeExistingMCP(ctx context.Context, components []Compon
 			if cfg.URL != candidate.URL {
 				c.MCPChangedFields = append(c.MCPChangedFields, "url")
 			}
-			if string(cfg.AuthType) != candidate.AuthType || cfg.OAuthManaged != candidate.OAuthManaged {
+			authChanged := string(cfg.AuthType) != candidate.AuthType || cfg.OAuthManaged != candidate.OAuthManaged
+			if public, ok := oauth[candidate.ID]; ok && public.public.AuthType != "" && cfg.OAuthManaged && cfg.URL == candidate.URL {
+				authChanged = authChanged || !samePackageOAuth(public.public, cfg)
+			}
+			if authChanged {
 				c.MCPChangedFields = append(c.MCPChangedFields, "authentication")
 			}
 		}
@@ -259,6 +263,10 @@ func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, comp
 			continue
 		}
 		for _, index := range bySlug[strings.TrimSpace(args.Slug)] {
+			if strings.Contains(args.Action, "{{") {
+				components[index].MCPReviewIncomplete = true
+				continue
+			}
 			components[index].MCPJobConsumers = append(components[index].MCPJobConsumers, job.Slug)
 		}
 	}
@@ -277,10 +285,14 @@ func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, comp
 				complete = false
 				continue
 			}
-			p.IndexToolConsumers(refs, row.Slug)
+			if i.indexToolConsumers == nil {
+				complete = false
+				continue
+			}
+			i.indexToolConsumers(*p, refs, row.Slug)
 		}
 		for id, indexes := range conflicts {
-			var names []string
+			names := slices.Clone(refs["mcp/"+slugs[id]+"/*"])
 			prefix := mcp.BuildToolName(slugs[id], "")
 			for tool, consumers := range refs {
 				if strings.HasPrefix(tool, prefix) && len(tool) > len(prefix) {
@@ -290,7 +302,7 @@ func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, comp
 			slices.Sort(names)
 			names = slices.Compact(names)
 			for _, index := range indexes {
-				components[index].MCPReviewIncomplete = !complete || !jobsComplete
+				components[index].MCPReviewIncomplete = components[index].MCPReviewIncomplete || !complete || !jobsComplete
 				components[index].MCPProfileConsumers = names
 			}
 		}
@@ -299,7 +311,7 @@ func (i *Inventory) describeMCPConsumers(ctx context.Context, owner string, comp
 	if i.toolConsumers == nil {
 		return read(map[string][]string{}, false)
 	}
-	return i.toolConsumers(read)
+	return i.toolConsumers(i.indexToolConsumers, read)
 }
 
 var ErrComponentEdited = errors.New("PLUGIN_COMPONENT_EDITED")

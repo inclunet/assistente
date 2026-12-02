@@ -282,7 +282,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       providerPackageChanged: 'El paquete cambió. La cuenta conserva la definición aceptada anteriormente.',
       inheritedModelConversations: 'Conversaciones con modelo heredado',
       providerACPConversations: 'Conversaciones con una sesión guardada en este agente',
-      providerChangedFields: 'Campos que difieren entre el proveedor local y el paquete: {{fields}}.',
+      providerChangedFields: 'Campos que difieren entre la configuración local y el paquete: {{fields}}.',
       providerLocalChanged: 'La configuración local cambió. El paquete conserva la definición aceptada anteriormente.',
       providerBothChanged: 'El paquete y la cuenta cambiaron de manera diferente desde que se aceptó la definición.',
       providerACPSessionRequired: 'Una sesión guardada del agente todavía necesita este proveedor ACP.',

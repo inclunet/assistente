@@ -283,7 +283,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       providerPackageChanged: 'The package changed. The account still uses the previously accepted definition.',
       inheritedModelConversations: 'Conversations using an inherited model',
       providerACPConversations: 'Conversations with a saved session on this agent',
-      providerChangedFields: 'Fields that differ between the local provider and the package: {{fields}}.',
+      providerChangedFields: 'Fields that differ between the local configuration and the package: {{fields}}.',
       providerLocalChanged: 'The local configuration changed. The package still supplies the previously accepted definition.',
       providerBothChanged: 'The package and the account changed differently since the definition was accepted.',
       providerACPSessionRequired: 'A saved agent session still needs this ACP provider.',
