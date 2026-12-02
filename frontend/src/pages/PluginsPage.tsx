@@ -362,6 +362,7 @@ function InstalledPlugins({ session }: { session: string }) {
   }, [listErrorText, announce]);
   const mounted = useRef(false);
   const [providerRemoval, setProviderRemoval] = useState<{ versions: Awaited<ReturnType<typeof ProviderRemovalPreview>>; opener: HTMLButtonElement } | null>(null);
+  const preserveNavigationAfterCreate = useRef(false);
   const lifecycleOpener = useRef<HTMLElement | null>(null);
   const componentsHeading = useRef<HTMLHeadingElement>(null);
   const openToken = useRef<string | null>(null);
@@ -395,9 +396,15 @@ function InstalledPlugins({ session }: { session: string }) {
   useEffect(() => {
     if (!busy && details && lifecycleOpener.current) {
       const opener = lifecycleOpener.current;
-      (opener.isConnected ? opener : componentsHeading.current)?.focus();
+      const focused = document.activeElement;
+      if (!preserveNavigationAfterCreate.current || !focused || focused === document.body || focused === opener || !focused.isConnected || focused.matches('[role="dialog"], [role="alertdialog"]')) {
+        (opener.isConnected ? opener : componentsHeading.current)?.focus();
+      }
     }
-    if (!busy) lifecycleOpener.current = null;
+    if (!busy) {
+      lifecycleOpener.current = null;
+      preserveNavigationAfterCreate.current = false;
+    }
     if (!details && !preview && !busy && detailsOpener.current) {
       const opener = detailsOpener.current;
       detailsOpener.current = null;
@@ -690,6 +697,16 @@ function InstalledPlugins({ session }: { session: string }) {
       }
     } catch (cause) {
       if (!mounted.current) return;
+      if (component.kind === 'tasklistTemplate' && String(cause).includes('PLUGIN_TEMPLATE_REVIEW_CHANGED')) {
+        listRequests.delete(JSON.stringify([session, installation.id, installation.digest, component.key]));
+        try {
+          await refreshDetails(installation);
+          if (mounted.current) setError('plugins.templateChanged');
+        } catch {
+          if (mounted.current) { setDetails(null); setError('plugins.templateReviewReloadError'); }
+        }
+        return;
+      }
       if (String(cause).includes('PLUGIN_MCP_LOGIN_CANCELED')) {
         announce(t('plugins.mcpLoginCanceled'));
         return;
@@ -989,7 +1006,7 @@ function InstalledPlugins({ session }: { session: string }) {
             <Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link> :
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.prepareJob', {name:component.name})}</Button>)
           : component.kind === 'tasklistTemplate' && (!component.reason || component.reason === 'templateAlreadyAvailable') ?
-          <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.createList', { name: component.name })}</Button>
+          <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { preserveNavigationAfterCreate.current = true; lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t('plugins.createList', { name: component.name })}</Button>
           : component.active && (component.kind === 'agent' && component.reason || component.kind === 'skill' && component.reason === 'localSkillUnavailable') ?
           <><p>{t(componentRequirement(component) ?? 'plugins.unavailable', {path:component.entry})}</p><Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => {
             lifecycleOpener.current = event.currentTarget;

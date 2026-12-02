@@ -201,7 +201,7 @@ func (i *Inventory) CreateListFromReviewedTemplate(ctx context.Context, id, dige
 		}
 		reason, expected, _ := templateReview(groups[model], id, digest, key, revision)
 		if reason == "templateConflict" || token != expected {
-			return ErrInstallationChanged
+			return errors.Join(ErrInstallationChanged, errors.New("PLUGIN_TEMPLATE_REVIEW_CHANGED"))
 		}
 		binding := database.PluginTemplateBinding{Generation: uuid.NewString(), InstallationID: id, ComponentKey: key, Digest: digest, ModelSlug: model, ModelRevision: revision}
 		if err := tx.Where("installation_id=? AND component_key=?", id, key).FirstOrCreate(&binding).Error; err != nil {

@@ -110,11 +110,14 @@ func (list TaskListExport) MarshalTemplate() ([]byte, error) {
 
 // TemplateRevision compares the portable definition, including the order of
 // initial tasks, independently of JSON layout and database instance IDs.
+// An explicit list slug is part of the recipe used by InstantiateTemplate.
 func (list TaskListExport) TemplateRevision() (string, error) {
 	list.ValidationPolicy = strings.TrimSpace(list.ValidationPolicy)
 	if list.ValidationPolicy != "" {
-		var policy map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(list.ValidationPolicy), &policy); err != nil {
+		var policy map[string]any
+		decoder := json.NewDecoder(strings.NewReader(list.ValidationPolicy))
+		decoder.UseNumber()
+		if err := decoder.Decode(&policy); err != nil {
 			return "", err
 		}
 		canonical, err := json.Marshal(policy)

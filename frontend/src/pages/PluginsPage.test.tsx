@@ -1324,6 +1324,43 @@ describe('PluginsPage', () => {
     expect(await screen.findByText('plugins.componentReloadError')).toBeVisible();
     expect(screen.queryByRole('button', {name:'plugins.createList'})).toBeNull();
   });
+  it.each([false,true])('restaura o foco após confirmar um modelo compartilhado respeitando navegação durante a espera (%s)', async (moved) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    mocks.components.mockResolvedValue([{name:'Release',key:'tasklists/release',kind:'tasklistTemplate',reason:'templateAlreadyAvailable',templateReview:'review',templateConsumers:['Other']},{kind:'profile',name:'Writer',key:'profiles/writer',profileDefinition:'{}'}]);
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    let finish!: () => void;
+    mocks.createSharedList.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
+    render(<><PluginsPage /><ConfirmHost /></>);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const create = await screen.findByRole('button',{name:'plugins.createList'});
+    await user.click(create);
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button',{name:/plugins.useSharedTemplate/}));
+    await waitFor(() => expect(create).toBeDisabled());
+    const next = screen.getByText('plugins.profileSettings');
+    if (moved) next.focus();
+    finish();
+    await waitFor(() => expect(create).toBeEnabled());
+    await waitFor(() => expect(moved ? next : create).toHaveFocus());
+  });
+  it.each([true,false])('informa a recusa do modelo quando a revisão mudou, recarga=%s', async (reloads) => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
+    const model = {name:'Release',key:'tasklists/release',kind:'tasklistTemplate'};
+    mocks.components.mockResolvedValueOnce([model]);
+    if (reloads) mocks.components.mockResolvedValueOnce([{...model,reason:'templateConflict',templateConsumers:['Equipe B']}]);
+    else mocks.components.mockRejectedValueOnce(new Error('offline'));
+    mocks.createList.mockRejectedValueOnce(new Error('PLUGIN_TEMPLATE_REVIEW_CHANGED'));
+    render(<PluginsPage />);
+    (await screen.findByRole('gridcell',{name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.createList'}));
+    expect(await screen.findByText(reloads ? 'plugins.templateChanged' : 'plugins.templateReviewReloadError')).toBeVisible();
+    if (reloads) expect(screen.getByRole('list',{name:'plugins.templateConsumers'})).toHaveTextContent('Equipe B');
+    expect(screen.queryByRole('button',{name:'plugins.createList'})).toBeNull();
+  });
   it('reuses the request when retrying creation from a task list template', async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{id: 'one', name: 'Demo', digest: 'sha'}]);
