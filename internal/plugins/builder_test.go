@@ -171,7 +171,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				"manual/modelo.bin":   {0, 255},
 			}, nil
 		})
-		_, combined, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Version: "1.0.0", Skills: []string{"manual"}, MCPServers: []string{server.Slug}})
+		sharedZIP, combined, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Version: "1.0.0", Skills: []string{"manual"}, MCPServers: []string{server.Slug}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,6 +213,12 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				default:
 					t.Fatal(part)
 				}
+			}
+		}
+		// The compatibility workflow passes the same reviewed bytes to external readers.
+		if output := os.Getenv("ASSISTENTE_BUILDER_FIXTURE_ZIP"); output != "" {
+			if err := os.WriteFile(output, sharedZIP, 0600); err != nil {
+				t.Fatal(err)
 			}
 		}
 		packed, preview, err := definition.BuildPackage(ctx, BuilderRequest{Name: "Manual", Skills: []string{"manual"}})
