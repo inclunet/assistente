@@ -533,7 +533,7 @@ func TestProtectErroredToolResultMaterializesFallbackFailure(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := protectErroredToolResult(context.Background(), tc.result, 1024, false, false)
+			got := protectErroredToolResult(context.Background(), tc.result, 1024, false, false, nil)
 			if got.Failure == nil || got.Failure.Code != "tool_execution_error" {
 				t.Fatalf("fallback estruturado ausente: %+v", got)
 			}

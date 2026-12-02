@@ -42,6 +42,9 @@ func TestProtectModelResultWithRedactorOnlyStoresRedactedCopy(t *testing.T) {
 	if !ok || protected.Annotations == nil || protected.Annotations.OutputWindow == nil {
 		t.Fatal("resultado não foi protegido")
 	}
+	if w := protected.Annotations.OutputWindow; !w.ReadRedactedFromStart || w.NextOffset != 0 {
+		t.Fatal("cursor não aponta para a cópia redigida", w)
+	}
 	stored, found := loadModelResult(ctx, protected.Annotations.OutputWindow.ResultID)
 	if !found {
 		t.Fatal("cópia protegida não foi armazenada")
@@ -52,6 +55,21 @@ func TestProtectModelResultWithRedactorOnlyStoresRedactedCopy(t *testing.T) {
 	entry, found := loadModelResultEntry(ctx, protected.Annotations.OutputWindow.ResultID)
 	if !found || entry.provenance != nil || entry.source != nil {
 		t.Fatalf("proveniência lateral não foi omitida: %+v", entry)
+	}
+	wire, _, _ := strings.Cut(strings.TrimPrefix(ContentForModel(protected), annotationsHeader), contentHeader)
+	var envelope struct {
+		Window struct {
+			ID   string `json:"result_id"`
+			Next *int   `json:"next_offset"`
+		} `json:"output_window"`
+	}
+	if err := json.Unmarshal([]byte(wire), &envelope); err != nil || envelope.Window.Next == nil {
+		t.Fatal("missing continuation cursor", wire)
+	}
+	args, _ := json.Marshal(map[string]any{"result_id": envelope.Window.ID, "offset": *envelope.Window.Next})
+	page, _ := NewReadToolResult().Execute(ctx, args)
+	if page.IsError || page.Content != stored {
+		t.Fatal("failed to recover the redacted copy from the published cursor")
 	}
 	if !strings.Contains(protected.Content, "output-secret") {
 		t.Fatalf("resultado em memória foi redigido indevidamente: %q", protected.Content)
@@ -715,5 +733,98 @@ func TestReadToolResultEnforcesUserAndConversationOwnership(t *testing.T) {
 	allowed, _ := NewReadToolResult().Execute(ownerCtx, args)
 	if allowed.IsError || allowed.Content != "conteúdo privado" {
 		t.Fatalf("owner não conseguiu reler resultado: %+v", allowed)
+	}
+}
+
+func TestResultWindowHonorsContinuationPolicy(t *testing.T) {
+	for _, ctx := range []context.Context{WithToolCatalogRuntime(largeResultTestContext(), ToolCatalogRuntime{PreloadedNames: []string{"job"}}), WithExecutionContext(largeResultTestContext(), ExecutionContext{DeniedTools: []string{"read_tool_result"}})} {
+		content, w := ContentForModelWithinLimit(ctx, ToolResult{Content: strings.Repeat("z", DefaultMaxResultSize+1)}, 1024, false)
+		if w != nil || strings.Contains(content, "read_tool_result") || !strings.Contains(content, "Sem retomada") {
+			t.Fatal(content)
+		}
+	}
+}
+
+func TestDefaultExecutorLargeResults(t *testing.T) {
+	const ceiling = 512 * 1024
+	ctx := largeResultTestContext()
+	body := strings.Repeat("x", ceiling+1)
+	for _, tc := range []struct {
+		name     string
+		result   ToolResult
+		complete bool
+		code     string
+	}{
+		{"raw", ToolResult{Content: body, RawExact: true}, false, "raw_result_too_large"},
+		{"structured", ToolResult{Content: `{"value":"` + body + `"}`, Structured: true}, false, "result_too_large"},
+		{"text", ToolResult{Content: body}, false, ""},
+		{"integral", ToolResult{Content: body}, true, "result_too_large"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := NewRegistry()
+			registry.MustRegister(&mockTool{name: "source", exec: func(ctx context.Context, _ json.RawMessage) (ToolResult, error) {
+				want := defaultProducerBudget
+
+				if MaxResultSizeFromContext(ctx) != want {
+					t.Error("unexpected producer budget")
+				}
+				return tc.result, nil
+			}})
+			cfg := DefaultExecutorConfig()
+			cfg.RequireCompleteResult = tc.complete
+			got := NewExecutor(registry, cfg).ExecuteOne(ctx, ToolCall{ID: "call", Function: FunctionCall{Name: "source", Arguments: `{}`}})
+			if got.ErrorCode != tc.code {
+				t.Fatalf("unexpected failure %q", got.ErrorCode)
+			}
+			if tc.code != "" {
+				if !strings.Contains(got.Result.Content, "524288") || strings.Contains(got.Result.Content, "read_tool_result") {
+					t.Fatal(got.Result.Content)
+				}
+				return
+			}
+			w := got.Result.Annotations.OutputWindow
+			if w.ContinuationTool != "read_tool_result" || w.NextOffset != len(got.Result.Content) || !w.HasMore {
+				t.Fatal(w)
+			}
+			args, _ := json.Marshal(map[string]any{"result_id": w.ResultID, "offset": w.NextOffset})
+			page, _ := NewReadToolResult().Execute(ctx, args)
+			if page.IsError || got.Result.Content+page.Content != body {
+				t.Fatal("failed to reconstruct")
+			}
+		})
+	}
+}
+
+func TestContextBudgetFitsWholeRedactedCopy(t *testing.T) {
+	ctx := largeResultTestContext()
+	for _, mcp := range []bool{false, true} {
+		protect := ProtectModelResultWithRedactor
+		if mcp {
+			protect = ProtectExternalModelResultWithRedactor
+		}
+		preview, ok := protect(ctx, ToolResult{Content: strings.Repeat("private", 500)}, 1200, func(ToolResult) ToolResult { return ToolResult{Content: "[redacted]"} })
+		if !ok {
+			t.Fatal("no preview")
+		}
+		final, w := ContentForModelWithinLimit(ctx, preview, 600, mcp)
+		if w != nil || !strings.HasSuffix(final, "[redacted]") || !strings.Contains(final, `"redacted_copy":true`) || strings.Contains(final, "next_offset") || strings.Contains(final, "private") {
+			t.Fatal(final)
+		}
+	}
+}
+
+func TestContextBudgetKeepsExistingLargeRedactedResult(t *testing.T) {
+	ctx := largeResultTestContext()
+	safe := `{"public":"` + strings.Repeat("a", 3000) + `"}`
+	for _, protect := range []func(context.Context, ToolResult, int, func(ToolResult) ToolResult) (ToolResult, bool){ProtectModelResultWithRedactor, ProtectExternalModelResultWithRedactor} {
+		preview, ok := protect(ctx, ToolResult{Content: strings.Repeat("private", 1000)}, 1800, func(ToolResult) ToolResult { return ToolResult{Content: safe} })
+		if !ok {
+			t.Fatal("no preview")
+		}
+		id := preview.Annotations.OutputWindow.ResultID
+		final, w := ContentForModelWithinLimit(ctx, preview, 512, strings.HasPrefix(preview.Content, mcpPreviewPrefix))
+		if w != nil || !strings.Contains(final, id) || !strings.Contains(final, "next_offset=0") || !strings.Contains(final, "read_tool_result") {
+			t.Fatal(final)
+		}
 	}
 }

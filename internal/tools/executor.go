@@ -101,8 +101,9 @@ const (
 	// (maxTimeout de run_command = 5 min) + margem.
 	DefaultToolTimeout = 6 * time.Minute
 
-	// DefaultMaxResultSize é o tamanho máximo do resultado de uma tool (100KB)
-	DefaultMaxResultSize = 100 * 1024
+	// DefaultMaxResultSize é o tamanho máximo do resultado de uma tool (512 KiB)
+	DefaultMaxResultSize  = 512 * 1024
+	defaultProducerBudget = 100 * 1024
 
 	// DefaultMaxIterations é o número máximo de iterações do agentic loop
 	DefaultMaxIterations = 100
@@ -125,6 +126,9 @@ type ExecutorConfig struct {
 	// MaxResultSize é o teto model-facing em bytes: texto recebe prévia
 	// retomável; Structured/RawExact falham explicitamente sem corte.
 	MaxResultSize int
+	// ProducerBudget controla as ferramentas que ajustam sua própria saída.
+	// Zero usa o orçamento interativo histórico.
+	ProducerBudget int
 
 	// RequireCompleteResult atende consumidores machine-facing (jobs), que não
 	// conseguem seguir read_tool_result. Acima do teto, qualquer saída falha.
@@ -296,7 +300,12 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 	// antes de timeout/cancelamento também podem ser anexados ao resultado que
 	// o executor devolve imediatamente.
 	collector := &securitySignalCollector{}
-	execCtx := withSecuritySignalCollector(WithMaxResultSize(toolCtx, e.config.MaxResultSize), collector)
+	producerBudget := e.config.ProducerBudget
+	if producerBudget <= 0 {
+		producerBudget = defaultProducerBudget
+	}
+	producerBudget = min(producerBudget, e.config.MaxResultSize)
+	execCtx := withSecuritySignalCollector(WithMaxResultSize(toolCtx, producerBudget), collector)
 	execCtx = logging.WithAttrScope(execCtx, []string{"tool_call_id"}, slog.String("tool_call_id", call.ID))
 	var pending atomic.Pointer[confirmationState]
 	execCtx = context.WithValue(execCtx, pendingConfirmationKey{}, &pending)
@@ -353,7 +362,7 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 			}
 			result.IsError = true
 			result = protectErroredToolResult(
-				execCtx, result, e.config.MaxResultSize, mcpBridge, e.config.RequireCompleteResult,
+				execCtx, result, e.config.MaxResultSize, mcpBridge, e.config.RequireCompleteResult, e.config.PersistedResultRedactor,
 			)
 			resultCh <- ToolExecutionResult{
 				CallID:            call.ID,
@@ -402,22 +411,21 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 				// para que agent/service.go emita tool_failure e persista o error_kind.
 				code := "result_too_large"
 				label := "estruturado"
-				guidance := "Reduza o escopo da chamada (ex.: max_results/max_items) para obter um payload menor."
+				guidance := result.SizeGuidance
 				if result.RawExact {
 					code = "raw_result_too_large"
 					label = "raw"
-					guidance = "Reduza o escopo da chamada ou use a paginação suportada pela própria tool; conteúdo raw é exato e nunca é devolvido parcialmente."
-				} else if e.config.RequireCompleteResult {
-					label = "machine-facing"
-					guidance = "Reduza o escopo da chamada; este consumidor exige o resultado integral."
 				}
-				message := fmt.Sprintf("Resultado %s tem %d bytes, acima do limite de %d. %s",
-					label, modelBytes, e.config.MaxResultSize, guidance)
+				if e.config.RequireCompleteResult {
+					label = "machine-facing"
+					guidance = "Este consumidor exige o resultado integral."
+				}
+				message := fmt.Sprintf("Resultado %s: %d bytes, teto do executor %d bytes. Sem retomada deste resultado. %s", label, modelBytes, e.config.MaxResultSize, guidance)
 				if pageRetry != nil {
-					message = pageRetry.Guidance(nil)
+					message = pageRetry.Guidance(0, nil)
 				}
 				if incompleteMachineResult {
-					message = "Resultado machine-facing está incompleto. " + guidance
+					message = fmt.Sprintf("Resultado machine-facing incompleto (%d bytes recebidos; teto do executor %d bytes). %s", modelBytes, e.config.MaxResultSize, guidance)
 				}
 				result = boundFailureResult(ToolResult{
 					Content:     message,
@@ -446,8 +454,8 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 				}
 				if !stored {
 					message := fmt.Sprintf(
-						"Resultado tem %d bytes model-facing e excede a capacidade segura de preservação. Reduza o escopo da chamada.",
-						modelBytes,
+						"Resultado tem %d bytes, teto do executor %d bytes. Sem retomada disponível.",
+						modelBytes, e.config.MaxResultSize,
 					)
 					result = boundFailureResult(ToolResult{
 						Content:     message,
@@ -716,7 +724,7 @@ func metadataForFailure(metadata map[string]any) map[string]any {
 // protectErroredToolResult aplica a mesma barreira final quando a tool devolve
 // simultaneamente ToolResult e erro Go. A classificação e retryability do erro
 // original continuam sendo definidas pelo chamador.
-func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes int, mcpBridge bool, requireComplete bool) ToolResult {
+func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes int, mcpBridge bool, requireComplete bool, redactor func(ToolResult) ToolResult) ToolResult {
 	if window := outputWindowOf(result); requireComplete && window != nil && window.HasMore {
 		return boundFailureResult(ToolResult{
 			Content:     "Resultado machine-facing está incompleto. Reduza o escopo da chamada; este consumidor exige o resultado integral.",
@@ -734,7 +742,7 @@ func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes i
 	hasWindow := outputWindowOf(result) != nil
 	exact := result.RawExact || result.Structured ||
 		(!hasWindow && IsCanonicalJSON(result.Content))
-	if exact && !mcpBridge {
+	if requireComplete || (exact && !mcpBridge) {
 		code := failureCode(result)
 		if code == "" {
 			code = "tool_execution_error"
@@ -744,7 +752,7 @@ func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes i
 			failure = &ToolFailure{Code: code, Kind: ErrorKindUnknown, Retryable: false}
 		}
 		return boundFailureResult(ToolResult{
-			Content:     "Saída integral do erro excede o limite seguro e foi omitida; reduza o escopo da chamada.",
+			Content:     fmt.Sprintf("Saída integral do erro: %d bytes, teto do executor %d bytes. Sem retomada.", len(ContentForModel(result)), maxBytes),
 			IsError:     true,
 			Metadata:    metadataForFailure(result.Metadata),
 			Annotations: annotationsForFailure(result.Annotations),
@@ -756,9 +764,9 @@ func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes i
 		ok        bool
 	)
 	if mcpBridge {
-		protected, ok = ProtectExternalModelResult(ctx, result, maxBytes)
+		protected, ok = ProtectExternalModelResultWithRedactor(ctx, result, maxBytes, redactor)
 	} else {
-		protected, ok = ProtectModelResult(ctx, result, maxBytes)
+		protected, ok = ProtectModelResultWithRedactor(ctx, result, maxBytes, redactor)
 	}
 	if ok {
 		protected.IsError = true
@@ -774,7 +782,7 @@ func protectErroredToolResult(ctx context.Context, result ToolResult, maxBytes i
 		failure = &ToolFailure{Code: code, Kind: ErrorKindUnknown, Retryable: false}
 	}
 	return boundFailureResult(ToolResult{
-		Content:     "Saída do erro excede a capacidade segura de preservação; reduza o escopo da chamada.",
+		Content:     fmt.Sprintf("Saída do erro: %d bytes, teto do executor %d bytes. Sem retomada.", len(ContentForModel(result)), maxBytes),
 		IsError:     true,
 		Metadata:    metadataForFailure(result.Metadata),
 		Annotations: annotationsForFailure(result.Annotations),

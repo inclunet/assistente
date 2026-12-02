@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"assistente/internal/jobs"
+	"assistente/internal/tools"
 )
 
 type fakeManager struct {
@@ -1029,5 +1030,43 @@ func TestPipelineToolCreatesWithExplicitSlug(t *testing.T) {
 	}
 	if pipeline, ok := mgr.pipelines["ops"]; !ok || pipeline.Name != "Operations" {
 		t.Fatalf("expected explicit slug pipeline to be created, got %#v", mgr.pipelines)
+	}
+}
+
+func TestSelectiveJobReadThroughExecutor(t *testing.T) {
+	mgr := newFakeManager()
+	body := strings.Repeat("x", 279*1024)
+	mgr.jobs["big"] = &jobs.Job{ID: "big", Inputs: map[string]any{"jql": "project = APP", "body": body, "password": "private-password"}, LastRun: &jobs.RunLog{RunID: "private-run"}}
+	registry := tools.NewRegistry()
+	registry.MustRegister(NewJob(mgr))
+	executor := tools.NewExecutor(registry, tools.DefaultExecutorConfig())
+	read := func(args string) tools.ToolResult {
+		return executor.ExecuteOne(context.Background(), tools.ToolCall{ID: "read", Function: tools.FunctionCall{Name: "job", Arguments: args}}).Result
+	}
+	full := read(`{"job_id":"big"}`)
+	if full.IsError || !strings.Contains(full.Content, body) || strings.Contains(full.Content, "private-") || strings.Contains(full.Content, "last_run") {
+		t.Fatal("invalid full definition")
+	}
+	got := read(`{"job_id":"big","field":"inputs.jql"}`)
+	if got.IsError || got.Content != `"project = APP"` {
+		t.Fatalf("select: %+v", got)
+	}
+	hidden := read(`{"job_id":"big","field":"inputs.password"}`)
+	if hidden.IsError || strings.Contains(hidden.Content, "private-password") {
+		t.Fatal("invalid redaction")
+	}
+	for _, args := range []string{`{"job_id":"big","field":"last_run"}`, `{"job_id":"big","field":"inputs.*"}`, `{"job_id":"big","field":"inputs.missing"}`, `{"job_id":"big","field":"inputs","delete":true}`, `{"job_id":"big","FIELD":null,"delete":true}`} {
+		if !read(args).IsError {
+			t.Fatalf("accepted %s", args)
+		}
+	}
+	ctxFailure, _ := tools.ContentForModelWithinLimit(context.Background(), full, 1024, false)
+	if !strings.Contains(ctxFailure, "budget de contexto 1024") || !strings.Contains(ctxFailure, "inputs.jql") {
+		t.Fatal(ctxFailure)
+	}
+	mgr.jobs["big"].Inputs["body"] = strings.Repeat("y", 513*1024)
+	tooLarge := read(`{"job_id":"big"}`)
+	if !tooLarge.IsError || !strings.Contains(tooLarge.Content, "524288") || !strings.Contains(tooLarge.Content, "inputs.jql") {
+		t.Fatal(tooLarge.Content)
 	}
 }

@@ -75,7 +75,7 @@ No `internal/tools/executor.go`, ao aplicar o limite:
 A política cobre **os dois caminhos** de execução, pois ambos passam pelo
 `tools.Executor`:
 
-- **chat** (interativo) usa o executor com `MaxResultSize` default (100KB);
+- **chat** (interativo) usa o executor com `MaxResultSize` default (512 KiB);
 - **jobs** usam `toolinvocations.Service`, que cria/reusa um `tools.Executor` com
   `cfg.MaxResultSize = ExecutionMaxResultSize` (budget maior).
 
@@ -99,7 +99,7 @@ Tools canônicas (`feed_read`, `web_search`, e futuras) **não** leem mais
 ## Limite "razoável"
 
 Com a política centralizada, o limite passa a ser **um número** ajustável num só
-lugar (`ExecutorConfig.MaxResultSize`, default `DefaultMaxResultSize` = 100KB;
+lugar (`ExecutorConfig.MaxResultSize`, default `DefaultMaxResultSize` = 512 KiB;
 jobs usam `JobExecutionMaxResultSizeBytes`). Se necessário, dá para elevar o
 default para saídas estruturadas sem tocar nas tools.
 

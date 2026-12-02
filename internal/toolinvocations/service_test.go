@@ -1,12 +1,16 @@
 package toolinvocations
 
 import (
+	"assistente/internal/tools/filesystem"
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"assistente/internal/database"
 	"assistente/internal/tools"
@@ -871,7 +875,7 @@ func TestBuildInvocationInputRedactsInvalidJSON(t *testing.T) {
 }
 
 func TestBuildInvocationDisplayMetadataRedactsArguments(t *testing.T) {
-	svc := &Service{persistMaxInputSize: tools.DefaultMaxResultSize}
+	svc := &Service{persistMaxInputSize: defaultPersistInputBytes}
 	metadata := svc.buildInvocationDisplayMetadata(tools.ToolCall{
 		ID:   "call-display-redact",
 		Type: "function",
@@ -906,14 +910,14 @@ func TestBuildInvocationDisplayMetadataRedactsArguments(t *testing.T) {
 }
 
 func TestBuildInvocationDisplayMetadataTruncatesArguments(t *testing.T) {
-	max := 256
-	svc := &Service{persistMaxInputSize: max}
+	max := maxDisplayMetadataBytes
+	svc := &Service{persistMaxInputSize: defaultPersistInputBytes}
 	metadata := svc.buildInvocationDisplayMetadata(tools.ToolCall{
 		ID:   "call-display-truncate",
 		Type: "function",
 		Function: tools.FunctionCall{
 			Name:      "echo",
-			Arguments: `{"value":"` + strings.Repeat("a", 4096) + `"}`,
+			Arguments: `{"value":"` + strings.Repeat("a", max) + `"}`,
 		},
 	}, 2, 34, false, tools.MCPToolIdentity{})
 	if len(metadata) > max {
@@ -1150,8 +1154,8 @@ func TestServiceTruncatesPersistedInputWhenTooLarge(t *testing.T) {
 	registry.MustRegister(echoTool{})
 	svc := NewService(repo, tools.NewExecutor(registry, tools.DefaultExecutorConfig()))
 
-	// Cria um argumento grande o suficiente para estourar o limite padrão (100KB).
-	big := strings.Repeat("a", tools.DefaultMaxResultSize*2)
+	// Cria um argumento grande o suficiente para exceder o limite da cópia de auditoria.
+	big := strings.Repeat("a", defaultPersistInputBytes*2)
 	args := `{"value":"` + big + `"}`
 
 	result := svc.Execute(userA, ExecuteRequest{
@@ -1175,7 +1179,7 @@ func TestServiceTruncatesPersistedInputWhenTooLarge(t *testing.T) {
 	if len(inv.Input) == 0 {
 		t.Fatal("expected input persisted")
 	}
-	if len(inv.Input) > tools.DefaultMaxResultSize {
+	if len(inv.Input) > defaultPersistInputBytes {
 		t.Fatalf("expected input capped, got=%d bytes", len(inv.Input))
 	}
 	var payload map[string]any
@@ -1185,5 +1189,57 @@ func TestServiceTruncatesPersistedInputWhenTooLarge(t *testing.T) {
 	trunc, _ := payload["_input_truncated"].(bool)
 	if !trunc {
 		t.Fatalf("expected _input_truncated=true, got=%v", payload["_input_truncated"])
+	}
+}
+
+func TestLargeWriteExecutesWithoutCopyingContentToLedger(t *testing.T) {
+	repo, user, _ := setupRepositoryTest(t)
+	dir := t.TempDir()
+	registry := tools.NewRegistry()
+	registry.MustRegister(filesystem.NewWriteFile(dir))
+	svc := NewService(repo, tools.NewExecutor(registry, tools.DefaultExecutorConfig()))
+	content := strings.Repeat("private-file-text", 20*1024)
+	args, _ := json.Marshal(map[string]string{"path": "large.txt", "content": content})
+	res := svc.Execute(user, ExecuteRequest{Origin: Origin{Type: OriginChat, ID: "turn-1"}, Call: tools.ToolCall{ID: "write", Function: tools.FunctionCall{Name: "write_file", Arguments: string(args)}}})
+	if res.Execution.Result.IsError {
+		t.Fatal(res.Execution.Result.Content)
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "large.txt"))
+	if err != nil || string(saved) != content {
+		t.Fatalf("incomplete file: %d, %v", len(saved), err)
+	}
+	inv, err := repo.Get(user, res.Invocation.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marker struct {
+		Truncated bool `json:"_input_truncated"`
+		Bytes     int  `json:"_arguments_original_size_bytes"`
+	}
+	var input struct {
+		Call tools.ToolCall `json:"tool_call"`
+	}
+	if err := json.Unmarshal(inv.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(input.Call.Function.Arguments), &marker); err != nil || !marker.Truncated || marker.Bytes != len(args) || inv.Status != StatusSucceeded || !strings.Contains(string(inv.Output), "large.txt") {
+		t.Fatalf("missing write evidence: %s", inv.Input)
+	}
+	for _, audit := range []json.RawMessage{inv.Input, inv.Metadata, inv.Output} {
+		if strings.Contains(string(audit), "private-file-text") {
+			t.Fatal("file content duplicated")
+		}
+	}
+}
+
+func TestPersistedErrorBoundary(t *testing.T) {
+	svc := NewService(nil, nil)
+	exact := strings.Repeat("é", 4096)
+	if svc.truncateErrorForPersistence(exact) != exact {
+		t.Fatal("error at limit changed")
+	}
+	got := svc.truncateErrorForPersistence(exact + "é")
+	if len(got) > 8192 || !utf8.ValidString(got) || !strings.Contains(got, "8194 bytes") {
+		t.Fatal("invalid diagnostic truncation")
 	}
 }

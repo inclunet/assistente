@@ -600,3 +600,5 @@ Método, reprodução e limites: `docs/operations/tool-summary-performance.md`.
 Os planos e o isolamento continuam cobertos pelos testes da correção v39.
 Esta evidência conclui a medição pendente da projeção, não as fases restantes
 do AEP; o status geral permanece In Progress.
+
+Os padrões do ledger são independentes da entrega ao modelo. Input usa 64 KiB para os argumentos de auditoria, output usa 100 KiB para preservar o histórico de resultados, erros usam 8 KiB para diagnóstico e display usa 32 KiB para apresentação dos argumentos. Sinais de segurança e apresentação de busca são metadados separados. Para write_file acima de 64 KiB, a cópia registra a omissão e o tamanho dos argumentos. A saída registra o resultado da escrita.

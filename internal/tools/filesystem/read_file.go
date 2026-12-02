@@ -115,6 +115,14 @@ func parseDocumentMode(raw string) (docextract.Mode, error) {
 }
 
 func (t *ReadFile) Execute(ctx context.Context, args json.RawMessage) (tools.ToolResult, error) {
+	result, err := t.read(ctx, args)
+	if result.RawExact && !result.IsError {
+		result.SizeGuidance = "Use offset e limit para selecionar linhas em read_file. Uma linha isolada precisa caber inteira."
+	}
+	return result, err
+}
+
+func (t *ReadFile) read(ctx context.Context, args json.RawMessage) (tools.ToolResult, error) {
 	var a readFileArgs
 	if err := json.Unmarshal(args, &a); err != nil {
 		return tools.ToolResult{Content: "Erro ao parsear argumentos: " + err.Error(), IsError: true}, nil

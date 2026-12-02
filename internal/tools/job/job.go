@@ -21,6 +21,7 @@ var allowedRunStatuses = map[string]struct{}{
 }
 
 type jobArgs struct {
+	Field          string             `json:"field,omitempty"`
 	JobID          string             `json:"job_id,omitempty"`
 	RunID          string             `json:"run_id,omitempty"`
 	Delete         bool               `json:"delete,omitempty"`
@@ -87,6 +88,7 @@ func (t *Tool) Parameters() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
+    "field": {"type":"string","description":"Read only one configuration value with job_id. Use inputs or a dotted path under inputs, e.g. inputs.jql. Object keys only; no arrays or wildcards. Omit for the complete definition."},
     "job_id": {"type": "string", "description": "Stable job slug/id. Required for read, update, delete, toggle, run, dry_run, list_runs and run_id. Optional for list_events (omit for global listing). When combined with required create fields and the job does not exist, creates a job with this id. Omit to list all jobs or create with a generated id."},
     "run_id": {"type": "string", "description": "When set with job_id, returns the full RunLog including run_events (operational timeline ordered by sequence) and domain_events (correlated by job_run_id). Mutually exclusive with delete/run/dry_run/list_runs/list_events."},
     "delete": {"type": "boolean", "description": "Delete the referenced job. Requires job_id."},
@@ -212,6 +214,17 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 	if runIDProvided && runID == "" {
 		return tools.ToolResult{Content: "run_id cannot be empty", IsError: true}, nil
 	}
+	for key := range params.present {
+		if strings.EqualFold(key, "field") && key != "field" {
+			return tools.ToolResult{Content: "use the canonical field parameter", IsError: true}, nil
+		}
+	}
+	if params.has("field") {
+		if id == "" || !params.has("job_id") || len(params.present) != 2 || len(params.Field) > 256 || !jobInputPath.MatchString(params.Field) {
+			return tools.ToolResult{Content: "field requires only job_id and an inputs path (for example inputs.jql)", IsError: true}, nil
+		}
+		return t.getJob(ctx, mgr, id, params.Field)
+	}
 	actionCount := boolCount(params.Delete, params.Run, params.DryRun, params.ListRuns, params.ListEvents, runIDProvided)
 	if actionCount > 1 {
 		return tools.ToolResult{Content: "delete, run, dry_run, list_runs, list_events and run_id are mutually exclusive", IsError: true}, nil
@@ -252,7 +265,7 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 		if params.Enabled != nil {
 			return t.toggleJob(ctx, mgr, id, *params.Enabled)
 		}
-		return t.getJob(ctx, mgr, id)
+		return t.getJob(ctx, mgr, id, "")
 	}
 	if id == "" {
 		return t.createJob(ctx, mgr, "", params)
@@ -342,16 +355,40 @@ func (t *Tool) listJobs(ctx context.Context, mgr Manager) (tools.ToolResult, err
 	}, nil
 }
 
-func (t *Tool) getJob(ctx context.Context, mgr Manager, id string) (tools.ToolResult, error) {
+var jobInputPath = regexp.MustCompile(`^inputs(\.[a-zA-Z_][a-zA-Z0-9_-]*)*$`)
+
+func (t *Tool) getJob(ctx context.Context, mgr Manager, id, field string) (tools.ToolResult, error) {
 	job, err := mgr.GetJobContext(ctx, id)
 	if err != nil {
 		return tools.ToolResult{Content: err.Error(), IsError: true}, nil
 	}
-	job.Inputs = jobs.RedactResolvedInputs(job.Inputs, job.Inputs)
+	definition := *job
+	definition.Inputs = jobs.RedactResolvedInputs(job.Inputs, job.Inputs)
 	// Evita vazar detalhes de execuções anteriores (outputs/inputs resolvidos) em um "read" de configuração.
-	job.LastRun = nil
-	data, _ := json.Marshal(job)
-	return tools.ToolResult{Content: string(data), Metadata: map[string]any{"job_id": id}}, nil
+	definition.LastRun = nil
+	var value any = definition
+	if field != "" {
+		value = definition.Inputs
+		for _, key := range strings.Split(field, ".")[1:] {
+			object, _ := value.(map[string]any)
+			var found bool
+			value, found = object[key]
+			if !found {
+				return tools.ToolResult{Content: "field not found in the visible job inputs", IsError: true}, nil
+			}
+		}
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	hint := ""
+	if field == "" {
+		hint = "Com job_id, field seleciona um caminho de inputs (ex.: inputs.jql)."
+	} else if object, ok := value.(map[string]any); ok && len(object) > 0 {
+		hint = "Selecione uma chave mais específica com field."
+	}
+	return tools.ToolResult{Content: string(data), Structured: true, SizeGuidance: hint, Metadata: map[string]any{"job_id": id}}, nil
 }
 
 type jobSummary struct {
@@ -535,7 +572,7 @@ func (t *Tool) listRuns(ctx context.Context, mgr Manager, id string, params jobA
 		return tools.ToolResult{Content: fmt.Sprintf("Error listing runs: %v", err), IsError: true}, nil
 	}
 	data, _ := json.Marshal(runs)
-	return tools.ToolResult{Content: string(data), Metadata: map[string]any{"job_id": id, "count": len(runs)}}, nil
+	return tools.ToolResult{Content: string(data), SizeGuidance: "Reduza limit em list_runs.", Metadata: map[string]any{"job_id": id, "count": len(runs)}}, nil
 }
 
 func (t *Tool) getRunDetail(ctx context.Context, mgr Manager, jobID, runID string) (tools.ToolResult, error) {
@@ -603,7 +640,7 @@ func (t *Tool) listEvents(ctx context.Context, mgr Manager, id string, params jo
 	if id != "" {
 		meta["job_id"] = id
 	}
-	return tools.ToolResult{Content: string(data), Metadata: meta}, nil
+	return tools.ToolResult{Content: string(data), SizeGuidance: "Restrinja o intervalo com start_at e end_at em list_events.", Metadata: meta}, nil
 }
 
 func (t *Tool) actionResult(action, id string) (tools.ToolResult, error) {

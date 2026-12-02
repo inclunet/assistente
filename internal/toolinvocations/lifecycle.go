@@ -56,6 +56,11 @@ func (r invocationStart) persistenceCall() tools.ToolCall {
 	if r.persistedArguments != nil {
 		call.Function.Arguments = *r.persistedArguments
 	}
+	// O ledger registra o resultado da escrita (inclusive caminho e tamanho
+	// emitidos pela tool). Não replique seu conteúdo no input e no display.
+	if call.Function.Name == "write_file" && len(call.Function.Arguments) > defaultPersistInputBytes {
+		call.Function.Arguments = fmt.Sprintf(`{"_input_truncated":true,"_arguments_original_size_bytes":%d}`, len(call.Function.Arguments))
+	}
 	if len(r.sensitivePaths.Input) > 0 {
 		call.Function.Arguments = redactArgumentsJSONWithPaths(call.Function.Arguments, r.sensitivePaths.Input)
 	}
@@ -132,9 +137,9 @@ func (s *Service) beginInvocation(ctx context.Context, req invocationStart) (Inv
 	var observationMetadata json.RawMessage
 	if observation := req.observation; observation != nil {
 		// Limitar antes de decodificar e antes de criar qualquer entrada archival.
-		if len(observation.DisplayMetadata) > tools.DefaultMaxResultSize {
+		if len(observation.DisplayMetadata) > maxDisplayMetadataBytes {
 			s.recordPersistenceFailure()
-			return Invocation{}, fmt.Errorf("observation display exceeds size limit")
+			return Invocation{}, fmt.Errorf("observation display exceeds size limit: %d bytes, maximum %d", len(observation.DisplayMetadata), maxDisplayMetadataBytes)
 		}
 		var display map[string]json.RawMessage
 		if err := json.Unmarshal(observation.DisplayMetadata, &display); err != nil || display == nil {

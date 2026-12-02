@@ -54,8 +54,7 @@ JSON e não ofereciam retomada exata.
     a hidratação não apresenta corpo parcial como completo nem anuncia offsets
     ou IDs efêmeros inválidos. `Structured`/`RawExact` são serializados quando
     íntegros.
-12. `run_command`, `web_fetch` e `http_request` usam o budget efetivo do executor
-    quando o usuário não informa um limite (inclusive o budget maior de jobs).
+12. `run_command`, `web_fetch` e `http_request` usam o budget de produção quando o usuário não informa um limite (até 100 KiB no chat e o budget próprio nos jobs).
     O histórico de terminal limita uma cópia, sem mutilar o objeto bruto
     devolvido à tool.
 13. Itens do LRU pertencem ao usuário e, quando existente, à conversa que os
@@ -133,3 +132,7 @@ JSON e não ofereciam retomada exata.
 - [x] Documentação de usuário e contratos relacionados foram atualizados.
 - [x] Respostas HTTP grandes podem ser materializadas ou reduzidas localmente
   sem inserir o documento original no contexto do modelo.
+
+O teto interativo final é 512 KiB. A produção interativa que consulta o orçamento da ferramenta continua limitada a 100 KiB. O orçamento de contexto pode exigir uma janela menor. JSON nativo e saída raw exata excedentes falham integralmente. Uma retomada de JSON nativo exigiria um contrato distinto para fragmentos, semântica de remontagem e preservação da autorização.
+
+Se a política de redação altera o corpo armazenado, a prévia em memória preserva o resultado autorizado ao chamador. A janela indica `read_redacted_copy_from_start` para ler a cópia protegida desde o byte zero. A ferramenta de continuação precisa estar disponível para o perfil e permitida pelo escopo vigente.

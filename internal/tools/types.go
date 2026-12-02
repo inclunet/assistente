@@ -27,6 +27,9 @@ type Tool interface {
 
 // ToolResult representa o resultado da execução de uma ferramenta.
 type ToolResult struct {
+	// SizeGuidance descreve somente parâmetros aceitos pela operação que produziu o resultado.
+	SizeGuidance string `json:"-"`
+
 	// Content é o conteúdo textual do resultado (enviado de volta ao LLM)
 	Content string `json:"content"`
 
@@ -105,6 +108,7 @@ type ToolFailure struct {
 // ResultAnnotations carrega informações que alteram a interpretação do
 // conteúdo, mas não fazem parte dele.
 type ResultAnnotations struct {
+	RedactedCopy       bool                          `json:"redacted_copy,omitempty"`
 	DocumentProjection *DocumentProjectionAnnotation `json:"document_projection,omitempty"`
 	OutputWindow       *OutputWindowAnnotation       `json:"output_window,omitempty"`
 	HTTPResponse       *HTTPResponseAnnotation       `json:"http_response,omitempty"`
@@ -125,15 +129,30 @@ type HTTPResponseAnnotation struct {
 // só existem após a execução; NextOffset é usado por fontes naturalmente
 // pagináveis, como read_file.
 type OutputWindowAnnotation struct {
-	HasMore       bool                    `json:"has_more"`
-	Unit          string                  `json:"unit"`
-	Offset        int                     `json:"offset"`
-	Returned      int                     `json:"returned"`
-	Total         int                     `json:"total,omitempty"`
-	NextOffset    int                     `json:"next_offset,omitempty"`
-	ResultID      string                  `json:"result_id,omitempty"`
-	OriginalBytes int                     `json:"original_bytes,omitempty"`
-	SourceWindow  *OutputWindowAnnotation `json:"source_window,omitempty"`
+	HasMore               bool                    `json:"has_more"`
+	Unit                  string                  `json:"unit"`
+	Offset                int                     `json:"offset"`
+	Returned              int                     `json:"returned"`
+	Total                 int                     `json:"total,omitempty"`
+	NextOffset            int                     `json:"next_offset,omitempty"`
+	ReadRedactedFromStart bool                    `json:"read_redacted_copy_from_start,omitempty"`
+	ResultID              string                  `json:"result_id,omitempty"`
+	ContinuationTool      string                  `json:"continuation_tool,omitempty"`
+	OriginalBytes         int                     `json:"original_bytes,omitempty"`
+	SourceWindow          *OutputWindowAnnotation `json:"source_window,omitempty"`
+}
+
+// O zero é um cursor real quando a releitura deve começar na cópia redigida.
+// Nas janelas nativas sem cursor, preserve a ausência de next_offset.
+func (w OutputWindowAnnotation) MarshalJSON() ([]byte, error) {
+	type window OutputWindowAnnotation
+	if w.ReadRedactedFromStart {
+		return json.Marshal(struct {
+			window
+			NextOffset int `json:"next_offset"`
+		}{window(w), 0})
+	}
+	return json.Marshal(window(w))
 }
 
 // DocumentProjectionAnnotation identifica conteúdo derivado de um documento

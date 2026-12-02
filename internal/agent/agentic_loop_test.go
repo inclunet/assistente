@@ -1225,7 +1225,7 @@ func TestToolContextGainChangesDeliveredResult(t *testing.T) {
 					t.Fatal("o lote deveria caber inteiro")
 				}
 			case tc.raw:
-				if with[0] != without[0] || !strings.Contains(with[0], "raw_result_too_large") {
+				if !strings.Contains(with[0], "raw_result_too_large") || !strings.Contains(without[0], "raw_result_too_large") || !strings.Contains(with[0], "budget de contexto") || strings.Contains(with[0], "~") {
 					t.Fatal("diagnóstico integral inesperado")
 				}
 			default:

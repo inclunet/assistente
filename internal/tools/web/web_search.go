@@ -242,7 +242,7 @@ func (t *WebSearch) Execute(ctx context.Context, args json.RawMessage) (tools.To
 	// corromperia); se exceder o limite efetivo, falha de forma explícita.
 	return tools.ToolResult{
 		Content:    string(encoded),
-		Structured: true,
+		Structured: true, SizeGuidance: "Use max_results e offset.",
 		Metadata: map[string]any{
 			"results":  len(results),
 			"provider": providerName,

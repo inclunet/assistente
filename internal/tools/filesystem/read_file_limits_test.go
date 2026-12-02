@@ -199,7 +199,7 @@ func TestReadFileByteCapPrecedesLineCap(t *testing.T) {
 
 func TestReadFileRawSmallIsExactAndLargeFailsWithoutPartial(t *testing.T) {
 	dir := t.TempDir()
-	exact := "um\r\ndois\r\ntrês"
+	exact := strings.Repeat("um\r\ndois\r\ntrês\r\n", 64)
 	if err := os.WriteFile(filepath.Join(dir, "small.txt"), []byte(exact), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -208,6 +208,10 @@ func TestReadFileRawSmallIsExactAndLargeFailsWithoutPartial(t *testing.T) {
 		t.Fatalf("raw não exato: %#v", small)
 	}
 
+	failure, _ := tools.ContentForModelWithinLimit(context.Background(), small, 300, false)
+	if !strings.Contains(failure, "offset e limit") || !strings.Contains(failure, "budget de contexto 300") {
+		t.Fatal(failure)
+	}
 	large := strings.Repeat("linha suficientemente larga\n", 3000)
 	if err := os.WriteFile(filepath.Join(dir, "large.txt"), []byte(large), 0o600); err != nil {
 		t.Fatal(err)
