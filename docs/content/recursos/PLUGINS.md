@@ -224,6 +224,8 @@ Ao instalar um plugin do Claude Code, a prévia mostra os agentes que o manifest
 
 ### Quando um servidor MCP já existe
 
+Ao recuperar a sincronização da conta, o Assistente encerra a conexão de um servidor stdio local se o comando, a ordem dos argumentos ou o ambiente tiverem mudado. Reconecte pelo gerenciador MCP para iniciar o programa com a configuração salva. Alterar apenas o nome preserva a conexão aberta.
+
 Se um servidor equivalente já estiver cadastrado na conta, você pode confirmar o uso da conexão existente. Se a configuração for diferente, a prévia e os detalhes indicam diferenças identificadas no transporte, no endereço ou no método de autenticação e mostram os plugins vinculados ao cadastro, os jobs ligados a suas ferramentas pelo catálogo e os perfis que selecionam essas ferramentas. Acesso genérico ao catálogo não conta como dependência. Se houver vários candidatos, o Assistente informa a ambiguidade. Nesses casos, o servidor atual continua em uso e o componente do novo plugin fica pendente.
 
 Se a única diferença for o transporte SSE ou HTTP Streamable, abra os detalhes do plugin instalado e escolha **Alterar transporte**. Confira o servidor, o endereço e o transporte atual e proposto. Essa ação encerra a conexão atual. Para usar as ferramentas, reconecte pelo gerenciador MCP. O cadastro e a autenticação permanecem os mesmos. A ação exige uma verificação completa e fica indisponível se outro plugin, job ou perfil fizer referência explícita ao servidor.
