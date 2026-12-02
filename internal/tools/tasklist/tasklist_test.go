@@ -4263,3 +4263,55 @@ func TestUpsertTask_DuplicateWithoutTaskID_Error(t *testing.T) {
 		t.Errorf("expected task ref error, got: %s", result.Content)
 	}
 }
+
+func TestTaskListBatchReads(t *testing.T) {
+	mgr := newFakeManager(t)
+	list := mgr.addTaskList("Batch", defaultStatuses())
+	a := mgr.addTask(list.ID, "A", 1)
+	b := mgr.addTask(list.ID, "B", 2)
+	// O fake sincroniza os cards antes de resolver a lista.
+	mgr.tasks[a.ID].Code = "Ab"
+	mgr.tasks[b.ID].Code = "B"
+	other := mgr.addTask(list.ID, "outro", 2)
+	mgr.tasks[other.ID].Code = "other"
+	tool := NewTaskList(mgr)
+	for _, tc := range []struct {
+		filter map[string]any
+		want   []string
+	}{
+		{map[string]any{"codes": []string{" Ab ", "Ab", "missing", "ab"}}, []string{"Ab"}},
+		{map[string]any{"task_ids": []string{a.ID, b.ID}, "status_id": 2}, []string{"B"}},
+		{map[string]any{"task_ids": []string{a.ID, b.ID}}, []string{"Ab", "B"}},
+		{map[string]any{"codes": []string{"ab"}}, []string{}},
+	} {
+		tc.filter["task_list_id"] = list.ID
+		result, err := tool.Execute(mgr.ctx, mustMarshal(t, tc.filter))
+		if err != nil || result.IsError {
+			t.Fatalf("%v: %v %s", tc.filter, err, result.Content)
+		}
+		var page struct {
+			Tasks []struct {
+				Code string `json:"code"`
+			}
+			Limit int
+		}
+		if err := json.Unmarshal([]byte(result.Content), &page); err != nil || page.Limit != 100 || page.Tasks == nil || len(page.Tasks) != len(tc.want) {
+			t.Fatalf("unexpected page: %s", result.Content)
+		}
+		for i, item := range page.Tasks {
+			if item.Code != tc.want[i] {
+				t.Fatal(result.Content)
+			}
+		}
+	}
+	for _, extra := range []map[string]any{{"title": "overwrite"}, {"duplicate": true}, {"summary_only": true}, {"task_ids": []string{a.ID}}, {"codes": []string{}}, {"codes": nil}, {"codes": []string{" "}}, {"codes": strings.Split(strings.Repeat("x,", 100)+"x", ",")}} {
+		args := map[string]any{"task_list_id": list.ID, "codes": []string{"Ab"}}
+		for key, value := range extra {
+			args[key] = value
+		}
+		result, _ := tool.Execute(mgr.ctx, mustMarshal(t, args))
+		if !result.IsError {
+			t.Fatalf("accepted %v", extra)
+		}
+	}
+}

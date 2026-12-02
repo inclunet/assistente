@@ -402,3 +402,36 @@ func TestTaskNote_LegacyWriteStillWorksWithoutList(t *testing.T) {
 		t.Fatalf("legacy note was not persisted: %+v", notes)
 	}
 }
+
+func TestTaskNoteBatchReadModes(t *testing.T) {
+	mgr := newFakeManager(t)
+	list := mgr.addTaskList("Batch notes", defaultStatuses())
+	card := mgr.addTask(list.ID, "A", 1)
+	kind := database.TaskNoteCustomer
+	note, _, err := mgr.UpsertTaskNoteByExternal(mgr.ctx, database.UpsertTaskNoteByExternalParams{TaskID: card.ID, Type: &kind, Content: "selected", ExternalSource: "test", ExternalID: "Case-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := NewTaskNote(mgr)
+	selected := map[string]any{"list": true, "task_list_id": list.ID, "task_ids": []string{" " + card.ID, card.ID}, "external_ids": []string{" Case-1 ", "Case-1"}, "source": "test", "type": 2, "external_parent_id": nil}
+	result, err := tool.Execute(mgr.ctx, mustMarshal(t, selected))
+	var page struct{ Notes []struct{ ID string } }
+	if err != nil || result.IsError || json.Unmarshal([]byte(result.Content), &page) != nil || len(page.Notes) != 1 || page.Notes[0].ID != note.ID {
+		t.Fatal(result.Content, err)
+	}
+	for _, extra := range []map[string]any{
+		{"list": false, "content": "overwrite", "note_id": note.ID}, {"task_id": card.ID}, {"task_id": nil}, {"task_code": "a"}, {"code": "a"}, {"external_id": nil}, {"external_id": "Case-1"}, {"task_list_id": ""}, {"external_ids": nil}, {"task_ids": []string{}}, {"external_ids": []string{"  "}}, {"task_ids": strings.Split(strings.Repeat("x,", 100)+"x", ",")},
+	} {
+		args := map[string]any{}
+		for k, v := range selected {
+			args[k] = v
+		}
+		for k, v := range extra {
+			args[k] = v
+		}
+		invalid, _ := tool.Execute(mgr.ctx, mustMarshal(t, args))
+		if !invalid.IsError {
+			t.Fatalf("accepted %v", extra)
+		}
+	}
+}

@@ -13,24 +13,26 @@ import (
 )
 
 type taskNoteArgs struct {
-	List              bool    `json:"list,omitempty"`
-	TaskListID        string  `json:"task_list_id,omitempty"`
-	TaskListSlug      string  `json:"task_list_slug,omitempty"`
-	TaskID            *string `json:"task_id,omitempty"`
-	TaskCode          string  `json:"task_code,omitempty"`
-	Code              string  `json:"code,omitempty"`
-	NoteID            *string `json:"note_id,omitempty"`
-	Type              *int    `json:"type,omitempty"`
-	Content           string  `json:"content,omitempty"`
-	AuthorName        string  `json:"author_name,omitempty"`
-	AuthorID          string  `json:"author_id,omitempty"`
-	Source            *string `json:"source,omitempty"`
-	ExternalID        *string `json:"external_id,omitempty"`
-	ExternalParentID  *string `json:"external_parent_id,omitempty"`
-	ExternalUpdatedAt string  `json:"external_updated_at,omitempty"`
-	Limit             *int    `json:"limit,omitempty"`
-	Cursor            *string `json:"cursor,omitempty"`
-	Sort              *string `json:"sort,omitempty"`
+	TaskIDs           batchFilter `json:"task_ids,omitempty"`
+	ExternalIDs       batchFilter `json:"external_ids,omitempty"`
+	List              bool        `json:"list,omitempty"`
+	TaskListID        string      `json:"task_list_id,omitempty"`
+	TaskListSlug      string      `json:"task_list_slug,omitempty"`
+	TaskID            *string     `json:"task_id,omitempty"`
+	TaskCode          string      `json:"task_code,omitempty"`
+	Code              string      `json:"code,omitempty"`
+	NoteID            *string     `json:"note_id,omitempty"`
+	Type              *int        `json:"type,omitempty"`
+	Content           string      `json:"content,omitempty"`
+	AuthorName        string      `json:"author_name,omitempty"`
+	AuthorID          string      `json:"author_id,omitempty"`
+	Source            *string     `json:"source,omitempty"`
+	ExternalID        *string     `json:"external_id,omitempty"`
+	ExternalParentID  *string     `json:"external_parent_id,omitempty"`
+	ExternalUpdatedAt string      `json:"external_updated_at,omitempty"`
+	Limit             *int        `json:"limit,omitempty"`
+	Cursor            *string     `json:"cursor,omitempty"`
+	Sort              *string     `json:"sort,omitempty"`
 }
 
 type TaskNoteTool struct {
@@ -54,6 +56,7 @@ Use when: draining a bounded queue of notes, finding synchronized comments/threa
 Do not use: use task for title, status, assignee, hierarchy, or deletion; task_list for the container/workflow; memory only for durable knowledge that should outlive task tracking.
 Persistence, risk, and cost: reads are database-backed and capped at 100; writes persist and note events may trigger jobs. Avoid secrets and redundant transcripts. Updating by note_id replaces its content.
 Resolution: in list mode, task filters are optional; task_id wins, while task_code can be scoped by task_list_id/slug. source, type, external_id and external_parent_id are exact filters. null on a string filter selects notes without that external value. Cursors are opaque and bound to every filter and sort; created_at plus note id is the stable key. In write mode, existing resolution and upsert behavior are unchanged.
+Batch reads: with list=true, task_ids requires a list and excludes task_id, task_code and code. external_ids excludes external_id, including null. Supply 1-100 trimmed, nonblank strings per set, independently of page size. Values are case-sensitive, deduplicated and unordered. Values within a set are alternatives; sets intersect with all other filters. Example: {"list":true,"task_list_slug":"release","task_ids":["uuid-1","uuid-2"],"external_ids":["comment-10","comment-11"],"source":"jira"}.
 Examples: oldest customer notes {"list":true,"type":2,"limit":20,"sort":"created_at:asc"}; Jira thread {"list":true,"task_code":"FSD-123","source":"jira","external_parent_id":"comment-1","limit":20}; continue {"list":true,"type":2,"limit":20,"sort":"created_at:asc","cursor":"<next_cursor>"}; add {"task_id":"<id>","type":1,"content":"Waiting for approval"}; sync {"task_code":"FSD-123","source":"jira","external_id":"comment-9","type":2,"content":"Approved"}.`
 }
 
@@ -77,6 +80,8 @@ func (t *TaskNoteTool) Parameters() json.RawMessage {
 				"type": ["string", "null"],
 				"description": "Task UUID. In list mode, filters notes to that task. Optional if task_code identifies it; takes precedence over task_code"
 			},
+			"task_ids": {"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","minLength":1,"pattern":"\\S"},"description":"Only for list=true. Requires a list id or slug; cannot combine with task_id, task_code or code."},
+			"external_ids": {"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","minLength":1,"pattern":"\\S"},"description":"Only for list=true. Matches any supplied external identifier; excludes external_id, including null. Combines with task_ids, source, type and external_parent_id."},
 			"task_code": {
 				"type": "string",
 				"description": "Task.Code (e.g. FSD-12345) to find the task without task_id. Optional task_list_id or task_list_slug disambiguates if the same code exists in multiple lists"
@@ -276,6 +281,9 @@ func (t *TaskNoteTool) Execute(ctx context.Context, args json.RawMessage) (tools
 		params.NoteID = &noteID
 	}
 
+	if !params.List && (params.TaskIDs != nil || params.ExternalIDs != nil) {
+		return tools.ToolResult{Content: "task_ids and external_ids require list=true", IsError: true}, nil
+	}
 	if params.List {
 		return t.listNotes(ctx, params, rawFields)
 	}
@@ -361,7 +369,21 @@ func (t *TaskNoteTool) listNotes(ctx context.Context, params taskNoteArgs, rawFi
 		strings.TrimSpace(params.TaskCode) != "" ||
 		strings.TrimSpace(params.Code) != ""
 	hasListRef := strings.TrimSpace(params.TaskListID) != "" || strings.TrimSpace(params.TaskListSlug) != ""
-	if hasListRef && !hasTaskRef {
+	_, taskIDPresent := rawFields["task_id"]
+	if params.TaskIDs != nil && (!hasListRef || hasTaskRef || taskIDPresent) {
+		return tools.ToolResult{Content: "task_ids requires a list and excludes task_id, task_code and code", IsError: true}, nil
+	}
+	if _, present := rawFields["external_id"]; present && params.ExternalIDs != nil {
+		return tools.ToolResult{Content: "external_id and external_ids are mutually exclusive", IsError: true}, nil
+	}
+	var batchListID string
+	if hasListRef && (params.TaskIDs != nil || params.ExternalIDs != nil) {
+		resolved, err := t.mgr.ResolveTaskListRef(ctx, uintPtrIfPositive(params.TaskListID), params.TaskListSlug)
+		if err != nil {
+			return tools.ToolResult{Content: err.Error(), IsError: true}, nil
+		}
+		batchListID = resolved
+	} else if hasListRef && !hasTaskRef {
 		return tools.ToolResult{Content: "task_list_id/task_list_slug require task_id, task_code, or code when list=true", IsError: true}, nil
 	}
 
@@ -389,6 +411,9 @@ func (t *TaskNoteTool) listNotes(ctx context.Context, params taskNoteArgs, rawFi
 		noteType = &value
 	}
 	query := database.TaskNotePageQuery{
+		TaskListID:       batchListID,
+		TaskIDs:          params.TaskIDs,
+		ExternalIDs:      params.ExternalIDs,
 		TaskID:           taskID,
 		Source:           nullableStringFilter(rawFields, "source", params.Source),
 		Type:             noteType,

@@ -563,3 +563,41 @@ func BenchmarkTaskListCatalogWithContext_2581Roots(b *testing.B) {
 		}
 	})
 }
+
+func TestTaskBatchCursorAndCount(t *testing.T) {
+	db := setupTaskPaginationTestDB(t)
+	ctx := WithUserID(t.Context(), "owner")
+	list := TaskList{UUIDModel: UUIDModel{ID: "list"}, UserID: "owner", Title: "list"}
+	if err := db.Create(&list).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"A", "B", "C"} {
+		task := Task{UUIDModel: UUIDModel{ID: id, CreatedAt: time.Date(2026, 9, 5, 15, 0, 0, 0, time.FixedZone("local", -3*3600))}, TaskListID: list.ID, Code: id, Title: id, StatusID: 1}
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := TaskPageQuery{TaskListID: list.ID, Codes: []string{"B", "A"}, Limit: 1}
+	first, err := ListTasksPageWithContext(ctx, q)
+	if err != nil || first.TotalCount != 2 || !first.HasMore {
+		t.Fatal(first, err)
+	}
+	if _, _, err := decodeTaskNotePageCursor(first.NextCursor, TaskNotePageQuery{TaskListID: list.ID, TaskIDs: []string{"A", "B"}, Sort: TaskSortCreatedAtAsc}); err == nil {
+		t.Fatal("accepted task cursor for notes")
+	}
+	q.Cursor = first.NextCursor
+	q.Codes = []string{" A", "B", "A"}
+	last, err := ListTasksPageWithContext(ctx, q)
+	if err != nil || last.TotalCount != 2 || last.HasMore || len(last.Tasks) != 1 || last.Tasks[0].ID == first.Tasks[0].ID {
+		t.Fatal(last, err)
+	}
+	q.Codes = []string{"C", "A"}
+	if _, err := ListTasksPageWithContext(ctx, q); err == nil {
+		t.Fatal("cursor accepted changed codes")
+	}
+	q.Codes = nil
+	q.TaskIDs = []string{"A", "B"}
+	if _, err := ListTasksPageWithContext(ctx, q); err == nil {
+		t.Fatal("cursor accepted change from codes to IDs")
+	}
+}
