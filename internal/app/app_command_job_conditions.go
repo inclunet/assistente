@@ -136,9 +136,12 @@ func (a *App) commandJobCondition(ctx context.Context, tx *gorm.DB, owner comman
 		return false, nil
 	}
 	facts := commandbindings.Facts{}
-	profile := snapshot.Tab.ProfileOverrideSlug
-	if profile == "" {
-		profile = snapshot.DefaultProfile
+	if matches, err := commandconfig.MatchCondition(rule.Condition, facts); err != nil || matches {
+		return matches, err
+	}
+	profile, err := commandConversationProfile(ctx, tx, owner.UserID, snapshot)
+	if err != nil {
+		return false, err
 	}
 	if profile != "" {
 		facts[commandbindings.Profile] = profile

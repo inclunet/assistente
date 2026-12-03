@@ -18,6 +18,10 @@ const stores = vi.hoisted(() => ({
   workspace: { workspace: { id: 'workspace-a', name: 'A', tabs: [], activeTabId: null } },
 }));
 
+vi.mock('../store/chatStore', () => ({ useChatStore: {
+  getState: () => ({ conversationInfoById: { chat: { profileSlug: 'conversation-profile' } } }),
+} }));
+
 vi.mock('../store/authStore', () => ({
   useAuthStore: {
     getState: () => stores.auth,
@@ -124,12 +128,12 @@ describe('trusted command context session', () => {
           type: 'editor',
           title: 'Editor',
           position: 0,
-          profileOverride: { slug: 'tab-profile' },
+          conversationId: 'chat',
         },
       ],
     } as never;
     const profile = ReadProfileContext();
-    expect(profile?.slug).toBe('tab-profile');
+    expect(profile?.slug).toBe('conversation-profile');
     expect(profile?.snapshotVersion).toContain('profile:workspace-a:');
 
     stores.workspace.workspace = {

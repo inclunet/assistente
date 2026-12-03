@@ -1,3 +1,4 @@
+import { getConversationProfileSlug } from '../store/chatStore';
 import i18next from 'i18next';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { announceWithOrigin } from './voiceAccessibility/announcerBroker';
@@ -54,7 +55,7 @@ export function getChatConversationVoiceOrigin(
     sessionKey: origin?.sessionKey ?? (tab?.id ? `${tab.id}:${conversationId}` : `conversation:${conversationId}`),
     conversationId,
     surfaceType: origin?.surfaceType ?? tab?.type ?? 'page',
-    profileSlug: (tab?.profileOverride?.slug as string | undefined) ?? workspace?.defaultProfile ?? null,
+    profileSlug: getConversationProfileSlug(conversationId) || workspace?.defaultProfile || null,
     title: getChatConversationLabel(conversationId, fallbackTitle, origin),
   };
 }

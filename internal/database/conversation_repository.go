@@ -129,6 +129,7 @@ func (r *ConversationRepository) RecycleOrCreateConversationWithContext(ctx cont
 			var candidate Conversation
 			err := ScopeByUser(ctx, tx.WithContext(ctx), "user_id").
 				Where("channel = '' AND contact_id = '' AND (kind = '' OR kind IS NULL)").
+				Where("profile_slug = ''").
 				Where("id NOT IN (?)",
 					tx.WithContext(ctx).Model(&ChatMessage{}).Select("DISTINCT conversation_id"),
 				).
@@ -399,6 +400,32 @@ func (r *ConversationRepository) GetConversationWithContext(ctx context.Context,
 		return nil, err
 	}
 	return &conv, nil
+}
+
+var ErrConversationProfileUnchanged = errors.New("perfil da conversa já selecionado")
+
+// SetConversationProfile altera apenas conversas locais da conta.
+func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id, slug string) error {
+	owner, err := RequireUserID(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" {
+		return ErrConversationIDRequired
+	}
+	query := r.db.WithContext(ctx).Model(&Conversation{}).Where("id=? AND user_id=? AND COALESCE(kind,'')<>? AND COALESCE(channel,'') IN ?", id, owner, "subagent", []string{"", "wails"})
+	result := query.Session(&gorm.Session{}).Where("profile_slug <> ?", slug).Update("profile_slug", slug)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var existing Conversation
+		if err := query.Select("id").Take(&existing).Error; err != nil {
+			return err
+		}
+		return ErrConversationProfileUnchanged
+	}
+	return nil
 }
 
 // GetConversationInfoWithContext retorna apenas metadados da conversa

@@ -79,12 +79,10 @@ func TestCommandKeyboardProfileAPIRrealBindingRegraMapaEExecucaoBackend(t *testi
 	a, decisions := contextualKeyboardChatFixture(t)
 	a.workspaceMgr.SetDefaultProfile("workspace-profile")
 	observed := contextualKeyboardContext(t, a)
-	if err := a.workspaceMgr.UpdateTab(observed.SurfaceID, map[string]any{"profile_override": map[string]any{"slug": "profile-a"}}); err != nil {
-		t.Fatal(err)
-	}
+	bindTestConversationProfile(t, a.workspaceMgr, a.currentUserID, observed.SurfaceID, "profile-a")
 	observed.Profile = "profile-a"
 	proof, err := a.captureLocalKeyboardContext(observed)
-	if err != nil || proof == nil || proof.snapshot.DefaultProfile != "workspace-profile" || proof.snapshot.Tab.ProfileOverrideSlug != "profile-a" || localKeyboardEffectiveProfile(proof.snapshot) != "profile-a" {
+	if err != nil || proof == nil || proof.snapshot.DefaultProfile != "workspace-profile" || proof.profile != "profile-a" {
 		t.Fatalf("override canônico não venceu perfil do workspace: proof=%+v err=%v", proof, err)
 	}
 	layer := settingsContractApply(t, a, decisions, CommandSettingsMutationRequest{Scope: CommandSettingsScopeGlobal, Operation: "layer_create", Layer: &CommandSettingsLayerInput{Name: "Perfil teclado", Enabled: true}})

@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from './ChatSurfaceController';
 /**
  * VoiceButton - Botão de Gravação por Voz
  * 
@@ -58,16 +59,13 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
   const lastAnnouncedInterimRef = useRef('');
   const hotkeyToggleRef = useRef<(bringToFront: boolean) => void>();
 
-  // Cascata de perfil: tab.profileOverride.slug → workspace.defaultProfile → null (global)
   const workspace = useWorkspaceStore((s) => s.workspace);
   const { tab: panelTab, isActive: isPanelActive } = useWorkspacePanel();
-  const tabProfileSlug = panelTab?.type === 'chat'
-    ? (panelTab.profileOverride?.slug as string | undefined)
-    : undefined;
-  const effectiveProfileSlug = tabProfileSlug || workspace?.defaultProfile || null;
+  const conversationProfile = useChatConversationInfo(panelTab?.conversationId)?.profileSlug;
+  const effectiveProfileSlug = conversationProfile || workspace?.defaultProfile || null;
   const voiceOrigin = useMemo(
-    () => (panelTab ? buildVoiceAccessibilityOriginFromTab(panelTab, workspace) : undefined),
-    [panelTab, workspace],
+    () => (panelTab ? buildVoiceAccessibilityOriginFromTab(panelTab, workspace, conversationProfile) : undefined),
+    [panelTab, workspace, conversationProfile],
   );
   const voiceOriginRef = useRef(voiceOrigin);
 

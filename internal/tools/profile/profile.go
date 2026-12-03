@@ -29,7 +29,7 @@ type Access interface {
 // Switcher persiste o override somente se a aba ainda pertencer à conversa.
 type Switcher interface {
 	ValidateTabConversation(tabID, conversationID string) error
-	SwitchTabProfile(tabID, conversationID, profileSlug string) error
+	SwitchConversationProfile(ctx context.Context, tabID, conversationID, profileSlug string) error
 	ResetConversationTools(conversationID string)
 }
 
@@ -201,7 +201,7 @@ func (t *Tool) executeSwitch(ctx context.Context, inv invocationctx.InvocationCo
 		}
 		return errorResult("target_unavailable", fmt.Sprintf("profile alvo indisponível após autorização: %v", err)), nil
 	}
-	if err := t.switcher.SwitchTabProfile(inv.SurfaceTabID, inv.ConversationID, targetSlug); err != nil {
+	if err := t.switcher.SwitchConversationProfile(ctx, inv.SurfaceTabID, inv.ConversationID, targetSlug); err != nil {
 		return errorResult("persistence_failed", fmt.Sprintf("erro ao trocar profile: %v", err)), nil
 	}
 	t.switcher.ResetConversationTools(inv.ConversationID)

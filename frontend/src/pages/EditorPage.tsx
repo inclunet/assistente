@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../components/chat/ChatSurfaceController';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu } from '../components/menu';
 import { MermaidEditorModal } from '../components/editor/MermaidEditorModal';
@@ -120,8 +121,8 @@ export default function EditorPage({ documentId, workspaceTab, isPanelActive = t
 
   const isWsInitialized = useWorkspaceStore((s) => s.isInitialized);
 
-  const tabProfileSlug = workspaceTab?.profileOverride?.slug as string | undefined;
-  const effectiveProfileSlug = tabProfileSlug || wsProfile || 'editor-texto';
+  const conversationProfile = useChatConversationInfo(workspaceTab?.conversationId)?.profileSlug;
+  const effectiveProfileSlug = conversationProfile || wsProfile || 'editor-texto';
 
   const currentDocumentId = documentId ?? workspaceTab?.id ?? null;
   const activeTab = currentDocumentId ? documents[currentDocumentId] ?? null : null;

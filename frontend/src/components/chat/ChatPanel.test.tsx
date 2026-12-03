@@ -1,9 +1,15 @@
+import { useChatStore } from '../../store/chatStore';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatPanel } from './ChatPanel';
 import type { ChatSurfaceIdentity, ChatSurfaceOrigin } from '../../services/chatSessionRegistry';
 import { useWorkspaceStore } from '../../store/workspaceStore';
+
+vi.mock('@wailsjs/go/wailsapi/Conversations', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  GetConversationInfo: async (id: string) => ({ id, title: 'Chat' }),
+}));
 
 const chatSessionViewMock = vi.fn();
 
@@ -33,6 +39,7 @@ vi.mock('./ChatSessionView', () => ({
 describe('ChatPanel', () => {
   beforeEach(() => {
     chatSessionViewMock.mockClear();
+    useChatStore.setState({ conversationInfoById: {} });
     useWorkspaceStore.setState({ workspace: null });
   });
 
@@ -85,7 +92,7 @@ describe('ChatPanel', () => {
     }));
   });
 
-  it('deriva profileSlug da aba da superfície quando o pai não informa', () => {
+  it('deriva o perfil da conversa vinculada à superfície', () => {
     useWorkspaceStore.setState({
       workspace: {
         id: 'ws-1',
@@ -95,12 +102,13 @@ describe('ChatPanel', () => {
           id: 'tab-chat',
           type: 'chat',
           title: 'Chat',
-          profileOverride: { slug: 'tab-profile' },
+
         }],
         activeTabId: 'tab-chat',
       } as never,
     });
 
+    useChatStore.setState({ conversationInfoById: { 'conversation-a': { id: 'conversation-a', title: 'Chat', profileSlug: 'conversa' } } });
     render(
       <ChatPanel
         surface={{
@@ -115,7 +123,7 @@ describe('ChatPanel', () => {
     );
 
     expect(chatSessionViewMock).toHaveBeenCalledWith(expect.objectContaining({
-      profileSlug: 'tab-profile',
+      profileSlug: 'conversa',
     }));
   });
 

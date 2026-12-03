@@ -167,7 +167,7 @@ Essa regra não se aplica a canais externos como Telegram, Slack ou Signal, porq
 
 Toda requisição de TTS/STT deve informar a origem da configuração:
 
-- perfil da aba quando a ação nasce de uma aba;
+- perfil da conversa vinculada quando a ação nasce de uma aba;
 - perfil da superfície embutida quando a ação nasce de editor, terminal ou tasklist;
 - configuração do canal quando a ação nasce de canal externo.
 

@@ -288,6 +288,9 @@ func (a *App) wireProfiles() {
 			a.reinitSpeechFromActiveProfile(slug)
 			a.registerActiveProfileHotkeys()
 		},
+		ChangeConversationProfile: func(tabID, id string, persist func() error) error {
+			return a.workspaceMgr.ChangeConversationProfile(tabID, id, persist)
+		},
 		CommitProfileMutation: a.commitProfileMutation,
 	})
 	if a.profilesAPI != nil {

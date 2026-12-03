@@ -51,7 +51,8 @@ export interface WorkspaceTab {
   conversationId?: string;
   title: string;
   position: number;
-  profileOverride?: Record<string, unknown>;
+  modelOverride?: string;
+  modelProvider?: string;
   state?: Record<string, unknown>;
 }
 
@@ -69,7 +70,8 @@ interface BackendWorkspaceTabPayload {
   conversation_id?: string;
   title?: string;
   position: number;
-  profile_override?: unknown;
+  model_override?: string;
+  model_provider?: string;
   state?: unknown;
 }
 
@@ -82,12 +84,6 @@ export interface BackendWorkspacePayload extends WorkspaceSnapshotPayload {
     items?: BackendWorkspaceTabPayload[];
     active?: string;
   };
-}
-
-export interface WorkspaceTabUpdatedEvent {
-  workspace: BackendWorkspacePayload;
-  tabId: string;
-  profileSlug: string;
 }
 
 function backendTabToFrontend(bt: BackendWorkspaceTabPayload): WorkspaceTab {
@@ -104,7 +100,8 @@ function backendTabToFrontend(bt: BackendWorkspaceTabPayload): WorkspaceTab {
     conversationId: bt.conversation_id || undefined,
     title: bt.title || fallbackTitle,
     position: bt.position,
-    profileOverride: bt.profile_override as Record<string, unknown> | undefined,
+    modelOverride: bt.model_override,
+    modelProvider: bt.model_provider,
     state: bt.state as Record<string, unknown> | undefined,
   };
 }
@@ -127,7 +124,8 @@ function frontendTabToBackend(tab: WorkspaceTab): workspace.Tab {
     conversation_id: tab.conversationId || '',
     title: tab.title,
     position: tab.position,
-    profile_override: tab.profileOverride,
+    model_override: tab.modelOverride,
+    model_provider: tab.modelProvider,
     state: tab.state,
   });
 }
@@ -280,21 +278,7 @@ function mergeTabState(
   return { ...(existing ?? {}), ...patch };
 }
 
-function mergeProfileOverride(
-  existing: Record<string, unknown> | undefined,
-  patch: Record<string, unknown> | null,
-): Record<string, unknown> | undefined {
-  if (patch === null) return undefined;
-  const merged = { ...(existing ?? {}) };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) {
-      delete merged[key];
-    } else if (value !== undefined) {
-      merged[key] = value;
-    }
-  }
-  return Object.keys(merged).length > 0 ? merged : undefined;
-}
+
 
 let writeWarning: { id: string; workspaceId: string; sessionId: string } | undefined;
 let startupWarningId: string | undefined;
@@ -528,14 +512,6 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
     unsubs.push(EventsOn('workspace:tab_navigated', (bws: BackendWorkspacePayload) => {
       applyWorkspaceSnapshot(bws);
-    }));
-
-    unsubs.push(EventsOn('workspace:tab_updated', (event: WorkspaceTabUpdatedEvent) => {
-      if (!applyWorkspaceSnapshot(event.workspace)) return;
-      const profileSlug = event.profileSlug.trim();
-      announce(profileSlug
-        ? `${i18next.t('workspace.profileChanged')}: ${profileSlug}`
-        : i18next.t('workspace.profileChanged'));
     }));
 
     unsubs.push(EventsOn('workspace:editor_mode_changed', (event: unknown) => {
@@ -822,13 +798,9 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
                   ...(updates.title !== undefined ? { title: updates.title as string } : {}),
                   ...(updates.conversation_id !== undefined ? { conversationId: updates.conversation_id as string } : {}),
                   ...(updates.state !== undefined ? { state: mergeTabState(t.state, updates.state as Record<string, unknown>) } : {}),
-                  ...(updates.profile_override !== undefined
-                    ? {
-                        profileOverride: mergeProfileOverride(
-                          t.profileOverride,
-                          updates.profile_override as Record<string, unknown> | null,
-                        ),
-                      }
+                  ...(updates.model_override !== undefined
+                    ? { modelOverride: typeof updates.model_override === 'string' ? updates.model_override : undefined,
+                        modelProvider: typeof updates.model_provider === 'string' ? updates.model_provider : undefined }
                     : {}),
                 }
               : t

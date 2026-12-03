@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../chat/ChatSurfaceController';
 import { useEffect, useMemo } from 'react';
 import { LoadingOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -18,9 +19,10 @@ export function PageLoading({ message, className = '' }: PageLoadingProps) {
   const workspacePanel = useOptionalWorkspacePanel();
   const workspace = useWorkspaceStore((state) => state.workspace);
   const loadingMessage = message || t('common.loading', 'Carregando...');
+  const conversationProfile = useChatConversationInfo(workspacePanel?.tab.conversationId)?.profileSlug;
   const accessibilityOrigin = useMemo(() => (
-    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace) : undefined
-  ), [workspace, workspacePanel]);
+    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace, conversationProfile) : undefined
+  ), [workspace, workspacePanel, conversationProfile]);
 
   useEffect(() => {
     announceRequest({

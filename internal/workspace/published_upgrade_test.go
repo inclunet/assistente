@@ -79,8 +79,7 @@ func assertPublishedWorkspaceMigrated(t *testing.T, workspace *Workspace, versio
 	if editor == nil ||
 		editor.ContentID != "" ||
 		editor.State["filePath"] != "documento-sintetico.md" ||
-		editor.ProfileOverride["slug"] != "editor-texto" ||
-		editor.ProfileOverride["model"] != "modelo-sintetico" {
+		editor.ModelOverride != "" {
 		t.Fatalf("aba de editor %s não preservada: %+v", version, editor)
 	}
 	tasklist := workspace.FindTab("tab-tasklist")

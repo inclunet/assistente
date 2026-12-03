@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from './ChatSurfaceController';
 import { logger } from '../../utils/logger';
 import React, { useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,7 @@ import { ClearOutlined, CloseOutlined, EditOutlined, SettingOutlined } from '@an
 import { useChatStore } from '../../store/chatStore';
 import { useNavigationStore } from '../../store/navigationStore';
 import { CHAT_CLEAR_COMMAND, registerChatClearSurface, requestChatClear } from '../../lib/commandChatClear';
-import { GetActiveProfileSlug, GetProfile } from '@wailsjs/go/wailsapi/Profiles';
+import { GetActiveProfileSlug, GetProfile, SetConversationProfile } from '@wailsjs/go/wailsapi/Profiles';
 import { GetLLMProvidersWithStatus } from '@wailsjs/go/wailsapi/LLMProviders';
 import { EventsOn } from '@wailsjs/runtime/runtime';
 import { HistoryPicker, HistoryPickerRef } from '../pickers';
@@ -168,14 +169,16 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
   const workspace = useWorkspaceStore((s) => s.workspace);
   const updateWsTab = useWorkspaceStore((s) => s.updateTab);
   const addToast = useUIStore((s) => s.addToast);
+  const conversationInfo = useChatConversationInfo(effectiveConversationId);
+  const effectiveProfileSlug = conversationInfo?.profileSlug ?? '';
+  const profileEditable = conversationInfo && conversationInfo.kind !== 'subagent' && (!conversationInfo.channel || conversationInfo.channel === 'wails');
   const voiceOrigin = useMemo(
-    () => buildVoiceAccessibilityOriginFromTab(panelTab, workspace),
-    [panelTab, workspace],
+    () => buildVoiceAccessibilityOriginFromTab(panelTab, workspace, effectiveProfileSlug),
+    [panelTab, workspace, effectiveProfileSlug],
   );
   const voiceOriginRef = useRef(voiceOrigin);
 
-  const tabProfileSlug = panelTab.profileOverride?.slug as string | undefined;
-  const effectiveProfileSlug = tabProfileSlug || workspace?.defaultProfile || '';
+
 
   const historyPickerRef = useRef<HistoryPickerRef>(null);
   const profileSession = useAuthStore(state => state.user?.sessionId);
@@ -500,40 +503,8 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
 
   const handleProfileChange = useCallback(async (slug: string) => {
     try {
-      // Aguarda o round-trip do backend para garantir que o picker, o
-      // store local e o YAML do workspace fiquem sincronizados antes
-      // de devolver o foco para o input. O fire-and-forget anterior
-      // (`void updateWsTab(...)`) escondia falhas do Wails — o picker
-      // mostrava o slug novo otimisticamente mas o profile não chegava
-      // ao backend, e a próxima mensagem ia pro perfil errado sem
-      // qualquer feedback ao usuário.
-      const profilePatch: Record<string, unknown> = { slug };
-      const tabModel = typeof panelTab.profileOverride?.model === 'string'
-        ? panelTab.profileOverride.model.trim()
-        : '';
-      if (tabModel) {
-        try {
-          const [currentProfile, nextProfile, providers] = await Promise.all([
-            GetProfile(toolbarProfileSlug),
-            GetProfile(slug),
-            GetLLMProvidersWithStatus(),
-          ]);
-          const currentProvider = providerForProfile(currentProfile, providers || []);
-          const nextProvider = providerForProfile(nextProfile, providers || []);
-          if (
-            typeof currentProvider?.id !== 'string'
-            || typeof nextProvider?.id !== 'string'
-            || currentProvider.id !== nextProvider.id
-          ) {
-            profilePatch.model = null;
-          }
-        } catch {
-          // Se não for possível provar compatibilidade, não enviamos um modelo
-          // possivelmente inválido ao provider do novo perfil.
-          profilePatch.model = null;
-        }
-      }
-      await updateWsTab(panelTab.id, { profile_override: profilePatch });
+      if (!effectiveConversationId) throw new Error('Missing conversation');
+      await SetConversationProfile(effectiveConversationId, slug);
     } catch (error) {
       logger.error('[ChatToolbar] Erro ao trocar perfil:', error);
       addToast(
@@ -543,7 +514,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
     } finally {
       focusInput();
     }
-  }, [focusInput, panelTab.id, panelTab.profileOverride, toolbarProfileSlug, updateWsTab, addToast, t]);
+  }, [focusInput, effectiveConversationId, addToast, t]);
 
   const modelChangeChainRef = useRef<Promise<void>>(Promise.resolve());
   const handleNativeModelChange = useCallback((model: string) => {
@@ -553,7 +524,8 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
         const normalizedModel = model.trim();
         const reset = !normalizedModel || model === DEFAULT_ROUTING_SENTINEL;
         await updateWsTab(panelTab.id, {
-          profile_override: { model: reset ? null : model },
+          model_override: reset ? null : model,
+          ...(!reset && nativeModelProviderID ? { model_provider: nativeModelProviderID } : {}),
         });
         announce(reset
           ? t('chat.modelOverride.reset')
@@ -570,7 +542,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
     };
     modelChangeChainRef.current = modelChangeChainRef.current.then(run, run);
     return modelChangeChainRef.current;
-  }, [addToast, announce, focusInput, panelTab.id, t, updateWsTab]);
+  }, [addToast, announce, focusInput, nativeModelProviderID, panelTab.id, t, updateWsTab]);
 
   // O HistoryPicker chama onChange de forma síncrona (não aguarda a promise), então
   // seleções rápidas poderiam disparar trocas concorrentes e efeitos fora de ordem.
@@ -707,7 +679,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
               {nativeModelProviderID && (
                 <div data-chat-picker="model" style={{ display: 'contents' }}>
                   <ModelPicker
-                    value={(panelTab.profileOverride?.model as string | undefined) || DEFAULT_ROUTING_SENTINEL}
+                    value={(panelTab.modelProvider && panelTab.modelProvider === nativeModelProviderID ? panelTab.modelOverride : null) || DEFAULT_ROUTING_SENTINEL}
                     onChange={(model) => void handleNativeModelChange(model)}
                     providerID={nativeModelProviderID}
                     variant="toolbar"
@@ -731,7 +703,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
               disabled={isLoading}
             />
 
-            <div
+            {profileEditable && <div
               ref={profileContainerRef}
               data-testid="profile-picker-container"
               onContextMenu={handleProfileContextMenu}
@@ -752,7 +724,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
                 value={effectiveProfileSlug}
                 onAfterSelect={() => restoreDefaultFocus()}
               />
-            </div>
+            </div>}
           </>
         }
       />

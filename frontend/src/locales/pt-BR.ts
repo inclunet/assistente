@@ -4654,7 +4654,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       newTasklist: 'Tarefas',
       profileChanged: 'Perfil alterado',
       tabProfileLabel: 'Perfil',
-      tabProfileDescription: 'Ctrl+P. Abre uma lista para trocar o perfil de interação desta aba',
+      tabProfileDescription: 'Ctrl+P. Abre uma lista para trocar o perfil de interação desta conversa',
       tabSingular: 'aba',
       tabPlural: 'abas',
       tabCreated: 'Aba criada',

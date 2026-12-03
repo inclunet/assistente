@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../components/chat/ChatSurfaceController';
 import { useEffect, useLayoutEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { MessageOutlined } from '@ant-design/icons';
@@ -69,10 +70,8 @@ export default function TerminalPage({ sessionId: explicitSessionId }: TerminalP
   const { pathname } = useLocation();
   const { tab: panelTab, isActive } = useWorkspacePanel();
   const wsProfile = useWorkspaceStore((s) => s.workspace?.defaultProfile);
-  const tabProfileSlug = panelTab?.type === 'terminal'
-    ? (panelTab.profileOverride?.slug as string | undefined)
-    : undefined;
-  const effectiveProfileSlug = tabProfileSlug || wsProfile || '';
+  const conversationProfile = useChatConversationInfo(panelTab?.conversationId)?.profileSlug;
+  const effectiveProfileSlug = conversationProfile || wsProfile || '';
   const panelSessionId = typeof panelTab.state?.sessionId === 'string' ? panelTab.state.sessionId : undefined;
   const currentSessionId = explicitSessionId ?? panelSessionId;
   const inputRef = useRef<HTMLTextAreaElement>(null);

@@ -1,3 +1,4 @@
+import { useChatStore } from '../../store/chatStore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { StrictMode, useEffect, useLayoutEffect, useRef } from 'react';
@@ -178,7 +179,7 @@ const backendExecutionState = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 const workspaceState = vi.hoisted(() => ({
-  workspace: { id: 'workspace-a', name: 'Test Workspace', defaultProfile: '', activeTabId: 'tab-a', tabs: [{ id: 'tab-a', type: 'chat' as const }] as Array<{ id: string; type: 'chat'; profileOverride?: Record<string, unknown> }> },
+  workspace: { id: 'workspace-a', name: 'Test Workspace', defaultProfile: '', activeTabId: 'tab-a', tabs: [{ id: 'tab-a', type: 'chat' as const }] as Array<{ id: string; type: 'chat'; conversationId?: string }> },
   workspaces: [] as Array<{ id: string; name: string; is_active: boolean; tab_count: number }>,
   switchWorkspace: vi.fn(async () => {}),
   setActiveTab: vi.fn((tabId: string) => {
@@ -660,8 +661,9 @@ describe('Topbar teclado local — controller e guard reais', () => {
       await act(async () => changeKeyboardProfile('profile-b'));
       await press();
       expect(navigateSpy).toHaveBeenLastCalledWith('/history');
-      // Override da aba tem precedência sobre o perfil do workspace.
-      workspaceState.workspace = { ...workspaceState.workspace, tabs: [{ id: 'tab-a', type: 'chat', profileOverride: { slug: 'profile-a' } }] };
+      // A conversa seleciona seu próprio perfil.
+      useChatStore.setState({ conversationInfoById: { 'chat-profile': { id: 'chat-profile', title: 'Chat', profileSlug: 'profile-a' } } });
+      workspaceState.workspace = { ...workspaceState.workspace, tabs: [{ id: 'tab-a', type: 'chat', conversationId: 'chat-profile' }] };
       workspaceState.listeners.forEach(listener => listener());
       await press();
       expect(navigateSpy).toHaveBeenLastCalledWith('/settings');

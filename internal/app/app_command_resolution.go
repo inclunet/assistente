@@ -409,7 +409,7 @@ func (p *commandProductRuntime) resolvePersistedTrigger(ctx context.Context, own
 			facts[commandbindings.SurfaceType] = occurrence.context.observed.SurfaceType
 			facts[commandbindings.SurfaceID] = occurrence.context.observed.SurfaceID
 			if localKeyboardProfileRequired(configuration, identity) {
-				profile := localKeyboardEffectiveProfile(occurrence.context.snapshot)
+				profile := occurrence.context.profile
 				if occurrence.context.observed.Profile == "" || occurrence.context.observed.Profile != profile || profile == "" {
 					return commandexecution.EnvelopeResolution{}, commandexecution.ErrDenied
 				}

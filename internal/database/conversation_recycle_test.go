@@ -79,6 +79,29 @@ func TestRecycleOrCreateConversation_RecyclesEmptyOrphan(t *testing.T) {
 	}
 }
 
+func TestNewConversationKeepsDefaultWhenEmptyChatHasProfile(t *testing.T) {
+	setupRecycleTestDB(t)
+	ctx := testCtx()
+	configured, err := CreateConversationWithContext(ctx, "Configurada", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewConversationRepository(db).SetConversationProfile(ctx, configured.ID, "revisor"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := RecycleOrCreateConversationWithContext(ctx, "Nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.ID == configured.ID || fresh.ProfileSlug != "" {
+		t.Fatalf("conversa nova herdou configuração: %+v", fresh)
+	}
+	previous, err := GetConversationInfoWithContext(ctx, configured.ID)
+	if err != nil || previous.ProfileSlug != "revisor" {
+		t.Fatalf("perfil da conversa existente: %+v, %v", previous, err)
+	}
+}
+
 func TestRecycleOrCreateConversation_DoesNotRecycleWithMessages(t *testing.T) {
 	setupRecycleTestDB(t)
 	ctx := testCtx()

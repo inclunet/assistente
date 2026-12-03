@@ -21,9 +21,8 @@ func commandSnapshotManager(t *testing.T) *Manager {
 		t.Fatal("fixture sem workspace/aba ativa")
 	}
 	if err := manager.UpdateTab(active.Tabs.Active, map[string]any{
-		"title":            "apresentação-a",
-		"state":            map[string]any{"semantic": "a"},
-		"profile_override": map[string]any{"slug": "tab-profile-a", "model": "model-a"},
+		"title": "apresentação-a",
+		"state": map[string]any{"semantic": "a"},
 	}); err != nil {
 		t.Fatalf("UpdateTab fixture: %v", err)
 	}
@@ -40,9 +39,8 @@ func TestCommandSnapshotAuthoritativoObservaABADeAbaEPerfil(t *testing.T) {
 	}
 
 	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"title":            "apresentação-b",
-		"state":            map[string]any{"semantic": "b"},
-		"profile_override": map[string]any{"slug": "tab-profile-b"},
+		"title": "apresentação-b",
+		"state": map[string]any{"semantic": "b"},
 	}); err != nil {
 		t.Fatalf("mutar aba para B: %v", err)
 	}
@@ -56,9 +54,8 @@ func TestCommandSnapshotAuthoritativoObservaABADeAbaEPerfil(t *testing.T) {
 	}
 
 	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"title":            "apresentação-a-restaurada",
-		"state":            map[string]any{"semantic": "a"},
-		"profile_override": map[string]any{"slug": "tab-profile-a"},
+		"title": "apresentação-a-restaurada",
+		"state": map[string]any{"semantic": "a"},
 	}); err != nil {
 		t.Fatalf("reverter aba para A: %v", err)
 	}
@@ -169,17 +166,16 @@ func TestCommandSnapshotRecusaEpochSaturadoParaNaoReutilizarVersao(t *testing.T)
 	}
 }
 
-func TestCommandSnapshotMutacaoComSlugMalformadoFalhaFechadoSemPanic(t *testing.T) {
+func TestCommandSnapshotMutacaoComConversaMalformadaFalhaFechadoSemPanic(t *testing.T) {
 	manager := commandSnapshotManager(t)
 	activeTabID := manager.Active().Tabs.Active
 
-	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"profile_override": map[string]any{"slug": []string{"malformado"}},
-	}); err != nil {
-		t.Fatalf("UpdateTab com slug malformado: %v", err)
-	}
+	// Uma projeção corrompida em memória também precisa ser rejeitada na leitura.
+	manager.mu.Lock()
+	manager.active.FindTab(activeTabID).ConversationID = "com\x00controle"
+	manager.mu.Unlock()
 	if _, err := manager.CommandSnapshot(); !errors.Is(err, ErrCommandSnapshotInvalidData) {
-		t.Fatalf("slug malformado deveria invalidar snapshot: %v", err)
+		t.Fatalf("conversa malformada deveria invalidar snapshot: %v", err)
 	}
 }
 
@@ -190,12 +186,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 		"nested": map[string]any{"value": "a"},
 		"items":  []any{map[string]any{"value": "a"}},
 	}
-	override := map[string]any{
-		"slug":  "ingress-profile",
-		"meta":  map[string]any{"value": "a"},
-		"items": []any{"a"},
-	}
-	tab := Tab{ID: "tab-ingress", Type: TabTypeEditor, State: state, ProfileOverride: override}
+	tab := Tab{ID: "tab-ingress", Type: TabTypeEditor, State: state}
 	if err := manager.AddTab(tab); err != nil {
 		t.Fatalf("AddTab: %v", err)
 	}
@@ -206,8 +197,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 
 	state["nested"].(map[string]any)["value"] = "caller-mutated"
 	state["items"].([]any)[0].(map[string]any)["value"] = "caller-mutated"
-	override["meta"].(map[string]any)["value"] = "caller-mutated"
-	override["items"].([]any)[0] = "caller-mutated"
+
 	afterCallerMutation, err := manager.CommandSnapshot()
 	if err != nil {
 		t.Fatalf("snapshot após mutação do caller de AddTab: %v", err)
@@ -217,10 +207,9 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 	}
 
 	updateState := map[string]any{"nested": map[string]any{"value": "b"}}
-	updateOverride := map[string]any{"meta": map[string]any{"value": "b"}}
+
 	if err := manager.UpdateTab("tab-ingress", map[string]any{
-		"state":            updateState,
-		"profile_override": updateOverride,
+		"state": updateState,
 	}); err != nil {
 		t.Fatalf("UpdateTab: %v", err)
 	}
@@ -229,7 +218,7 @@ func TestManagerDesanexaIngressosMutaveisDeAddTabEUpdateTab(t *testing.T) {
 		t.Fatalf("snapshot após UpdateTab: %v", err)
 	}
 	updateState["nested"].(map[string]any)["value"] = "caller-mutated"
-	updateOverride["meta"].(map[string]any)["value"] = "caller-mutated"
+
 	afterUpdateCallerMutation, err := manager.CommandSnapshot()
 	if err != nil {
 		t.Fatalf("snapshot após mutação do caller de UpdateTab: %v", err)

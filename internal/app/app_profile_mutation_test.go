@@ -182,9 +182,7 @@ func TestDefaultProfileSyncThroughWiringAndActivation(t *testing.T) {
 		t.Fatalf("bootstrap não publicou padrão: snapshot=%+v eventos=%d", initial, len(published))
 	}
 	tab := initial.Tabs.Active
-	if err := a.workspaceMgr.UpdateTab(tab, map[string]any{"profile_override": map[string]any{"slug": "conversation-profile"}}); err != nil {
-		t.Fatal(err)
-	}
+	id := bindTestConversationProfile(t, a.workspaceMgr, a.currentUserID, tab, "conversation-profile")
 	slug, err := a.commitProfileMutation(ctx, create, func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +199,11 @@ func TestDefaultProfileSyncThroughWiringAndActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	active := a.workspaceMgr.Active()
-	if active.DefaultProfile != slug || active.ActiveTab().ProfileOverride["slug"] != "conversation-profile" {
+	conversation, err := database.GetConversationInfoWithContext(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.DefaultProfile != slug || conversation.ProfileSlug != "conversation-profile" {
 		t.Fatalf("ativação não sincronizou padrão ou apagou override: %+v", active)
 	}
 	if len(published) != 2 || published[1].DefaultProfile != slug {

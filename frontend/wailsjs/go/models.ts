@@ -5359,6 +5359,7 @@ export namespace database {
 	    createdAt: any;
 	    // Go type: time
 	    updatedAt: any;
+	    profileSlug?: string;
 	    userId?: string;
 	    title: string;
 	    channel?: string;
@@ -5382,6 +5383,7 @@ export namespace database {
 	        this.id = source["id"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	        this.profileSlug = source["profileSlug"];
 	        this.userId = source["userId"];
 	        this.title = source["title"];
 	        this.channel = source["channel"];
@@ -10766,7 +10768,8 @@ export namespace workspace {
 	    conversation_id?: string;
 	    title: string;
 	    position: number;
-	    profile_override?: Record<string, any>;
+	    model_override?: string;
+	    model_provider?: string;
 	    state?: Record<string, any>;
 	    content_id?: string;
 	
@@ -10781,7 +10784,8 @@ export namespace workspace {
 	        this.conversation_id = source["conversation_id"];
 	        this.title = source["title"];
 	        this.position = source["position"];
-	        this.profile_override = source["profile_override"];
+	        this.model_override = source["model_override"];
+	        this.model_provider = source["model_provider"];
 	        this.state = source["state"];
 	        this.content_id = source["content_id"];
 	    }

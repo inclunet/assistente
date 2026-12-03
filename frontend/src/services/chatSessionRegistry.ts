@@ -5,6 +5,8 @@ export interface ConversationInfo {
   title: string;
   channel?: string;
   contactId?: string;
+  kind?: string;
+  profileSlug?: string;
 }
 
 export type ChatSessionKey = string;

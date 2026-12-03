@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -652,22 +651,23 @@ func (m *Manager) UpdateTab(tabID string, updates map[string]any) error {
 			}
 		}
 	}
-	if override, ok := updates["profile_override"].(map[string]any); ok {
-		if tab.ProfileOverride == nil {
-			tab.ProfileOverride = make(map[string]any)
+	if model, exists := updates["model_override"]; exists {
+		tab.ModelProvider, _ = updates["model_provider"].(string)
+		switch value := model.(type) {
+		case nil:
+			tab.ModelOverride = ""
+			tab.ModelProvider = ""
+		case string:
+			tab.ModelOverride = value
+		default:
+			*tab = previousTab
+			return fmt.Errorf("modelo da aba inválido")
 		}
-		for k, v := range override {
-			if v == nil {
-				delete(tab.ProfileOverride, k)
-			} else {
-				tab.ProfileOverride[k] = cloneWorkspaceValue(v)
-			}
-		}
-		if len(tab.ProfileOverride) == 0 {
-			tab.ProfileOverride = nil
-		}
-	} else if override, exists := updates["profile_override"]; exists && override == nil {
-		tab.ProfileOverride = nil
+	}
+
+	if err := tab.Validate(); err != nil {
+		*tab = previousTab
+		return err
 	}
 
 	if err := m.saveWorkspace(m.active, m.activePath); err != nil {
@@ -681,9 +681,6 @@ func (m *Manager) UpdateTab(tabID string, updates map[string]any) error {
 }
 
 func cloneTab(tab Tab) Tab {
-	if tab.ProfileOverride != nil {
-		tab.ProfileOverride = cloneWorkspaceMap(tab.ProfileOverride)
-	}
 	if tab.State != nil {
 		tab.State = cloneWorkspaceMap(tab.State)
 	}
@@ -699,7 +696,7 @@ func cloneWorkspaceMap(source map[string]any) map[string]any {
 }
 
 // cloneWorkspaceValue desanexa os contêineres mutáveis aceitos em State e
-// ProfileOverride, preservando seus tipos concretos para não alterar o YAML.
+// State, preservando seus tipos concretos para não alterar o YAML.
 func cloneWorkspaceValue(value any) any {
 	if value == nil {
 		return nil
@@ -745,6 +742,10 @@ func cloneWorkspaceReflect(value reflect.Value) reflect.Value {
 func (m *Manager) ValidateTabConversation(tabID, conversationID string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	return m.validateTabConversationLocked(tabID, conversationID)
+}
+
+func (m *Manager) validateTabConversationLocked(tabID, conversationID string) error {
 	if m.active == nil {
 		return fmt.Errorf("no active workspace")
 	}
@@ -760,46 +761,26 @@ func (m *Manager) ValidateTabConversation(tabID, conversationID string) error {
 	return nil
 }
 
-// UpdateTabProfileForConversation atualiza o override de profile somente se a
-// aba ainda estiver vinculada à conversa que originou a decisão. Validação e
-// persistência ocorrem sob o mesmo lock para impedir troca na aba errada caso a
-// UI seja alterada enquanto o DecisionDialog está aberto (AEP-0101).
-func (m *Manager) UpdateTabProfileForConversation(tabID, conversationID, profileSlug string) error {
+// ChangeConversationProfile serializa a gravação com a admissão de comandos.
+// Quando a solicitação veio de uma aba, revalida seu vínculo no mesmo lock.
+func (m *Manager) ChangeConversationProfile(tabID, conversationID string, persist func() error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.active == nil {
-		return fmt.Errorf("no active workspace")
+	if tabID != "" {
+		if err := m.validateTabConversationLocked(tabID, conversationID); err != nil {
+			return err
+		}
 	}
-	tabID = strings.TrimSpace(tabID)
-	conversationID = strings.TrimSpace(conversationID)
-	profileSlug = strings.TrimSpace(profileSlug)
-	tab := m.active.FindTab(tabID)
-	if tab == nil {
-		return fmt.Errorf("tab not found: %s", tabID)
-	}
-	if strings.TrimSpace(tab.ConversationID) != conversationID {
-		return fmt.Errorf("tab %s não pertence à conversa %s", tabID, conversationID)
-	}
-	if profileSlug == "" {
-		return fmt.Errorf("profile slug is required")
-	}
-	previousOverride := maps.Clone(tab.ProfileOverride)
-	tab.ProfileOverride = maps.Clone(tab.ProfileOverride)
-	if tab.ProfileOverride == nil {
-		tab.ProfileOverride = make(map[string]any)
-	}
-	previousSlug, _ := tab.ProfileOverride["slug"].(string)
-	if strings.TrimSpace(previousSlug) != profileSlug {
-		delete(tab.ProfileOverride, "model")
-	}
-	tab.ProfileOverride["slug"] = profileSlug
-	if err := m.saveWorkspace(m.active, m.activePath); err != nil {
-		tab.ProfileOverride = previousOverride
+	if err := persist(); err != nil {
 		return err
 	}
-	if previousSlug != profileSlug {
-		m.commandMutationEpochLocked()
+	if m.active != nil {
+		for _, tab := range m.active.Tabs.Items {
+			if tab.ConversationID == conversationID {
+				m.commandMutationEpochLocked()
+				break
+			}
+		}
 	}
 	return nil
 }

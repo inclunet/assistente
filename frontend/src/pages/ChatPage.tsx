@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ensureWorkspaceTabHasConversation } from '../lib/workspaceConversation';
-import { ChatPanel, type ChatPanelSendContext } from '../components/chat/ChatPanel';
+import { ChatPanel, useEffectiveProfileSlug, type ChatPanelSendContext } from '../components/chat/ChatPanel';
 import { useWorkspacePanel } from '../components/workspace/WorkspacePanelContext';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useChatStore, type ChatSurfaceSession, type ConversationInfo } from '../store/chatStore';
@@ -15,13 +15,9 @@ import { readChatCommandSurface, type ChatCommandExecutionStatus } from '../lib/
 export default function ChatPage() {
   const { t } = useTranslation();
   const { tab } = useWorkspacePanel();
-  const wsProfile = useWorkspaceStore((s) => s.workspace?.defaultProfile);
   const updateTab = useWorkspaceStore((s) => s.updateTab);
   const conversationId = tab?.type === 'chat' ? tab.conversationId : undefined;
-  const tabProfileSlug = tab?.type === 'chat'
-    ? (tab.profileOverride?.slug as string | undefined)
-    : undefined;
-  const effectiveProfileSlug = tabProfileSlug || wsProfile || undefined;
+  const effectiveProfileSlug = useEffectiveProfileSlug(conversationId);
   const surface = useMemo(() => createChatSurfaceIdentity({
     conversationId: conversationId ?? null,
     surfaceType: 'page',

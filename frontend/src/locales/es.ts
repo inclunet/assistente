@@ -4664,7 +4664,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       newTasklist: 'Tareas',
       profileChanged: 'Perfil cambiado',
       tabProfileLabel: 'Perfil',
-      tabProfileDescription: 'Ctrl+P. Abre una lista para cambiar el perfil de interacción de esta pestaña',
+      tabProfileDescription: 'Ctrl+P. Abre una lista para cambiar el perfil de interacción de esta conversación',
       tabSingular: 'pestaña',
       tabPlural: 'pestañas',
       tabCreated: 'Pestaña creada',

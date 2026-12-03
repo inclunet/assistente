@@ -10,9 +10,14 @@ vi.mock('../store/authStore', () => ({ useAuthStore: (selector: (state: unknown)
 }) }));
 vi.mock('../store/workspaceStore', () => {
   const state = () => ({ workspace: { id: identity.workspaceId, defaultProfile: identity.profile, activeTabId: identity.activeTabId,
-    tabs: [{ id: identity.activeTabId, type: 'chat', profileOverride: { slug: identity.override } }] } });
-  return { useWorkspaceStore: Object.assign((selector: (value: unknown) => unknown) => selector(state()), { getState: state }) };
+    tabs: [{ id: identity.activeTabId, type: 'chat', conversationId: 'chat' }] } });
+  return { useWorkspaceStore: Object.assign((selector: (value: unknown) => unknown) => selector(state()), { getState: state, subscribe: () => () => {} }) };
 });
+
+vi.mock('../store/chatStore', () => ({ useChatStore: {
+  getState: () => ({ conversationInfoById: { chat: { profileSlug: identity.override } } }),
+  subscribe: () => () => {},
+} }));
 
 function binding(commandId: string, code = 'KeyK'): LocalCommandKeyboardBinding {
   return { commandId, handler: 'local_ui', shortcut: { version: 1, code, modifiers: ['Control'] } };

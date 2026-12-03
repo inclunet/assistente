@@ -188,6 +188,7 @@ const (
 // Conversation representa uma conversa
 type Conversation struct {
 	UUIDModel
+	ProfileSlug  string        `json:"profileSlug,omitempty" gorm:"not null;default:''"`
 	UserID       string        `json:"userId,omitempty" gorm:"index"`
 	Title        string        `json:"title"`
 	Channel      string        `json:"channel,omitempty" gorm:"index"`    // Canal de origem: "signal", "telegram", "" (wails/local)

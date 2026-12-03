@@ -108,6 +108,24 @@ func TestCommandJobConditionUsesAuthoritativeProfileAndRejectsUnknownOrInvalid(t
 		})
 	}
 
+	tab := a.workspaceMgr.Active().Tabs.Active
+	id := bindTestConversationProfile(t, a.workspaceMgr, owner.UserID, tab, "removed")
+	if err := db.Delete(&database.Conversation{}, "id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range tests[:5] {
+		got := false
+		rule := commandJobConditionRule(a, tc.condition)
+		err := a.withCommandJobContext(context.Background(), func(ctx context.Context) error {
+			var err error
+			got, err = a.commandJobCondition(ctx, db, owner, rule, structFact())
+			return err
+		})
+		if err != nil || got != (tc.condition == `{"version":1,"clauses":[]}`) {
+			t.Errorf("conversa removida, %s: %v, %v", tc.name, got, err)
+		}
+	}
+
 	foreign := owner
 	foreign.UserID = uuid.Must(uuid.NewV7()).String()
 	rule := commandJobConditionRule(a, `{"version":1,"clauses":[]}`)

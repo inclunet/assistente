@@ -26,6 +26,10 @@ const mockGetConversationMessageWindow = vi.fn().mockResolvedValue({
   hasAfter: false,
 });
 const mockGetConversationInfo = vi.fn().mockResolvedValue({});
+vi.mock('@wailsjs/go/wailsapi/ChatTimeline', async importOriginal => ({
+  ...await importOriginal<typeof import('@wailsjs/go/wailsapi/ChatTimeline')>(),
+  Close: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@wailsjs/go/wailsapi/Chat', () => ({
   SendMessage: (...args: unknown[]) => mockSendMessage(...args),
   RetryMessage: (...args: unknown[]) => mockRetryMessage(...args),
@@ -237,6 +241,43 @@ describe('chatStore validation', () => {
     finish({ title: 'compartilhada' });
     await Promise.all([first, second]);
     expect(useChatStore.getState().conversationInfoById[defaultConversationId]?.title).toBe('compartilhada');
+  });
+
+  it.each(['revisor', ''])('preserva a última escolha de perfil durante a carga (%s)', async last => {
+    const other = 'outra-conversa';
+    const { useAuthStore } = await import('./authStore');
+    const { getChatTimelineClient } = await import('../services/chatTimelineWails');
+    const rpc = await import('@wailsjs/go/wailsapi/ChatTimeline');
+    const { apidto } = await import('@wailsjs/go/models');
+    const { canonicalTestItem } = await import('../services/chatTimelineTestFixture');
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'reader',sessionId:'metadata',role:'user'}});
+    vi.spyOn(rpc, 'Open').mockResolvedValueOnce(new apidto.SubscribedTimelineSnapshot({
+      conversationId:defaultConversationId, windowId:'window', windowRevision:'1', sequence:'1', epoch:'epoch',
+      items:[canonicalTestItem('item', 'mensagem preservada')], orderedItemIds:['item'], totalCount:1,
+    }));
+    const timeline = getChatTimelineClient();
+    await timeline.open(defaultConversationId, 'surface', null, {cursor:'', anchor:'end', anchorItemId:'', direction:'before', limit:20});
+    const item = timeline.getItem(defaultConversationId,'surface','item');
+    expect(item).toBeDefined();
+    const previous = useChatStore.getState();
+    const key = 'conversation:' + defaultConversationId;
+    useChatStore.setState({surfaceSessionsByKey:{...previous.surfaceSessionsByKey,[key]:{...previous.surfaceSessionsByKey[key],draftMessage:'rascunho pendente'}}});
+    const otherInfo = {id:other, title:'Outra', profileSlug:'pessoal'};
+    useChatStore.setState({conversationInfoById:{...previous.conversationInfoById,[other]:otherInfo}});
+    let finish!: (value: unknown) => void;
+    mockGetConversationInfo.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const loading = useChatStore.getState().loadConversationSession(defaultConversationId);
+    await Promise.resolve();
+    useChatStore.getState().handleConversationProfileChanged(defaultConversationId, 'primeiro');
+    useChatStore.getState().handleConversationProfileChanged(defaultConversationId, last);
+    finish({title:'Título atualizado', profileSlug:'antigo'});
+    await loading;
+    const state = useChatStore.getState();
+    expect(state.conversationInfoById[defaultConversationId]).toMatchObject({title:'Título atualizado', profileSlug:last || undefined});
+    expect(state.conversationInfoById[other]).toBe(otherInfo);
+    expect(state.surfaceSessionsByKey[key].draftMessage).toBe('rascunho pendente');
+    expect(timeline.getItem(defaultConversationId,'surface','item')).toBe(item);
+    useAuthStore.setState({isAuthenticated:false,user:null});
   });
 
   it.each(['delete', 'reset'])('recusa metadados tardios após %s e permite nova carga', async action => {
