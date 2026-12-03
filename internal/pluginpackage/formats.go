@@ -48,7 +48,7 @@ func LocateManifest(read func(string) ([]byte, error)) (string, []byte, Manifest
 				continue
 			}
 		}
-		if selected != "" && !(format == CopilotCLI && file.format == CopilotCLI) {
+		if selected != "" && (format != CopilotCLI || file.format != CopilotCLI) {
 			return "", nil, Manifest{}, nil, errors.New("PLUGIN_FORMAT_AMBIGUOUS")
 		}
 		selected, format, contents = file.name, file.format, raw
