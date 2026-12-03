@@ -55,7 +55,7 @@ func (s appProfileSwitcher) SwitchConversationProfile(ctx context.Context, tabID
 	if err := s.ValidateTabConversation(tabID, conversationID); err != nil {
 		return err
 	}
-	return s.app.profilesCtrl.SetConversationProfile(ctx, conversationID, profileSlug)
+	return s.app.profilesCtrl.SetConversationProfile(ctx, tabID, conversationID, profileSlug)
 }
 
 func (s appProfileSwitcher) ResetConversationTools(conversationID string) {

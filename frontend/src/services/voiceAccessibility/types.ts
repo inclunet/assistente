@@ -34,13 +34,13 @@ export interface VoiceAccessibilityRequestBase {
   eventType?: VoiceAccessibilityEventType;
 }
 
-export function buildVoiceAccessibilityOriginFromTab(tab: WorkspaceTab, workspace?: WorkspaceData | null): VoiceAccessibilityOrigin {
+export function buildVoiceAccessibilityOriginFromTab(tab: WorkspaceTab, workspace?: WorkspaceData | null, profileSlug?: string): VoiceAccessibilityOrigin {
   return {
     tabId: tab.id,
     surfaceId: tab.id,
     conversationId: tab.conversationId,
     surfaceType: tab.type,
-    profileSlug: (tab.profileOverride?.slug as string | undefined) ?? workspace?.defaultProfile ?? null,
+    profileSlug: profileSlug || workspace?.defaultProfile || null,
     title: tab.title,
   };
 }

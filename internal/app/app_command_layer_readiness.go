@@ -37,7 +37,11 @@ func commandLayerPaletteReady(ctx context.Context, p *commandProductRuntime, def
 		if snapshotErr != nil || snapshot.WorkspaceID != p.workspaceID {
 			return false
 		}
-		proof := &localCommandKeyboardContextProof{snapshot: snapshot, observed: LocalCommandKeyboardContext{Profile: localKeyboardEffectiveProfile(snapshot)}}
+		profile, profileErr := commandConversationProfile(ctx, database.DB(), p.principal.UserID, snapshot)
+		if profileErr != nil {
+			return false
+		}
+		proof := &localCommandKeyboardContextProof{snapshot: snapshot, profile: profile, observed: LocalCommandKeyboardContext{Profile: profile}}
 		origin, err = workspaceVisualCommandFacts(proof, required)
 	}
 	if err != nil {

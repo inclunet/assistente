@@ -21,9 +21,8 @@ func commandSnapshotManager(t *testing.T) *Manager {
 		t.Fatal("fixture sem workspace/aba ativa")
 	}
 	if err := manager.UpdateTab(active.Tabs.Active, map[string]any{
-		"title":            "apresentação-a",
-		"state":            map[string]any{"semantic": "a"},
-		"profile_override": map[string]any{"slug": "tab-profile-a", "model": "model-a"},
+		"title": "apresentação-a",
+		"state": map[string]any{"semantic": "a"},
 	}); err != nil {
 		t.Fatalf("UpdateTab fixture: %v", err)
 	}
@@ -40,9 +39,8 @@ func TestCommandSnapshotAuthoritativoObservaABADeAbaEPerfil(t *testing.T) {
 	}
 
 	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"title":            "apresentação-b",
-		"state":            map[string]any{"semantic": "b"},
-		"profile_override": map[string]any{"slug": "tab-profile-b"},
+		"title": "apresentação-b",
+		"state": map[string]any{"semantic": "b"},
 	}); err != nil {
 		t.Fatalf("mutar aba para B: %v", err)
 	}
@@ -56,9 +54,8 @@ func TestCommandSnapshotAuthoritativoObservaABADeAbaEPerfil(t *testing.T) {
 	}
 
 	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"title":            "apresentação-a-restaurada",
-		"state":            map[string]any{"semantic": "a"},
-		"profile_override": map[string]any{"slug": "tab-profile-a"},
+		"title": "apresentação-a-restaurada",
+		"state": map[string]any{"semantic": "a"},
 	}); err != nil {
 		t.Fatalf("reverter aba para A: %v", err)
 	}
@@ -169,17 +166,17 @@ func TestCommandSnapshotRecusaEpochSaturadoParaNaoReutilizarVersao(t *testing.T)
 	}
 }
 
-func TestCommandSnapshotMutacaoComSlugMalformadoFalhaFechadoSemPanic(t *testing.T) {
+func TestCommandSnapshotMutacaoComConversaMalformadaFalhaFechadoSemPanic(t *testing.T) {
 	manager := commandSnapshotManager(t)
 	activeTabID := manager.Active().Tabs.Active
 
 	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"profile_override": map[string]any{"slug": []string{"malformado"}},
+		"conversation_id": "com espaço no fim ",
 	}); err != nil {
-		t.Fatalf("UpdateTab com slug malformado: %v", err)
+		t.Fatalf("UpdateTab com conversa malformada: %v", err)
 	}
 	if _, err := manager.CommandSnapshot(); !errors.Is(err, ErrCommandSnapshotInvalidData) {
-		t.Fatalf("slug malformado deveria invalidar snapshot: %v", err)
+		t.Fatalf("conversa malformada deveria invalidar snapshot: %v", err)
 	}
 }
 

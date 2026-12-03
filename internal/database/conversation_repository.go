@@ -129,6 +129,7 @@ func (r *ConversationRepository) RecycleOrCreateConversationWithContext(ctx cont
 			var candidate Conversation
 			err := ScopeByUser(ctx, tx.WithContext(ctx), "user_id").
 				Where("channel = '' AND contact_id = '' AND (kind = '' OR kind IS NULL)").
+				Where("profile_slug = ''").
 				Where("id NOT IN (?)",
 					tx.WithContext(ctx).Model(&ChatMessage{}).Select("DISTINCT conversation_id"),
 				).
@@ -401,10 +402,6 @@ func (r *ConversationRepository) GetConversationWithContext(ctx context.Context,
 	return &conv, nil
 }
 
-// GetConversationInfoWithContext retorna apenas metadados da conversa
-// pertencente ao usuário do contexto. Falha fechado sem userID — sem isso
-// um caller distraído lendo conv por ID veria dados de qualquer usuário
-// (ScopeByUser fail-open + First por id = vazamento silencioso).
 // SetConversationProfile changes only a desktop conversation owned by this account.
 func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id, slug string) error {
 	owner, err := RequireUserID(ctx)
@@ -424,6 +421,10 @@ func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id,
 	return nil
 }
 
+// GetConversationInfoWithContext retorna apenas metadados da conversa
+// pertencente ao usuário do contexto. Falha fechado sem userID — sem isso
+// um caller distraído lendo conv por ID veria dados de qualquer usuário
+// (ScopeByUser fail-open + First por id = vazamento silencioso).
 func GetConversationInfoWithContext(ctx context.Context, id string) (*Conversation, error) {
 	return NewConversationRepository(db).GetConversationInfoWithContext(ctx, id)
 }

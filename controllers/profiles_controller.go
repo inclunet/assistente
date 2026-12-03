@@ -9,16 +9,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 )
 
 // ProfilesController é o adapter primário (Inbound) para operações de perfis.
 // Expõe a API de perfis ao frontend sem referências ao megastruct App.
 type ProfilesController struct {
-	profileMgr       *profiles.Manager
-	emitter          ports.Emitter
-	contextProviders *contextprovider.Registry
-	onProfileChanged func(slug string) // callback para reinicializar LLM/Speech/Hotkeys
-	commitMutation   CommitProfileMutation
+	conversationProfileMu     sync.Mutex // mantém a publicação na ordem das gravações
+	profileMgr                *profiles.Manager
+	emitter                   ports.Emitter
+	contextProviders          *contextprovider.Registry
+	onProfileChanged          func(slug string) // callback para reinicializar LLM/Speech/Hotkeys
+	changeConversationProfile func(string, string, func() error) error
+	commitMutation            CommitProfileMutation
 }
 
 // CommitProfileMutation entrega uma mutação preparada ao coordenador da App.
@@ -96,21 +99,23 @@ func (c *ProfilesController) PrepareCommandMutation(operation, slug string, prof
 
 // ProfilesControllerConfig agrupa as dependências do ProfilesController.
 type ProfilesControllerConfig struct {
-	ProfileMgr            *profiles.Manager
-	Emitter               ports.Emitter
-	ContextProviders      *contextprovider.Registry
-	OnProfileChanged      func(slug string)
-	CommitProfileMutation CommitProfileMutation
+	ProfileMgr                *profiles.Manager
+	Emitter                   ports.Emitter
+	ContextProviders          *contextprovider.Registry
+	OnProfileChanged          func(slug string)
+	ChangeConversationProfile func(string, string, func() error) error
+	CommitProfileMutation     CommitProfileMutation
 }
 
 // NewProfilesController cria um ProfilesController com suas dependências.
 func NewProfilesController(cfg ProfilesControllerConfig) *ProfilesController {
 	return &ProfilesController{
-		profileMgr:       cfg.ProfileMgr,
-		emitter:          cfg.Emitter,
-		contextProviders: cfg.ContextProviders,
-		onProfileChanged: cfg.OnProfileChanged,
-		commitMutation:   cfg.CommitProfileMutation,
+		profileMgr:                cfg.ProfileMgr,
+		emitter:                   cfg.Emitter,
+		contextProviders:          cfg.ContextProviders,
+		onProfileChanged:          cfg.OnProfileChanged,
+		commitMutation:            cfg.CommitProfileMutation,
+		changeConversationProfile: cfg.ChangeConversationProfile,
 	}
 }
 
@@ -121,16 +126,23 @@ func (c *ProfilesController) GetProfileForContext(ctx context.Context, slug stri
 	return c.profileMgr.GetForContext(ctx, slug)
 }
 
-func (c *ProfilesController) SetConversationProfile(ctx context.Context, id, slug string) error {
+func (c *ProfilesController) SetConversationProfile(ctx context.Context, tabID, id, slug string) error {
 	if slug != "" {
 		if _, err := c.GetProfileForContext(ctx, slug); err != nil {
 			return err
 		}
 	}
-	if err := database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug); err != nil {
+	c.conversationProfileMu.Lock()
+	defer c.conversationProfileMu.Unlock()
+	if c.changeConversationProfile == nil {
+		return fmt.Errorf("workspace indisponível")
+	}
+	if err := c.changeConversationProfile(tabID, id, func() error {
+		return database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug)
+	}); err != nil {
 		return err
 	}
-	c.emitter.Emit("conversation:profile_changed", ports.ConversationProfileChangedEvent{ConversationID: id, ProfileSlug: slug})
+	c.emit("conversation:profile_changed", ports.ConversationProfileChangedEvent{ConversationID: id, ProfileSlug: slug, FromTool: tabID != ""})
 	return nil
 }
 

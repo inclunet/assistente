@@ -105,11 +105,14 @@ func (p *commandProductRuntime) captureDeckPageContext(observed LocalCommandKeyb
 		return nil, commandexecution.ErrDenied
 	}
 	snapshot, err := p.workspaceMgr.CommandSnapshot()
-	if err != nil || snapshot.WorkspaceID != p.workspaceID || (observed.SurfaceType == "tasklist" && string(snapshot.Tab.Type) != "tasklist") ||
-		(observed.Profile != "" && observed.Profile != localKeyboardEffectiveProfile(snapshot)) {
+	if err != nil || snapshot.WorkspaceID != p.workspaceID || (observed.SurfaceType == "tasklist" && string(snapshot.Tab.Type) != "tasklist") {
 		return nil, commandexecution.ErrStale
 	}
-	return &localCommandKeyboardContextProof{snapshot: snapshot, observed: observed}, nil
+	profile, err := p.effectiveCommandProfile(snapshot)
+	if err != nil || observed.Profile != "" && observed.Profile != profile {
+		return nil, commandexecution.ErrStale
+	}
+	return &localCommandKeyboardContextProof{snapshot: snapshot, profile: profile, observed: observed}, nil
 }
 
 func deckPageCommandFacts(proof *localCommandKeyboardContextProof, required []commandbindings.Field) (commandOriginContext, error) {
@@ -121,7 +124,7 @@ func deckPageCommandFacts(proof *localCommandKeyboardContextProof, required []co
 		switch field {
 		case commandbindings.AppFocused, commandbindings.SurfaceType:
 		case commandbindings.Profile:
-			profile := localKeyboardEffectiveProfile(proof.snapshot)
+			profile := proof.profile
 			if profile == "" || proof.observed.Profile != profile {
 				return commandOriginContext{}, commandexecution.ErrDenied
 			}

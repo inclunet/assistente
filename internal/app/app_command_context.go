@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 	"assistente/internal/commandcontext"
 	"assistente/internal/commandexecution"
 	"assistente/internal/commandforeground"
+	"assistente/internal/database"
 	"assistente/internal/workspace"
+	"gorm.io/gorm"
 )
 
 type commandOriginContext struct {
@@ -22,6 +25,32 @@ type commandOriginContext struct {
 }
 
 const commandPhysicalOriginMaxAge = 5 * time.Minute
+
+// commandConversationProfile consulta a mesma escolha usada pelo chat. O job passa
+// a transação que já protege a avaliação das condições até o commit.
+func commandConversationProfile(ctx context.Context, db *gorm.DB, owner string, snapshot workspace.CommandSnapshot) (string, error) {
+	if snapshot.Tab.ConversationID == "" {
+		return snapshot.DefaultProfile, nil
+	}
+	if db == nil {
+		return "", commandcontext.ErrProviderUnavailable
+	}
+	conversation, err := database.NewConversationRepository(db).GetConversationInfoWithContext(database.WithUserID(ctx, owner), snapshot.Tab.ConversationID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if conversation.ProfileSlug != "" {
+		return conversation.ProfileSlug, nil
+	}
+	return snapshot.DefaultProfile, nil
+}
+
+func (p *commandProductRuntime) effectiveCommandProfile(snapshot workspace.CommandSnapshot) (string, error) {
+	return commandConversationProfile(context.Background(), database.DB(), p.principal.UserID, snapshot)
+}
 
 // commandOriginFacts compõe somente fatos que têm provider autoritativo no
 // backend. A surface e o foco pertencem ao contrato da UI e não podem ser
@@ -73,9 +102,9 @@ func (p *commandProductRuntime) commandOriginFactsWithDevice(ctx context.Context
 		return commandOriginContext{}, commandexecution.ErrStale
 	}
 	if containsOriginField(required, commandbindings.Profile) {
-		profile := snapshot.Tab.ProfileOverrideSlug
-		if profile == "" {
-			profile = snapshot.DefaultProfile
+		profile, err := commandConversationProfile(ctx, database.DB(), p.principal.UserID, snapshot)
+		if err != nil {
+			return commandOriginContext{}, err
 		}
 		if profile == "" {
 			return commandOriginContext{}, commandexecution.ErrDenied
@@ -275,7 +304,8 @@ func (p *commandWorkspaceProvider) Snapshot(ctx context.Context, scope commandco
 	case "workspace", "active_tab":
 		version = snapshot.Version
 	case "profile":
-		if snapshot.DefaultProfile == "" && snapshot.Tab.ProfileOverrideSlug == "" {
+		profile, err := commandConversationProfile(ctx, database.DB(), p.principal.UserID, snapshot)
+		if err != nil || profile == "" {
 			return commandcontext.OwnedSnapshot{}, commandcontext.ErrProviderUnavailable
 		}
 		version = snapshot.Version

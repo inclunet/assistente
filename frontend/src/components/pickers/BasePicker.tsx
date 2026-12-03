@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../chat/ChatSurfaceController';
 import { useId, useEffect, useMemo, useRef, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox, ComboboxItem } from './Combobox';
@@ -161,9 +162,10 @@ export const BasePicker = ({
   const resolvedErrorIcon = resolveVariantValue(errorIcon, variant);
   const resolvedLoadingHidden = resolveVariantValue(loadingLabelVisuallyHidden, variant) ?? false;
   const resolvedErrorHidden = resolveVariantValue(errorLabelVisuallyHidden, variant) ?? false;
+  const conversationProfile = useChatConversationInfo(workspacePanel?.tab.conversationId)?.profileSlug;
   const accessibilityOrigin = useMemo(() => (
-    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace) : undefined
-  ), [workspace, workspacePanel]);
+    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace, conversationProfile) : undefined
+  ), [workspace, workspacePanel, conversationProfile]);
 
   const effectiveLoadingClassName = resolveVariantClassName(
     loadingClassName,

@@ -27,6 +27,7 @@ type Tab struct {
 	Title          string         `json:"title" yaml:"title"`
 	Position       int            `json:"position" yaml:"position"`
 	ModelOverride  string         `json:"model_override,omitempty" yaml:"model_override,omitempty"`
+	ModelProvider  string         `json:"model_provider,omitempty" yaml:"model_provider,omitempty"`
 	State          map[string]any `json:"state,omitempty" yaml:"state,omitempty"`
 
 	// ContentID: campo legado para migração de workspaces antigos. Ignorado após load.
@@ -52,18 +53,15 @@ func (t *Tab) UnmarshalYAML(value *yaml.Node) error {
 	}
 
 	type PlainTab Tab
-	var raw struct {
-		PlainTab      `yaml:",inline"`
-		PreviousModel struct {
-			Model string `yaml:"model"`
-		} `yaml:"profile_override"`
-	}
+	var raw PlainTab
 	if err := value.Decode(&raw); err != nil {
 		return err
 	}
-	*t = Tab(raw.PlainTab)
-	if t.ModelOverride == "" {
-		t.ModelOverride = raw.PreviousModel.Model
+	*t = Tab(raw)
+	// O arquivo antigo não identifica o provedor que ofereceu o modelo.
+	// Após a migração da conversa para o perfil padrão, ele pode ser outro.
+	if t.ModelProvider == "" {
+		t.ModelOverride = ""
 	}
 	return nil
 }

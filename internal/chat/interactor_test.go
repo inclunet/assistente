@@ -877,6 +877,24 @@ func TestPrepareContext_WorkspaceOverrideMissingFailsClosed(t *testing.T) {
 	}
 }
 
+func TestTabModelIsBoundToProviderAcrossConversationSurfaces(t *testing.T) {
+	tabs := []workspace.Tab{
+		{ID: "a", ConversationID: "conversation", ModelOverride: "model-a", ModelProvider: "provider-a"},
+		{ID: "b", ConversationID: "conversation", ModelOverride: "model-b", ModelProvider: "provider-b"},
+	}
+	interactor := NewInteractor(InteractorConfig{Workspace: staticWorkspaceProvider{
+		ws: &workspace.Workspace{Tabs: workspace.TabsState{Items: tabs}},
+	}})
+	profile := profiles.DefaultProfile()
+	profile.Chat.LLMProvider = "provider-b"
+	for tabID, want := range map[string]string{"a": "", "b": "model-b"} {
+		got := interactor.resolveWorkspaceTabModel("conversation", "wails", ChatParams{SurfaceTabID: tabID}, profile)
+		if got != want {
+			t.Errorf("modelo da aba %s = %q, esperado %q", tabID, got, want)
+		}
+	}
+}
+
 func TestPrepareContext_ModeloDaAbaRespeitaPrecedencia(t *testing.T) {
 	profileMgr := setupProfileTestEnv(t)
 	profile := profiles.DefaultProfile()

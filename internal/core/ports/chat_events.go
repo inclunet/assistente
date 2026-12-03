@@ -515,6 +515,7 @@ type MessagePinChangedEvent struct {
 
 // ConversationRenamedEvent is the payload for conversation:renamed.
 type ConversationProfileChangedEvent struct {
+	FromTool       bool   `json:"fromTool,omitempty"`
 	ConversationID string `json:"conversationId"`
 	ProfileSlug    string `json:"profileSlug"`
 }

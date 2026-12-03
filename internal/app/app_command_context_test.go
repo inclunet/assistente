@@ -15,9 +15,25 @@ import (
 	"assistente/internal/commandcontext"
 	"assistente/internal/commandforeground"
 	"assistente/internal/configdir"
+	"assistente/internal/database"
 	"assistente/internal/workspace"
 	"github.com/google/uuid"
 )
+
+func bindTestConversationProfile(t *testing.T, manager *workspace.Manager, owner, tabID, slug string) string {
+	t.Helper()
+	if err := database.DB().AutoMigrate(&database.Conversation{}); err != nil {
+		t.Fatal(err)
+	}
+	conversation := database.Conversation{UserID: owner, Channel: "wails", ProfileSlug: slug}
+	if err := database.DB().Create(&conversation).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.UpdateTab(tabID, map[string]any{"conversation_id": conversation.ID}); err != nil {
+		t.Fatal(err)
+	}
+	return conversation.ID
+}
 
 func newCommandWorkspaceProviderFixture(t *testing.T) (*App, auth.LocalSessionPrincipal, *workspace.Manager, string) {
 	t.Helper()
@@ -37,9 +53,6 @@ func newCommandWorkspaceProviderFixture(t *testing.T) (*App, auth.LocalSessionPr
 	if err := manager.AddTab(workspace.Tab{
 		ID:   "tab-real",
 		Type: workspace.TabTypeEditor,
-		ProfileOverride: map[string]any{
-			"slug": "tab-profile",
-		},
 		State: map[string]any{
 			"version": float64(1),
 		},
@@ -55,6 +68,8 @@ func newCommandWorkspaceProviderFixture(t *testing.T) (*App, auth.LocalSessionPr
 		UserID:    uuid.Must(uuid.NewV7()).String(),
 		SessionID: uuid.Must(uuid.NewV7()).String(),
 	}
+	setupAuthAppTestDB(t)
+	bindTestConversationProfile(t, manager, principal.UserID, "tab-real", "tab-profile")
 	app := &App{workspaceMgr: manager}
 	app.setCurrentUserID(principal.UserID)
 	app.setCurrentAuthUser(&AuthUser{UserID: principal.UserID, SessionID: principal.SessionID})
@@ -131,8 +146,8 @@ func TestCommandWorkspaceProviderCapturaManagerRealEProfileSemSurfaceInferida(t 
 	if updated.Snapshot.Version == want.Version {
 		t.Fatal("provider não observou a versão real atualizada da aba")
 	}
-	if err := manager.UpdateTab("tab-real", map[string]any{
-		"profile_override": map[string]any{"slug": "tab-profile-updated"},
+	if err := manager.ChangeConversationProfile("tab-real", want.Tab.ConversationID, func() error {
+		return database.NewConversationRepository(database.DB()).SetConversationProfile(database.WithUserID(context.Background(), principal.UserID), want.Tab.ConversationID, "updated")
 	}); err != nil {
 		t.Fatalf("UpdateTab profile fixture: %v", err)
 	}

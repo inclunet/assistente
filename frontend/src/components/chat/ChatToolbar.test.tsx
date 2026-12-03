@@ -26,6 +26,7 @@ let presentationRequestListener: (event: Event) => void;
 const pendingClears: Promise<unknown>[] = [];
 
 beforeEach(async () => {
+  selectedProfile.slug = '';
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   restoreFocus = () => focus.mockRestore();
   clearPort.beginUICommand.mockReset().mockResolvedValue(reservation);
@@ -104,6 +105,8 @@ const getAgentSessionOptionsMock = vi.hoisted(() => vi.fn().mockResolvedValue({
   options: [],
 }));
 const requestResourceEditMock = vi.hoisted(() => vi.fn());
+const selectedProfile = vi.hoisted(() => ({ slug: '' }));
+const persistProfile = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockPanelTabRef = vi.hoisted(() => ({ current: { id: 'tab-chat', title: 'Chat', type: 'chat' } as unknown as Record<string, unknown> }));
 const activeConversationRef = vi.hoisted(() => ({
   current: { id: 'conversation-1', title: 'Conversa' } as { id: string; title: string } | null,
@@ -168,6 +171,7 @@ vi.mock('@wailsjs/go/wailsapi/ACPOptions', () => ({
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({
   GetActiveProfileSlug: vi.fn().mockResolvedValue('padrao'),
   GetProfile: getProfileMock,
+  SetConversationProfile: persistProfile,
 }));
 
 vi.mock('@wailsjs/go/wailsapi/LLMProviders', () => ({
@@ -320,8 +324,14 @@ vi.mock('../../store/uiStore', () => ({
 }));
 
 vi.mock('../../store/chatStore', () => ({
-  useChatStore: (selector: (state: { cancelNextQueuedTurn: typeof cancelNextQueuedTurnMock }) => unknown) =>
-    selector({ cancelNextQueuedTurn: cancelNextQueuedTurnMock }),
+  getConversationProfileSlug: () => selectedProfile.slug,
+  useChatStore: Object.assign((selector: (state: unknown) => unknown) =>
+    selector({ cancelNextQueuedTurn: cancelNextQueuedTurnMock, conversationInfoById: {
+      'conversation-1': { id: 'conversation-1', title: 'Chat', profileSlug: selectedProfile.slug },
+    } }), {
+      getState: () => ({ loadConversationSession: vi.fn().mockResolvedValue(undefined) }),
+    }),
+
 }));
 
 vi.mock('../../store/navigationStore', () => ({
@@ -1386,14 +1396,15 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
     });
   });
 
-  it('persiste a escolha no ProfileOverride da aba', async () => {
+  it('persiste o modelo da aba junto com o provedor', async () => {
     renderToolbar();
     await screen.findByRole('button', { name: 'chat.modelOverride.label, $default' });
 
     modelChangeRef.current?.('modelo-b');
 
     await waitFor(() => expect(updateTabMock).toHaveBeenCalledWith('tab-chat', {
-      profile_override: { model: 'modelo-b' },
+      model_override: 'modelo-b',
+      model_provider: 'native-provider',
     }));
   });
 
@@ -1402,7 +1413,7 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
       id: 'tab-chat',
       title: 'Chat',
       type: 'chat',
-      profileOverride: { slug: 'padrao', model: 'modelo-b' },
+      modelOverride: 'modelo-b',
     } as unknown as Record<string, unknown>;
     renderToolbar();
     await screen.findByRole('button', { name: 'chat.modelOverride.label, modelo-b' });
@@ -1410,7 +1421,7 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
     modelChangeRef.current?.('$default');
 
     await waitFor(() => expect(updateTabMock).toHaveBeenCalledWith('tab-chat', {
-      profile_override: { model: null },
+      model_override: null,
     }));
   });
 
@@ -1420,21 +1431,24 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
 
     modelChangeRef.current?.(model);
     await waitFor(() => expect(updateTabMock).toHaveBeenNthCalledWith(1, 'tab-chat', {
-      profile_override: { model },
+      model_override: model,
+      model_provider: 'native-provider',
     }));
 
     modelChangeRef.current?.('   ');
     await waitFor(() => expect(updateTabMock).toHaveBeenNthCalledWith(2, 'tab-chat', {
-      profile_override: { model: null },
+      model_override: null,
     }));
   });
 
-  it('limpa modelo incompatível ao trocar para perfil de outro provider', async () => {
+  it('troca o perfil sem regravar a aba quando o provedor muda', async () => {
+    selectedProfile.slug = 'perfil-a';
     mockPanelTabRef.current = {
       id: 'tab-chat',
       title: 'Chat',
       type: 'chat',
-      profileOverride: { slug: 'perfil-a', model: 'modelo-a' },
+      modelOverride: 'modelo-a',
+      modelProvider: 'provider-a',
     } as unknown as Record<string, unknown>;
     getProfileMock.mockImplementation(async (slug: string) => ({
       chat: {
@@ -1451,17 +1465,17 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
 
     profileChangeRef.current?.('perfil-b');
 
-    await waitFor(() => expect(updateTabMock).toHaveBeenCalledWith('tab-chat', {
-      profile_override: { slug: 'perfil-b', model: null },
-    }));
+    await waitFor(() => expect(persistProfile).toHaveBeenCalledWith('conversation-1', 'perfil-b'));
+    expect(updateTabMock).not.toHaveBeenCalled();
   });
 
   it('preserva modelo compatível ao trocar perfil no mesmo provider', async () => {
+    selectedProfile.slug = 'perfil-a';
     mockPanelTabRef.current = {
       id: 'tab-chat',
       title: 'Chat',
       type: 'chat',
-      profileOverride: { slug: 'perfil-a', model: 'modelo-a' },
+      modelOverride: 'modelo-a',
     } as unknown as Record<string, unknown>;
     getProfileMock.mockResolvedValue({
       chat: { llm_provider: 'provider-a', model: 'modelo-perfil' },
@@ -1474,9 +1488,8 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
 
     profileChangeRef.current?.('perfil-b');
 
-    await waitFor(() => expect(updateTabMock).toHaveBeenCalledWith('tab-chat', {
-      profile_override: { slug: 'perfil-b' },
-    }));
+    await waitFor(() => expect(persistProfile).toHaveBeenCalledWith('conversation-1', 'perfil-b'));
+    expect(updateTabMock).not.toHaveBeenCalled();
   });
 
   it('serializa seleções rápidas e aplica a última por último', async () => {
@@ -1496,7 +1509,8 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
 
     await waitFor(() => expect(updateTabMock).toHaveBeenCalledTimes(1));
     expect(updateTabMock).toHaveBeenNthCalledWith(1, 'tab-chat', {
-      profile_override: { model: 'modelo-a' },
+      model_override: 'modelo-a',
+      model_provider: 'native-provider',
     });
 
     await act(async () => {
@@ -1505,7 +1519,8 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
     });
     await waitFor(() => expect(updateTabMock).toHaveBeenCalledTimes(2));
     expect(updateTabMock).toHaveBeenNthCalledWith(2, 'tab-chat', {
-      profile_override: { model: 'modelo-b' },
+      model_override: 'modelo-b',
+      model_provider: 'native-provider',
     });
   });
 });
@@ -1522,9 +1537,10 @@ describe('ChatToolbar menu de perfil', () => {
       id: 'tab-chat',
       title: 'Chat',
       type: 'chat',
-      profileOverride: { slug: 'custom' },
+
     } as unknown as Record<string, unknown>;
 
+    selectedProfile.slug = 'custom';
     renderToolbar();
     const container = screen.getByTestId('profile-picker-container');
     fireEvent.contextMenu(container, { clientX: 10, clientY: 10 });
@@ -1537,7 +1553,8 @@ describe('ChatToolbar menu de perfil', () => {
   });
 
   it('omite a edição de perfil de plugin no menu de teclado', async () => {
-    mockPanelTabRef.current = { id: 'tab-chat', title: 'Chat', type: 'chat', profileOverride: { slug: 'plugin--12345678-1234-4234-8234-123456789abc' } };
+    selectedProfile.slug = 'plugin--12345678-1234-4234-8234-123456789abc';
+    mockPanelTabRef.current = { id: 'tab-chat', title: 'Chat', type: 'chat' };
     renderToolbar();
     fireEvent.keyDown(screen.getByTestId('profile-picker-container'), {key: 'F10', shiftKey: true});
     await waitFor(() => expect(openAtPointMock).toHaveBeenCalled());

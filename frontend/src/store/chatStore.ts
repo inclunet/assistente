@@ -148,6 +148,7 @@ interface ChatStore {
 
 export const useChatStore = create<ChatStore>()((set, get) => {
   const metadataLoads = new Map<string, Promise<void>>();
+  const profileChangesDuringLoad = new WeakMap<Promise<void>, string>();
   const turnQueue = createConversationTurnQueue();
   const pipelineRevisions = new Map<string, number>();
   const draftRevisions = new Map<string, number>();
@@ -528,6 +529,7 @@ export const useChatStore = create<ChatStore>()((set, get) => {
         const conversation = {
           id: conv.id,
           title: conv.title || title || defaultTitle,
+          profileSlug: conv.profileSlug,
         };
         return {
           conversationInfoById: { ...state.conversationInfoById, [conv.id]: conversation },
@@ -545,6 +547,8 @@ export const useChatStore = create<ChatStore>()((set, get) => {
         try {
           const snapshot = await loadConversationSnapshot(id);
           if (metadataLoads.get(id) !== loading) throw new ChatMessagingStaleError();
+          const updatedProfile = profileChangesDuringLoad.get(loading);
+          if (updatedProfile !== undefined) snapshot.profileSlug = updatedProfile || undefined;
           set(state => ({
             ...patchSession(state, id, { isLoading: state.loadingConversationIds.has(id) }),
             conversationInfoById: { ...state.conversationInfoById, [id]: { id, ...snapshot } },
@@ -790,6 +794,8 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
 
     handleConversationProfileChanged: (id, slug) => {
+      const pending = metadataLoads.get(id);
+      if (pending) profileChangesDuringLoad.set(pending, slug);
       set(state => patchConversation(state, id, conversation => ({...conversation, profileSlug: slug || undefined})));
     },
     handleConversationRenamed: (conversationId: string, newTitle: string) => {
@@ -852,3 +858,8 @@ export const useChatStore = create<ChatStore>()((set, get) => {
     },
   };
 });
+
+
+export function getConversationProfileSlug(conversationId?: string | null) {
+  return conversationId ? useChatStore.getState().conversationInfoById[conversationId]?.profileSlug : undefined;
+}

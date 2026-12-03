@@ -50,7 +50,6 @@ import {
   useWorkspaceStore,
   registerTabRenameHandler,
   flushWorkspaceNavigation,
-  type WorkspaceTabUpdatedEvent,
 } from './workspaceStore';
 import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab } from '@wailsjs/go/wailsapi/Workspace';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
@@ -83,7 +82,7 @@ function deferred<T>() {
 }
 
 function setStoreState(
-  tabs: Array<{ id: string; type: string; conversationId?: string; state?: Record<string, unknown>; profileOverride?: Record<string, unknown>; title: string; position: number }>,
+  tabs: Array<{ id: string; type: string; conversationId?: string; state?: Record<string, unknown>; modelOverride?: string; title: string; position: number }>,
   activeTabId: string,
 ) {
   useWorkspaceStore.setState({
@@ -95,7 +94,7 @@ function setStoreState(
         type: t.type as 'chat' | 'editor' | 'terminal' | 'tasklist',
         conversationId: t.conversationId,
         state: t.state,
-        profileOverride: t.profileOverride,
+        modelOverride: t.modelOverride,
         title: t.title,
         position: t.position,
       })),
@@ -270,47 +269,6 @@ describe('eventos de workspace', () => {
     } finally { cleanup(); }
   });
 
-  it('reconcilia e anuncia o profile alterado pela tool', () => {
-    setStoreState([
-      { id: 'tab-1', type: 'chat', title: 'Chat', position: 0 },
-    ], 'tab-1');
-    const cleanup = useWorkspaceStore.getState().setupEventListeners();
-    const registration = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:tab_updated');
-    expect(registration).toBeDefined();
-
-    const handler = registration?.[1] as (payload: WorkspaceTabUpdatedEvent) => void;
-    handler({
-      workspace: {
-        id: 'ws-1',
-        name: 'Workspace',
-        default_profile: 'geral',
-        tabs: {
-          active: 'tab-1',
-          items: [{
-            id: 'tab-1',
-            type: 'chat',
-            conversation_id: 'conversation-1',
-            title: 'Chat',
-            position: 0,
-            profile_override: { slug: 'custom' },
-          }],
-        },
-        snapshot_epoch: 'epoch-test',
-        snapshot_sequence: '4',
-      },
-      tabId: 'tab-1',
-      profileSlug: 'custom',
-    });
-
-    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.profileOverride).toEqual({
-      slug: 'custom',
-    });
-    expect(mockedAnnounce).toHaveBeenCalledWith(
-      `${i18next.t('workspace.profileChanged')}: custom`,
-    );
-    cleanup();
-  });
-
   it('aplica tab_added do mesmo workspace sem perder abas já conhecidas', () => {
     setStoreState([
       { id: 'tab-1', type: 'chat', title: 'Chat', position: 0 },
@@ -382,35 +340,6 @@ describe('eventos de workspace', () => {
     } as unknown as workspace.Workspace);
 
     expect(useWorkspaceStore.getState().workspace).toEqual(before);
-    cleanup();
-  });
-
-  it('ignora tab_updated de outro workspace', () => {
-    setStoreState([
-      { id: 'tab-1', type: 'chat', title: 'Chat', position: 0 },
-    ], 'tab-1');
-    const before = useWorkspaceStore.getState().workspace;
-    const cleanup = useWorkspaceStore.getState().setupEventListeners();
-    const registration = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:tab_updated');
-    const handler = registration?.[1] as (payload: WorkspaceTabUpdatedEvent) => void;
-
-    handler({
-      workspace: {
-        id: 'ws-2',
-        name: 'Outro workspace',
-        tabs: {
-          active: 'other-tab',
-          items: [{ id: 'other-tab', type: 'chat', title: 'Outro', position: 0 }],
-        },
-        snapshot_epoch: 'epoch-test',
-        snapshot_sequence: '2',
-      },
-      tabId: 'other-tab',
-      profileSlug: '',
-    });
-
-    expect(useWorkspaceStore.getState().workspace).toEqual(before);
-    expect(mockedAnnounce).not.toHaveBeenCalled();
     cleanup();
   });
 
@@ -1426,41 +1355,35 @@ describe('updateTab — ProfileOverride por patch', () => {
     mockedUpdateWorkspaceTab.mockReset().mockResolvedValue(undefined);
   });
 
-  it('preserva slug ao trocar somente o modelo', async () => {
+  it('salva o modelo escolhido na aba', async () => {
     setStoreState([{
       id: 'tab-chat',
       type: 'chat',
       title: 'Chat',
       position: 0,
-      profileOverride: { slug: 'programacao' },
     }], 'tab-chat');
 
     await useWorkspaceStore.getState().updateTab('tab-chat', {
-      profile_override: { model: 'modelo-b' },
+      model_override: 'modelo-b',
     });
 
-    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.profileOverride).toEqual({
-      slug: 'programacao',
-      model: 'modelo-b',
-    });
+    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBe('modelo-b');
   });
 
-  it('remove modelo com nil sem apagar o slug', async () => {
+  it('limpa o modelo da aba com null', async () => {
     setStoreState([{
       id: 'tab-chat',
       type: 'chat',
       title: 'Chat',
       position: 0,
-      profileOverride: { slug: 'programacao', model: 'modelo-b' },
+      modelOverride: 'modelo-b',
     }], 'tab-chat');
 
     await useWorkspaceStore.getState().updateTab('tab-chat', {
-      profile_override: { model: null },
+      model_override: null,
     });
 
-    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.profileOverride).toEqual({
-      slug: 'programacao',
-    });
+    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBeUndefined();
   });
 
   it('ignora undefined porque somente null remove uma chave', async () => {
@@ -1469,17 +1392,14 @@ describe('updateTab — ProfileOverride por patch', () => {
       type: 'chat',
       title: 'Chat',
       position: 0,
-      profileOverride: { slug: 'programacao', model: 'modelo-b' },
+      modelOverride: 'modelo-b',
     }], 'tab-chat');
 
     await useWorkspaceStore.getState().updateTab('tab-chat', {
-      profile_override: { model: undefined },
+      model_override: undefined,
     });
 
-    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.profileOverride).toEqual({
-      slug: 'programacao',
-      model: 'modelo-b',
-    });
+    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBe('modelo-b');
   });
 
   it('não altera o store quando a persistência falha', async () => {
@@ -1488,18 +1408,15 @@ describe('updateTab — ProfileOverride por patch', () => {
       type: 'chat',
       title: 'Chat',
       position: 0,
-      profileOverride: { slug: 'programacao', model: 'modelo-a' },
+      modelOverride: 'modelo-a',
     }], 'tab-chat');
     mockedUpdateWorkspaceTab.mockRejectedValueOnce(new Error('falha'));
 
     await expect(useWorkspaceStore.getState().updateTab('tab-chat', {
-      profile_override: { model: 'modelo-b' },
+      model_override: 'modelo-b',
     })).rejects.toThrow('falha');
 
-    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.profileOverride).toEqual({
-      slug: 'programacao',
-      model: 'modelo-a',
-    });
+    expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBe('modelo-a');
   });
 });
 

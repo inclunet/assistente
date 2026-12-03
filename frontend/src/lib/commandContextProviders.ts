@@ -1,3 +1,4 @@
+import { useChatStore } from '../store/chatStore';
 import type { SurfaceContext } from './chatSurface';
 import type { AppPage } from './commandAppPage';
 import { createSurfaceSnapshotVersion } from './chatSurface';
@@ -410,7 +411,7 @@ function profileSlug(value: unknown): string | undefined {
 
 /**
  * Lê o perfil efetivo da fonte canônica local. A cascata é a mesma usada pela
- * UI: override da aba ativa, depois perfil do workspace. Ausência é explícita
+ * UI: escolha da conversa, depois perfil padrão do aplicativo. Ausência é explícita
  * e não cai para um slug inventado/default.
  */
 export function ReadProfileContext(): ProfileContext | null {
@@ -419,7 +420,10 @@ export function ReadProfileContext(): ProfileContext | null {
   const activeTab = Array.isArray(workspace.tabs)
     ? workspace.tabs.find((tab) => tab.id === workspace.activeTabId)
     : undefined;
-  const override = activeTab?.profileOverride?.slug;
+  const id = activeTab?.conversationId;
+  const conversation = id ? useChatStore.getState().conversationInfoById[id] : undefined;
+  if (id && !conversation) return null;
+  const override = conversation?.profileSlug;
   const slug = profileSlug(override) ?? profileSlug(workspace.defaultProfile);
   if (!slug) return null;
   const source = `${workspace.id}\u0000${workspace.activeTabId ?? ''}\u0000${slug}`;

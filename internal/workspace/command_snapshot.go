@@ -45,10 +45,9 @@ type CommandSnapshot struct {
 // CommandTabSnapshot contém somente a identidade e a configuração semântica
 // da aba ativa. StateVersion resume o State completo sem expô-lo.
 type CommandTabSnapshot struct {
-	ID                  string  `json:"id"`
-	Type                TabType `json:"type"`
-	ConversationID      string  `json:"conversation_id,omitempty"`
-	ProfileOverrideSlug string  `json:"profile_override_slug,omitempty"`
+	ID             string  `json:"id"`
+	Type           TabType `json:"type"`
+	ConversationID string  `json:"conversation_id,omitempty"`
 }
 
 type commandSnapshotSemantic struct {
@@ -59,11 +58,11 @@ type commandSnapshotSemantic struct {
 }
 
 type commandTabSemantic struct {
-	ID                  string  `json:"id"`
-	Type                TabType `json:"type"`
-	ConversationID      string  `json:"conversation_id,omitempty"`
-	ProfileOverrideSlug string  `json:"profile_override_slug,omitempty"`
-	StateVersion        string  `json:"state_version"`
+	ID             string  `json:"id"`
+	Type           TabType `json:"type"`
+	ConversationID string  `json:"conversation_id,omitempty"`
+
+	StateVersion string `json:"state_version"`
 }
 
 // CommandSnapshot captura, sob o read lock do Manager, o workspace e a aba
@@ -154,8 +153,7 @@ func (m *Manager) commandSnapshotLocked() (CommandSnapshot, error) {
 			ID:             current.ID,
 			Type:           current.Type,
 			ConversationID: current.ConversationID,
-
-			StateVersion: stateVersion,
+			StateVersion:   stateVersion,
 		})
 		if current.ID == activeTabID {
 			activeTabIndex = i

@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../chat/ChatSurfaceController';
 import { useEffect, useRef, useCallback, useMemo, useState, lazy, Suspense } from 'react';
 import { AppstoreOutlined, ClearOutlined, CopyOutlined, DeleteOutlined, EditOutlined, MessageOutlined, PlusOutlined, ThunderboltOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -90,10 +91,8 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
 
   const { tab: panelTab, isActive } = useWorkspacePanel();
   const wsProfile = useWorkspaceStore((s) => s.workspace?.defaultProfile);
-  const tabProfileSlug = panelTab?.type === 'tasklist'
-    ? (panelTab.profileOverride?.slug as string | undefined)
-    : undefined;
-  const effectiveProfileSlug = tabProfileSlug || wsProfile || '';
+  const conversationProfile = useChatConversationInfo(panelTab?.conversationId)?.profileSlug;
+  const effectiveProfileSlug = conversationProfile || wsProfile || '';
 
   const taskList = useTaskListStore((s) => s.taskLists.get(taskListId));
   const taskPage = useTaskListStore((s) => s.taskPages?.get(taskListId));

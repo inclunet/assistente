@@ -122,7 +122,7 @@ func workspaceVisualCommandFacts(proof *localCommandKeyboardContextProof, requir
 			}
 			facts[field] = proof.observed.AppPage
 		case commandbindings.Profile:
-			profile := localKeyboardEffectiveProfile(proof.snapshot)
+			profile := proof.profile
 			if profile == "" || profile != proof.observed.Profile {
 				return commandOriginContext{}, commandexecution.ErrDenied
 			}

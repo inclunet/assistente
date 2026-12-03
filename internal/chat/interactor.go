@@ -157,7 +157,7 @@ func (i *Interactor) isAgentTitle(conversationID, title string) bool {
 	return i.agentTitles[conversationID] == title
 }
 
-func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, params ChatParams) string {
+func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, params ChatParams, profile *profiles.Profile) string {
 	if source != "wails" || i.workspace == nil || strings.TrimSpace(params.SurfaceTabID) == "" {
 		return ""
 	}
@@ -167,6 +167,9 @@ func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, par
 	}
 	tab := ws.FindTab(strings.TrimSpace(params.SurfaceTabID))
 	if tab == nil || strings.TrimSpace(tab.ConversationID) != strings.TrimSpace(conversationID) {
+		return ""
+	}
+	if tab.ModelProvider != "" && (profile == nil || profile.Chat.LLMProvider != tab.ModelProvider) {
 		return ""
 	}
 	model := tab.ModelOverride
@@ -340,7 +343,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	params := req.Params
 	if params.Model == "" &&
 		(i.providerSvc == nil || !i.providerSvc.UsesAgentTurn(ctx, activeProfile)) {
-		params.Model = i.resolveWorkspaceTabModel(req.ConversationID, req.Source, params)
+		params.Model = i.resolveWorkspaceTabModel(req.ConversationID, req.Source, params, activeProfile)
 	}
 	if activeProfile != nil {
 		params.ProfileSlug = strings.TrimSpace(resolvedProfileSlug)

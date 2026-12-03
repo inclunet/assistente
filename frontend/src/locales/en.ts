@@ -4653,7 +4653,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       newTasklist: 'Tasks',
       profileChanged: 'Profile changed',
       tabProfileLabel: 'Profile',
-      tabProfileDescription: 'Ctrl+P. Opens a list to switch the interaction profile of this tab',
+      tabProfileDescription: 'Ctrl+P. Opens a list to switch the interaction profile of this conversation',
       tabSingular: 'tab',
       tabPlural: 'tabs',
       tabCreated: 'Tab created',

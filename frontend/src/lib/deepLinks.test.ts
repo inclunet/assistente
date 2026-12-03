@@ -13,6 +13,7 @@ import {
 
 const mockWsSetActiveTab = vi.fn().mockResolvedValue(undefined);
 const mockWsAddTab = vi.fn().mockResolvedValue(undefined);
+const setConversationProfile = vi.fn().mockResolvedValue(undefined);
 const mockWsUpdateTab = vi.fn().mockResolvedValue(undefined);
 const mockSendMessageToConversation = vi.fn().mockResolvedValue(undefined);
 
@@ -111,6 +112,7 @@ vi.mock('@wailsjs/go/wailsapi/Terminal', () => ({
 
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({
   GetProfile: (...args: unknown[]) => mockGetProfile(...args),
+  SetConversationProfile: (...args: unknown[]) => setConversationProfile(...args),
 }));
 
 const mockAddToast = vi.fn();
@@ -960,14 +962,14 @@ describe('executeDeepLink', () => {
   });
 
   describe('profile override', () => {
-    it('conversation:new aplica profile como override da aba e usa no envio', async () => {
+    it('conversation:new salva o perfil na conversa e usa no envio', async () => {
       await executeDeepLink(
         { type: 'conversation:new', message: 'analise o ticket', profile: 'techsupport' },
         deps,
       );
 
       expect(mockGetProfile).toHaveBeenCalledWith('techsupport');
-      expect(mockWsUpdateTab).toHaveBeenCalledWith('tab-created', { profile_override: { slug: 'techsupport' } });
+      expect(setConversationProfile).toHaveBeenCalledWith('01926b90-7a5a-7c4e-8d3f-000000000064', 'techsupport');
       expect(mockSendMessageToConversation).toHaveBeenCalledWith(
         '01926b90-7a5a-7c4e-8d3f-000000000064',
         'analise o ticket',
@@ -977,7 +979,7 @@ describe('executeDeepLink', () => {
       );
     });
 
-    it('conversation:open aplica profile como override da aba existente', async () => {
+    it('conversation:open salva o perfil na conversa existente', async () => {
       mockWsTabs = [{ id: 'tab-1', type: 'chat', conversationId: '01926b90-7a5a-7c4e-8d3f-00000000002a' }];
 
       await executeDeepLink(
@@ -987,7 +989,7 @@ describe('executeDeepLink', () => {
 
       expect(mockWsSetActiveTab).toHaveBeenCalledWith('tab-1');
       expect(mockGetProfile).toHaveBeenCalledWith('programacao');
-      expect(mockWsUpdateTab).toHaveBeenCalledWith('tab-1', { profile_override: { slug: 'programacao' } });
+      expect(setConversationProfile).toHaveBeenCalledWith('01926b90-7a5a-7c4e-8d3f-00000000002a', 'programacao');
     });
 
     it('conversation:send aplica profile e o usa nos params do envio', async () => {
@@ -998,7 +1000,7 @@ describe('executeDeepLink', () => {
         deps,
       );
 
-      expect(mockWsUpdateTab).toHaveBeenCalledWith('tab-5', { profile_override: { slug: 'techsupport' } });
+      expect(setConversationProfile).toHaveBeenCalledWith('01926b90-7a5a-7c4e-8d3f-00000000000a', 'techsupport');
       expect(mockSendMessageToConversation).toHaveBeenCalledWith(
         '01926b90-7a5a-7c4e-8d3f-00000000000a',
         'oi',

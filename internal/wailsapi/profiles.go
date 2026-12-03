@@ -83,7 +83,7 @@ func (p *Profiles) SetConversationProfile(conversationID, slug string) error {
 	}
 	slug = strings.TrimSpace(slug)
 	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, ctrl.SetConversationProfile(ctx, conversationID, slug)
+		return struct{}{}, ctrl.SetConversationProfile(ctx, "", conversationID, slug)
 	})
 	return err
 }

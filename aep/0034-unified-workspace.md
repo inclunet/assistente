@@ -411,8 +411,8 @@ tabs:
       content_id: "conv-abc123"
       title: "Feature Workspace"
       position: 0
-      profile_override:
-        model: claude-sonnet-4
+      model_override: claude-sonnet-4
+      model_provider: anthropic
 
     - id: "tab-2"
       type: terminal
@@ -450,10 +450,11 @@ tabs:
 
 ```
 Perfil padrão do aplicativo (base)
-  └── Tab Override (opcional, por aba)
+  └── Perfil escolhido na conversa (opcional)
+      └── Modelo escolhido na aba (opcional)
 ```
 
-O aplicativo define o perfil padrão (modelo LLM, skills, comportamento). O chat guarda o perfil escolhido na conversa. Na atualização, todas as conversas existentes começam com o padrão do aplicativo. Os slugs antigos nas abas são ignorados. A [issue #118](https://github.com/inclunet/assistente/issues/118) acompanha a persistência da escolha e a resolução do perfil pelo identificador da conversa em reenvios. Uma aba ainda pode escolher outro modelo. O workspace não persiste nem seleciona perfil próprio.
+O aplicativo define o perfil padrão (modelo LLM, skills, comportamento). O chat guarda o perfil escolhido na conversa. Na atualização, todas as conversas existentes começam com o padrão do aplicativo. Os slugs antigos nas abas são ignorados. Modelos antigos sem identificação do provedor voltam ao modelo do perfil. Uma nova escolha de modelo vale apenas para o provedor que o ofereceu. A [issue #118](https://github.com/inclunet/assistente/issues/118) acompanha a persistência da escolha e a resolução do perfil pelo identificador da conversa em reenvios. Uma aba ainda pode escolher outro modelo. O workspace não persiste nem seleciona perfil próprio.
 
 **Exemplo:**
 - Padrão do aplicativo → perfil `programacao`, modelo `claude-sonnet-4`
@@ -498,7 +499,7 @@ O contexto é rastreável de ponta a ponta — ticket → tasklist → conversa 
 - Persistência em workspace.yaml
 - Índice global (index.yaml)
 - Workspace picker (lista, busca)
-- Perfil por workspace com override por aba
+- Perfil da conversa com modelo opcional por aba
 - Páginas de listagem (ChatHistory, TasklistLibrary) com modal
 - "Enviar ao workspace" das listagens
 - ~~Split view (visual) com acessibilidade (1 aba por vez)~~ → Extraído para **AEP-0035**

@@ -188,6 +188,7 @@ type localCommandKeyboardOccurrence struct {
 }
 
 type localCommandKeyboardContextProof struct {
+	profile   string
 	observed  LocalCommandKeyboardContext
 	snapshot  workspace.CommandSnapshot
 	routePage bool
@@ -522,17 +523,11 @@ func (a *App) captureLocalKeyboardContext(observed LocalCommandKeyboardContext) 
 		(snapshot.ActiveTabID != observed.SurfaceID || string(snapshot.Tab.Type) != observed.SurfaceType) {
 		return nil, commandexecution.ErrStale
 	}
-	if observed.Profile != "" && observed.Profile != localKeyboardEffectiveProfile(snapshot) {
+	profile, err := p.effectiveCommandProfile(snapshot)
+	if err != nil || observed.Profile != "" && observed.Profile != profile {
 		return nil, commandexecution.ErrStale
 	}
-	return &localCommandKeyboardContextProof{observed: observed, snapshot: snapshot, routePage: routePageContext}, nil
-}
-
-func localKeyboardEffectiveProfile(snapshot workspace.CommandSnapshot) string {
-	if snapshot.Tab.ProfileOverrideSlug != "" {
-		return snapshot.Tab.ProfileOverrideSlug
-	}
-	return snapshot.DefaultProfile
+	return &localCommandKeyboardContextProof{observed: observed, snapshot: snapshot, profile: profile, routePage: routePageContext}, nil
 }
 
 func localKeyboardProfileRequired(configuration *commandbindings.Configuration, identity string) bool {
@@ -560,7 +555,7 @@ func localKeyboardOccurrenceBinding(s *localCommandKeyboardState, registry *comm
 		binding, ok := s.identities[identity]
 		return binding, ok
 	}
-	profile := localKeyboardEffectiveProfile(proof.snapshot)
+	profile := proof.profile
 	fields := localKeyboardVariableFacts(s.configuration.RequiredFacts(identity))
 	if len(fields) != 0 && !localKeyboardSupportedVariableFacts(fields) {
 		return LocalCommandKeyboardBinding{}, false
@@ -1201,7 +1196,7 @@ func (a *App) claimLocalCommandKeyScoped(generation string, shortcut LocalComman
 	if s == nil || s.view.Generation != generation || s.ctx.Err() != nil {
 		return nil, nil, "", nil, commandexecution.ErrStale
 	}
-	if proof != nil && localKeyboardProfileRequired(s.configuration, identity) && (proof.observed.Profile == "" || proof.observed.Profile != localKeyboardEffectiveProfile(proof.snapshot)) {
+	if proof != nil && localKeyboardProfileRequired(s.configuration, identity) && (proof.observed.Profile == "" || proof.observed.Profile != proof.profile) {
 		return nil, nil, "", nil, commandexecution.ErrDenied
 	}
 	pressKey := localCommandShortcutPressKey(shortcut)

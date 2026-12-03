@@ -182,12 +182,12 @@ it('aplica o padrão do app pelo evento versionado e recusa publicação atrasad
   await start();
   const base = snapshot(3);
   const updated = { ...base, default_profile: 'new-default', tabs: { ...base.tabs,
-    items: base.tabs.items.map(tab => ({ ...tab, profile_override: { slug: 'conversation-profile' } })),
+    items: base.tabs.items.map(tab => ({ ...tab, model_override: 'modelo-local' })),
   } };
   ports.events.get('workspace:default_profile_changed')?.(updated);
   expect(useWorkspaceStore.getState().workspace?.defaultProfile).toBe('new-default');
-  expect(useWorkspaceStore.getState().workspace?.tabs[0].profileOverride).toEqual({ slug: 'conversation-profile' });
+  expect(useWorkspaceStore.getState().workspace?.tabs[0].modelOverride).toBe('modelo-local');
   ports.events.get('workspace:default_profile_changed')?.({ ...snapshot(2), default_profile: 'old-default' });
   expect(useWorkspaceStore.getState().workspace?.defaultProfile).toBe('new-default');
-  expect(useWorkspaceStore.getState().workspace?.tabs[0].profileOverride).toEqual({ slug: 'conversation-profile' });
+  expect(useWorkspaceStore.getState().workspace?.tabs[0].modelOverride).toBe('modelo-local');
 });

@@ -1,3 +1,4 @@
+import { announceForActiveChatConversation } from './services/chatArbitration';
 import { useWorkspaceCreationRecovery } from './hooks/useWorkspaceCreationRecovery';
 import { ChatTimelineRecoveryHost } from './components/chat/ChatTimelineRecovery';
 import { logger } from './utils/logger';
@@ -136,8 +137,9 @@ function App() {
             }
         }));
 
-        unsubs.push(EventsOn('conversation:profile_changed', (data: {conversationId: string; profileSlug: string}) => {
+        unsubs.push(EventsOn('conversation:profile_changed', (data: {conversationId: string; profileSlug: string; fromTool?: boolean}) => {
             useChatStore.getState().handleConversationProfileChanged(data.conversationId, data.profileSlug);
+            if (data.fromTool) announceForActiveChatConversation(data.conversationId, t('workspace.profileChanged'));
         }));
 
         unsubs.push(EventsOn('conversation:renamed', (data: unknown) => {

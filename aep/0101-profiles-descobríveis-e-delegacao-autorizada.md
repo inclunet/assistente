@@ -26,7 +26,7 @@ Transformar profiles em capacidades descobríveis pelo agente, sem classificador
 auxiliar e sem restringir a decisão ao primeiro turno. O modelo passa a consultar
 um control-plane builtin `profile`, usar as descrições dos profiles instalados,
 delegar tarefas pontuais pela tool `subagent` e solicitar uma troca persistente do
-profile da aba quando a mudança for útil para os turnos seguintes.
+profile da conversa quando a mudança for útil para os turnos seguintes.
 
 Toda execução de subagente com profile explícito diferente do profile-pai e toda
 troca persistente exigem autorização pelo contrato `DecisionDialog` da AEP-0091.
@@ -72,7 +72,7 @@ Adicionar a builtin `profile`, com ações:
 
 - `list` (default): lista profiles instalados elegíveis com `slug`, `name`,
   `description`, indicação do profile atual e disponibilidade do provider;
-- `switch`: solicita a troca persistente do profile da aba para turnos futuros.
+- `switch`: solicita a troca persistente do profile da conversa para turnos futuros.
 
 `list` é read-only e não retorna credenciais, configuração de provider, system
 prompt, voz ou detalhes sensíveis. A fonte é `profiles.Manager.List`; profiles
@@ -141,7 +141,7 @@ para que duas conversas concorrentes não disputem o único diálogo visível.
 - valida que a aba pertence à conversa antes de abrir a decisão e novamente
   antes de persistir;
 - usa `DecisionDialog`, com “Trocar para …” antes de “Manter …” no DOM;
-- após aprovação, persiste `profile_override.slug` somente na aba de origem;
+- após aprovação, persiste o slug na conversa de origem;
 - invalida tools carregadas da conversa;
 - emite evento tipado manualmente para reconciliar o workspace e anunciar o
   profile efetivo.
@@ -160,7 +160,7 @@ precisar imediatamente do profile alvo, o agente deve usar `subagent` após a
 autorização apropriada. Essa separação mantém:
 
 - `subagent`: especialização imediata e pontual;
-- `profile switch`: preferência persistente para a aba.
+- `profile switch`: preferência persistente para a conversa.
 
 ### D7 — Seleção de tools permanece independente
 
@@ -169,7 +169,7 @@ autorização apropriada. Essa separação mantém:
 fontes de disponibilidade de tools.
 
 Selecionar um profile para subagente resolve a policy dentro da sub-conversa.
-Trocar o profile da aba invalida o cache de tools, que será replanejado no turno
+Trocar o profile da conversa invalida o cache de tools, que será replanejado no turno
 seguinte. Uma tool `disabled` nunca é elevada pelo control-plane de profiles.
 
 ### D8 — Falhas são conservadoras e observáveis
@@ -278,7 +278,7 @@ dos perfis; a revogação e desabilitação persistidas continuam na mesma TX.
    - cobrir inline, background, resume, recusa e origem sem interlocutor.
 3. **Troca persistente**
    - implementar `profile action=switch`;
-   - persistir override com revalidação aba↔conversa;
+   - persistir o perfil na conversa com revalidação aba↔conversa;
    - invalidar tools e sincronizar frontend.
 4. **Orientação e fechamento**
    - orientar uso de catálogo, delegação e semântica “próximo turno”;
@@ -330,7 +330,7 @@ dos perfis; a revogação e desabilitação persistidas continuam na mesma TX.
 - [x] Revogação vence decisões pendentes e regrant preserva o histórico.
 - [x] Upgrade e startup desabilitam jobs legados sem grant, e revogação
       reconcilia imediatamente o runtime e a UI.
-- [x] Toda troca persistente real exige autorização e afeta somente a aba de
+- [x] Toda troca persistente real exige autorização e afeta somente a conversa de
       origem.
 - [x] O retorno de switch declara que o efeito começa no próximo turno.
 - [x] Troca aprovada invalida tools carregadas e sincroniza o frontend.

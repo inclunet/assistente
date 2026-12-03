@@ -652,9 +652,11 @@ func (m *Manager) UpdateTab(tabID string, updates map[string]any) error {
 		}
 	}
 	if model, exists := updates["model_override"]; exists {
+		tab.ModelProvider, _ = updates["model_provider"].(string)
 		switch value := model.(type) {
 		case nil:
 			tab.ModelOverride = ""
+			tab.ModelProvider = ""
 		case string:
 			tab.ModelOverride = value
 		default:
@@ -735,6 +737,10 @@ func cloneWorkspaceReflect(value reflect.Value) reflect.Value {
 func (m *Manager) ValidateTabConversation(tabID, conversationID string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	return m.validateTabConversationLocked(tabID, conversationID)
+}
+
+func (m *Manager) validateTabConversationLocked(tabID, conversationID string) error {
 	if m.active == nil {
 		return fmt.Errorf("no active workspace")
 	}
@@ -746,6 +752,30 @@ func (m *Manager) ValidateTabConversation(tabID, conversationID string) error {
 	}
 	if strings.TrimSpace(tab.ConversationID) != conversationID {
 		return fmt.Errorf("tab %s não pertence à conversa %s", tabID, conversationID)
+	}
+	return nil
+}
+
+// ChangeConversationProfile serializa a gravação com a admissão de comandos.
+// Quando a solicitação veio de uma aba, revalida seu vínculo no mesmo lock.
+func (m *Manager) ChangeConversationProfile(tabID, conversationID string, persist func() error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tabID != "" {
+		if err := m.validateTabConversationLocked(tabID, conversationID); err != nil {
+			return err
+		}
+	}
+	if err := persist(); err != nil {
+		return err
+	}
+	if m.active != nil {
+		for _, tab := range m.active.Tabs.Items {
+			if tab.ConversationID == conversationID {
+				m.commandMutationEpochLocked()
+				break
+			}
+		}
 	}
 	return nil
 }

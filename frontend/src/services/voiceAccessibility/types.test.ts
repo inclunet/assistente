@@ -13,7 +13,6 @@ const chatTab: WorkspaceTab = {
   title: 'Chat Principal',
   position: 0,
   conversationId: 'conv-1',
-  profileOverride: { slug: 'perfil-tab' },
 };
 
 const workspace: WorkspaceData = {
@@ -31,7 +30,7 @@ describe('voiceAccessibility types', () => {
       surfaceId: 'tab-chat',
       conversationId: 'conv-1',
       surfaceType: 'chat',
-      profileSlug: 'perfil-tab',
+      profileSlug: 'perfil-workspace',
       title: 'Chat Principal',
     });
   });

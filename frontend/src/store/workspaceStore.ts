@@ -52,6 +52,7 @@ export interface WorkspaceTab {
   title: string;
   position: number;
   modelOverride?: string;
+  modelProvider?: string;
   state?: Record<string, unknown>;
 }
 
@@ -70,6 +71,7 @@ interface BackendWorkspaceTabPayload {
   title?: string;
   position: number;
   model_override?: string;
+  model_provider?: string;
   state?: unknown;
 }
 
@@ -82,12 +84,6 @@ export interface BackendWorkspacePayload extends WorkspaceSnapshotPayload {
     items?: BackendWorkspaceTabPayload[];
     active?: string;
   };
-}
-
-export interface WorkspaceTabUpdatedEvent {
-  workspace: BackendWorkspacePayload;
-  tabId: string;
-  profileSlug: string;
 }
 
 function backendTabToFrontend(bt: BackendWorkspaceTabPayload): WorkspaceTab {
@@ -105,6 +101,7 @@ function backendTabToFrontend(bt: BackendWorkspaceTabPayload): WorkspaceTab {
     title: bt.title || fallbackTitle,
     position: bt.position,
     modelOverride: bt.model_override,
+    modelProvider: bt.model_provider,
     state: bt.state as Record<string, unknown> | undefined,
   };
 }
@@ -128,6 +125,7 @@ function frontendTabToBackend(tab: WorkspaceTab): workspace.Tab {
     title: tab.title,
     position: tab.position,
     model_override: tab.modelOverride,
+    model_provider: tab.modelProvider,
     state: tab.state,
   });
 }
@@ -516,14 +514,6 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       applyWorkspaceSnapshot(bws);
     }));
 
-    unsubs.push(EventsOn('workspace:tab_updated', (event: WorkspaceTabUpdatedEvent) => {
-      if (!applyWorkspaceSnapshot(event.workspace)) return;
-      const profileSlug = event.profileSlug.trim();
-      announce(profileSlug
-        ? `${i18next.t('workspace.profileChanged')}: ${profileSlug}`
-        : i18next.t('workspace.profileChanged'));
-    }));
-
     unsubs.push(EventsOn('workspace:editor_mode_changed', (event: unknown) => {
       if (!event || typeof event !== 'object') return;
       const modeEvent = event as { workspace?: unknown; tabId?: unknown; mode?: unknown };
@@ -809,7 +799,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
                   ...(updates.conversation_id !== undefined ? { conversationId: updates.conversation_id as string } : {}),
                   ...(updates.state !== undefined ? { state: mergeTabState(t.state, updates.state as Record<string, unknown>) } : {}),
                   ...(updates.model_override !== undefined
-                    ? { modelOverride: typeof updates.model_override === 'string' ? updates.model_override : undefined }
+                    ? { modelOverride: typeof updates.model_override === 'string' ? updates.model_override : undefined,
+                        modelProvider: typeof updates.model_provider === 'string' ? updates.model_provider : undefined }
                     : {}),
                 }
               : t

@@ -1,3 +1,4 @@
+import { useChatConversationInfo } from '../chat/ChatSurfaceController';
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, Input, Textarea } from '../index';
@@ -111,9 +112,10 @@ export function McpConnectionSection({
   const discoveryLiveId = `${uid}-discovery-live`;
   const previousDiscoveryAnnouncementRef = useRef('');
   const isWorkspacePanelActive = workspacePanel?.isActive;
+  const conversationProfile = useChatConversationInfo(workspacePanel?.tab.conversationId)?.profileSlug;
   const accessibilityOrigin = useMemo(() => (
-    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace) : undefined
-  ), [workspace, workspacePanel]);
+    workspacePanel ? buildVoiceAccessibilityOriginFromTab(workspacePanel.tab, workspace, conversationProfile) : undefined
+  ), [workspace, workspacePanel, conversationProfile]);
 
   const resourceSuffix = discoveryResourceName ? ` (${discoveryResourceName})` : '';
 

@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { logger } from '../../utils/logger';
+import { useCallback, useEffect } from 'react';
 import i18next from 'i18next';
 import { useChatStore } from '../../store/chatStore';
 import type { MediaFile } from '../../services/mediaService';
@@ -84,7 +85,14 @@ export function useChatSurfaceController({
 }
 
 export function useChatConversationInfo(conversationId?: string | null): ConversationInfo | null {
-  return useChatStore((state) => (
+  const info = useChatStore((state) => (
     conversationId ? getConversationInfo(state, conversationId) : null
   ));
+  useEffect(() => {
+    if (!conversationId || info) return;
+    void useChatStore.getState().loadConversationSession(conversationId).catch((error: unknown) => {
+      logger.warn('[Chat] Falha ao carregar metadados da conversa vinculada', error);
+    });
+  }, [conversationId, info]);
+  return info;
 }
