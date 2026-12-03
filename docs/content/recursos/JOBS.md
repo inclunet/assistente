@@ -178,3 +178,14 @@ Em `events.for_each`, use `data.items` para percorrer o array no resultado da to
 Para cada item, `emit_when` decide se ele deve ser publicado e `payload_template` monta o conteúdo. Ambos podem usar `.output` (item atual), `.event` (evento original) e `.tool_output` (resultado completo da tool). Para encaminhar o resultado completo durante o fan-out, selecione-o explicitamente no template.
 
 Um array vazio encerra a publicação normalmente com zero eventos. Um caminho ausente ou que aponte para outro tipo também suprime a publicação e registra `invalid_for_each` na execução. A tool já terminou com sucesso e não será repetida.
+
+## Comparar datas antes de atualizar
+
+Para emitir um evento de atualização quando as datas diferirem, use a condição abaixo.
+
+```yaml
+events:
+  emit_when: '{{ not (sameInstant .event.updated .output.external_updated_at) }}'
+```
+
+`sameInstant` compara o instante, inclusive as frações de segundo até nanossegundos. Aceita `Z` e offsets como `-03:00` ou `-0300`. Uma data ausente, inválida ou com precisão superior a nanossegundos resulta em `false`, permitindo a atualização nesse exemplo. A função também aceita valores de tempo nativos do template, como `.now`.
