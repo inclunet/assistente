@@ -297,17 +297,13 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 				if public, found := incorporatedProfiles[target]; found {
 					job.Inputs["profile"] = public
 				} else if profiles.IsPluginProfile(target) {
-					owner, err := database.RequireUserID(ctx)
+					sourceInventory := *i
+					sourceInventory.db = tx
+					_, activation, err := sourceInventory.resolvePluginProfile(ctx, target)
 					if err != nil {
-						return err
-					}
-					var activation database.PluginProfileActivation
-					if err := tx.Model(&activation).Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").Where("p.user_id=? AND p.disabled=? AND plugin_profile_activations.slug=?", owner, false, target).Take(&activation).Error; err != nil {
 						return fmt.Errorf("PLUGIN_BUILDER_JOB_UNAVAILABLE: %s: %w", slug, err)
 					}
 					public := strings.TrimPrefix(activation.ComponentKey, "profiles/")
-					sourceInventory := *i
-					sourceInventory.db = tx
 					source, err := sourceInventory.installedSnapshot(ctx, activation.InstallationID, activation.Digest)
 					if err != nil {
 						return err

@@ -64,6 +64,32 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		if err := tx.Where("id=? AND user_id=? AND digest=? AND disabled=?", id, owner, digest, false).Take(&installed).Error; err != nil {
 			return err
 		}
+		var current database.Job
+		err := tx.Where("user_id=? AND plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?", owner, id, digest, key).Take(&current).Error
+		if err == nil {
+			slug = current.Slug
+
+			saved, err := jobs.NewDBRepository(tx).GetJob(ctx, slug)
+			if err != nil {
+				return err
+			}
+			old, _ := saved.Inputs["profile"].(string)
+			if saved.Tool == jobprofilegrant.ToolSubagent && profiles.IsPluginProfile(old) {
+				var available int64
+				if err := tx.Model(&database.PluginProfileActivation{}).
+					Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").
+					Where("p.user_id=? AND p.disabled=? AND (plugin_profile_activations.slug=? OR group_slug=?)", owner, false, old, old).Count(&available).Error; err != nil {
+					return err
+				}
+				if available == 0 {
+					return ErrJobProfileReviewRequired
+				}
+			}
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
 		job := *definition
 		if job.Tool == jobprofilegrant.ToolSubagent && (job.ToolOrigin == "" || job.ToolOrigin == tools.ToolOriginBuiltin) {
 			// Resolve only a literal reference declared by this package. Expressions
@@ -86,34 +112,6 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 				job.Inputs["profile"] = profile.Slug
 				break
 			}
-		}
-		var current database.Job
-		err := tx.Where("user_id=? AND plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?", owner, id, digest, key).Take(&current).Error
-		if err == nil {
-			slug = current.Slug
-			if job.Tool == jobprofilegrant.ToolSubagent {
-				saved, err := jobs.NewDBRepository(tx).GetJob(ctx, slug)
-				if err != nil {
-					return err
-				}
-				old, _ := saved.Inputs["profile"].(string)
-				next, _ := job.Inputs["profile"].(string)
-				if old != next && profiles.IsPluginProfile(old) {
-					var available int64
-					if err := tx.Model(&database.PluginProfileActivation{}).
-						Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").
-						Where("p.user_id=? AND p.disabled=? AND plugin_profile_activations.slug=?", owner, false, old).Count(&available).Error; err != nil {
-						return err
-					}
-					if available == 0 {
-						return ErrJobProfileReviewRequired
-					}
-				}
-			}
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
 		}
 		job.ID = slug
 		job.Enabled = false
