@@ -1978,7 +1978,7 @@ func TestPrepareContextUsesInstalledConversationProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}); err != nil {
+	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginTemplateBinding{}, &database.PluginJobBinding{}, &database.PluginProfileActivation{}); err != nil {
 		t.Fatal(err)
 	}
 	install := database.PluginInstallation{UserID: "alice", Origin: "local", Name: "example", Digest: "v1"}

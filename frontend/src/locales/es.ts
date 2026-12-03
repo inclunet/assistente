@@ -330,6 +330,9 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       localInputJson: 'Introduce un valor JSON. Usa comillas dobles para texto.',
 
       jobProfileReviewRequired: 'Abre el job, selecciona el perfil reactivado y vuelve a autorizar la delegación.',
+      allowJobContinuation: 'Permitir que {{name}} continúe con esta instalación',
+      revokeJobContinuation: 'Retirar el permiso de continuidad de {{name}}',
+      jobContinuationExplanation: 'Si se elimina o actualiza el plugin que habilitó el job, este permiso permite mantener la programación activa. Puedes retirarlo sin interrumpir el job actual.',
       builderJobProfileRequired: 'Incluye la definición correspondiente del perfil {{name}} para exportar este job.',
       builderJobError: 'El job {{name}} no está disponible para exportar. Compruebe su definición y si todavía existe.',
       builderJobInputs: 'El paquete incluye la definición del job y los valores literales de las entradas. Revise los argumentos antes de publicar. Las referencias a la bóveda se copian sin consultar el secreto.',
@@ -368,7 +371,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       copyJobFailed: 'No se pudo completar la copia del job. Vuelve a intentarlo para comprobar la misma copia.',
       openJobOrigin: 'Abrir plugin de origen {{id}}',
       originUnavailable: 'Esta instalación del plugin no está disponible.',
-      prepareJob: 'Preparar {{name}} como job desactivado',
+      prepareJob: 'Preparar job {{name}}',
       editJob: 'Editar {{name}} en Jobs',
       jobPrepared: 'Job {{name}} preparado. Revisa su definición y sus permisos en Jobs.',
       jobTool: 'Herramienta solicitada: {{name}}',

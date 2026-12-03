@@ -108,6 +108,25 @@ func (i *Inventory) InstalledComponents(ctx context.Context, id, digest string) 
 	for _, job := range prepared {
 		slugs[job.PluginComponentKey] = job.Slug
 	}
+	type sharedJob struct {
+		ComponentKey, Slug, JobID, OriginID string
+		Authorized, Enabled                 bool
+	}
+	var shared []sharedJob
+	if err := i.db.WithContext(ctx).Model(&database.PluginJobBinding{}).
+		Select("plugin_job_bindings.component_key, jobs.slug, jobs.id AS job_id, jobs.plugin_installation_id AS origin_id, jobs.enabled, plugin_job_bindings.authorized").
+		Joins("JOIN jobs ON jobs.id=plugin_job_bindings.job_id").
+		Where("jobs.user_id=? AND installation_id=? AND digest=?", owner, id, digest).
+		Find(&shared).Error; err != nil {
+		return nil, err
+	}
+	consumers := map[string]sharedJob{}
+	for _, binding := range shared {
+		slugs[binding.ComponentKey] = binding.Slug
+		if binding.OriginID != id && (binding.Enabled || binding.Authorized) {
+			consumers[binding.ComponentKey] = binding
+		}
+	}
 	if err := i.DescribeProfileDependencies(ctx, components, snapshot, id); err != nil {
 		return nil, err
 	}
@@ -118,6 +137,10 @@ func (i *Inventory) InstalledComponents(ctx context.Context, id, digest string) 
 				return nil, err
 			}
 			components[n].HookGeneration = strconv.FormatUint(row.HookGeneration, 10)
+		}
+		if binding, ok := consumers[components[n].Key]; ok {
+			components[n].SharedJobID = binding.JobID
+			components[n].JobContinuationAuthorized = binding.Authorized
 		}
 		components[n].EditedServer = edited[components[n].Key]
 		components[n].PreserveServer = preserved[components[n].Key]

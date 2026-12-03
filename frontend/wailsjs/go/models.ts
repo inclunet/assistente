@@ -8260,6 +8260,8 @@ export namespace plugins {
 	}
 	
 	export class Component {
+	    sharedJobId?: string;
+	    jobContinuationAuthorized?: boolean;
 	    profileReuseToken?: string;
 	    profileConsumers?: string[];
 	    templateConsumers?: string[];
@@ -8320,6 +8322,8 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sharedJobId = source["sharedJobId"];
+	        this.jobContinuationAuthorized = source["jobContinuationAuthorized"];
 	        this.profileReuseToken = source["profileReuseToken"];
 	        this.profileConsumers = source["profileConsumers"];
 	        this.templateConsumers = source["templateConsumers"];

@@ -331,6 +331,9 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       localInputJson: 'Enter a JSON value. Use double quotes for text.',
 
       jobProfileReviewRequired: 'Open the job, choose the reactivated profile and authorize delegation again.',
+      allowJobContinuation: 'Allow {{name}} to continue with this installation',
+      revokeJobContinuation: 'Withdraw continuation permission for {{name}}',
+      jobContinuationExplanation: 'If the plugin that enabled the job is removed or updated, this permission can keep the same schedule running. You can withdraw it without stopping the current job.',
       builderJobProfileRequired: 'Include the matching definition of profile {{name}} to export this job.',
       builderJobError: 'Job {{name}} is unavailable for export. Check its definition and whether it still exists.',
       builderJobInputs: 'The package includes the job definition and literal input values. Review the arguments before publishing. Vault references are copied without looking up the secret.',
@@ -369,7 +372,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       copyJobFailed: 'Could not finish copying the job. Retry to check the same copy.',
       openJobOrigin: 'Open source plugin {{id}}',
       originUnavailable: 'This plugin installation is unavailable.',
-      prepareJob: 'Prepare {{name}} as a disabled job',
+      prepareJob: 'Prepare job {{name}}',
       editJob: 'Edit {{name}} in Jobs',
       jobPrepared: 'Job {{name}} prepared. Review its definition and permissions in Jobs.',
       jobTool: 'Requested tool: {{name}}',
