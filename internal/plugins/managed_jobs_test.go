@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"strings"
 	"testing"
 
 	"assistente/internal/commandsecurity"
@@ -88,6 +89,9 @@ func TestSharedScheduleContinuesOnlyWithIndependentConsent(t *testing.T) {
 					content, err := os.ReadFile(file)
 					if err != nil {
 						t.Fatal(err)
+					}
+					if explicit {
+						content = []byte(strings.Replace(string(content), "tool: notify", "tool: ' notify '", 1))
 					}
 					if err := os.WriteFile(file, append(content, settings...), 0600); err != nil {
 						t.Fatal(err)
@@ -528,7 +532,7 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 		"skills/notes/SKILL.md":                   "---\nname: notes\ndescription: Review notes\n---\nRead the notes.",
 		"plugin.json":                             `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team","extensions":{"br.com.inclunet.assistente":{"version":1,"profiles":["writer"],"jobs":["review"]}}}`,
 		nativeExtension + "/profiles/writer.json": `{"name":"Writer","chat":{"llm_provider":"$default","response_timeout":60,"enabled_skills":["notes"]}}`,
-		nativeExtension + "/jobs/review.yaml":     "id: review\ntool: subagent\ninputs: {profile: ' writer ', prompt: revisar}\ntriggers: [{type: interval, every: 2h}]\n",
+		nativeExtension + "/jobs/review.yaml":     "id: review\ntool: ' subagent '\ninputs: {profile: ' writer ', prompt: revisar}\ntriggers: [{type: interval, every: 2h}]\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0600); err != nil {
 			t.Fatal(err)

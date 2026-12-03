@@ -43,6 +43,7 @@ func MarshalPackageDefinition(job *Job) ([]byte, error) {
 func PackageDefinitionDigest(job *Job) (string, error) {
 	definition := *job
 	definition.ID = "job"
+	definition.Tool = strings.TrimSpace(job.Tool)
 	definition.Name = strings.TrimSpace(job.Name)
 	definition.Description = strings.TrimSpace(job.Description)
 	definition.Tags = uniqueSlugs(job.Tags)
@@ -84,6 +85,7 @@ func parseJob(data []byte, packaged bool) (*Job, error) {
 		return nil, fmt.Errorf("yaml parse error: %w", err)
 	}
 	if packaged {
+		job.Tool = strings.TrimSpace(job.Tool)
 		if err := decoder.Decode(new(any)); err != io.EOF {
 			return nil, fmt.Errorf("expected a single job definition")
 		}
