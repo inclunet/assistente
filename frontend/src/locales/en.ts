@@ -330,6 +330,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       invalidLocalJson: 'Enter valid JSON before saving.',
       localInputJson: 'Enter a JSON value. Use double quotes for text.',
 
+      jobProfileReviewRequired: 'Open the job, choose the reactivated profile and authorize delegation again.',
       builderJobProfileRequired: 'Include the matching definition of profile {{name}} to export this job.',
       builderJobError: 'Job {{name}} is unavailable for export. Check its definition and whether it still exists.',
       builderJobInputs: 'The package includes the job definition and literal input values. Review the arguments before publishing. Vault references are copied without looking up the secret.',

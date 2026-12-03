@@ -86,6 +86,9 @@ A prévia deverá apresentar cada decisão e seus consumidores antes da gravaç�
 - Revalidar a conta, a instalação, as revisões, a configuração local e os vínculos afetados na transação de confirmação. Se a prévia estiver desatualizada, solicitar nova conferência. Remover uma instalação libera seus vínculos. Preservar o recurso usado por outros consumidores, inclusive locais, e apresentar seus nomes. Um cadastro originalmente local permanece da conta mesmo após remover o último vínculo.
 - O compartilhamento de uma definição não concede permissões de execução, conexão, credenciais ou ativação a outra instalação. Uma skill inclui os arquivos de apoio no cálculo de sua revisão. Um MCP considera transporte, endereço ou comando, argumentos e configuração portável. Um job compartilhado conserva uma única instância e seu histórico; uma cópia intencional começa desativada. Revisar um modelo de lista preserva listas já criadas.
 
+Quando a revisão que autorizava uma programação é removida, atualizada ou desativada, a execução só pode continuar se outra instalação consumidora tiver uma autorização própria ainda válida para essa mesma programação. A equivalência das definições por si só não concede autorização. Sem outra concessão válida, o job fica desativado, conserva a programação e o histórico e exige nova habilitação.
+
+
 Na preparação de jobs, uma referência literal ao perfil distribuído no pacote usa o slug de ativação daquela instalação. A ferramenta de perfis e a autorização do job consultam o catálogo da conta. `TestPreparedJobUsesProfileOfItsInstallation` verifica a associação e `TestProfileCatalogAndJobTargetUseSameAccount` verifica o isolamento.
 
 

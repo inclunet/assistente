@@ -302,10 +302,23 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 						return fmt.Errorf("PLUGIN_BUILDER_JOB_UNAVAILABLE: %s: %w", slug, err)
 					}
 					public := strings.TrimPrefix(activation.ComponentKey, "profiles/")
-					packaged, err := readPackageProfile(files[path.Join(nativeExtension, "profiles", public+".json")])
-					original, sourceErr := readPackageProfile(activation.Definition)
-					if err != nil || sourceErr != nil || !reflect.DeepEqual(packaged, original) {
-						return fmt.Errorf("PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:%s", public)
+					file := path.Join(nativeExtension, "profiles", public+".json")
+					if selected, exists := files[file]; exists {
+						packaged, err := readPackageProfile(selected)
+						original, sourceErr := readPackageProfile(activation.Definition)
+						if err != nil || sourceErr != nil || !reflect.DeepEqual(packaged, original) {
+							return fmt.Errorf("PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:%s", public)
+						}
+					} else {
+						if _, err := readPackageProfile(activation.Definition); err != nil {
+							return err
+						}
+						total += len(activation.Definition)
+						if total > 31<<20 {
+							return errors.New("PLUGIN_BUILDER_SIZE")
+						}
+						files[file] = activation.Definition
+						extension.Profiles = append(extension.Profiles, public)
 					}
 					job.Inputs["profile"] = public
 				}
@@ -321,6 +334,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			files[file] = raw
 			extension.Jobs = append(extension.Jobs, key)
 		}
+		sort.Strings(extension.Profiles)
 		sort.Strings(extension.Jobs)
 		for _, item := range request.TaskLists {
 			if !portableSkillName.MatchString(item.Key) || len(item.Key) > 64 || reservedDevice(item.Key) {

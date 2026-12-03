@@ -140,22 +140,37 @@ func (s *Service) List(ctx context.Context, currentSlug string) ([]ProfileSummar
 	currentSlug = strings.TrimSpace(currentSlug)
 	result := make([]ProfileSummary, 0, len(infos))
 	for _, info := range infos {
-		slug := strings.TrimSpace(info.Slug)
-		if slug == "" {
-			continue
+		choices := info.Origins
+		if len(choices) == 0 {
+			slug := info.Slug
+			if len(info.Aliases) > 0 {
+				slug = info.Aliases[0]
+				for _, alias := range info.Aliases {
+					if alias == currentSlug {
+						slug = alias
+						break
+					}
+				}
+			}
+			choices = []profiles.ProfileOrigin{{Slug: slug}}
 		}
-		available := true
-		if s.availability != nil {
-			profile, getErr := s.profiles.GetForContext(ctx, slug)
-			available = getErr == nil && profile != nil && s.availability(ctx, profile)
+		for _, choice := range choices {
+			slug := strings.TrimSpace(choice.Slug)
+			if slug == "" {
+				continue
+			}
+			available := true
+			if s.availability != nil {
+				profile, getErr := s.profiles.GetForContext(ctx, slug)
+				available = getErr == nil && profile != nil && s.availability(ctx, profile)
+			}
+			name := info.Name
+			if choice.Name != "" {
+				name += " · " + choice.Name
+			}
+			result = append(result, ProfileSummary{Slug: slug, Name: name, Description: info.Description,
+				Current: slug == currentSlug, Available: available})
 		}
-		result = append(result, ProfileSummary{
-			Slug:        slug,
-			Name:        strings.TrimSpace(info.Name),
-			Description: strings.TrimSpace(info.Description),
-			Current:     slug == currentSlug,
-			Available:   available,
-		})
 	}
 	return result, nil
 }

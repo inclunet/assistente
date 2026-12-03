@@ -330,6 +330,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       invalidLocalJson: 'Corrija o JSON antes de salvar.',
       localInputJson: 'Informe um valor JSON. Use aspas duplas para texto.',
 
+      jobProfileReviewRequired: 'Abra o job, escolha o perfil reativado e autorize a delegação novamente.',
       builderJobProfileRequired: 'Inclua a definição correspondente do perfil {{name}} para exportar este job.',
       builderJobError: 'O job {{name}} está indisponível para exportação. Confira sua definição e se ele ainda existe.',
       builderJobInputs: 'O pacote inclui a definição do job e os valores literais das entradas. Revise os argumentos antes de publicar. Referências ao cofre são copiadas sem consultar o segredo.',

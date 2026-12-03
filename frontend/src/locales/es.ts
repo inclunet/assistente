@@ -329,6 +329,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       invalidLocalJson: 'Corrige el JSON antes de guardar.',
       localInputJson: 'Introduce un valor JSON. Usa comillas dobles para texto.',
 
+      jobProfileReviewRequired: 'Abre el job, selecciona el perfil reactivado y vuelve a autorizar la delegación.',
       builderJobProfileRequired: 'Incluye la definición correspondiente del perfil {{name}} para exportar este job.',
       builderJobError: 'El job {{name}} no está disponible para exportar. Compruebe su definición y si todavía existe.',
       builderJobInputs: 'El paquete incluye la definición del job y los valores literales de las entradas. Revise los argumentos antes de publicar. Las referencias a la bóveda se copian sin consultar el secreto.',

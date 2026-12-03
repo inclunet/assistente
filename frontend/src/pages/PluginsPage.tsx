@@ -202,6 +202,7 @@ function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_REVIEW_CHANGED')) return 'plugins.mcpReviewChanged';
+  if (message.includes('PLUGIN_JOB_PROFILE_REVIEW_REQUIRED')) return 'plugins.jobProfileReviewRequired';
   if (message.includes('PLUGIN_MCP_SYNC_PENDING') || message.includes('PLUGIN_JOB_SYNC_PENDING')) return 'plugins.syncPending';
   if (message.includes('PLUGIN_PROVIDER_REPLACEMENT_REQUIREMENTS')) return 'plugins.providerReplacementRequirements';
   if (message.includes('PLUGIN_PROVIDER_INHERITED_MODEL_ENDPOINT')) return 'plugins.providerInheritedModelEndpoint';

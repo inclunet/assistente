@@ -249,7 +249,8 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
         setInstalledProfiles((items ?? []).flatMap(item => {
           if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
           const aliases = item.aliases ?? [];
-          return [{slug:item.slug, name:item.name || item.slug}, ...aliases.filter(alias => alias !== item.slug).map(slug => ({slug, name:item.name, alias:true}))];
+          const slug = aliases[0] ?? item.slug;
+          return [{ slug, name: item.name || slug }, ...aliases.slice(1).map(alias => ({ slug: alias, name: item.name, alias: true }))];
         }));
       })
       .catch(() => { if (current) setInstalledProfiles([]); });

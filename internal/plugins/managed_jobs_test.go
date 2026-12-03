@@ -16,13 +16,11 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
-	"assistente/internal/profiles"
 	"assistente/internal/sqlite"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"strings"
 )
 
 func managedJobTestDB(t *testing.T) *gorm.DB {
@@ -452,18 +450,20 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 		t.Fatalf("job: %+v", job)
 	}
 	req := BuilderRequest{Name: "Team", Jobs: []string{slug}}
-	if _, _, err := store.BuildPackage(ctx, req); err == nil || !strings.Contains(err.Error(), "PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:writer") {
-		t.Fatal(err)
-	}
-	store = store.WithProfileDefinitions(func() (profiles.PortableDefinitions, error) {
-		return profiles.PortableDefinitions{"writer": func() ([]byte, error) {
-			return os.ReadFile(filepath.Join(root, nativeExtension, "profiles", "writer.json"))
-		}}, nil
-	})
-	req.Profiles = []string{"writer"}
 	_, exported, err := store.BuildPackage(ctx, req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, exists := exported.Files[filepath.ToSlash(filepath.Join(nativeExtension, "profiles", "writer.json"))]; !exists {
+		t.Fatal("a definição de perfil da instalação não acompanhou o job")
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", enabled, admit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); !errors.Is(err, ErrJobProfileReviewRequired) {
+		t.Fatalf("perfil reativado sem nova revisão do job: %v", err)
 	}
 	for _, c := range DiscoverComponents(exported) {
 		if c.Kind == "job" {
