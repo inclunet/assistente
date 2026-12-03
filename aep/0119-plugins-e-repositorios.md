@@ -39,7 +39,9 @@ A leitura de MCP aceita o envelope com o schema Agent Plugins também em manifes
 
 Ativar uma skill compatível cobre a leitura sob demanda de arquivos da sua própria pasta na revisão instalada. A base, a invocação por barra e o carregamento sob demanda anunciam referências para a ferramenta nativa `read_file`. A consulta identifica conta, perfil e geração. Revogar a ativação invalida a referência. Leituras de caminhos externos e execução de scripts conservam suas autorizações próprias. O teste `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount` cobre o ZIP, a abertura em outra conta e a revogação. A validação de MCP local em consumidores externos continua pendente.
 
-### Regras do Cursor por arquivo
+### Regras nativas por arquivo
+
+O Assistente aplica as instruções por caminho no contexto da conversa. A importação do Cursor fornece padrões e instruções a esse mecanismo compartilhado. A primeira entrega dispensa uma tela própria de cadastro e edição.
 
 Uma regra com padrão de caminho acompanha o arquivo do workspace envolvido no turno, inclusive com o editor fechado. Anexar ou referenciar um arquivo identificado pelo Assistente, ou abri-lo durante a tarefa por uma ferramenta autorizada, torna suas regras correspondentes aplicáveis ao trabalho com ele. A simples existência de arquivos correspondentes no projeto não ativa a regra. A correspondência não concede permissão para ler ou alterar um arquivo.
 
