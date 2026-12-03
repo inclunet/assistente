@@ -578,7 +578,15 @@ func CopyManagedJobTx(ctx context.Context, tx *gorm.DB, installationID, sourceSl
 		return "", err
 	}
 	if job.PluginInstallationID != installationID {
-		return "", ErrJobNotFound
+		var count int64
+		if err := tx.Model(&database.PluginJobBinding{}).
+			Joins("JOIN plugin_installations p ON p.id=plugin_job_bindings.installation_id AND p.digest=plugin_job_bindings.digest").
+			Where("installation_id=? AND job_id=? AND p.user_id=? AND p.disabled=?", installationID, job.DatabaseID, owner, false).Count(&count).Error; err != nil {
+			return "", err
+		}
+		if count != 1 {
+			return "", ErrJobNotFound
+		}
 	}
 	fresh, err := uuid.NewV7()
 	if err != nil {
@@ -2222,6 +2230,18 @@ func (r *DBRepository) pipelineEnabledByIDTx(ctx context.Context, tx *gorm.DB, u
 		return false, err
 	}
 	return row.Enabled, nil
+}
+
+// ResolvePackagedTool identifica a ferramenta elegível na conta antes de
+// reutilizar um agendamento que já possui sua própria referência no catálogo.
+func (r *DBRepository) ResolvePackagedTool(ctx context.Context, job *Job, installationID string) (string, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return "", err
+	}
+	def := *job
+	def.PluginInstallationID = installationID
+	return r.toolCatalogIDForNameTx(ctx, r.db, owner, &def, "")
 }
 
 func (r *DBRepository) toolCatalogIDForNameTx(ctx context.Context, tx *gorm.DB, userID string, job *Job, pinnedID string) (string, error) {

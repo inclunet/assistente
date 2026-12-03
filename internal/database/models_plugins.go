@@ -87,6 +87,20 @@ type PluginListReceipt struct {
 	Installation   PluginInstallation `gorm:"foreignKey:InstallationID;constraint:OnDelete:CASCADE"`
 }
 
+// PluginJobBinding vincula uma revisão ao job nativo. Só uma decisão para essa
+// instalação permite manter a programação quando o fornecedor atual sai.
+type PluginJobBinding struct {
+	InstallationID      string             `gorm:"primaryKey"`
+	ComponentKey        string             `gorm:"primaryKey"`
+	Digest              string             `gorm:"not null"`
+	JobID               string             `gorm:"not null;index"`
+	RequestedDefinition string             `gorm:"not null"`
+	SavedDefinition     string             `gorm:"not null"`
+	Authorized          bool               `gorm:"not null;default:false"`
+	Installation        PluginInstallation `gorm:"foreignKey:InstallationID;constraint:OnDelete:CASCADE"`
+	Job                 Job                `gorm:"foreignKey:JobID;constraint:OnDelete:CASCADE"`
+}
+
 // PluginJobCopyReceipt survives deletion of the copy and removal of its plugin.
 type PluginJobCopyReceipt struct {
 	UserID         string `gorm:"primaryKey"`

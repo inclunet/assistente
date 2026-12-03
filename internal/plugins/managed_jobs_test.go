@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,7 @@ func managedJobTestDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err = db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.User{}, &database.MCPServer{}, &database.ToolCatalog{}, &database.Job{}, &database.JobPipeline{}, &database.JobTrigger{}, &database.Tag{}, &database.TagAssignment{}, &database.PluginJobCopyReceipt{}, &database.JobProfileGrant{}); err != nil {
+	if err = db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}, &database.PluginSkillActivation{}, &database.PluginAgentActivation{}, &database.AuthorizationRule{}, &database.PluginProviderBinding{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{}, &database.User{}, &database.MCPServer{}, &database.ToolCatalog{}, &database.Job{}, &database.JobPipeline{}, &database.JobTrigger{}, &database.Tag{}, &database.TagAssignment{}, &database.PluginJobCopyReceipt{}, &database.PluginJobBinding{}, &database.JobProfileGrant{}); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.AutoMigrate(&database.ACPSession{}, &database.Conversation{}); err != nil {
@@ -59,6 +60,85 @@ func writeManagedJobPackage(t *testing.T, trigger string) string {
 		}
 	}
 	return root
+}
+
+func TestSharedScheduleContinuesOnlyWithIndependentConsent(t *testing.T) {
+	for _, action := range []string{"uninstall", "disable", "update"} {
+		for _, authorized := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_consent_%t", action, authorized), func(t *testing.T) {
+				db := managedJobTestDB(t)
+				ctx := database.WithUserID(t.Context(), "owner")
+				admit := func(_ *gorm.DB, fn func() error) error { return fn() }
+				inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+				install := func() (database.PluginInstallation, string) {
+					root := writeManagedJobPackage(t, "{type: manual}")
+					snap, err := pluginpackage.InspectLocal(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					row, err := inventory.InstallLocal(ctx, root, snap.Digest, "")
+					if err != nil {
+						t.Fatal(err)
+					}
+					return row, root
+				}
+				a, root := install()
+				b, _ := install()
+				prepare := func(row database.PluginInstallation) string {
+					slug, err := inventory.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return slug
+				}
+				slug := prepare(a)
+				repo := jobs.NewDBRepository(db)
+				first, err := repo.GetJob(ctx, slug)
+				if err != nil {
+					t.Fatal(err)
+				}
+				first.Enabled = true
+				if err := repo.SaveJob(ctx, first); err != nil {
+					t.Fatal(err)
+				}
+				if action == "disable" {
+					// Banco atualizado a partir da versão que mantinha a origem só no próprio job.
+					if err := db.Where("installation_id=?", a.ID).Delete(&database.PluginJobBinding{}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := prepare(b); got != slug {
+					t.Fatalf("duplicou o job: %s / %s", slug, got)
+				}
+				if authorized {
+					if err := inventory.SetJobContinuation(ctx, b.ID, b.Digest, "jobs/review", first.DatabaseID, true, admit); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if action == "update" {
+					if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("revisão seguinte"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					next, err := pluginpackage.InspectLocal(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := inventory.InstallReviewed(ctx, next.Origin, next.Digest, a.Digest, nil, admit); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := inventory.ChangeInstallation(ctx, a.ID, a.Digest, action, admit); err != nil {
+					t.Fatal(err)
+				}
+				live, err := repo.GetJob(ctx, slug)
+				if err != nil || live.DatabaseID != first.DatabaseID || live.Enabled != authorized || live.PluginInstallationID != b.ID {
+					t.Fatalf("job após remover origem: %+v, %v", live, err)
+				}
+				if err := repo.CheckPluginJobActivation(ctx, first); !errors.Is(err, jobs.ErrPluginJobInactive) {
+					t.Fatalf("despacho antigo: %v", err)
+				}
+			})
+		}
+	}
 }
 
 func TestManagedJobRevisionAndRecovery(t *testing.T) {
@@ -313,19 +393,30 @@ func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
 	if a.ID == b.ID || a.Digest != b.Digest || a.Name != b.Name {
 		t.Fatalf("instalações homônimas: %+v, %+v", a, b)
 	}
-	old, neighbor := prepare(a), prepare(b)
+	old := prepare(a)
+	// Uma edição local separa as definições apesar dos pacotes homônimos idênticos.
+	old.Name += " local"
+	if err := repo.SaveJob(owner, old); err != nil {
+		t.Fatal(err)
+	}
+	neighbor := prepare(b)
 	for _, job := range []*jobs.Job{old, neighbor} {
 		if err := manager.ToggleJobContext(owner, job.ID, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(first.Origin, "README.md"), []byte("nova revisão"), 0600); err != nil {
+	jobPath := filepath.Join(first.Origin, nativeExtension, "jobs", "review.yaml")
+	raw, err := os.ReadFile(jobPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jobPath, append(raw, []byte("description: nova programação\n")...), 0600); err != nil {
 		t.Fatal(err)
 	}
 	next := inspect(first.Origin)
 	checkPublished(old.ID, neighbor.ID)
 	stopped := errors.New("atualização interrompida")
-	_, err := inventory.InstallReviewed(owner, next.Origin, next.Digest, a.Digest, nil, func(*gorm.DB, func() error) error { return stopped })
+	_, err = inventory.InstallReviewed(owner, next.Origin, next.Digest, a.Digest, nil, func(*gorm.DB, func() error) error { return stopped })
 	if !errors.Is(err, stopped) {
 		t.Fatalf("interrupção: %v", err)
 	}

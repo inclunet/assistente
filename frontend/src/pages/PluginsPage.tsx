@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, SetJobContinuation, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -1005,7 +1005,23 @@ function InstalledPlugins({ session }: { session: string }) {
               }}>{t('plugins.replaceProvider', {name: component.name, slug: component.slug})}</Button>}</>
           : component.kind === 'job' && !component.reason ?
           (component.active && component.slug ?
-            <Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link> :
+            <><Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link>
+              {component.sharedJobId && <Button disabled={busy} onClick={async () => {
+                const jobID = component.sharedJobId;
+                if (!jobID) return;
+                const installation = details.installation;
+                const allow = !component.jobContinuationAuthorized;
+                const title = t(allow ? 'plugins.allowJobContinuation' : 'plugins.revokeJobContinuation', {name: component.name});
+                if (!await confirm({title, message:t('plugins.jobContinuationExplanation'), confirmText:title, cancelText:t('common.cancel')}) || !mounted.current) return;
+                setBusy(true);
+                try {
+                  await SetJobContinuation(installation.id, installation.digest, component.key, jobID, allow);
+                  await refreshDetails(installation);
+                } catch (cause) {
+                  if (mounted.current) setError(installationError(cause, 'plugins.componentError'));
+                } finally { if (mounted.current) setBusy(false); }
+              }}>{t(component.jobContinuationAuthorized ? 'plugins.revokeJobContinuation' : 'plugins.allowJobContinuation', {name:component.name})}</Button>}
+            </> :
             <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={() => void changeComponent(component)}>{t('plugins.prepareJob', {name:component.name})}</Button>)
           : component.kind === 'tasklistTemplate' && (!component.reason || component.reason === 'templateAlreadyAvailable') ?
           <Button disabled={busy || details.installation.disabled || error === 'plugins.syncPendingStale'} onClick={event => { preserveNavigationAfterCreate.current = true; lifecycleOpener.current = event.currentTarget; void changeComponent(component); }}>{t('plugins.createList', { name: component.name })}</Button>

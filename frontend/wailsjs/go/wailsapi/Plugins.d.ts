@@ -104,6 +104,8 @@ export function SaveBuilderProject(arg1:string,arg2:plugins.BuilderProject):Prom
 
 export function SetAgentActive(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
+export function SetJobContinuation(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<void>;
+
 export function SetProfileActive(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
 export function SetSkillActive(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
