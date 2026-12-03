@@ -48,7 +48,7 @@ vi.mock('@wailsjs/go/wailsapi/Jobs', () => ({
 }));
 
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({
-  GetProfiles: getProfiles,
+  GetConversationProfiles: getProfiles,
 }));
 
 vi.mock('../../pickers/ToolPicker', () => ({
@@ -345,6 +345,19 @@ describe('JobBuilder grants de profiles', () => {
     })).toBeInTheDocument();
   });
 
+  it('autoriza cada origem de um perfil equivalente para um alvo dinâmico', async () => {
+    const user = userEvent.setup();
+    getProfiles.mockResolvedValue([{slug:'grupo', name:'Pesquisa', source:'plugin', aliases:['origem-a','origem-b']}]);
+    getGrantState.mockResolvedValue({grants:[], fingerprint:'fp', profileExpression:'{{ .event.profile }}', dynamicProfile:true});
+    render(<JobBuilder editJob={subagentJob('{{ .event.profile }}')} onClose={vi.fn()} />);
+    const choice = await screen.findByRole('option', {name:'Pesquisa · origem-b'});
+    expect(screen.getByRole('option', {name:'Pesquisa'})).toHaveValue('origem-a');
+    expect(screen.queryByRole('option', {name:'grupo'})).toBeNull();
+    const select = screen.getByRole('combobox', {name:'jobs.builder.chooseProfileToAuthorize'});
+    await user.selectOptions(select, choice);
+    expect(select).toHaveValue('origem-b');
+  });
+
   it('bloqueia grants do estado persistido enquanto o draft diverge sem recarregar profiles', async () => {
     const user = userEvent.setup();
     getGrantState.mockResolvedValue({
@@ -353,10 +366,11 @@ describe('JobBuilder grants de profiles', () => {
       profileExpression: 'pesquisa',
     });
     render(<JobBuilder editJob={subagentJob('pesquisa')} onClose={vi.fn()} />);
-    await screen.findByText('Pesquisa');
+    const revoke = await screen.findByRole('button', {name:'jobs.builder.revokeProfileAriaLabel:Pesquisa'});
+    expect(revoke).toBeEnabled();
     const callsBeforeEdit = getProfiles.mock.calls.length;
-    await user.click(screen.getByRole('button', { name: 'edit-profile' }));
-    expect(screen.getByRole('button', { name: 'jobs.builder.revokeProfileAriaLabel:Pesquisa' })).toBeDisabled();
+    await user.selectOptions(screen.getByRole('combobox', {name:'jobs.builder.chooseProfileToAuthorize'}), 'programacao');
+    expect(revoke).toBeDisabled();
     expect(screen.getByText('jobs.builder.saveProfileConfigurationFirst')).toBeInTheDocument();
     expect(getProfiles).toHaveBeenCalledTimes(callsBeforeEdit);
   });

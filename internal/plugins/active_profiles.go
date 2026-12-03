@@ -143,29 +143,35 @@ func (i *Inventory) profileQuery(ctx context.Context) (*gorm.DB, error) {
 }
 
 func (i *Inventory) GetPluginProfile(ctx context.Context, slug string) (*profiles.Profile, error) {
+	profile, _, err := i.resolvePluginProfile(ctx, slug)
+	return profile, err
+}
+
+func (i *Inventory) resolvePluginProfile(ctx context.Context, slug string) (*profiles.Profile, database.PluginProfileActivation, error) {
 	q, err := i.profileQuery(ctx)
 	if err != nil {
-		return nil, err
+		return nil, database.PluginProfileActivation{}, err
 	}
 	var rows []database.PluginProfileActivation
 	if err := q.Where("(plugin_profile_activations.slug=? OR group_slug=?)", slug, slug).Order("plugin_profile_activations.slug").Find(&rows).Error; err != nil {
-		return nil, err
+		return nil, database.PluginProfileActivation{}, err
 	}
 	if len(rows) == 0 {
-		return nil, gorm.ErrRecordNotFound
+		return nil, database.PluginProfileActivation{}, gorm.ErrRecordNotFound
 	}
 	groups, err := i.profileSkillCatalog(ctx, rows)
 	if err != nil {
-		return nil, err
+		return nil, database.PluginProfileActivation{}, err
 	}
 	cache := map[string]map[string]string{}
 	var chosen *profiles.Profile
+	var selected database.PluginProfileActivation
 	var unavailable error
 	var access string
 	for _, row := range rows {
 		p, err := i.resolveActivation(ctx, row, cache, groups[row.InstallationID])
 		if row.Slug == slug {
-			return p, err
+			return p, row, err
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			if unavailable == nil {
@@ -174,23 +180,23 @@ func (i *Inventory) GetPluginProfile(ctx context.Context, slug string) (*profile
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, database.PluginProfileActivation{}, err
 		}
 		signature, _, err := profileAccess(p, groups[row.InstallationID])
 		if err != nil {
-			return nil, err
+			return nil, database.PluginProfileActivation{}, err
 		}
 		if chosen != nil && access != signature {
-			return nil, ErrProfileOriginRequired
+			return nil, database.PluginProfileActivation{}, ErrProfileOriginRequired
 		}
 		if chosen == nil {
-			access, chosen = signature, p
+			access, chosen, selected = signature, p, row
 		}
 	}
 	if chosen == nil {
-		return nil, unavailable
+		return nil, database.PluginProfileActivation{}, unavailable
 	}
-	return chosen, nil
+	return chosen, selected, nil
 }
 
 var ErrProfileOriginRequired = errors.New("PLUGIN_PROFILE_ORIGIN_REQUIRED")
@@ -376,7 +382,7 @@ func (i *Inventory) resolveActivation(ctx context.Context, row database.PluginPr
 				return nil, err
 			}
 			// Somente metadados derivados. Uma revisão substituída nunca recebe o índice da sucessora.
-			if err := database.WithSQLiteImmediateTransaction(ctx, i.db, "plugins.profile.index", func(tx *gorm.DB) error {
+			if err := database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, i.db, "plugins.profile.index", func(tx *gorm.DB) error {
 				return tx.Model(&database.PluginRevision{}).Where("installation_id=? AND digest=? AND provider_requirements IS NULL", row.InstallationID, row.Digest).UpdateColumn("provider_requirements", raw).Error
 			}); err != nil {
 				if ctx.Err() != nil {

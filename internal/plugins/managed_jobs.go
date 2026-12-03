@@ -1,19 +1,25 @@
 package plugins
 
 import (
+	"assistente/internal/tools"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"strings"
 	"time"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
+	"assistente/internal/profiles"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 var ErrJobSyncPending = errors.New("PLUGIN_JOB_SYNC_PENDING")
+var ErrJobProfileReviewRequired = errors.New("PLUGIN_JOB_PROFILE_REVIEW_REQUIRED")
 
 func (i *Inventory) WithJobRefresh(refresh func(context.Context, string, commandsecurity.Admission) error) *Inventory {
 	copy := *i
@@ -36,8 +42,9 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 	if err != nil {
 		return "", err
 	}
+	components := DiscoverComponents(snap)
 	var definition *jobs.Job
-	for _, c := range DiscoverComponents(snap) {
+	for _, c := range components {
 		if c.Key == key && c.Kind == "job" && c.Reason == "" {
 			definition, err = jobs.ParsePackageDefinition(snap.Files[c.Entry])
 			if err != nil {
@@ -58,15 +65,54 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			return err
 		}
 		var current database.Job
-		err := tx.Select("slug").Where("user_id=? AND plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?", owner, id, digest, key).Take(&current).Error
+		err := tx.Where("user_id=? AND plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?", owner, id, digest, key).Take(&current).Error
 		if err == nil {
 			slug = current.Slug
+
+			saved, err := jobs.NewDBRepository(tx).GetJob(ctx, slug)
+			if err != nil {
+				return err
+			}
+			old, _ := saved.Inputs["profile"].(string)
+			if saved.Tool == jobprofilegrant.ToolSubagent && profiles.IsPluginProfile(old) {
+				var available int64
+				if err := tx.Model(&database.PluginProfileActivation{}).
+					Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").
+					Where("p.user_id=? AND p.disabled=? AND (plugin_profile_activations.slug=? OR group_slug=?)", owner, false, old, old).Count(&available).Error; err != nil {
+					return err
+				}
+				if available == 0 {
+					return ErrJobProfileReviewRequired
+				}
+			}
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		job := *definition
+		if job.Tool == jobprofilegrant.ToolSubagent && (job.ToolOrigin == "" || job.ToolOrigin == tools.ToolOriginBuiltin) {
+			// Resolve only a literal reference declared by this package. Expressions
+			// and external profile names retain their native execution semantics.
+			target, _ := job.Inputs["profile"].(string)
+			target = strings.TrimSpace(target)
+			for _, component := range components {
+				if component.Kind != "profile" || component.Key != "profiles/"+target {
+					continue
+				}
+				var profile database.PluginProfileActivation
+				if err := tx.Select("slug").Where("installation_id=? AND digest=? AND component_key=?", id, digest, component.Key).Take(&profile).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						return fmt.Errorf("%w: PLUGIN_JOB_PROFILE_UNAVAILABLE: %s", err, target)
+					}
+					return err
+				}
+				job.Inputs = maps.Clone(job.Inputs)
+				job.ToolOrigin = tools.ToolOriginBuiltin
+				job.Inputs["profile"] = profile.Slug
+				break
+			}
+		}
 		job.ID = slug
 		job.Enabled = false
 		job.Metadata = jobs.Metadata{CreatedBy: "plugin"}

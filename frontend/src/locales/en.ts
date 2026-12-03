@@ -330,6 +330,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       invalidLocalJson: 'Enter valid JSON before saving.',
       localInputJson: 'Enter a JSON value. Use double quotes for text.',
 
+      jobProfileReviewRequired: 'Open the job, choose the reactivated profile and authorize delegation again.',
+      builderJobProfileRequired: 'Include the matching definition of profile {{name}} to export this job.',
       builderJobError: 'Job {{name}} is unavailable for export. Check its definition and whether it still exists.',
       builderJobInputs: 'The package includes the job definition and literal input values. Review the arguments before publishing. Vault references are copied without looking up the secret.',
       jobRate: 'Maximum runs per hour: {{limit}}',
@@ -343,6 +345,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       builderTasks: 'Include task titles and descriptions from {{name}} as initial tasks',
       builderContents: 'Package contents',
       builderSave: 'Save ZIP',
+      jobPackageDependency: '{{kind}} required by a selected job',
       packageFile: 'Package file',
       inspectFile: 'Read file',
       retryPreview: 'Prepare package again',
@@ -479,6 +482,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       jobDependency: {
         PIPELINE_UNAVAILABLE: 'Pipeline {{name}} is unavailable in this account.',
         TOOL_UNAVAILABLE: 'Tool {{name}} is unavailable in this account.',
+        PROFILE_UNAVAILABLE: 'Activate profile {{name}} from this installation before preparing the job.',
         TOOL_AMBIGUOUS: 'Multiple tools match {{name}} in this account.',
       },
       componentError: 'Could not change the component. Check the installed revision.',

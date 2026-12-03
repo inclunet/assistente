@@ -18,7 +18,7 @@ import { YAMLPreview } from './YAMLPreview';
 import { isJobProfileAuthorizationError, useJobStore } from '../../../store/jobStore';
 import { useAnnouncer } from '../../../hooks/useAnnouncer';
 import { ListKnownEvents, InferEventSchema } from '@wailsjs/go/wailsapi/Jobs';
-import { GetProfiles } from '@wailsjs/go/wailsapi/Profiles';
+import { GetConversationProfiles } from '@wailsjs/go/wailsapi/Profiles';
 import { jobs } from '@wailsjs/go/models';
 import './JobBuilder.css';
 
@@ -242,12 +242,22 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
 
   useEffect(() => {
     if (!isSubagentJob) return;
-    GetProfiles()
-      .then((items) => setInstalledProfiles((items ?? []).map((item) => ({ slug: item.slug, name: item.name || item.slug }))))
-      .catch(() => setInstalledProfiles([]));
+    let current = true;
+    GetConversationProfiles()
+      .then(items => {
+        if (!current) return;
+        setInstalledProfiles((items ?? []).flatMap(item => {
+          if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
+          const aliases = item.aliases ?? [];
+          const slug = item.source === 'plugin' ? aliases[0] ?? item.slug : item.slug;
+          return [{ slug, name: item.name || slug }, ...aliases.filter(alias => alias !== slug).map(alias => ({ slug: alias, name: (item.name || slug) + ' · ' + alias }))];
+        }));
+      })
+      .catch(() => { if (current) setInstalledProfiles([]); });
     if (persistedJobId) {
       refreshProfileGrants(persistedJobId).catch(() => {});
     }
+    return () => { current = false; };
   }, [isSubagentJob, persistedJobId, refreshProfileGrants]);
 
   const outputHasArrays = useMemo(() => hasArraysInData(testOutput), [testOutput]);
@@ -715,7 +725,19 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                     />
                   </FormField>
                 ) : (
-                  <p>{profileExpression || t('jobs.builder.profileInputRequired')}</p>
+                  <FormField label={t('jobs.builder.chooseProfileToAuthorize')}>
+                    <Select
+                      value={profileExpression}
+                      options={[
+                        ...(!installedProfiles.some(profile => profile.slug === profileExpression)
+                          ? [{ value: profileExpression, label: profileExpression || t('jobs.builder.chooseProfilePlaceholder') }] : []),
+                        ...installedProfiles
+                          .map(profile => ({ value: profile.slug, label: profile.name })),
+                      ]}
+                      onChange={event => updateDraft('inputs', { ...draft.inputs, profile: event.target.value })}
+                      fullWidth
+                    />
+                  </FormField>
                 )}
                 <Button
                   variant="primary"

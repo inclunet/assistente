@@ -344,3 +344,5 @@ quando não existe interlocutor; códigos permanentes de autorização/profile
 atravessam o executor comum até jobs sem retry. Cobertura em
 `internal/app/app_tool_registry_surface_test.go` e
 `internal/jobs/executor_toolinvocations_test.go`.
+
+A ferramenta `profile` e a autorização dos jobs consultam o catálogo da conta da chamada. Um perfil de plugin exige ativação nessa conta. O teste `TestProfileCatalogAndJobTargetUseSameAccount` verifica a listagem e a consulta para uma segunda conta.

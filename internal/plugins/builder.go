@@ -12,15 +12,18 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
 	"assistente/internal/database"
+	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
 	"assistente/internal/providers"
+	"assistente/internal/tools"
 	"gorm.io/gorm"
 )
 
@@ -272,6 +275,8 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			extension.Providers = append(extension.Providers, slug)
 		}
 		sort.Strings(extension.Providers)
+		incorporatedProfiles := map[string]string{}
+		externalSkills := map[string]bool{}
 		jobKeys := builderResourceKeys(request.Jobs, "job")
 		for _, slug := range request.Jobs {
 			key := jobKeys[slug]
@@ -286,6 +291,48 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			if err != nil {
 				return err
 			}
+			if job.Tool == jobprofilegrant.ToolSubagent && job.ToolOrigin == tools.ToolOriginBuiltin {
+				target, _ := job.Inputs["profile"].(string)
+				target = strings.TrimSpace(target)
+				if public, found := incorporatedProfiles[target]; found {
+					job.Inputs["profile"] = public
+				} else if profiles.IsPluginProfile(target) {
+					sourceInventory := *i
+					sourceInventory.db = tx
+					_, activation, err := sourceInventory.resolvePluginProfile(ctx, target)
+					if err != nil {
+						return fmt.Errorf("PLUGIN_BUILDER_JOB_UNAVAILABLE: %s: %w", slug, err)
+					}
+					public := strings.TrimPrefix(activation.ComponentKey, "profiles/")
+					source, err := sourceInventory.installedSnapshot(ctx, activation.InstallationID, activation.Digest)
+					if err != nil {
+						return err
+					}
+					if err := includeProfileJobDependencies(files, &extension, &total, activation, source, externalSkills); err != nil {
+						return err
+					}
+					file := path.Join(nativeExtension, "profiles", public+".json")
+					if selected, exists := files[file]; exists {
+						packaged, err := readPackageProfile(selected)
+						original, sourceErr := readPackageProfile(activation.Definition)
+						if err != nil || sourceErr != nil || !reflect.DeepEqual(packaged, original) {
+							return fmt.Errorf("PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:%s", public)
+						}
+					} else {
+						if _, err := readPackageProfile(activation.Definition); err != nil {
+							return err
+						}
+						total += len(activation.Definition)
+						if total > 31<<20 {
+							return errors.New("PLUGIN_BUILDER_SIZE")
+						}
+						files[file] = activation.Definition
+						extension.Profiles = append(extension.Profiles, public)
+					}
+					incorporatedProfiles[target] = public
+					job.Inputs["profile"] = public
+				}
+			}
 			raw, err := jobs.MarshalPackageDefinition(job)
 			if err != nil {
 				return errors.New("PLUGIN_BUILDER_JOB_UNAVAILABLE: " + slug)
@@ -296,6 +343,12 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			}
 			files[file] = raw
 			extension.Jobs = append(extension.Jobs, key)
+		}
+		sort.Strings(extension.Profiles)
+		for slug := range externalSkills {
+			if _, bundled := files["skills/"+slug+"/SKILL.md"]; bundled {
+				return fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", slug)
+			}
 		}
 		sort.Strings(extension.Jobs)
 		for _, item := range request.TaskLists {
@@ -386,6 +439,93 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	return data, snapshot, nil
 }
 
+// As dependências de um perfil reexportado continuam vinculadas à definição
+// original. Um recurso homônimo escolhido no Builder precisa ser equivalente.
+func includeProfileJobDependencies(files map[string][]byte, extension *nativeResources, total *int, activation database.PluginProfileActivation, source *pluginpackage.LocalSnapshot, externalSkills map[string]bool) error {
+	profile, err := readPackageProfile(activation.Definition)
+	if err != nil {
+		return err
+	}
+	components := nativeComponents(source)
+	providerDefinitions := map[string]Component{}
+	for _, c := range components {
+		if c.Kind == "provider" {
+			providerDefinitions[c.Slug] = c
+		}
+	}
+	add := func(file string, raw []byte) error {
+		if *total+len(raw) > 31<<20 {
+			return errors.New("PLUGIN_BUILDER_SIZE")
+		}
+		files[file] = raw
+		*total += len(raw)
+		return nil
+	}
+	if err := profile.MapProviderReferences(func(slug string) (string, error) {
+		c, found := providerDefinitions[slug]
+		if !found {
+			return slug, nil
+		}
+		file := path.Join(nativeExtension, "providers", "provider-"+slug+".json")
+		raw := source.Files[c.Entry]
+		if selected, ok := files[file]; ok {
+			want, err := providers.PackageDefinitionDigest(raw, slug)
+			got, selectedErr := providers.PackageDefinitionDigest(selected, slug)
+			if err != nil || selectedErr != nil || got != want {
+				return "", fmt.Errorf("PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:%s", slug)
+			}
+			return slug, nil
+		}
+		if err := add(file, raw); err != nil {
+			return "", err
+		}
+		extension.Providers = append(extension.Providers, slug)
+		return slug, nil
+	}); err != nil {
+		return err
+	}
+	var required map[string]string
+	if len(activation.SkillRequirements) > 0 {
+		if err := json.Unmarshal(activation.SkillRequirements, &required); err != nil {
+			return err
+		}
+	}
+	if !profile.Chat.DisableSkills {
+		for _, slug := range profile.Chat.EnabledSkills {
+			if _, bundled := required[slug]; !bundled {
+				externalSkills[slug] = true
+			}
+		}
+	}
+	for slug, revision := range required {
+		key := "skills/" + slug
+		prefix := key + "/"
+		selected := false
+		for file := range files {
+			if strings.HasPrefix(file, prefix) {
+				selected = true
+				break
+			}
+		}
+		if selected {
+			snap := pluginpackage.LocalSnapshot{Manifest: source.Manifest, Files: files}
+			if skillRevisions(&snap, []string{key})[key] != revision {
+				return fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", slug)
+			}
+			continue
+		}
+		for file, raw := range source.Files {
+			if strings.HasPrefix(file, prefix) {
+				if err := add(file, raw); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	sort.Strings(extension.Providers)
+	return nil
+}
+
 func builderZIP(files map[string][]byte, limit int) ([]byte, error) {
 	for {
 		data, err := encodeBuilderZIP(files)
@@ -430,7 +570,14 @@ func encodeBuilderZIP(files map[string][]byte) ([]byte, error) {
 // Claude reads the shared skills and servers. The native extension remains part of
 // the root manifest alone; a native-only selection has no Claude entry point.
 func addClaudeManifest(files map[string][]byte, name string, request BuilderRequest, extension nativeResources) error {
-	if len(request.Skills)+len(request.MCPServers) == 0 || len(extension.MCPOAuth) != 0 {
+	hasSkill := false
+	for file := range files {
+		if strings.HasPrefix(file, "skills/") && path.Base(file) == "SKILL.md" {
+			hasSkill = true
+			break
+		}
+	}
+	if !hasSkill && len(request.MCPServers) == 0 || len(extension.MCPOAuth) != 0 {
 		return nil
 	}
 	for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {

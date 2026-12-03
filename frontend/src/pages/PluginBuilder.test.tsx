@@ -11,9 +11,17 @@ vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
+  it('identifica o provedor exigido pelo job quando há conflito', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:colega'));
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Kit', jobs:['reminder']})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.builderProviderError: colega')).toBeVisible();
+  });
+
   it('mostra o MCP indisponível na grade e inclui somente os exportáveis', async () => {
     mock.list.mockResolvedValue([]);
     const user = userEvent.setup();

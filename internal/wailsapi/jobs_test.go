@@ -82,6 +82,14 @@ func TestCanonicalSaveJobIDMatchesPersistenceNormalization(t *testing.T) {
 
 type jobsGrantTestProfiles struct{}
 
+func (f jobsGrantTestProfiles) ListForContext(_ context.Context) ([]profiles.ProfileInfo, error) {
+	return f.List()
+}
+
+func (f jobsGrantTestProfiles) GetForContext(_ context.Context, slug string) (*profiles.Profile, error) {
+	return f.Get(slug)
+}
+
 func (jobsGrantTestProfiles) List() ([]profiles.ProfileInfo, error) { return nil, nil }
 func (jobsGrantTestProfiles) Get(slug string) (*profiles.Profile, error) {
 	return &profiles.Profile{Name: slug}, nil

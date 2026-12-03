@@ -1295,7 +1295,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0098](0098-limite-de-saida-e-tool-calls-truncadas.md) | Limite de saída e tool calls truncadas (regressão de argumentos finais Responses/ChatGPT coberta) | ✅ Done |
 | [0099](0099-patch-canonico-multi-hunk.md) | Patch canônico multi-hunk | ✅ Done |
 | [0100](0100-progresso-unificado-por-conversa.md) | Progresso unificado por conversa | ✅ Done |
-| [0101](0101-profiles-descobríveis-e-delegacao-autorizada.md) | Profiles descobríveis, delegação autorizada e grants específicos de jobs | ✅ Done |
+| [0101](0101-profiles-descobríveis-e-delegacao-autorizada.md) | Profiles descobríveis, delegação autorizada e grants específicos de jobs com o catálogo da conta | ✅ Done |
 | [0102](0102-resultados-grandes-de-tools.md) | Resultados grandes de tools | ✅ Done |
 | [0103](0103-comandos-acionadores-e-camadas-contextuais.md) | Comandos, acionadores e camadas contextuais (exclusão confirmada aguarda fechamento do diálogo; diagnóstico redigido cobre admissão e preparação visual, inclusive catálogo indisponível; paleta Ctrl+Shift+P sem anúncio duplicado; picker aguarda troca assíncrona e recupera foco na falha; transição de rota comprovada; mapa de teclado notificado após prontidão na troca de workspace; aceites pendentes preservados) | 🚧 In Progress |
 | [0104](0104-tool-invocations-como-ledger-canonico.md) | Tool invocations como ledger canônico; vínculos, índices de histórico e medição reproduzível da projeção (#776) | In Progress — ledger concluído; isolamento por execução do chat em implementação (AEP-0116) |

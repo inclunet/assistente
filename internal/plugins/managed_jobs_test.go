@@ -16,6 +16,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/profiles"
 	"assistente/internal/sqlite"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
@@ -397,4 +398,127 @@ func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
 			t.Fatalf("job inativo %s recebeu o evento: %+v", job.ID, runs)
 		}
 	}
+}
+
+func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
+	db := managedJobTestDB(t)
+	if err := db.Create(&database.ToolCatalog{Name: "subagent", Origin: "builtin", AvailabilityStatus: "available"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := database.WithUserID(t.Context(), "colleague")
+	store := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+	root := writeManagedJobPackage(t, "{type: manual}")
+	if err := os.MkdirAll(filepath.Join(root, nativeExtension, "profiles"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "skills", "notes"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		"skills/notes/SKILL.md":                   "---\nname: notes\ndescription: Review notes\n---\nRead the notes.",
+		"plugin.json":                             `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team","extensions":{"br.com.inclunet.assistente":{"version":1,"profiles":["writer"],"jobs":["review"]}}}`,
+		nativeExtension + "/profiles/writer.json": `{"name":"Writer","chat":{"llm_provider":"$default","response_timeout":60,"enabled_skills":["notes"]}}`,
+		nativeExtension + "/jobs/review.yaml":     "id: review\ntool: subagent\ninputs: {profile: ' writer ', prompt: revisar}\ntriggers: [{type: interval, every: 2h}]\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := pluginpackage.InspectLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.InstallLocal(ctx, root, snap.Digest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	if _, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("prepared before profile activation: %v", err)
+	}
+	if err := store.SetSkillActive(ctx, row.ID, row.Digest, "skills/notes", true, admit); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", true, admit); err != nil {
+		t.Fatal(err)
+	}
+	var active database.PluginProfileActivation
+	if err := db.Where("installation_id=? AND component_key=?", row.ID, "profiles/writer").Take(&active).Error; err != nil {
+		t.Fatal(err)
+	}
+	slug, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobs.NewDBRepository(db).GetJob(ctx, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Enabled || job.Inputs["profile"] != active.Slug || len(job.Triggers) != 2 || !slices.ContainsFunc(job.Triggers, func(trigger jobs.Trigger) bool { return trigger.Type == jobs.TriggerInterval && trigger.Every == "2h" }) || !slices.ContainsFunc(job.Triggers, func(trigger jobs.Trigger) bool { return trigger.Type == jobs.TriggerManual }) {
+		t.Fatalf("job: %+v", job)
+	}
+	group := profiles.PluginPrefix + uuid.NewString()
+	if err := db.Model(&active).UpdateColumn("group_slug", group).Error; err != nil {
+		t.Fatal(err)
+	}
+	job.Inputs["profile"] = group
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	req := BuilderRequest{Name: "Team", Jobs: []string{slug}}
+	_, exported, err := store.BuildPackage(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := exported.Files[filepath.ToSlash(filepath.Join(nativeExtension, "profiles", "writer.json"))]; !exists {
+		t.Fatal("a definição de perfil da instalação não acompanhou o job")
+	}
+	for _, file := range []string{"skills/notes/SKILL.md", ".claude-plugin/plugin.json"} {
+		if _, ok := exported.Files[file]; !ok {
+			t.Fatalf("faltou %s na reexportação do job", file)
+		}
+	}
+	if err := db.Model(&active).UpdateColumn("skill_requirements", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, legacy, err := store.BuildPackage(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := legacy.Files["skills/notes/SKILL.md"]; present {
+		t.Fatal("perfil anterior passou a depender da skill homônima")
+	}
+	job.Inputs["profile"] = active.Slug
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", enabled, admit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); !errors.Is(err, ErrJobProfileReviewRequired) {
+		t.Fatalf("perfil reativado sem nova revisão do job: %v", err)
+	}
+	job.Inputs["profile"] = "local"
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", false, admit); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); got != slug || err != nil {
+		t.Fatal(got, err)
+	}
+	for _, c := range DiscoverComponents(exported) {
+		if c.Kind == "job" {
+			prepared, err := jobs.ParsePackageDefinition(exported.Files[c.Entry])
+			if err != nil || prepared.Inputs["profile"] != "writer" {
+				t.Fatal(prepared, err)
+			}
+			return
+		}
+	}
+	t.Fatal("job ausente do pacote")
+
 }

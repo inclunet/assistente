@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -18,6 +19,14 @@ import (
 type builtinRoutingProfileStore struct {
 	infos  []profiles.ProfileInfo
 	bySlug map[string]*profiles.Profile
+}
+
+func (f builtinRoutingProfileStore) ListForContext(_ context.Context) ([]profiles.ProfileInfo, error) {
+	return f.List()
+}
+
+func (f builtinRoutingProfileStore) GetForContext(_ context.Context, slug string) (*profiles.Profile, error) {
+	return f.Get(slug)
 }
 
 func (s builtinRoutingProfileStore) List() ([]profiles.ProfileInfo, error) {

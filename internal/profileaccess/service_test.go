@@ -20,6 +20,14 @@ type fakeProfileStore struct {
 	bySlug map[string]*profiles.Profile
 }
 
+func (f fakeProfileStore) ListForContext(_ context.Context) ([]profiles.ProfileInfo, error) {
+	return f.List()
+}
+
+func (f fakeProfileStore) GetForContext(_ context.Context, slug string) (*profiles.Profile, error) {
+	return f.Get(slug)
+}
+
 func (f fakeProfileStore) List() ([]profiles.ProfileInfo, error) {
 	return f.infos, nil
 }
@@ -221,6 +229,50 @@ func profileFilePath(t *testing.T, manager *profiles.Manager, slug string) strin
 	}
 	t.Fatalf("arquivo do profile %q não encontrado nas raízes %#v", slug, manager.GetSearchPaths())
 	return ""
+}
+
+type accountOnlyProfileStore struct{ fakeProfileStore }
+
+func (f accountOnlyProfileStore) ListForContext(ctx context.Context) ([]profiles.ProfileInfo, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if owner != "reader" {
+		return nil, nil
+	}
+	return []profiles.ProfileInfo{{Slug: "installed", Name: "Revisor"}}, nil
+}
+func (f accountOnlyProfileStore) GetForContext(ctx context.Context, slug string) (*profiles.Profile, error) {
+	infos, err := f.ListForContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, info := range infos {
+		if slug == info.Slug {
+			return &profiles.Profile{Name: info.Name}, nil
+		}
+	}
+	return nil, ErrTargetNotFound
+}
+func TestProfileCatalogAndJobTargetUseSameAccount(t *testing.T) {
+	store := accountOnlyProfileStore{}
+	service := NewService(store, nil, nil, func(_ context.Context, p *profiles.Profile) bool { return p.Name == "Revisor" })
+	for _, owner := range []string{"reader", "other"} {
+		ctx := database.WithUserID(t.Context(), owner)
+		items, err := service.List(ctx, "installed")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validation := service.ValidateTarget(ctx, "installed")
+		if owner == "reader" {
+			if len(items) != 1 || !items[0].Available || !items[0].Current || validation != nil {
+				t.Fatal(items, validation)
+			}
+		} else if len(items) != 0 || !errors.Is(validation, ErrTargetNotFound) {
+			t.Fatal(items, validation)
+		}
+	}
 }
 
 func TestListIncludesCustomDescriptionsAndCurrentProfile(t *testing.T) {

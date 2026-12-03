@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -32,8 +33,9 @@ var (
 
 // ProfileStore é a leitura mínima do catálogo persistido de profiles.
 type ProfileStore interface {
-	List() ([]profiles.ProfileInfo, error)
+	ListForContext(context.Context) ([]profiles.ProfileInfo, error)
 	Get(slug string) (*profiles.Profile, error)
+	GetForContext(context.Context, string) (*profiles.Profile, error)
 }
 
 type profileRestorer interface {
@@ -132,49 +134,65 @@ func (s *Service) List(ctx context.Context, currentSlug string) ([]ProfileSummar
 	if s == nil || s.profiles == nil {
 		return nil, errors.New("catálogo de profiles indisponível")
 	}
-	infos, err := s.profiles.List()
+	infos, err := s.profiles.ListForContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	currentSlug = strings.TrimSpace(currentSlug)
 	result := make([]ProfileSummary, 0, len(infos))
 	for _, info := range infos {
-		slug := strings.TrimSpace(info.Slug)
-		if slug == "" {
-			continue
+		choices := info.Origins
+		if len(choices) == 0 {
+			slug := info.Slug
+			if info.Source == "plugin" && len(info.Aliases) > 0 {
+				slug = info.Aliases[0]
+			}
+			if currentSlug != "" && slices.Contains(info.Aliases, currentSlug) {
+				slug = currentSlug
+			}
+			choices = []profiles.ProfileOrigin{{Slug: slug}}
 		}
-		available := true
-		if s.availability != nil {
-			profile, getErr := s.profiles.Get(slug)
-			available = getErr == nil && profile != nil && s.availability(ctx, profile)
+		for _, choice := range choices {
+			slug := strings.TrimSpace(choice.Slug)
+			if slug == "" {
+				continue
+			}
+			available := true
+			if s.availability != nil {
+				profile, getErr := s.profiles.GetForContext(ctx, slug)
+				available = getErr == nil && profile != nil && s.availability(ctx, profile)
+			}
+			name := info.Name
+			if choice.Name != "" {
+				name += " · " + choice.Name
+			}
+			result = append(result, ProfileSummary{Slug: slug, Name: name, Description: info.Description,
+				Current: slug == currentSlug, Available: available})
 		}
-		result = append(result, ProfileSummary{
-			Slug:        slug,
-			Name:        strings.TrimSpace(info.Name),
-			Description: strings.TrimSpace(info.Description),
-			Current:     slug == currentSlug,
-			Available:   available,
-		})
 	}
 	return result, nil
 }
 
 func (s *Service) ValidateTarget(ctx context.Context, targetSlug string) error {
+	_, err := s.availableTarget(ctx, targetSlug)
+	return err
+}
+func (s *Service) availableTarget(ctx context.Context, targetSlug string) (*profiles.Profile, error) {
 	if s == nil || s.profiles == nil {
-		return errors.New("serviço de profiles indisponível")
+		return nil, errors.New("serviço de profiles indisponível")
 	}
 	targetSlug = strings.TrimSpace(targetSlug)
 	if targetSlug == "" {
-		return errors.New("profile alvo é obrigatório")
+		return nil, errors.New("profile alvo é obrigatório")
 	}
-	target, err := s.profiles.Get(targetSlug)
+	target, err := s.profiles.GetForContext(ctx, targetSlug)
 	if err != nil || target == nil {
-		return fmt.Errorf("%w: %s", ErrTargetNotFound, targetSlug)
+		return nil, fmt.Errorf("%w: %s", ErrTargetNotFound, targetSlug)
 	}
 	if s.availability != nil && !s.availability(ctx, target) {
-		return fmt.Errorf("%w: %s", ErrTargetUnavailable, targetSlug)
+		return nil, fmt.Errorf("%w: %s", ErrTargetUnavailable, targetSlug)
 	}
-	return nil
+	return target, nil
 }
 
 type AuthorizationRequest struct {
@@ -225,7 +243,7 @@ func (s *Service) Authorize(ctx context.Context, req AuthorizationRequest) (bool
 		return true, nil
 	}
 
-	target, err := s.profiles.Get(targetSlug)
+	target, err := s.profiles.GetForContext(ctx, targetSlug)
 	if err != nil || target == nil {
 		return false, fmt.Errorf("%w: %s", ErrTargetNotFound, targetSlug)
 	}
@@ -233,7 +251,7 @@ func (s *Service) Authorize(ctx context.Context, req AuthorizationRequest) (bool
 		return false, fmt.Errorf("%w: %s", ErrTargetUnavailable, targetSlug)
 	}
 	currentName := currentSlug
-	if current, getErr := s.profiles.Get(currentSlug); getErr == nil && current != nil && strings.TrimSpace(current.Name) != "" {
+	if current, getErr := s.profiles.GetForContext(ctx, currentSlug); getErr == nil && current != nil && strings.TrimSpace(current.Name) != "" {
 		currentName = strings.TrimSpace(current.Name)
 	}
 	targetName := strings.TrimSpace(target.Name)
@@ -259,7 +277,7 @@ func (s *Service) Authorize(ctx context.Context, req AuthorizationRequest) (bool
 	}
 	// A pessoa pode manter o diálogo aberto enquanto o profile é editado ou
 	// removido. Revalida imediatamente antes de liberar o caller.
-	target, err = s.profiles.Get(targetSlug)
+	target, err = s.profiles.GetForContext(ctx, targetSlug)
 	if err != nil || target == nil {
 		return false, fmt.Errorf("%w após autorização: %s", ErrTargetNotFound, targetSlug)
 	}
@@ -328,11 +346,11 @@ func (s *Service) AuthorizeJobTarget(ctx context.Context, surface questionnaire.
 		return false, fmt.Errorf("profile alvo não corresponde à configuração literal do job")
 	}
 	s.profileMu.Lock()
-	if err := s.ValidateTarget(ctx, targetSlug); err != nil {
+	target, err := s.availableTarget(ctx, targetSlug)
+	if err != nil {
 		s.profileMu.Unlock()
 		return false, err
 	}
-	target, _ := s.profiles.Get(targetSlug)
 	targetIdentity := profileIdentity(target)
 	targetEpoch := s.profileEpoch[targetSlug]
 	snapshot, err := s.grants.AuthorizationSnapshot(ctx, jobID, targetSlug)
@@ -369,10 +387,10 @@ func (s *Service) AuthorizeJobTarget(ctx context.Context, surface questionnaire.
 	if after.JobID != before.JobID || after.Fingerprint != before.Fingerprint {
 		return false, errors.New("job ou configuração mudou durante a autorização")
 	}
-	if err := s.ValidateTarget(ctx, targetSlug); err != nil {
+	currentTarget, err := s.availableTarget(ctx, targetSlug)
+	if err != nil {
 		return false, err
 	}
-	currentTarget, _ := s.profiles.Get(targetSlug)
 	if profileIdentity(currentTarget) != targetIdentity {
 		return false, errors.New("profile mudou durante a autorização")
 	}
