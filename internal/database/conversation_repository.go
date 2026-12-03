@@ -402,7 +402,9 @@ func (r *ConversationRepository) GetConversationWithContext(ctx context.Context,
 	return &conv, nil
 }
 
-// SetConversationProfile changes only a desktop conversation owned by this account.
+var ErrConversationProfileUnchanged = errors.New("perfil da conversa já selecionado")
+
+// SetConversationProfile altera apenas conversas locais da conta.
 func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id, slug string) error {
 	owner, err := RequireUserID(ctx)
 	if err != nil {
@@ -411,12 +413,17 @@ func (r *ConversationRepository) SetConversationProfile(ctx context.Context, id,
 	if strings.TrimSpace(id) == "" {
 		return ErrConversationIDRequired
 	}
-	result := r.db.WithContext(ctx).Model(&Conversation{}).Where("id=? AND user_id=? AND COALESCE(kind,'')<>? AND COALESCE(channel,'') IN ?", id, owner, "subagent", []string{"", "wails"}).Update("profile_slug", slug)
+	query := r.db.WithContext(ctx).Model(&Conversation{}).Where("id=? AND user_id=? AND COALESCE(kind,'')<>? AND COALESCE(channel,'') IN ?", id, owner, "subagent", []string{"", "wails"})
+	result := query.Session(&gorm.Session{}).Where("profile_slug <> ?", slug).Update("profile_slug", slug)
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+		var existing Conversation
+		if err := query.Select("id").Take(&existing).Error; err != nil {
+			return err
+		}
+		return ErrConversationProfileUnchanged
 	}
 	return nil
 }

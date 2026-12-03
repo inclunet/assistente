@@ -73,6 +73,12 @@ func TestSetConversationProfileBelongsToDesktopConversation(t *testing.T) {
 			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, gorm.ErrRecordNotFound) {
 				t.Fatalf("SetConversationProfile = %v", err)
 			}
+			if tc.allowed {
+				err := repo.SetConversationProfile(ctx, conversation.ID, "revisor")
+				if !errors.Is(err, ErrConversationProfileUnchanged) {
+					t.Fatalf("seleção repetida: %v", err)
+				}
+			}
 			got, err := repo.GetConversationInfoWithContext(WithUserID(context.Background(), tc.owner), conversation.ID)
 			if err != nil {
 				t.Fatal(err)

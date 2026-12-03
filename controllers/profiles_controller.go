@@ -8,6 +8,7 @@ import (
 	"assistente/internal/profiles"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -140,6 +141,9 @@ func (c *ProfilesController) SetConversationProfile(ctx context.Context, tabID, 
 	if err := c.changeConversationProfile(tabID, id, func() error {
 		return database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug)
 	}); err != nil {
+		if errors.Is(err, database.ErrConversationProfileUnchanged) {
+			return nil
+		}
 		return err
 	}
 	c.emit("conversation:profile_changed", ports.ConversationProfileChangedEvent{ConversationID: id, ProfileSlug: slug, FromTool: tabID != ""})
