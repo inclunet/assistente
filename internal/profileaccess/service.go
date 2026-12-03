@@ -143,7 +143,7 @@ func (s *Service) List(ctx context.Context, currentSlug string) ([]ProfileSummar
 		choices := info.Origins
 		if len(choices) == 0 {
 			slug := info.Slug
-			if len(info.Aliases) > 0 {
+			if info.Source == "plugin" && len(info.Aliases) > 0 {
 				slug = info.Aliases[0]
 				for _, alias := range info.Aliases {
 					if alias == currentSlug {
