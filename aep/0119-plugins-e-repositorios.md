@@ -332,3 +332,7 @@ O Builder usa uma única seleção e conserva cada arquivo de skill em um só lu
 ### Continuidade de programações compartilhadas
 
 Instalações da mesma conta que preparam o mesmo componente com definição equivalente compartilham um job nativo, seus gatilhos e seu histórico. Preparar o componente em outra instalação mantém as permissões existentes. A pessoa pode autorizar essa instalação, para a revisão exibida, a manter o agendamento. Ao atualizar, desativar ou remover a origem, o inventário verifica o aceite próprio e a definição atual dentro da transação. Na ausência de um aceite válido, pausa a programação e preserva o histórico. A cobertura está em `TestSharedScheduleContinuesOnlyWithIndependentConsent`.
+
+### Lojas do GitHub Copilot CLI
+
+O Assistente lê o primeiro índice disponível em `marketplace.json`, `.plugin/marketplace.json` ou `.github/plugin/marketplace.json`, nessa ordem. Se o repositório também publicar índices do Claude Code, Cursor ou Codex, eles continuam disponíveis no mesmo catálogo. Entradas com caminhos relativos usam a revisão da loja. Fontes externas aparecem com diagnóstico na prévia.

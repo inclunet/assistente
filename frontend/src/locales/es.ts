@@ -400,6 +400,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       storeSource: 'Origen de la tienda',
       storePreviewChanged: 'El ZIP seleccionado ha cambiado. Vuelve a seleccionarlo para revisar la tienda.',
       indexSource: 'Elegir índice local…',
+      indexSuperseded: 'Otro índice tiene prioridad en esta tienda. Elige la carpeta de la tienda para importar el catálogo activo.',
       indexPathError: 'Elige marketplace.json en la carpeta de configuración de la tienda.',
       gitURL: 'URL HTTPS del repositorio Git',
       addGit: 'Añadir repositorio Git',

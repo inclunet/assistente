@@ -136,7 +136,7 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "marketplace.json"), []byte(`{"name":"store","owner":{"name":"author"},"plugins":[]}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.saveRepository(other, root, "", "", plugincatalog.Claude, admit); err == nil || err.Error() != "PLUGIN_REPOSITORY_INDEX_PATH" {
+		if err := store.saveRepository(other, root, "", "", ".claude-plugin/marketplace.json", admit); err == nil || err.Error() != "PLUGIN_REPOSITORY_INDEX_PATH" {
 			t.Fatal(err)
 		}
 		rows, err := store.Repositories(other)
