@@ -186,7 +186,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
   const [persistedProfileExpression, setPersistedProfileExpression] = useState(
     typeof editJob?.inputs?.profile === 'string' ? editJob.inputs.profile.trim() : '',
   );
-  const [installedProfiles, setInstalledProfiles] = useState<Array<{ slug: string; name: string; alias?: boolean }>>([]);
+  const [installedProfiles, setInstalledProfiles] = useState<Array<{ slug: string; name: string }>>([]);
   const [authorizedProfiles, setAuthorizedProfiles] = useState<string[]>([]);
   const [selectedProfile, setSelectedProfile] = useState('');
   const [profileGrantBusy, setProfileGrantBusy] = useState(false);
@@ -249,8 +249,8 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
         setInstalledProfiles((items ?? []).flatMap(item => {
           if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
           const aliases = item.aliases ?? [];
-          const slug = item.source === 'plugin' ? aliases[0] ?? item.slug : item.slug;
-          return [{ slug, name: item.name || slug }, ...aliases.filter(alias => alias !== slug).map(alias => ({ slug: alias, name: item.name, alias: true }))];
+          const slug = item.slug;
+          return [{ slug, name: item.name || slug }, ...aliases.filter(alias => alias !== slug).map(alias => ({ slug: alias, name: (item.name || slug) + ' · ' + alias }))];
         }));
       })
       .catch(() => { if (current) setInstalledProfiles([]); });
@@ -715,7 +715,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                       options={[
                         { value: '', label: t('jobs.builder.chooseProfilePlaceholder') },
                         ...installedProfiles
-                          .filter((profile) => !profile.alias && !authorizedProfiles.includes(profile.slug))
+                          .filter((profile) => !authorizedProfiles.includes(profile.slug))
                           .map((profile) => ({ value: profile.slug, label: profile.name })),
                       ]}
                       value={selectedProfile}
@@ -731,7 +731,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                       options={[
                         ...(!installedProfiles.some(profile => profile.slug === profileExpression)
                           ? [{ value: profileExpression, label: profileExpression || t('jobs.builder.chooseProfilePlaceholder') }] : []),
-                        ...installedProfiles.filter(profile => !profile.alias || profile.slug === profileExpression)
+                        ...installedProfiles
                           .map(profile => ({ value: profile.slug, label: profile.name })),
                       ]}
                       onChange={event => updateDraft('inputs', { ...draft.inputs, profile: event.target.value })}

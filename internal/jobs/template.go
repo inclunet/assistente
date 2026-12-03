@@ -389,6 +389,28 @@ func navigatePath(data any, path string) (any, bool) {
 	return current, true
 }
 
+// coercionType returns a target only when the schema identifies one concrete type.
+func coercionType(raw json.RawMessage) string {
+	var target string
+	if json.Unmarshal(raw, &target) == nil {
+		return target
+	}
+	var alternatives []string
+	if json.Unmarshal(raw, &alternatives) != nil {
+		return ""
+	}
+	for _, option := range alternatives {
+		if option == "null" {
+			continue
+		}
+		if target != "" {
+			return ""
+		}
+		target = option
+	}
+	return target
+}
+
 // CoerceInputs converte valores string para os tipos corretos de acordo com o JSON Schema
 // da tool. Necessario porque o TemplateEditor (Monaco) e a resolucao de Go templates
 // sempre produzem strings, mas servidores MCP esperam tipos nativos (number, boolean, etc).
@@ -399,7 +421,7 @@ func CoerceInputs(inputs map[string]any, schemaJSON json.RawMessage) map[string]
 
 	var schema struct {
 		Properties map[string]struct {
-			Type string `json:"type"`
+			Type json.RawMessage `json:"type"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal(schemaJSON, &schema); err != nil {
@@ -420,7 +442,7 @@ func CoerceInputs(inputs map[string]any, schemaJSON json.RawMessage) map[string]
 			continue
 		}
 
-		switch prop.Type {
+		switch coercionType(prop.Type) {
 		case "integer":
 			if n, err := strconv.ParseInt(str, 10, 64); err == nil {
 				result[k] = n

@@ -345,6 +345,17 @@ describe('JobBuilder grants de profiles', () => {
     })).toBeInTheDocument();
   });
 
+  it('autoriza cada origem de um perfil equivalente para um alvo dinâmico', async () => {
+    const user = userEvent.setup();
+    getProfiles.mockResolvedValue([{slug:'grupo', name:'Pesquisa', source:'plugin', aliases:['origem-a','origem-b']}]);
+    getGrantState.mockResolvedValue({grants:[], fingerprint:'fp', profileExpression:'{{ .event.profile }}', dynamicProfile:true});
+    render(<JobBuilder editJob={subagentJob('{{ .event.profile }}')} onClose={vi.fn()} />);
+    const choice = await screen.findByRole('option', {name:'Pesquisa · origem-b'});
+    const select = screen.getByRole('combobox', {name:'jobs.builder.chooseProfileToAuthorize'});
+    await user.selectOptions(select, choice);
+    expect(select).toHaveValue('origem-b');
+  });
+
   it('bloqueia grants do estado persistido enquanto o draft diverge sem recarregar profiles', async () => {
     const user = userEvent.setup();
     getGrantState.mockResolvedValue({

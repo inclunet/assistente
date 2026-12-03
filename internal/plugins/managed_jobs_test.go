@@ -17,6 +17,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/profiles"
 	"assistente/internal/sqlite"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
@@ -559,6 +560,14 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 	if job.Enabled || job.Inputs["profile"] != active.Slug || len(job.Triggers) != 2 || !slices.ContainsFunc(job.Triggers, func(trigger jobs.Trigger) bool { return trigger.Type == jobs.TriggerInterval && trigger.Every == "2h" }) || !slices.ContainsFunc(job.Triggers, func(trigger jobs.Trigger) bool { return trigger.Type == jobs.TriggerManual }) {
 		t.Fatalf("job: %+v", job)
 	}
+	group := profiles.PluginPrefix + uuid.NewString()
+	if err := db.Model(&active).UpdateColumn("group_slug", group).Error; err != nil {
+		t.Fatal(err)
+	}
+	job.Inputs["profile"] = group
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
 	req := BuilderRequest{Name: "Team", Jobs: []string{slug}}
 	_, exported, err := store.BuildPackage(ctx, req)
 	if err != nil {
@@ -582,6 +591,10 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 	if _, present := legacy.Files["skills/notes/SKILL.md"]; present {
 		t.Fatal("perfil anterior passou a depender da skill homônima")
 	}
+	job.Inputs["profile"] = active.Slug
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
 	for _, enabled := range []bool{false, true} {
 		if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", enabled, admit); err != nil {
 			t.Fatal(err)
@@ -589,6 +602,16 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 	}
 	if _, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); !errors.Is(err, ErrJobProfileReviewRequired) {
 		t.Fatalf("perfil reativado sem nova revisão do job: %v", err)
+	}
+	job.Inputs["profile"] = "local"
+	if err := jobs.NewDBRepository(db).SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetProfileActive(ctx, row.ID, row.Digest, "profiles/writer", false, admit); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit); got != slug || err != nil {
+		t.Fatal(got, err)
 	}
 	for _, c := range DiscoverComponents(exported) {
 		if c.Kind == "job" {
