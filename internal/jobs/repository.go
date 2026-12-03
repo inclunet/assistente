@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -578,7 +579,15 @@ func CopyManagedJobTx(ctx context.Context, tx *gorm.DB, installationID, sourceSl
 		return "", err
 	}
 	if job.PluginInstallationID != installationID {
-		return "", ErrJobNotFound
+		var count int64
+		if err := tx.Model(&database.PluginJobBinding{}).
+			Joins("JOIN plugin_installations p ON p.id=plugin_job_bindings.installation_id AND p.digest=plugin_job_bindings.digest").
+			Where("installation_id=? AND job_id=? AND p.user_id=? AND p.disabled=?", installationID, job.DatabaseID, owner, false).Count(&count).Error; err != nil {
+			return "", err
+		}
+		if count != 1 {
+			return "", ErrJobNotFound
+		}
 	}
 	fresh, err := uuid.NewV7()
 	if err != nil {
@@ -2224,6 +2233,26 @@ func (r *DBRepository) pipelineEnabledByIDTx(ctx context.Context, tx *gorm.DB, u
 	return row.Enabled, nil
 }
 
+// ResolvePackagedTool identifica a ferramenta elegível na conta antes de
+// reutilizar um agendamento que já possui sua própria referência no catálogo.
+func (r *DBRepository) ResolvePackagedTool(ctx context.Context, job *Job, installationID string) (*database.ToolCatalog, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	def := *job
+	def.PluginInstallationID = installationID
+	id, err := r.toolCatalogIDForNameTx(ctx, r.db, owner, &def, "")
+	if err != nil {
+		return nil, err
+	}
+	var tool database.ToolCatalog
+	if err := r.db.WithContext(ctx).Select("id", "origin").Where("id=?", id).Take(&tool).Error; err != nil {
+		return nil, err
+	}
+	return &tool, nil
+}
+
 func (r *DBRepository) toolCatalogIDForNameTx(ctx context.Context, tx *gorm.DB, userID string, job *Job, pinnedID string) (string, error) {
 	name := strings.TrimSpace(job.Tool)
 	if name == "" {
@@ -2314,19 +2343,23 @@ func (r *DBRepository) saveTriggersTx(ctx context.Context, tx *gorm.DB, userID, 
 	if err := tx.WithContext(ctx).Model(&database.JobTrigger{}).Where("user_id = ? AND job_id = ?", userID, jobID).Update("enabled", false).Error; err != nil {
 		return err
 	}
-	hasManual := false
-	for _, trigger := range triggers {
-		if trigger.Type == TriggerManual {
-			hasManual = true
-		}
+	for _, trigger := range WithManualTrigger(triggers) {
 		if err := r.upsertTriggerTx(ctx, tx, userID, jobID, trigger); err != nil {
 			return err
 		}
 	}
-	if !hasManual {
-		return r.upsertTriggerTx(ctx, tx, userID, jobID, Trigger{Type: TriggerManual})
-	}
 	return nil
+}
+
+// WithManualTrigger devolve os gatilhos efetivos de um job, incluindo o disparo
+// manual nativo quando o autor declarou somente gatilhos automáticos.
+func WithManualTrigger(triggers []Trigger) []Trigger {
+	for _, trigger := range triggers {
+		if trigger.Type == TriggerManual {
+			return triggers
+		}
+	}
+	return append(slices.Clip(triggers), Trigger{Type: TriggerManual})
 }
 
 func (r *DBRepository) upsertTriggerTx(ctx context.Context, tx *gorm.DB, userID, jobID string, trigger Trigger) error {

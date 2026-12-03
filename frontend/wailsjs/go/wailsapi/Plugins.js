@@ -202,6 +202,10 @@ export function SetAgentActive(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['SetAgentActive'](arg1, arg2, arg3, arg4);
 }
 
+export function SetJobContinuation(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['wailsapi']['Plugins']['SetJobContinuation'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function SetProfileActive(arg1, arg2, arg3, arg4) {
   return window['go']['wailsapi']['Plugins']['SetProfileActive'](arg1, arg2, arg3, arg4);
 }

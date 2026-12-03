@@ -124,6 +124,9 @@ A prévia e os detalhes identificam os perfis de conversa fornecidos pelo plugin
 
 Nos detalhes do plugin instalado, confira a ferramenta e os acionadores pedidos pelo job. Escolha **Preparar job** e abra o link para o editor de Jobs. O job começa desativado. Revise as entradas e os horários no editor antes de habilitá-lo. Preparar a mesma definição novamente mantém o mesmo job da conta. O editor oferece um link de volta à instalação de origem. Testar a ferramenta no editor ou repetir uma execução pelo histórico exige que o job e a revisão continuem ativos.
 
+Quando dois plugins preparam a mesma definição, os dois abrem o mesmo job. Para manter o agendamento se o plugin de origem sair, abra os detalhes da outra instalação e autorize a continuidade enquanto o job estiver habilitado. Sem essa decisão, remover ou atualizar a origem pausa a programação. As execuções anteriores continuam disponíveis no histórico. Você pode retirar a autorização nos mesmos detalhes.
+
+
 Se o job delega para um perfil incluído no mesmo plugin, ative esse perfil antes de preparar o job. A instalação usa o acesso concedido na sua conta. Ao exportar esse job para um colega, o Builder inclui na prévia a definição do perfil ativado. O colega concede os acessos na própria conta. Se desativar e reativar o perfil, abra o job no editor, selecione novamente o perfil e autorize a nova ativação. O histórico continua no mesmo job.
 
 

@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,9 +11,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), continuation: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, SetJobContinuation: mocks.continuation, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -1483,6 +1484,39 @@ describe('PluginsPage', () => {
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('button', {name:'plugins.prepareJob'}));
     expect(await screen.findByText(new RegExp('plugins.jobDependency.' + reason))).toBeVisible();
+  });
+
+  it.each([false, true])('exige confirmação própria para manter o agendamento (%s)', async accept => {
+    mocks.list.mockResolvedValue([{id:'one', name:'Demo', digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'job', key:'jobs/watch', name:'Watch', active:true, slug:'watch', sharedJobId:'same-job'}]);
+    mocks.confirm.mockResolvedValueOnce(accept);
+    const user = userEvent.setup();
+    render(<MemoryRouter><PluginsPage /></MemoryRouter>);
+    (await screen.findByRole('gridcell', {name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button', {name:'plugins.allowJobContinuation'}));
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    if (accept) expect(mocks.continuation).toHaveBeenCalledWith('one', 'sha', 'jobs/watch', 'same-job', true);
+    else expect(mocks.continuation).not.toHaveBeenCalled();
+  });
+
+  it('devolve o foco ao acionador após gravar a continuidade', async () => {
+    mocks.list.mockResolvedValue([{id:'one', name:'Demo', digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'job', key:'jobs/watch', name:'Watch', active:true, slug:'watch', sharedJobId:'same-job'}]);
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    let finish!: () => void;
+    mocks.continuation.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
+    const user = userEvent.setup();
+    render(<MemoryRouter><PluginsPage /><ConfirmHost /></MemoryRouter>);
+    (await screen.findByRole('gridcell', {name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const opener = await screen.findByRole('button', {name:'plugins.allowJobContinuation'});
+    await user.click(opener);
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', {name:/plugins.allowJobContinuation/}));
+    await waitFor(() => expect(opener).toBeDisabled());
+    opener.closest<HTMLElement>('.modal-content')!.focus();
+    finish();
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it('prepares a disabled job only after a user action in installed details', async () => {

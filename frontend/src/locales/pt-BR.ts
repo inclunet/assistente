@@ -331,6 +331,9 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       localInputJson: 'Informe um valor JSON. Use aspas duplas para texto.',
 
       jobProfileReviewRequired: 'Abra o job, escolha o perfil reativado e autorize a delegação novamente.',
+      allowJobContinuation: 'Permitir que {{name}} continue nesta instalação',
+      revokeJobContinuation: 'Retirar autorização de continuidade de {{name}}',
+      jobContinuationExplanation: 'Se o plugin que habilitou o job for removido ou atualizado, esta autorização permite manter a mesma programação ativa. Você pode retirá-la sem interromper o job atual.',
       builderJobProfileRequired: 'Inclua a definição correspondente do perfil {{name}} para exportar este job.',
       builderJobError: 'O job {{name}} está indisponível para exportação. Confira sua definição e se ele ainda existe.',
       builderJobInputs: 'O pacote inclui a definição do job e os valores literais das entradas. Revise os argumentos antes de publicar. Referências ao cofre são copiadas sem consultar o segredo.',
@@ -369,7 +372,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       copyJobFailed: 'Não foi possível concluir a cópia do job. Tente novamente para verificar a mesma cópia.',
       openJobOrigin: 'Abrir plugin de origem {{id}}',
       originUnavailable: 'Esta instalação do plugin está indisponível.',
-      prepareJob: 'Preparar {{name}} como job desativado',
+      prepareJob: 'Preparar job {{name}}',
       editJob: 'Editar {{name}} em Jobs',
       jobPrepared: 'Job {{name}} preparado. Revise a definição e as permissões em Jobs.',
       jobTool: 'Ferramenta solicitada: {{name}}',

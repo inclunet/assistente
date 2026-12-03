@@ -44,7 +44,7 @@ func TestMissingProviderChatGPTForTextOnly(t *testing.T) {
 
 func TestNativeProfileUsesDestinationProviderBySlug(t *testing.T) {
 	db := managedJobTestDB(t)
-	if err := db.AutoMigrate(&database.LLMProvider{}, &database.PluginProviderBinding{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}); err != nil {
+	if err := db.AutoMigrate(&database.LLMProvider{}, &database.PluginProviderBinding{}, &database.PluginTemplateBinding{}, &database.PluginJobBinding{}, &database.PluginProfileActivation{}); err != nil {
 		t.Fatal(err)
 	}
 	author := database.WithUserID(t.Context(), "author")
@@ -220,7 +220,7 @@ func TestNativeProfileUsesDestinationProviderBySlug(t *testing.T) {
 
 func TestProfileOnlyUsesExistingProvidersByRole(t *testing.T) {
 	db := managedJobTestDB(t)
-	if err := db.AutoMigrate(&database.LLMProvider{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}); err != nil {
+	if err := db.AutoMigrate(&database.LLMProvider{}, &database.PluginTemplateBinding{}, &database.PluginJobBinding{}, &database.PluginProfileActivation{}); err != nil {
 		t.Fatal(err)
 	}
 	author := database.WithUserID(t.Context(), "author")
@@ -281,7 +281,7 @@ func TestProfileOnlyUsesExistingProvidersByRole(t *testing.T) {
 
 func TestProfileActivationRequiresLocalShellPolicy(t *testing.T) {
 	db := managedJobTestDB(t)
-	if err := db.AutoMigrate(&database.AuthorizationPolicy{}, &database.PluginTemplateBinding{}, &database.PluginProfileActivation{}); err != nil {
+	if err := db.AutoMigrate(&database.AuthorizationPolicy{}, &database.PluginTemplateBinding{}, &database.PluginJobBinding{}, &database.PluginProfileActivation{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := database.WithUserID(t.Context(), "reader")

@@ -238,6 +238,7 @@ func InitPath(path string) error {
 		&PluginTemplateBinding{},
 		&PluginListReceipt{},
 		&PluginJobCopyReceipt{},
+		&PluginJobBinding{},
 		&AuthorizationRule{},
 		&AuthorizationImport{},
 		&AuthorizationPolicy{},

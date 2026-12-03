@@ -679,3 +679,9 @@ func (api *Plugins) PrepareJob(id, digest, key string) (string, error) {
 	})
 	return slug, err
 }
+
+func (api *Plugins) SetJobContinuation(id, digest, key, jobID string, allow bool) error {
+	return api.withRepositorySession(func(ctx context.Context, inventory *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
+		return inventory.SetJobContinuation(ctx, id, digest, key, jobID, allow, admit)
+	})
+}
