@@ -16,11 +16,12 @@ const (
 	Cursor       = "cursor"
 	Codex        = "codex"
 	CopilotCLI   = "copilot-cli"
+	GeminiCLI    = "gemini-cli"
 )
 
 var manifestFiles = []struct{ name, format string }{
 	{"plugin.json", AgentPlugins}, {".claude-plugin/plugin.json", ClaudeCode}, {".cursor-plugin/plugin.json", Cursor}, {".codex-plugin/plugin.json", Codex},
-	{".plugin/plugin.json", CopilotCLI}, {".github/plugin/plugin.json", CopilotCLI},
+	{".plugin/plugin.json", CopilotCLI}, {".github/plugin/plugin.json", CopilotCLI}, {"gemini-extension.json", GeminiCLI},
 }
 
 var ErrMissingManifest = fmt.Errorf("PLUGIN_MANIFEST_MISSING: %w", fs.ErrNotExist)
@@ -94,8 +95,20 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 			return m, nil, errors.New("invalid author")
 		}
 	}
+	if format == GeminiCLI && strings.TrimSpace(m.Version) == "" {
+		return m, nil, errors.New("missing extension version")
+	}
 	var warnings []string
 	for key := range fields {
+		if format == GeminiCLI {
+			switch key {
+			case "name", "version", "description", "mcpServers":
+				continue
+			}
+			m.Unmapped = append(m.Unmapped, key)
+			warnings = append(warnings, "unknown manifest field: "+key)
+			continue
+		}
 		switch key {
 		case "agents":
 			if format == ClaudeCode || format == Cursor {

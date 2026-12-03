@@ -37,6 +37,26 @@ func mcpTransport(raw json.RawMessage, format string) (string, bool) {
 		switch key {
 		case "type":
 			continue
+		case "timeout", "includeTools", "excludeTools":
+			if format != pluginpackage.GeminiCLI {
+				return "", false
+			}
+			if key == "timeout" {
+				ms, ok := value.(float64)
+				if !ok || ms < 0 {
+					return "", false
+				}
+			} else {
+				entries, ok := value.([]any)
+				if !ok {
+					return "", false
+				}
+				for _, v := range entries {
+					if _, ok := v.(string); !ok {
+						return "", false
+					}
+				}
+			}
 		case "url":
 			if transport == "stdio" {
 				return "", false
