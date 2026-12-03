@@ -2,8 +2,11 @@ package jobs
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -33,6 +36,36 @@ func MarshalPackageDefinition(job *Job) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// PackageDefinitionDigest compara programações pela definição efetiva gravada
+// no repositório. A identidade do componente e da ferramenta é conferida à parte.
+func PackageDefinitionDigest(job *Job) (string, error) {
+	definition := *job
+	definition.ID = "job"
+	definition.Name = strings.TrimSpace(job.Name)
+	definition.Description = strings.TrimSpace(job.Description)
+	definition.Tags = uniqueSlugs(job.Tags)
+	slices.Sort(definition.Tags)
+	// A persistência identifica cada gatilho pela sua configuração normalizada.
+	triggers := map[string]Trigger{}
+	for _, trigger := range WithManualTrigger(job.Triggers) {
+		value := normalizeTriggerForStorage(trigger)
+		key, err := marshalJSON(value)
+		if err != nil {
+			return "", err
+		}
+		triggers[string(key)] = value
+	}
+	definition.Triggers = make([]Trigger, 0, len(triggers))
+	for _, key := range slices.Sorted(maps.Keys(triggers)) {
+		definition.Triggers = append(definition.Triggers, triggers[key])
+	}
+	raw, err := MarshalPackageDefinition(&definition)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
 // ParsePackageDefinition aplica o limite do pacote antes de usar o leitor nativo.

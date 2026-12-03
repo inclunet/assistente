@@ -71,19 +71,26 @@ func TestSharedScheduleContinuesOnlyWithIndependentConsent(t *testing.T) {
 				ctx := database.WithUserID(t.Context(), "owner")
 				admit := func(_ *gorm.DB, fn func() error) error { return fn() }
 				inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+				for _, slug := range []string{"ops", "build"} {
+					if err := db.Create(&database.Tag{UserID: "owner", Slug: slug, Name: slug}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
 				install := func(explicit bool) (database.PluginInstallation, string) {
-					root := writeManagedJobPackage(t, "{type: interval, every: 2h}")
+					trigger := "{type: interval, every: 2h}"
+					settings := "tags: [ops, build]\n"
 					if explicit {
-						file := filepath.Join(root, nativeExtension, "jobs", "review.yaml")
-						f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
-						if err != nil {
-							t.Fatal(err)
-						}
-						_, err = f.WriteString("tool_origin: builtin\n")
-						closeErr := f.Close()
-						if err != nil || closeErr != nil {
-							t.Fatal(err, closeErr)
-						}
+						trigger = "{type: manual}, " + trigger
+						settings = "tool_origin: builtin\ntags: [build, ops]\n"
+					}
+					root := writeManagedJobPackage(t, trigger)
+					file := filepath.Join(root, nativeExtension, "jobs", "review.yaml")
+					content, err := os.ReadFile(file)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(file, append(content, settings...), 0600); err != nil {
+						t.Fatal(err)
 					}
 					snap, err := pluginpackage.InspectLocal(root)
 					if err != nil {

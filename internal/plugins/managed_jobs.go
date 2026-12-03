@@ -3,7 +3,7 @@ package plugins
 import (
 	"assistente/internal/tools"
 	"context"
-	"crypto/sha256"
+
 	"errors"
 	"fmt"
 	"maps"
@@ -120,7 +120,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			return err
 		}
 		job.ToolOrigin = tool.Origin
-		requested, err := jobFingerprint(&job)
+		requested, err := jobs.PackageDefinitionDigest(&job)
 		if err != nil {
 			return err
 		}
@@ -137,7 +137,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			if err != nil {
 				return err
 			}
-			saved, err := jobFingerprint(live)
+			saved, err := jobs.PackageDefinitionDigest(live)
 			if err != nil || saved != match.SavedDefinition {
 				continue
 			}
@@ -162,7 +162,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			if err != nil {
 				return err
 			}
-			got, err := jobFingerprint(live)
+			got, err := jobs.PackageDefinitionDigest(live)
 			if err != nil || requested != got {
 				continue
 			}
@@ -183,7 +183,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		if err != nil {
 			return err
 		}
-		saved, err := jobFingerprint(persisted)
+		saved, err := jobs.PackageDefinitionDigest(persisted)
 		if err != nil {
 			return err
 		}
@@ -197,18 +197,6 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		return slug, errors.Join(ErrJobSyncPending, err)
 	}
 	return slug, nil
-}
-
-func jobFingerprint(job *jobs.Job) (string, error) {
-	definition := *job
-	// A identidade do componente já é comparada pela chave do pacote.
-	definition.ID = "job"
-	definition.Triggers = jobs.WithManualTrigger(job.Triggers)
-	raw, err := jobs.MarshalPackageDefinition(&definition)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
 // SetJobContinuation registra a decisão para o vínculo exibido na prévia.
@@ -239,7 +227,7 @@ func (i *Inventory) SetJobContinuation(ctx context.Context, id, digest, key, job
 			if err := jobs.NewDBRepository(tx).CheckPluginJobActivation(ctx, job); err != nil {
 				return err
 			}
-			saved, err := jobFingerprint(job)
+			saved, err := jobs.PackageDefinitionDigest(job)
 			if err != nil {
 				return err
 			}
@@ -309,7 +297,7 @@ func revokeJobs(tx *gorm.DB, owner, id string) ([]string, error) {
 				if err != nil {
 					return nil, err
 				}
-				fingerprint, err := jobFingerprint(live)
+				fingerprint, err := jobs.PackageDefinitionDigest(live)
 				updates["enabled"] = err == nil && fingerprint == next.SavedDefinition
 			}
 		}
