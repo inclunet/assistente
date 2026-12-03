@@ -1006,13 +1006,16 @@ function InstalledPlugins({ session }: { session: string }) {
           : component.kind === 'job' && !component.reason ?
           (component.active && component.slug ?
             <><Link to="/jobs" onClick={() => useNavigationStore.getState().requestResourceEdit('jobs', component.slug!)}>{t('plugins.editJob', {name:component.name})}</Link>
-              {component.sharedJobId && <Button disabled={busy} onClick={async () => {
+              {component.sharedJobId && <Button disabled={busy} onClick={async event => {
+                const opener = event.currentTarget;
                 const jobID = component.sharedJobId;
                 if (!jobID) return;
                 const installation = details.installation;
                 const allow = !component.jobContinuationAuthorized;
                 const title = t(allow ? 'plugins.allowJobContinuation' : 'plugins.revokeJobContinuation', {name: component.name});
                 if (!await confirm({title, message:t('plugins.jobContinuationExplanation'), confirmText:title, cancelText:t('common.cancel')}) || !mounted.current) return;
+                lifecycleOpener.current = opener;
+                preserveNavigationAfterCreate.current = true;
                 setBusy(true);
                 try {
                   await SetJobContinuation(installation.id, installation.digest, component.key, jobID, allow);

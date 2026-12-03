@@ -1494,6 +1494,25 @@ describe('PluginsPage', () => {
     else expect(mocks.continuation).not.toHaveBeenCalled();
   });
 
+  it('devolve o foco ao acionador após gravar a continuidade', async () => {
+    mocks.list.mockResolvedValue([{id:'one', name:'Demo', digest:'sha'}]);
+    mocks.components.mockResolvedValue([{kind:'job', key:'jobs/watch', name:'Watch', active:true, slug:'watch', sharedJobId:'same-job'}]);
+    mocks.confirm.mockImplementationOnce(requestConfirm);
+    let finish!: () => void;
+    mocks.continuation.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
+    const user = userEvent.setup();
+    render(<MemoryRouter><PluginsPage /><ConfirmHost /></MemoryRouter>);
+    (await screen.findByRole('gridcell', {name:/Demo/})).focus();
+    await user.keyboard('{Enter}');
+    const opener = await screen.findByRole('button', {name:'plugins.allowJobContinuation'});
+    await user.click(opener);
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', {name:/plugins.allowJobContinuation/}));
+    await waitFor(() => expect(opener).toBeDisabled());
+    opener.closest<HTMLElement>('.modal-content')!.focus();
+    finish();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it('prepares a disabled job only after a user action in installed details', async () => {
     mocks.list.mockResolvedValue([{id:'one',name:'Demo',digest:'sha'}]);
     mocks.components.mockResolvedValue([{kind:'job', key:'jobs/watch', name:'Watch', tool:'notify'}]);

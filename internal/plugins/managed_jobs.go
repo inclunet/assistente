@@ -131,11 +131,12 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		requested, err := jobFingerprint(&job)
+		tool, err := jobs.NewDBRepository(tx).ResolvePackagedTool(ctx, &job, id)
 		if err != nil {
 			return err
 		}
-		toolID, err := jobs.NewDBRepository(tx).ResolvePackagedTool(ctx, &job, id)
+		job.ToolOrigin = tool.Origin
+		requested, err := jobFingerprint(&job)
 		if err != nil {
 			return err
 		}
@@ -143,7 +144,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		if err := tx.Model(&database.PluginJobBinding{}).
 			Joins("JOIN plugin_installations p ON p.id=plugin_job_bindings.installation_id AND p.digest=plugin_job_bindings.digest").
 			Joins("JOIN jobs j ON j.id=plugin_job_bindings.job_id AND j.user_id=p.user_id").
-			Where("p.user_id=? AND p.disabled=? AND component_key=? AND requested_definition=? AND j.tool_catalog_id=?", owner, false, key, requested, toolID).
+			Where("p.user_id=? AND p.disabled=? AND component_key=? AND requested_definition=? AND j.tool_catalog_id=?", owner, false, key, requested, tool.ID).
 			Order("plugin_job_bindings.job_id, plugin_job_bindings.installation_id").Find(&matches).Error; err != nil {
 			return err
 		}
@@ -167,7 +168,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		var legacy []database.Job
 		if err := tx.Model(&database.Job{}).
 			Joins("JOIN plugin_installations p ON p.id=jobs.plugin_installation_id AND p.digest=jobs.plugin_digest AND p.user_id=jobs.user_id").
-			Where("jobs.user_id=? AND p.disabled=? AND jobs.plugin_component_key=? AND jobs.tool_catalog_id=?", owner, false, key, toolID).
+			Where("jobs.user_id=? AND p.disabled=? AND jobs.plugin_component_key=? AND jobs.tool_catalog_id=?", owner, false, key, tool.ID).
 			Where("NOT EXISTS (SELECT 1 FROM plugin_job_bindings b WHERE b.job_id=jobs.id)").
 			Order("jobs.id").Find(&legacy).Error; err != nil {
 			return err
@@ -177,18 +178,8 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			if err != nil {
 				return err
 			}
-			expected := job
-			// A origem da ferramenta era opcional no YAML. A resolução nativa
-			// seleciona a entrada do catálogo no momento da criação.
-			if expected.ToolOrigin == "" {
-				expected.ToolOrigin = live.ToolOrigin
-			}
-			want, err := jobFingerprint(&expected)
-			if err != nil {
-				return err
-			}
 			got, err := jobFingerprint(live)
-			if err != nil || want != got {
+			if err != nil || requested != got {
 				continue
 			}
 			bindings := []database.PluginJobBinding{
@@ -228,6 +219,7 @@ func jobFingerprint(job *jobs.Job) (string, error) {
 	definition := *job
 	// A identidade do componente já é comparada pela chave do pacote.
 	definition.ID = "job"
+	definition.Triggers = jobs.WithManualTrigger(job.Triggers)
 	raw, err := jobs.MarshalPackageDefinition(&definition)
 	if err != nil {
 		return "", err

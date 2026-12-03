@@ -70,8 +70,20 @@ func TestSharedScheduleContinuesOnlyWithIndependentConsent(t *testing.T) {
 				ctx := database.WithUserID(t.Context(), "owner")
 				admit := func(_ *gorm.DB, fn func() error) error { return fn() }
 				inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
-				install := func() (database.PluginInstallation, string) {
-					root := writeManagedJobPackage(t, "{type: manual}")
+				install := func(explicit bool) (database.PluginInstallation, string) {
+					root := writeManagedJobPackage(t, "{type: interval, every: 2h}")
+					if explicit {
+						file := filepath.Join(root, nativeExtension, "jobs", "review.yaml")
+						f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, err = f.WriteString("tool_origin: builtin\n")
+						closeErr := f.Close()
+						if err != nil || closeErr != nil {
+							t.Fatal(err, closeErr)
+						}
+					}
 					snap, err := pluginpackage.InspectLocal(root)
 					if err != nil {
 						t.Fatal(err)
@@ -82,8 +94,8 @@ func TestSharedScheduleContinuesOnlyWithIndependentConsent(t *testing.T) {
 					}
 					return row, root
 				}
-				a, root := install()
-				b, _ := install()
+				a, root := install(false)
+				b, _ := install(true)
 				prepare := func(row database.PluginInstallation) string {
 					slug, err := inventory.PrepareJob(ctx, row.ID, row.Digest, "jobs/review", admit)
 					if err != nil {
