@@ -79,7 +79,8 @@ func packagedConfig(snap *pluginpackage.LocalSnapshot, raw json.RawMessage, name
 		}
 		for _, key := range []string{"excludeTools", "includeTools", "timeout"} {
 			if options[key] != nil {
-				return mcp.ServerConfig{}, "gemini." + key
+				preview, _ := portableMCP(raw)
+				return mcp.ServerConfig{URL: preview.URL}, "gemini." + key
 			}
 		}
 		if transport == "stdio" {
