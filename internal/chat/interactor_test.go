@@ -749,7 +749,7 @@ func TestPrepareContext_ExplicitMissingProfileFailsClosed(t *testing.T) {
 	}
 	interactor := NewInteractor(InteractorConfig{
 		Emitter:    &spyEmitter{},
-		ConvRepo:   noopConvRepo{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: "profile-removido"}},
 		ProfileMgr: profileMgr,
 	})
 

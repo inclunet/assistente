@@ -119,6 +119,7 @@ func (c cliApp) SendMessage(conversationID string, userContent, userMedia string
 	if err != nil {
 		return "", err
 	}
+	params.InvocationProfileOverride = params.ProfileSlug != ""
 	return api.SendMessage(conversationID, userContent, userMedia, params)
 }
 
@@ -347,9 +348,11 @@ func (c cliApp) EnsureConversation(title string) (*app.Conversation, error) {
 }
 
 func (c cliApp) ReadTimelineWindow(query database.MessageWindowQuery) (*chat.TimelineWindowSnapshot, error) {
- ctx, err := app.AuthenticatedContext(c.App)
- if err != nil { return nil, err }
- return app.ReadCanonicalTimelineWindow(c.App, ctx, query)
+	ctx, err := app.AuthenticatedContext(c.App)
+	if err != nil {
+		return nil, err
+	}
+	return app.ReadCanonicalTimelineWindow(c.App, ctx, query)
 }
 
 func (c cliApp) DeleteConversation(id string) error {

@@ -21,7 +21,7 @@ let capturedCommandSurfaceGetter: (() => unknown) | undefined;
 let capturedCommandSurfaceSubscribe: ((invalidate: () => void) => () => void) | undefined;
 const ensureWorkspaceTabHasConversationMock = vi.fn().mockResolvedValue('01926b90-7a5a-7c4e-8d3f-000000000001');
 const conversationId = '01926b90-7a5a-7c4e-8d3f-000000000001';
-const activeConversation = withFixtureProjection({ id: conversationId, title: 'Conversa' }, { nodes: [] });
+const activeConversation = withFixtureProjection({ id: conversationId, title: 'Conversa', profileSlug: 'conversation-profile' }, { nodes: [] });
 type ChatStoreListenerState = {
   conversationInfoById: Record<string, typeof activeConversation>;
   surfaceSessionsByKey: Record<string, ReturnType<typeof createEmptyChatSurfaceSession>>;
@@ -387,7 +387,7 @@ describe('ChatPage', () => {
         'oi',
         undefined,
         expect.objectContaining({
-          profileSlug: 'workspace-profile',
+          profileSlug: undefined,
           tabType: 'chat',
         }),
         {
@@ -427,7 +427,7 @@ describe('ChatPage', () => {
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
     expect(commandPort.beginUICommand).toHaveBeenCalledWith('chat.message.send');
     expect(sendMessageMock).toHaveBeenCalledWith(conversationId, 'oi', undefined,
-      expect.objectContaining({ profileSlug: 'workspace-profile', tabType: 'chat' }),
+      expect.objectContaining({ profileSlug: 'conversation-profile', tabType: 'chat' }),
       expect.objectContaining({ command: expect.objectContaining({ handoff: { ticket: 'ticket', handoffId: 'handoff' } }), origin: expect.objectContaining({ sessionKey: key }) }));
   });
 
@@ -437,7 +437,7 @@ describe('ChatPage', () => {
     await waitFor(() => expect(commandStatuses).toEqual(['succeeded']));
     expect(ensureWorkspaceTabHasConversationMock).not.toHaveBeenCalled();
     expect(sendMessageMock).toHaveBeenCalledWith(conversationId, 'oi', undefined,
-      expect.objectContaining({ profileSlug: 'workspace-profile', tabType: 'chat' }),
+      expect.objectContaining({ profileSlug: 'conversation-profile', tabType: 'chat' }),
       { command: expect.objectContaining({ handoff: { ticket: 'ticket', handoffId: 'handoff' }, isCurrent: expect.any(Function) }),
         origin: expect.objectContaining({ conversationId, sessionKey: `page:tab:chat-tab:${conversationId}`, surfaceId: 'page:tab:chat-tab', surfaceType: 'page', tabId: 'chat-tab' }) });
   });
