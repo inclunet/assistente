@@ -26,6 +26,7 @@ func ValidManifestName(name string) bool {
 
 type Manifest struct {
 	AgentFiles     map[string]bool `json:"-"`
+	MCPFile        string          `json:"-"`
 	DeclaresSkills bool            `json:"-"`
 	Format         string
 	Unmapped       []string

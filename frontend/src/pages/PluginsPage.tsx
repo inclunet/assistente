@@ -49,6 +49,7 @@ function componentLabel(kind: string) {
   switch (kind) {
     case 'hook': return 'plugins.hook';
     case 'agent': return 'plugins.agent';
+    case 'lsp': return 'plugins.languageServer';
     case 'skill': return 'plugins.skill';
     case 'mcp': return 'plugins.mcp';
     case 'tasklistTemplate': return 'plugins.tasklistTemplate';

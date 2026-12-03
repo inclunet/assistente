@@ -153,6 +153,14 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			}
 			components = append(components, c)
 		}
+		if snapshot.Manifest.Format == pluginpackage.CopilotCLI {
+			switch {
+			case parts[0] == "agents" && len(parts) > 1 && strings.HasSuffix(entry, ".agent.md"):
+				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "agent", Reason: "manifestConfiguration"})
+			case entry == "lsp.json" || entry == ".github/lsp.json" || entry == "lsp-config/servers.json":
+				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "lsp", Reason: "manifestConfiguration"})
+			}
+		}
 		if parts[0] == "bin" && len(parts) > 1 {
 			hasExecutables = true
 		}
@@ -176,7 +184,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			components = append(components, Component{Key: declaredAgentKeyPrefix + entry, Entry: entry, Name: entry, Kind: "agent", Reason: reason})
 		}
 	}
-	if _, exists := snapshot.Files["SKILL.md"]; exists && (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && !hasSkillFiles && !snapshot.Manifest.DeclaresSkills {
+	if _, exists := snapshot.Files["SKILL.md"]; exists && (claude || snapshot.Manifest.Format == pluginpackage.Cursor || snapshot.Manifest.Format == pluginpackage.CopilotCLI) && !hasSkillFiles && !snapshot.Manifest.DeclaresSkills {
 		components = append(components, Component{Key: "SKILL.md", Entry: "SKILL.md", Name: snapshot.Manifest.Name, Kind: "skill", Reason: "rootSkill"})
 	}
 	for entry, raw := range snapshot.Files {

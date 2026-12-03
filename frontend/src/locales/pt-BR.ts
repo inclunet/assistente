@@ -180,6 +180,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       missingTemplate: 'O arquivo de modelo {{path}} está ausente.',
       invalidTemplate: 'Confira o JSON e as definições de workflow e tarefas em {{path}}.',
       listCapacity: 'Você atingiu o limite de listas de tarefas. Exclua uma lista antes de criar outra.',
+      languageServer: 'Servidor de linguagem (LSP)',
       manifestPending: 'O manifesto declara configurações que este adaptador ainda não aplica.',
       commandPolicy: 'Os comandos desta skill seguem as regras de autorização de comandos do Assistente.',
       category: 'Categoria',
