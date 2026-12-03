@@ -104,6 +104,8 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 	if _, ok := snapshot.Files["skills"]; ok {
 		components = append(components, Component{Key: "skills", Kind: "invalidSkill", Entry: "skills", Name: "skills"})
 	}
+	agentPathsPresent := map[string]bool{}
+	matchedAgentPaths := map[string]bool{}
 	for entry := range snapshot.Files {
 		parts := strings.Split(entry, "/")
 		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && entry == "hooks/hooks.json" ||
@@ -111,9 +113,24 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			components = append(components, hookFileComponents(entry, snapshot.Files[entry], snapshot.Manifest.Format)...)
 		}
 		ext := path.Ext(entry)
-		defaultAgent := parts[0] == "agents" && len(parts) > 1 && (ext == ".md" ||
-			snapshot.Manifest.Format == pluginpackage.Cursor && (ext == ".mdc" || ext == ".markdown"))
-		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && (snapshot.Manifest.AgentFiles[entry] || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
+		agentFile := ext == ".md" || snapshot.Manifest.Format == pluginpackage.Cursor && (ext == ".mdc" || ext == ".markdown")
+		defaultAgent := parts[0] == "agents" && len(parts) > 1 && agentFile
+		declared := snapshot.Manifest.AgentFiles[entry]
+		if snapshot.Manifest.Format == pluginpackage.Cursor && snapshot.Manifest.AgentFiles != nil {
+			for dir := path.Dir(entry); dir != "." && dir != "/"; dir = path.Dir(dir) {
+				for _, key := range []string{dir, dir + "/"} {
+					if snapshot.Manifest.AgentFiles[key] {
+						agentPathsPresent[key] = true
+						if agentFile {
+							matchedAgentPaths[key] = true
+						}
+						declared = true
+					}
+				}
+			}
+		}
+		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && agentFile && (declared || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
+			matchedAgentPaths[entry] = true
 			c := Component{Key: entry, Entry: entry, Name: entry, Kind: "agent"}
 			if snapshot.Manifest.AgentFiles == nil {
 				c.Name = strings.TrimPrefix(entry, "agents/")
@@ -151,8 +168,12 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		}
 	}
 	for entry := range snapshot.Manifest.AgentFiles {
-		if _, present := snapshot.Files[entry]; !present {
-			components = append(components, Component{Key: declaredAgentKeyPrefix + entry, Entry: entry, Name: entry, Kind: "agent", Reason: "missingPackageFile"})
+		if !matchedAgentPaths[entry] {
+			reason := "missingPackageFile"
+			if _, exists := snapshot.Files[entry]; exists || agentPathsPresent[entry] {
+				reason = "agentConfiguration"
+			}
+			components = append(components, Component{Key: declaredAgentKeyPrefix + entry, Entry: entry, Name: entry, Kind: "agent", Reason: reason})
 		}
 	}
 	if _, exists := snapshot.Files["SKILL.md"]; exists && (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && !hasSkillFiles && !snapshot.Manifest.DeclaresSkills {

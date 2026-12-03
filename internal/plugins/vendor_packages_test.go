@@ -425,6 +425,32 @@ func TestCursorReadonlyAgentGrantIsLocalAndRevocable(t *testing.T) {
 	}
 }
 
+func TestCursorDeclaredAgentWithoutDefinition(t *testing.T) {
+	for _, tc := range []struct{ entry, reason string }{
+		{"roles", "agentConfiguration"}, {"roles/readme.txt", "agentConfiguration"}, {"absent", "missingPackageFile"}, {"roles/reviewer.md/", "missingPackageFile"},
+	} {
+		files := map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"teste","agents":"./` + tc.entry + `"}`), "roles/readme.txt": []byte("README")}
+		_, manifest, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap := &pluginpackage.LocalSnapshot{Manifest: manifest, Files: files}
+		if strings.HasSuffix(tc.entry, "/") {
+			snap.Files["roles/reviewer.md"] = []byte("---\nname: example\n---\nReview.")
+		}
+		parts := DiscoverComponents(snap)
+		if len(parts) != 1 || parts[0].Entry != tc.entry || parts[0].Reason != tc.reason {
+			t.Fatalf("%s: %+v", tc.entry, parts)
+		}
+	}
+}
+
+func TestCursorDeclaredAgentGrant(t *testing.T) {
+	for _, declaration := range []string{`"./roles/"`, `["roles/nested/reviewer.mdc","agents/unsupported.md"]`} {
+		testPackageAgentGrant(t, ".cursor-plugin/plugin.json", "readonly: true", `{"name":"equipe","agents":`+declaration+`}`, "roles/nested/reviewer.mdc", "agent-file:roles/nested/reviewer.mdc")
+	}
+}
+
 func testPackageAgentGrant(t *testing.T, manifestPath, restriction, manifest, reviewer, key string) {
 	t.Helper()
 	store := NewInventory(managedJobTestDB(t))
