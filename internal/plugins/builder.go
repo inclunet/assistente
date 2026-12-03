@@ -275,6 +275,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			extension.Providers = append(extension.Providers, slug)
 		}
 		sort.Strings(extension.Providers)
+		incorporatedProfiles := map[string]string{}
 		externalSkills := map[string]bool{}
 		jobKeys := builderResourceKeys(request.Jobs, "job")
 		for _, slug := range request.Jobs {
@@ -293,7 +294,9 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			if job.Tool == jobprofilegrant.ToolSubagent && job.ToolOrigin == tools.ToolOriginBuiltin {
 				target, _ := job.Inputs["profile"].(string)
 				target = strings.TrimSpace(target)
-				if profiles.IsPluginProfile(target) {
+				if public, found := incorporatedProfiles[target]; found {
+					job.Inputs["profile"] = public
+				} else if profiles.IsPluginProfile(target) {
 					owner, err := database.RequireUserID(ctx)
 					if err != nil {
 						return err
@@ -330,6 +333,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 						files[file] = activation.Definition
 						extension.Profiles = append(extension.Profiles, public)
 					}
+					incorporatedProfiles[target] = public
 					job.Inputs["profile"] = public
 				}
 			}
