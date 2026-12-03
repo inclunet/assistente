@@ -347,6 +347,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       builderTasks: 'Incluir los títulos y descripciones de las tareas de {{name}} como tareas iniciales',
       builderContents: 'Contenido del paquete',
       builderSave: 'Guardar ZIP',
+      jobPackageDependency: '{{kind}} requerido por un job seleccionado',
       packageFile: 'Archivo del paquete',
       inspectFile: 'Leer archivo',
       retryPreview: 'Volver a preparar el paquete',

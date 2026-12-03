@@ -249,8 +249,8 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
         setInstalledProfiles((items ?? []).flatMap(item => {
           if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
           const aliases = item.aliases ?? [];
-          const slug = aliases[0] ?? item.slug;
-          return [{ slug, name: item.name || slug }, ...aliases.slice(1).map(alias => ({ slug: alias, name: item.name, alias: true }))];
+          const slug = item.source === 'plugin' ? aliases[0] ?? item.slug : item.slug;
+          return [{ slug, name: item.name || slug }, ...aliases.filter(alias => alias !== slug).map(alias => ({ slug: alias, name: item.name, alias: true }))];
         }));
       })
       .catch(() => { if (current) setInstalledProfiles([]); });
@@ -725,7 +725,19 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                     />
                   </FormField>
                 ) : (
-                  <p>{installedProfiles.find(profile => profile.slug === profileExpression)?.name || profileExpression || t('jobs.builder.profileInputRequired')}</p>
+                  <FormField label={t('jobs.builder.chooseProfileToAuthorize')}>
+                    <Select
+                      value={profileExpression}
+                      options={[
+                        ...(!installedProfiles.some(profile => profile.slug === profileExpression)
+                          ? [{ value: profileExpression, label: profileExpression || t('jobs.builder.chooseProfilePlaceholder') }] : []),
+                        ...installedProfiles.filter(profile => !profile.alias || profile.slug === profileExpression)
+                          .map(profile => ({ value: profile.slug, label: profile.name })),
+                      ]}
+                      onChange={event => updateDraft('inputs', { ...draft.inputs, profile: event.target.value })}
+                      fullWidth
+                    />
+                  </FormField>
                 )}
                 <Button
                   variant="primary"

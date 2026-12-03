@@ -280,12 +280,13 @@ vi.mock('../store/chatStore', () => ({
   useChatStore: Object.assign(
     (selector?: (s: Record<string, unknown>) => unknown) => {
       const state: Record<string, unknown> = {
+        conversationInfoById: { 'conv-1': { id: 'conv-1', title: 'Chat' } },
         createConversation: vi.fn(),
         getConversationMessages: () => [],
       };
       return typeof selector === 'function' ? selector(state) : state;
     },
-    { getState: () => ({ createConversation: vi.fn(), getConversationMessages: () => [] }) },
+    { getState: () => ({ conversationInfoById: { 'conv-1': { id: 'conv-1', title: 'Chat' } }, loadConversationSession: vi.fn().mockResolvedValue(undefined), createConversation: vi.fn(), getConversationMessages: () => [] }), subscribe: () => () => {} },
   ),
 }));
 

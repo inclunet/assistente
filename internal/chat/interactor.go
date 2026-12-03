@@ -264,6 +264,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	}
 
 	// 4. Auto-rename conversation if it still has the generic default title
+	var subagentConversation bool
 	var agentGeneration, agentProvider, agentModel, agentInstructions, conversationProfile string
 	if conversationCh != nil {
 		result := <-conversationCh
@@ -273,6 +274,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 		}
 		if conv != nil {
 			conversationProfile = conv.ProfileSlug
+			subagentConversation = conv.Kind == "subagent"
 			agentGeneration = conv.PluginAgentGeneration
 			agentInstructions = conv.PluginAgentInstructions
 			agentProvider, agentModel = conv.PluginAgentProvider, conv.PluginAgentModel
@@ -294,7 +296,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	resolvedProfileSlug := strings.TrimSpace(req.Params.ProfileSlug)
 	profileIsAuthoritative := resolvedProfileSlug != "" &&
 		(req.Source == "wails" || req.Source == "subagent")
-	if req.Source == "wails" {
+	if req.Source == "wails" && !(resolvedProfileSlug != "" && (subagentConversation || req.Params.InvocationProfileOverride)) {
 		resolvedProfileSlug = conversationProfile
 		req.Params.ProfileSlug = resolvedProfileSlug
 		profileIsAuthoritative = resolvedProfileSlug != ""

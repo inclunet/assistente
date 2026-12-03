@@ -231,11 +231,7 @@ export default function PluginBuilder({
         } else if (message.includes('PLUGIN_BUILDER_CHANGED')) setStatus('plugins.builderChanged');
         else if (message.includes('PLUGIN_BUILDER_KEY')) setStatus('plugins.builderInvalidKey');
         else if (message.includes('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:')) {
-          setFailedResource(
-            providerSelection.find((slug) =>
-              message.endsWith('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE: ' + slug)
-            ) ?? ''
-          );
+          setFailedResource(/PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:\s*([a-z0-9-]+)/.exec(message)?.[1] ?? '');
           setStatus('plugins.builderProviderError');
         } else if (message.includes('PLUGIN_BUILDER_PROFILE_UNAVAILABLE:')) {
           setFailedResource(
@@ -370,8 +366,16 @@ export default function PluginBuilder({
     })),
   ];
   const componentFiles = new Set(included.map(row => row.file));
+  const dependencies = (preview?.components ?? []).filter(component =>
+    component.entry && !componentFiles.has(component.entry) && ['profile', 'provider', 'skill'].includes(component.kind)
+  ).map(component => ({
+    id: 'dependency/' + component.key, name: component.name || component.slug || component.key,
+    file: component.entry, category: t('plugins.jobPackageDependency', { kind: t('plugins.' + component.kind) }), remove: undefined,
+  }));
+  dependencies.forEach(row => componentFiles.add(row.file));
   const packageRows = [
     ...included,
+    ...dependencies,
     ...(preview?.files ?? []).filter(file => !componentFiles.has(file)).map(file => ({
       id: 'file/' + file, name: file.split('/').pop() ?? file, file, category: t('plugins.packageFile'), remove: undefined,
     })),

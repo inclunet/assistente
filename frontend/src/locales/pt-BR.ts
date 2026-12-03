@@ -348,6 +348,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       builderTasks: 'Incluir títulos e descrições das tarefas de {{name}} como tarefas iniciais',
       builderContents: 'Conteúdo do pacote',
       builderSave: 'Salvar ZIP',
+      jobPackageDependency: '{{kind}} exigido por um job selecionado',
       packageFile: 'Arquivo do pacote',
       inspectFile: 'Ler arquivo',
       retryPreview: 'Tentar preparar o pacote novamente',

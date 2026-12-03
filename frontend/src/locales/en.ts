@@ -348,6 +348,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       builderTasks: 'Include task titles and descriptions from {{name}} as initial tasks',
       builderContents: 'Package contents',
       builderSave: 'Save ZIP',
+      jobPackageDependency: '{{kind}} required by a selected job',
       packageFile: 'Package file',
       inspectFile: 'Read file',
       retryPreview: 'Prepare package again',
