@@ -1349,7 +1349,7 @@ describe('updateTab — filePath no state', () => {
   });
 });
 
-describe('updateTab — ProfileOverride por patch', () => {
+describe('updateTab — modelo da aba por patch', () => {
   beforeEach(() => {
     useWorkspaceStore.setState({ workspace: null, isInitialized: false, workspaces: [] });
     mockedUpdateWorkspaceTab.mockReset().mockResolvedValue(undefined);
@@ -1365,6 +1365,7 @@ describe('updateTab — ProfileOverride por patch', () => {
 
     await useWorkspaceStore.getState().updateTab('tab-chat', {
       model_override: 'modelo-b',
+      model_provider: 'provedor',
     });
 
     expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBe('modelo-b');
@@ -1414,6 +1415,7 @@ describe('updateTab — ProfileOverride por patch', () => {
 
     await expect(useWorkspaceStore.getState().updateTab('tab-chat', {
       model_override: 'modelo-b',
+      model_provider: 'provedor',
     })).rejects.toThrow('falha');
 
     expect(useWorkspaceStore.getState().workspace?.tabs[0]?.modelOverride).toBe('modelo-a');
