@@ -2,24 +2,26 @@ package plugins
 
 import (
 	"errors"
+	"path"
 	"strings"
 	"unicode/utf8"
 
+	"assistente/internal/pluginpackage"
 	"assistente/internal/subagent"
 	"gopkg.in/yaml.v3"
 )
 
 var errAgentTooLarge = errors.New("arquivo de agente acima do limite")
 
-const maxClaudeAgentBytes = 32 << 10
+const maxPackageAgentBytes = 32 << 10
 
-// readClaudeAgent maps the supported definition to the native run contract.
+// readPackageAgent maps the supported definition to the native run contract.
 // The caller supplies the user's task separately from the package instructions.
-func readClaudeAgent(raw []byte) (subagent.RunParams, string, error) {
+func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, string, error) {
 	var run subagent.RunParams
 	invalid := errors.New("definição de agente inválida")
 	unsupported := errors.New("configuração de agente sem suporte")
-	if len(raw) > maxClaudeAgentBytes {
+	if len(raw) > maxPackageAgentBytes {
 		return run, "", errAgentTooLarge
 	}
 	if !utf8.Valid(raw) {
@@ -43,10 +45,13 @@ func readClaudeAgent(raw []byte) (subagent.RunParams, string, error) {
 	name, _ := fields["name"].(string)
 	description, _ := fields["description"].(string)
 	run.AgentInstructions = strings.TrimSpace(strings.Join(lines[end+1:], "\n"))
+	if _, present := fields["name"]; !present && format == pluginpackage.Cursor {
+		name = strings.TrimSuffix(path.Base(entry), path.Ext(entry))
+	}
 	if strings.TrimSpace(name) == "" {
 		return run, "name", invalid
 	}
-	if strings.TrimSpace(description) == "" {
+	if _, present := fields["description"]; (present || format != pluginpackage.Cursor) && strings.TrimSpace(description) == "" {
 		return run, "description", invalid
 	}
 	if run.AgentInstructions == "" {
@@ -54,7 +59,11 @@ func readClaudeAgent(raw []byte) (subagent.RunParams, string, error) {
 	}
 	// Claude expands these placeholders when it loads an agent's Markdown.
 	// The native delegation does not expose host directories to the agent.
-	for _, variable := range []string{"${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"} {
+	variables := []string{"${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"}
+	if format == pluginpackage.Cursor {
+		variables = append(variables, "${CURSOR_PLUGIN_ROOT}")
+	}
+	for _, variable := range variables {
 		if strings.Contains(run.AgentInstructions, variable) {
 			return run, variable, unsupported
 		}
@@ -72,7 +81,24 @@ func readClaudeAgent(raw []byte) (subagent.RunParams, string, error) {
 				return run, key, unsupported
 			}
 			run.Model = model
+		case "readonly", "is_background":
+			if format != pluginpackage.Cursor {
+				return run, key, unsupported
+			}
+			enabled, ok := value.(bool)
+			if !ok {
+				return run, key, invalid
+			}
+			if enabled {
+				if key == "is_background" {
+					return run, key, unsupported
+				}
+				run.Tools = []string{"read_file", "grep_search"}
+			}
 		case "tools":
+			if format != pluginpackage.ClaudeCode {
+				return run, key, unsupported
+			}
 			var names []string
 			switch list := value.(type) {
 			case string:

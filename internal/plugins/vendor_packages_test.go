@@ -301,7 +301,7 @@ func TestClaudeDeclaredAgentPaths(t *testing.T) {
 	})
 	for _, variable := range []string{"${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"} {
 		raw := []byte("---\nname: reader\ndescription: Read\n---\nRead " + variable + "/manual.md")
-		if _, field, err := readClaudeAgent(raw); err == nil || field != variable {
+		if _, field, err := readPackageAgent(pluginpackage.ClaudeCode, "agents/test.md", raw); err == nil || field != variable {
 			t.Fatalf("variável do agente %s: %q, %v", variable, field, err)
 		}
 	}
@@ -335,24 +335,37 @@ func TestClaudeDeclaredAgentPaths(t *testing.T) {
 
 func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
 	t.Run("pasta padrão", func(t *testing.T) {
-		testClaudeAgentGrant(t, `{"name":"equipe"}`, "agents/reviewer.md", "agents/reviewer.md")
+		testPackageAgentGrant(t, ".claude-plugin/plugin.json", "tools: Read, Grep", `{"name":"equipe"}`, "agents/reviewer.md", "agents/reviewer.md")
 	})
 	t.Run("lista explícita", func(t *testing.T) {
-		testClaudeAgentGrant(t, `{"name":"equipe","agents":["./roles/reviewer.md","./agents/unsupported.md"]}`, "roles/reviewer.md", "agent-file:roles/reviewer.md")
+		testPackageAgentGrant(t, ".claude-plugin/plugin.json", "tools: Read, Grep", `{"name":"equipe","agents":["./roles/reviewer.md","./agents/unsupported.md"]}`, "roles/reviewer.md", "agent-file:roles/reviewer.md")
 	})
 }
 
-func testClaudeAgentGrant(t *testing.T, manifest, reviewer, key string) {
+func TestCursorReadonlyAgentGrantIsLocalAndRevocable(t *testing.T) {
+	for _, ext := range []string{".md", ".mdc", ".markdown"} {
+		t.Run(ext, func(t *testing.T) {
+			entry := "agents/reviewer" + ext
+			testPackageAgentGrant(t, ".cursor-plugin/plugin.json", "readonly: true", `{"name":"equipe"}`, entry, entry)
+		})
+	}
+}
+
+func testPackageAgentGrant(t *testing.T, manifestPath, restriction, manifest, reviewer, key string) {
 	t.Helper()
 	store := NewInventory(managedJobTestDB(t))
 	user := database.WithUserID(t.Context(), "owner")
 	other := database.WithUserID(t.Context(), "other")
 	dir := t.TempDir()
+	header := "name: reviewer\ndescription: Review\n"
+	if manifestPath == ".cursor-plugin/plugin.json" {
+		header = ""
+	}
 	for name, content := range map[string]string{
-		".claude-plugin/plugin.json": manifest,
-		reviewer:                     "---\nname: reviewer\ndescription: Review\ntools: Read, Grep\nmodel: inherit\n---\nReview the change.",
-		"agents/unlisted.md":         "---\nname: unlisted\ndescription: Edit\n---\nEdit.",
-		"agents/unsupported.md":      "---\nname: writer\ndescription: Edit\ntools: [UnknownTool]\n---\nEdit.",
+		manifestPath:            manifest,
+		reviewer:                "---\n" + header + restriction + "\nmodel: inherit\n---\nReview the change.",
+		"agents/unlisted.md":    "---\nname: unlisted\ndescription: Edit\n---\nEdit.",
+		"agents/unsupported.md": "---\nname: writer\ndescription: Edit\ntools: [UnknownTool]\n---\nEdit.",
 	} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
@@ -406,7 +419,7 @@ func testClaudeAgentGrant(t *testing.T, manifest, reviewer, key string) {
 		t.Fatal("outra conta resolveu o slug")
 	}
 	run, err := store.ResolveAgent(user, generation)
-	if err != nil || run.AgentInstructions != "Review the change." || len(run.Tools) != 2 || run.Tools[0] != "read_file" || run.Tools[1] != "grep_search" {
+	if err != nil || run.Title != "reviewer" || run.AgentInstructions != "Review the change." || len(run.Tools) != 2 || run.Tools[0] != "read_file" || run.Tools[1] != "grep_search" {
 		t.Fatal(run, err)
 	}
 	if err := toggle(key, false); err != nil {
@@ -429,16 +442,16 @@ func TestClaudeAgentDefinitionDiagnostics(t *testing.T) {
 		{"model: opus\n", "model"},
 		{"size: small\n", "size"},
 	} {
-		_, field, err := readClaudeAgent([]byte(header + tc.option + body))
+		_, field, err := readPackageAgent(pluginpackage.ClaudeCode, "agents/test.md", []byte(header+tc.option+body))
 		if err == nil || field != tc.field {
 			t.Errorf("%q: field=%q error=%v", tc.option, field, err)
 		}
 	}
-	exact := header + body + strings.Repeat("x", maxClaudeAgentBytes-len(header+body))
-	if _, _, err := readClaudeAgent([]byte(exact)); err != nil {
+	exact := header + body + strings.Repeat("x", maxPackageAgentBytes-len(header+body))
+	if _, _, err := readPackageAgent(pluginpackage.ClaudeCode, "agents/test.md", []byte(exact)); err != nil {
 		t.Fatal(err)
 	}
-	if _, field, err := readClaudeAgent([]byte(exact + "x")); err != errAgentTooLarge || field != "" {
+	if _, field, err := readPackageAgent(pluginpackage.ClaudeCode, "agents/test.md", []byte(exact+"x")); err != errAgentTooLarge || field != "" {
 		t.Fatal(field, err)
 	}
 }

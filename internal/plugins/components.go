@@ -110,8 +110,10 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			snapshot.Manifest.Format == pluginpackage.Cursor && entry == ".cursor/hooks.json" {
 			components = append(components, hookFileComponents(entry, snapshot.Files[entry], snapshot.Manifest.Format)...)
 		}
-		defaultAgent := parts[0] == "agents" && len(parts) > 1 && path.Ext(entry) == ".md"
-		if claude && (snapshot.Manifest.AgentFiles[entry] || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
+		ext := path.Ext(entry)
+		defaultAgent := parts[0] == "agents" && len(parts) > 1 && (ext == ".md" ||
+			snapshot.Manifest.Format == pluginpackage.Cursor && (ext == ".mdc" || ext == ".markdown"))
+		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && (snapshot.Manifest.AgentFiles[entry] || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
 			c := Component{Key: entry, Entry: entry, Name: entry, Kind: "agent"}
 			if snapshot.Manifest.AgentFiles == nil {
 				c.Name = strings.TrimPrefix(entry, "agents/")
@@ -119,7 +121,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			if !defaultAgent {
 				c.Key = declaredAgentKeyPrefix + entry
 			}
-			def, field, err := readClaudeAgent(snapshot.Files[entry])
+			def, field, err := readPackageAgent(snapshot.Manifest.Format, entry, snapshot.Files[entry])
 			if err != nil {
 				c.Reason = "agentConfiguration"
 				c.AgentProblemField = field
