@@ -86,8 +86,8 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 	for key := range fields {
 		switch key {
 		case "agents":
-			if format == ClaudeCode {
-				paths, valid := claudeAgentFiles(fields[key])
+			if format == ClaudeCode || format == Cursor {
+				paths, valid := declaredAgentPaths(format, fields[key])
 				m.AgentFiles = paths
 				if !valid {
 					m.Unmapped = append(m.Unmapped, key)
@@ -125,7 +125,7 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 }
 
 // An explicit declaration replaces the default directory, even if malformed.
-func claudeAgentFiles(raw json.RawMessage) (map[string]bool, bool) {
+func declaredAgentPaths(format string, raw json.RawMessage) (map[string]bool, bool) {
 	files := map[string]bool{}
 	var paths []string
 	var single string
@@ -139,7 +139,13 @@ func claudeAgentFiles(raw json.RawMessage) (map[string]bool, bool) {
 	}
 	for _, item := range paths {
 		name, relative := strings.CutPrefix(item, "./")
-		if !relative || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !strings.HasSuffix(name, ".md") {
+		validate := name
+		if format == Cursor {
+			validate = strings.TrimSuffix(name, "/")
+		} else if !relative || !strings.HasSuffix(name, ".md") {
+			return map[string]bool{}, false
+		}
+		if validate == "." || !fs.ValidPath(validate) || strings.ContainsAny(name, "\\:\x00") {
 			return map[string]bool{}, false
 		}
 		files[name] = true
