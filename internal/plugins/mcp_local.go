@@ -72,6 +72,21 @@ func packagedOAuth(snap *pluginpackage.LocalSnapshot) (map[string]portability.MC
 
 func packagedConfig(snap *pluginpackage.LocalSnapshot, raw json.RawMessage, name string, clients map[string]portability.MCPServerExport, validClients bool) (mcp.ServerConfig, string) {
 	transport, _ := mcpTransport(raw, snap.Manifest.Format)
+	if snap.Manifest.Format == pluginpackage.GeminiCLI {
+		var options map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &options); err != nil {
+			return mcp.ServerConfig{}, "invalid"
+		}
+		for _, key := range []string{"excludeTools", "includeTools", "timeout"} {
+			if options[key] != nil {
+				preview, _ := portableMCP(raw)
+				return mcp.ServerConfig{URL: preview.URL}, "gemini." + key
+			}
+		}
+		if transport == "stdio" {
+			return mcp.ServerConfig{}, "transport"
+		}
+	}
 	client, hasClient := clients[name]
 	if (!validClients && (clients == nil || hasClient)) || (transport == "stdio" && hasClient) {
 		return mcp.ServerConfig{}, "configuration"

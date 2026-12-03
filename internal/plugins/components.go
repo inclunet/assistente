@@ -86,6 +86,11 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 	var requiresManifestSupport, customSkills, customMCP bool
 	for _, key := range snapshot.Manifest.Unmapped {
 		kind := ""
+		if snapshot.Manifest.Format == pluginpackage.GeminiCLI {
+			requiresManifestSupport = true
+			components = append(components, Component{Key: "manifest/" + key, Entry: key, Name: key, Kind: "hostRequirement", Reason: "manifestConfiguration"})
+			continue
+		}
 		switch key {
 		case "skills":
 			customSkills = true
@@ -152,6 +157,21 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 				}
 			}
 			components = append(components, c)
+		}
+		if snapshot.Manifest.Format == pluginpackage.GeminiCLI {
+			kind := ""
+			switch {
+			case parts[0] == "policies" && ext == ".toml", entry == "GEMINI.md", entry == "hooks/hooks.json":
+				kind = "hostRequirement"
+				requiresManifestSupport = true
+			case parts[0] == "agents" && ext == ".md":
+				kind = "agent"
+			case parts[0] == "commands" && ext == ".toml":
+				kind = "hostRequirement"
+			}
+			if kind != "" {
+				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: kind, Reason: "manifestConfiguration"})
+			}
 		}
 		if snapshot.Manifest.Format == pluginpackage.CopilotCLI {
 			switch {

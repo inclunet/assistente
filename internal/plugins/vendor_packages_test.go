@@ -14,6 +14,114 @@ import (
 	"testing"
 )
 
+func TestGeminiAccountSettingsExcludedWithStandardManifest(t *testing.T) {
+	for _, names := range []struct{ manifest, settings string }{
+		{"gemini-extension.json", ".env"},
+		{"Gemini-Extension.json", ".env"},
+		{"gemini-extension.json", ".ENV"},
+		{"Gemini-Extension.json", ".ENV"},
+	} {
+		t.Run(names.manifest+"/"+names.settings, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, raw := range map[string]string{names.manifest: `{"name":"team","version":"1"}`, "plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team"}`, names.settings: "VALUE=sample"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(raw), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			snap, err := pluginpackage.InspectLocal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Manifest.Format != pluginpackage.AgentPlugins || snap.Files[names.manifest] == nil || snap.Files[names.settings] != nil {
+				t.Fatal("seleção do formato comum ou exclusão das configurações locais falhou")
+			}
+		})
+	}
+}
+
+func TestGeminiServerRequirementsAreIndependent(t *testing.T) {
+	snapshot := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.GeminiCLI}, Files: map[string][]byte{"gemini-extension.json": []byte(`{"mcpServers":{"local":{"command":"node","args":["server.js"]},"filtered":{"httpUrl":"https://example.org/mcp?token=private","excludeTools":["write"]},"included":{"httpUrl":"https://example.org/included","includeTools":["read"]},"timed":{"url":"https://example.org/sse","timeout":5000},"configured":{"httpUrl":"https://example.org/a","headers":{"x-client":"example"}},"templated":{"url":"https://example.org/${extensionPath}"},"ready":{"httpUrl":"https://example.org/mcp"}}}`)}}
+	want := map[string]string{"local": "transport", "filtered": "gemini.excludeTools", "included": "gemini.includeTools", "timed": "gemini.timeout", "configured": "configuration", "templated": "configuration", "ready": ""}
+	endpoints := map[string]string{"filtered": "https://example.org/mcp", "included": "https://example.org/included", "timed": "https://example.org/sse", "configured": "https://example.org/a", "ready": "https://example.org/mcp"}
+	for _, component := range DiscoverComponents(snapshot) {
+		reason, ok := want[component.Name]
+		if !ok || component.Kind != "mcp" || component.Reason != reason || component.Endpoint != endpoints[component.Name] {
+			t.Fatal(component)
+		}
+		delete(want, component.Name)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}
+
+func TestGeminiRequirementsAndAccountSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra, path string
+		blocked           bool
+	}{
+		{"independent-command", "", "commands/review.toml", false},
+		{"policy", "", "policies/tools.toml", true},
+		{"context", "", "GEMINI.md", true},
+		{"restriction", `,"excludeTools":["run_shell_command"]`, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{"gemini-extension.json": `{"name":"equipe","version":"1","mcpServers":{"docs":{"url":"https://example.org/sse"}}` + tc.extra + `}`, ".env": "VALUE=sample", "skills/notes/SKILL.md": "---\nname: notes\ndescription: Notes\n---\nRead."}
+			if tc.path != "" {
+				files[tc.path] = "fixture"
+			}
+			for name, content := range files {
+				filename := filepath.Join(dir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filename, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			snap, err := pluginpackage.InspectLocal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, retained := snap.Files[".env"]; retained {
+				t.Fatal("configuração de conta retida")
+			}
+			found := 0
+			restrictionVisible := false
+			for _, c := range DiscoverComponents(snap) {
+				switch c.Key {
+				case "manifest/excludeTools":
+					restrictionVisible = c.Kind == "hostRequirement" && c.Reason != ""
+				case "skills/notes", "mcp/docs":
+					found++
+					if (c.Reason != "") != tc.blocked || c.Key == "mcp/docs" && c.Transport != "sse" {
+						t.Fatal(c)
+					}
+				}
+			}
+			if tc.extra != "" {
+				ctx := database.WithUserID(t.Context(), "owner")
+				inv := NewInventory(managedJobTestDB(t))
+				row, err := inv.InstallLocal(ctx, dir, snap.Digest, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+				if err := inv.SetSkillActive(ctx, row.ID, row.Digest, "skills/notes", true, admit); !errors.Is(err, ErrComponentUnavailable) {
+					t.Fatalf("ativação com restrição: %v", err)
+				}
+			}
+			if tc.extra != "" && !restrictionVisible {
+				t.Fatal("restrição global omitida")
+			}
+			if found != 2 {
+				t.Fatal("faltou skill ou MCP no pacote")
+			}
+		})
+	}
+}
+
 func TestCopilotManifestPrecedenceAndHostComponents(t *testing.T) {
 	files := map[string][]byte{"plugin.json": []byte(`{"name":"root"}`), ".plugin/plugin.json": []byte(`{"name":"primary"}`), ".github/plugin/plugin.json": []byte("invalid"), "agents/review.agent.md": []byte("Review"), "agents/README.md": []byte("docs"), ".github/lsp.json": []byte("{}")}
 	_, manifest, _, err := pluginpackage.CapturedManifest(files)
@@ -65,7 +173,7 @@ func TestCopilotLegacyMCPSelection(t *testing.T) {
 }
 
 func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
-	for _, format := range []string{"claude", "cursor", "codex", pluginpackage.CopilotCLI, pluginpackage.AgentPlugins} {
+	for _, format := range []string{"claude", "cursor", "codex", pluginpackage.CopilotCLI, pluginpackage.GeminiCLI, pluginpackage.AgentPlugins} {
 		t.Run(format, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, content string) {
@@ -79,11 +187,14 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 				}
 			}
 			nameField := ""
-			if format == pluginpackage.AgentPlugins {
+			switch format {
+			case pluginpackage.AgentPlugins:
 				write("plugin.json", `{"$schema":"`+pluginpackage.ManifestSchema+`","name":"kit","version":"1"}`)
 				write("mcp.json", `{"$schema":"`+mcpPackageSchema+`","mcpServers":{"docs":{"type":"streamable-http","url":"https://example.org/mcp"}}}`)
 				nameField = "name: note\n"
-			} else {
+			case pluginpackage.GeminiCLI:
+				write("gemini-extension.json", `{"name":"kit","version":"1","mcpServers":{"docs":{"httpUrl":"https://example.org/mcp"}}}`)
+			default:
 				manifestFile := "." + format + "-plugin/plugin.json"
 				if format == pluginpackage.CopilotCLI {
 					manifestFile = ".plugin/plugin.json"

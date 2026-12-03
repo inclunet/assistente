@@ -205,6 +205,18 @@ func finishSnapshot(snapshot *LocalSnapshot, manifestPath string) (*LocalSnapsho
 	if manifestPath != "" && captured != manifestPath {
 		return nil, fmt.Errorf("package manifest changed during inspection")
 	}
+	for manifestName := range snapshot.Files {
+		if !strings.EqualFold(manifestName, "gemini-extension.json") {
+			continue
+		}
+		// Installed extensions store user-supplied settings in this root file.
+		for name := range snapshot.Files {
+			if strings.EqualFold(name, ".env") {
+				delete(snapshot.Files, name)
+			}
+		}
+		break
+	}
 	snapshot.Manifest, snapshot.Warnings = metadata, warnings
 	snapshot.Digest = FilesDigest(snapshot.Files)
 	return snapshot, nil

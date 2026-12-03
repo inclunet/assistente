@@ -50,6 +50,7 @@ function componentLabel(kind: string) {
     case 'hook': return 'plugins.hook';
     case 'agent': return 'plugins.agent';
     case 'lsp': return 'plugins.languageServer';
+    case 'hostRequirement': return 'plugins.hostRequirement';
     case 'skill': return 'plugins.skill';
     case 'mcp': return 'plugins.mcp';
     case 'tasklistTemplate': return 'plugins.tasklistTemplate';
@@ -164,6 +165,9 @@ function componentRequirement(component: plugins.Component) {
   if (component.reason === 'supportingFiles') return 'plugins.filesPending';
   if (component.reason === 'missingTemplate') return 'plugins.missingTemplate';
   if (component.reason === 'invalidTemplate') return 'plugins.invalidTemplate';
+  if (component.reason === 'gemini.excludeTools') return 'plugins.geminiExcludeTools';
+  if (component.reason === 'gemini.includeTools') return 'plugins.geminiIncludeTools';
+  if (component.reason === 'gemini.timeout') return 'plugins.geminiTimeout';
   if (component.reason === 'manifestConfiguration') return 'plugins.manifestPending';
   if (component.reason === 'packagePaths') return 'plugins.packagePathsPending';
   if (component.reason === 'agentTooLarge') return 'plugins.agentTooLarge';
