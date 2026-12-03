@@ -249,7 +249,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
         setInstalledProfiles((items ?? []).flatMap(item => {
           if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
           const aliases = item.aliases ?? [];
-          const slug = item.slug;
+          const slug = item.source === 'plugin' ? aliases[0] ?? item.slug : item.slug;
           return [{ slug, name: item.name || slug }, ...aliases.filter(alias => alias !== slug).map(alias => ({ slug: alias, name: (item.name || slug) + ' · ' + alias }))];
         }));
       })

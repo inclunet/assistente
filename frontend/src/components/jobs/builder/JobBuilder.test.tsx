@@ -351,6 +351,8 @@ describe('JobBuilder grants de profiles', () => {
     getGrantState.mockResolvedValue({grants:[], fingerprint:'fp', profileExpression:'{{ .event.profile }}', dynamicProfile:true});
     render(<JobBuilder editJob={subagentJob('{{ .event.profile }}')} onClose={vi.fn()} />);
     const choice = await screen.findByRole('option', {name:'Pesquisa · origem-b'});
+    expect(screen.getByRole('option', {name:'Pesquisa'})).toHaveValue('origem-a');
+    expect(screen.queryByRole('option', {name:'grupo'})).toBeNull();
     const select = screen.getByRole('combobox', {name:'jobs.builder.chooseProfileToAuthorize'});
     await user.selectOptions(select, choice);
     expect(select).toHaveValue('origem-b');
