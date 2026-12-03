@@ -4315,3 +4315,40 @@ func TestTaskListBatchReads(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskListBatchByCodesIncludesAssigneeAndCreator(t *testing.T) {
+	mgr := newFakeManager(t)
+	list := mgr.addTaskList("Batch", defaultStatuses())
+	assigned := mgr.addTask(list.ID, "Assigned", 1)
+	unassigned := mgr.addTask(list.ID, "Unassigned", 1)
+	card := mgr.tasks[assigned.ID]
+	card.Code = "A"
+	card.AssigneeName, card.AssigneeID = "Ana", "user-a"
+	card.CreatorName, card.CreatorID = "Bia", "user-b"
+	mgr.tasks[unassigned.ID].Code = "B"
+
+	result, err := NewTaskList(mgr).Execute(mgr.ctx, mustMarshal(t, map[string]any{
+		"task_list_id": list.ID, "codes": []string{"A", "B"},
+	}))
+	if err != nil || result.IsError {
+		t.Fatalf("batch read: %v, %s", err, result.Content)
+	}
+	var page struct{ Tasks []map[string]any }
+	if err := json.Unmarshal([]byte(result.Content), &page); err != nil || len(page.Tasks) != 2 {
+		t.Fatalf("unexpected page: %s", result.Content)
+	}
+	want := map[string][4]string{"A": {"Ana", "user-a", "Bia", "user-b"}, "B": {}}
+	for _, item := range page.Tasks {
+		code, _ := item["code"].(string)
+		values, ok := want[code]
+		if !ok {
+			t.Fatalf("unexpected code %q", code)
+		}
+		for i, key := range []string{"assigneename", "assigneeid", "creatorname", "creatorid"} {
+			if item[key] != values[i] {
+				t.Errorf("card %s: %s = %v, want %q", code, key, item[key], values[i])
+			}
+		}
+		delete(want, code)
+	}
+}

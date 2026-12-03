@@ -195,6 +195,8 @@ Ao entrar em Plugins, o foco vai para a grade de instalados. Se ela estiver vazi
 
 Em **Instalados**, Ctrl+N inicia a instalação. Em **Lojas**, abre o cadastro com foco na origem. Em **Meus plugins**, Ctrl+N abre um projeto com o foco no nome. Nas abas de recursos, filtre a grade e use Espaço para marcar ou desmarcar a linha. A primeira célula informa o nome do recurso e se ele está incluído no plugin. Use a seta para a direita para ler o nome e a descrição, quando disponível. Para provedores, a grade mostra o tipo. A pesquisa aceita nome, identificador e descrição. Os botões de seleção em lote incluem ou retiram apenas os itens exibidos pelo filtro. Na aba Geral você também pode descrever o plugin. A descrição acompanha o pacote exportado e aparece nas grades de projetos, catálogo e instalados quando fornecida. Ao incluir uma lista de tarefas, você também pode editar sua chave e escolher se as tarefas entram no pacote.
 
+Ao confirmar a criação de uma lista a partir de um modelo compartilhado, o foco volta ao botão de criação quando a operação termina. Se o botão sair da tela, o título Componentes recebe o foco. Se você navegar para outro controle enquanto aguarda, o foco permanece nele.
+
 Os comandos de próxima aba e aba anterior levam o foco ao conteúdo da aba escolhida, inclusive no editor de projetos. Dentro da lista de abas, use as setas para percorrer os nomes e Enter para entrar no painel. Se a lista ainda estiver carregando, o foco fica no painel e passa à grade quando ela estiver pronta. Você pode usar a busca durante a espera e continuar digitando quando os resultados chegarem. Nas abas de recursos com itens, a entrada é a célula de seleção da grade.
 
 ### Distribuir um servidor MCP local
