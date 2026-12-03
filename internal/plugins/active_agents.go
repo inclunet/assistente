@@ -40,7 +40,7 @@ func (i *Inventory) SetAgentActive(ctx context.Context, id, digest, key string, 
 				if err != nil {
 					return err
 				}
-				name := slug.Slugify(strings.TrimSuffix(path.Base(c.Entry), ".md"), "agent")
+				name := slug.Slugify(strings.TrimSuffix(path.Base(c.Entry), path.Ext(c.Entry)), "agent")
 				grant = database.PluginAgentActivation{Slug: pluginComponentSlug(id, key, name), InstallationID: id, ComponentKey: key, Digest: digest, Generation: generation.String()}
 				break
 			}
@@ -128,7 +128,7 @@ func (i *Inventory) ResolveAgent(ctx context.Context, generation string) (subage
 	if !exists {
 		return subagent.RunParams{}, ErrComponentUnavailable
 	}
-	run, _, err := readClaudeAgent(raw)
+	run, _, err := readPackageAgent(snap.Manifest.Format, strings.TrimPrefix(grant.ComponentKey, declaredAgentKeyPrefix), raw)
 	if err != nil {
 		return subagent.RunParams{}, errors.Join(ErrComponentUnavailable, err)
 	}
