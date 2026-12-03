@@ -15,18 +15,27 @@ import (
 )
 
 func TestGeminiAccountSettingsExcludedWithStandardManifest(t *testing.T) {
-	dir := t.TempDir()
-	for name, raw := range map[string]string{"gemini-extension.json": `{"name":"team","version":"1"}`, "plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team"}`, ".env": "VALUE=sample"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(raw), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	snap, err := pluginpackage.InspectLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snap.Manifest.Format != pluginpackage.AgentPlugins || snap.Files["gemini-extension.json"] == nil || snap.Files[".env"] != nil {
-		t.Fatal("seleção do formato comum ou exclusão das configurações locais falhou")
+	for _, names := range []struct{ manifest, settings string }{
+		{"gemini-extension.json", ".env"},
+		{"Gemini-Extension.json", ".env"},
+		{"gemini-extension.json", ".ENV"},
+		{"Gemini-Extension.json", ".ENV"},
+	} {
+		t.Run(names.manifest+"/"+names.settings, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, raw := range map[string]string{names.manifest: `{"name":"team","version":"1"}`, "plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team"}`, names.settings: "VALUE=sample"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(raw), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			snap, err := pluginpackage.InspectLocal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Manifest.Format != pluginpackage.AgentPlugins || snap.Files[names.manifest] == nil || snap.Files[names.settings] != nil {
+				t.Fatal("seleção do formato comum ou exclusão das configurações locais falhou")
+			}
+		})
 	}
 }
 
