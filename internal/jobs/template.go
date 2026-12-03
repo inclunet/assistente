@@ -43,6 +43,7 @@ func templateFuncs(secrets SecretResolver) template.FuncMap {
 		"pluck":        tplPluck,
 		"any":          tplAny,
 		"date":         tplDate,
+		"sameInstant":  tplSameInstant,
 		"now":          func() time.Time { return time.Now() },
 		"join":         tplJoin,
 		"secret":       makeSecretFunc(secrets),
@@ -78,6 +79,33 @@ func parseFlexibleTime(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, lastErr
+}
+
+// time.Parse accepts out-of-range offset components and silently truncates
+// fractions beyond nanoseconds. Neither is safe evidence to skip a write.
+var comparableTimestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):?[0-5][0-9])$`)
+
+func comparableInstant(value any) (time.Time, bool) {
+	switch v := value.(type) {
+	case time.Time:
+		return v.UTC(), true
+	case string:
+		s := strings.TrimSpace(v)
+		if comparableTimestamp.MatchString(s) {
+			t, err := parseFlexibleTime(s)
+			return t, err == nil
+		}
+	}
+	return time.Time{}, false
+}
+
+func tplSameInstant(left, right any) bool {
+	a, ok := comparableInstant(left)
+	if !ok {
+		return false
+	}
+	b, ok := comparableInstant(right)
+	return ok && a.Equal(b)
 }
 
 // tplJiraTime normaliza um timestamp estilo Jira (ISO-8601 com offset ±HHMM) para
