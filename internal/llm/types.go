@@ -277,6 +277,8 @@ func (p ChatParams) Reasoning() string {
 
 // ChatParams contém os parâmetros para uma requisição de chat
 type ChatParams struct {
+	// InvocationProfileOverride preserva a escolha explícita da CLI só neste envio.
+	InvocationProfileOverride bool `json:"-"`
 	// OnTextInterrupted oferece ao agente a continuação exclusiva de texto desta chamada.
 	OnTextInterrupted func() bool `json:"-"`
 	// StreamAttempts compartilha o limite de uma chamada entre o agente e o transporte.

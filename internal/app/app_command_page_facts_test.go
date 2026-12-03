@@ -23,7 +23,7 @@ func TestWorkspaceVisualCommandFactsAppPage(t *testing.T) {
 		{"route-cannot-claim-tab-id", "profiles", "profiles", "command-toolbar", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			proof := &localCommandKeyboardContextProof{snapshot: snapshot, routePage: tc.route, observed: LocalCommandKeyboardContext{AppPage: tc.page, SurfaceType: tc.surface, SurfaceID: tc.id, Profile: "dev"}}
+			proof := &localCommandKeyboardContextProof{snapshot: snapshot, profile: "dev", routePage: tc.route, observed: LocalCommandKeyboardContext{AppPage: tc.page, SurfaceType: tc.surface, SurfaceID: tc.id, Profile: "dev"}}
 			required := []commandbindings.Field{commandbindings.AppPage, commandbindings.Profile}
 			if tc.requireID {
 				required = append(required, commandbindings.SurfaceID)
