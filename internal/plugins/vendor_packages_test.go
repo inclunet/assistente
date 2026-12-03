@@ -31,11 +31,12 @@ func TestGeminiAccountSettingsExcludedWithStandardManifest(t *testing.T) {
 }
 
 func TestGeminiServerRequirementsAreIndependent(t *testing.T) {
-	snapshot := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.GeminiCLI}, Files: map[string][]byte{"gemini-extension.json": []byte(`{"mcpServers":{"local":{"command":"node","args":["server.js"]},"filtered":{"httpUrl":"https://example.org/mcp","excludeTools":["write"]},"timed":{"url":"https://example.org/sse","timeout":5000},"configured":{"httpUrl":"https://example.org/a","headers":{"x-client":"example"}},"templated":{"url":"https://example.org/${extensionPath}"},"ready":{"httpUrl":"https://example.org/mcp"}}}`)}}
-	want := map[string]string{"local": "transport", "filtered": "gemini.excludeTools", "timed": "gemini.timeout", "configured": "configuration", "templated": "configuration", "ready": ""}
+	snapshot := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.GeminiCLI}, Files: map[string][]byte{"gemini-extension.json": []byte(`{"mcpServers":{"local":{"command":"node","args":["server.js"]},"filtered":{"httpUrl":"https://example.org/mcp?token=private","excludeTools":["write"]},"included":{"httpUrl":"https://example.org/included","includeTools":["read"]},"timed":{"url":"https://example.org/sse","timeout":5000},"configured":{"httpUrl":"https://example.org/a","headers":{"x-client":"example"}},"templated":{"url":"https://example.org/${extensionPath}"},"ready":{"httpUrl":"https://example.org/mcp"}}}`)}}
+	want := map[string]string{"local": "transport", "filtered": "gemini.excludeTools", "included": "gemini.includeTools", "timed": "gemini.timeout", "configured": "configuration", "templated": "configuration", "ready": ""}
+	endpoints := map[string]string{"filtered": "https://example.org/mcp", "included": "https://example.org/included", "timed": "https://example.org/sse", "configured": "https://example.org/a", "ready": "https://example.org/mcp"}
 	for _, component := range DiscoverComponents(snapshot) {
 		reason, ok := want[component.Name]
-		if !ok || component.Kind != "mcp" || component.Reason != reason {
+		if !ok || component.Kind != "mcp" || component.Reason != reason || component.Endpoint != endpoints[component.Name] {
 			t.Fatal(component)
 		}
 		delete(want, component.Name)
@@ -177,13 +178,14 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 				}
 			}
 			nameField := ""
-			if format == pluginpackage.AgentPlugins {
+			switch format {
+			case pluginpackage.AgentPlugins:
 				write("plugin.json", `{"$schema":"`+pluginpackage.ManifestSchema+`","name":"kit","version":"1"}`)
 				write("mcp.json", `{"$schema":"`+mcpPackageSchema+`","mcpServers":{"docs":{"type":"streamable-http","url":"https://example.org/mcp"}}}`)
 				nameField = "name: note\n"
-			} else if format == pluginpackage.GeminiCLI {
+			case pluginpackage.GeminiCLI:
 				write("gemini-extension.json", `{"name":"kit","version":"1","mcpServers":{"docs":{"httpUrl":"https://example.org/mcp"}}}`)
-			} else {
+			default:
 				manifestFile := "." + format + "-plugin/plugin.json"
 				if format == pluginpackage.CopilotCLI {
 					manifestFile = ".plugin/plugin.json"
