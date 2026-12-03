@@ -1359,6 +1359,7 @@ describe('PluginsPage', () => {
     await waitFor(() => expect(create).toBeDisabled());
     const next = screen.getByText('plugins.profileSettings');
     if (moved) next.focus();
+    else create.closest<HTMLElement>('.modal-content')!.focus();
     finish();
     await waitFor(() => expect(create).toBeEnabled());
     await waitFor(() => expect(moved ? next : create).toHaveFocus());

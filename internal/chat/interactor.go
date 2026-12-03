@@ -296,7 +296,8 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	resolvedProfileSlug := strings.TrimSpace(req.Params.ProfileSlug)
 	profileIsAuthoritative := resolvedProfileSlug != "" &&
 		(req.Source == "wails" || req.Source == "subagent")
-	if req.Source == "wails" && !(resolvedProfileSlug != "" && (subagentConversation || req.Params.InvocationProfileOverride)) {
+	useInvocationProfile := resolvedProfileSlug != "" && (subagentConversation || req.Params.InvocationProfileOverride)
+	if req.Source == "wails" && !useInvocationProfile {
 		resolvedProfileSlug = conversationProfile
 		req.Params.ProfileSlug = resolvedProfileSlug
 		profileIsAuthoritative = resolvedProfileSlug != ""

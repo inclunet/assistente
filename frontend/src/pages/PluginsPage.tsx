@@ -398,7 +398,7 @@ function InstalledPlugins({ session }: { session: string }) {
     if (!busy && details && lifecycleOpener.current) {
       const opener = lifecycleOpener.current;
       const focused = document.activeElement;
-      if (!preserveNavigationAfterCreate.current || !focused || focused === document.body || focused === opener || !focused.isConnected || focused.matches('[role="dialog"], [role="alertdialog"]')) {
+      if (!preserveNavigationAfterCreate.current || !focused || focused === document.body || focused === opener || focused === opener.closest('.modal-content') || !focused.isConnected || focused.matches('[role="dialog"], [role="alertdialog"]')) {
         (opener.isConnected ? opener : componentsHeading.current)?.focus();
       }
     }
