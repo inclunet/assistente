@@ -231,11 +231,7 @@ export default function PluginBuilder({
         } else if (message.includes('PLUGIN_BUILDER_CHANGED')) setStatus('plugins.builderChanged');
         else if (message.includes('PLUGIN_BUILDER_KEY')) setStatus('plugins.builderInvalidKey');
         else if (message.includes('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:')) {
-          setFailedResource(
-            providerSelection.find((slug) =>
-              message.endsWith('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE: ' + slug)
-            ) ?? ''
-          );
+          setFailedResource(/PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:\s*([a-z0-9-]+)/.exec(message)?.[1] ?? '');
           setStatus('plugins.builderProviderError');
         } else if (message.includes('PLUGIN_BUILDER_PROFILE_UNAVAILABLE:')) {
           setFailedResource(
