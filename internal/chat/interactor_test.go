@@ -968,10 +968,20 @@ func TestPrepareContext_ModeloDaAbaExigeWailsTabExplicitaEVinculoValido(t *testi
 			},
 		}},
 	}
+	profileMgr := setupProfileTestEnv(t)
+	profile := profiles.DefaultProfile()
+	profile.Name = "Perfil"
+	profile.Chat.LLMProvider = "provedor"
+	profile.Chat.Model = "modelo-do-perfil"
+	slug, err := profileMgr.Create(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	interactor := NewInteractor(InteractorConfig{
-		Emitter:   &spyEmitter{},
-		ConvRepo:  noopConvRepo{},
-		Workspace: staticWorkspaceProvider{ws: ws},
+		Emitter:    &spyEmitter{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: slug}},
+		ProfileMgr: profileMgr,
+		Workspace:  staticWorkspaceProvider{ws: ws},
 	})
 
 	tests := []struct {
@@ -979,6 +989,7 @@ func TestPrepareContext_ModeloDaAbaExigeWailsTabExplicitaEVinculoValido(t *testi
 		source string
 		tabID  string
 	}{
+		{name: "aba vinculada", source: "wails", tabID: "tab-dona"},
 		{name: "canal", source: "telegram", tabID: "tab-dona"},
 		{name: "sem tab explicita", source: "wails"},
 		{name: "vinculo divergente", source: "wails", tabID: "tab-outra"},
@@ -990,22 +1001,36 @@ func TestPrepareContext_ModeloDaAbaExigeWailsTabExplicitaEVinculoValido(t *testi
 				ConversationID: "conv-1",
 				Source:         tt.source,
 				DefaultModel:   "modelo-global",
-				Params:         ChatParams{SurfaceTabID: tt.tabID},
+				Params:         ChatParams{SurfaceTabID: tt.tabID, ProfileSlug: slug},
 			})
 			if err != nil {
 				t.Fatalf("PrepareContext: %v", err)
 			}
-			if resp.Params.Model != "modelo-global" {
-				t.Fatalf("Model = %q, want modelo-global", resp.Params.Model)
+			want := "modelo-do-perfil"
+			if tt.name == "aba vinculada" {
+				want = "modelo-aba"
+			}
+			if resp.Params.Model != want {
+				t.Fatalf("Model = %q, want %q", resp.Params.Model, want)
 			}
 		})
 	}
 }
 
 func TestPrepareContext_NaoProcuraModeloPorConversationID(t *testing.T) {
+	profileMgr := setupProfileTestEnv(t)
+	profile := profiles.DefaultProfile()
+	profile.Name = "Perfil"
+	profile.Chat.LLMProvider = "provedor"
+	profile.Chat.Model = "modelo-do-perfil"
+	slug, err := profileMgr.Create(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	interactor := NewInteractor(InteractorConfig{
-		Emitter:  &spyEmitter{},
-		ConvRepo: noopConvRepo{},
+		Emitter:    &spyEmitter{},
+		ConvRepo:   &convRepoDeTitulo{conv: &Conversation{ProfileSlug: slug}},
+		ProfileMgr: profileMgr,
 		Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{
 			ID: "ws-1",
 			Tabs: workspace.TabsState{Items: []workspace.Tab{
@@ -1032,8 +1057,8 @@ func TestPrepareContext_NaoProcuraModeloPorConversationID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareContext: %v", err)
 	}
-	if resp.Params.Model != "modelo-global" {
-		t.Fatalf("Model = %q, want modelo-global", resp.Params.Model)
+	if resp.Params.Model != "modelo-do-perfil" {
+		t.Fatalf("Model = %q, want modelo-do-perfil", resp.Params.Model)
 	}
 }
 
