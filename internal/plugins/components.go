@@ -84,6 +84,11 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 	components := nativeComponents(snapshot)
 	claude := snapshot.Manifest.Format == pluginpackage.ClaudeCode
 	var requiresManifestSupport, customSkills, customMCP bool
+	openAIHooks := codexHookRequirements(snapshot)
+	if len(openAIHooks) > 0 {
+		components = append(components, openAIHooks...)
+		requiresManifestSupport = true
+	}
 	for _, key := range snapshot.Manifest.Unmapped {
 		kind := ""
 		if snapshot.Manifest.Format == pluginpackage.GeminiCLI {
@@ -188,7 +193,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			hasSkillFiles = true
 		}
 		if snapshot.Manifest.Format != "" && snapshot.Manifest.Format != pluginpackage.AgentPlugins &&
-			(parts[0] == "hooks" || (snapshot.Manifest.Format == pluginpackage.Cursor && (parts[0] == "rules" || strings.HasPrefix(entry, ".cursor/rules/"))) || entry == ".cursor/hooks.json" || entry == "hooks.json") {
+			(parts[0] == "hooks" && snapshot.Manifest.Format != pluginpackage.Codex || (snapshot.Manifest.Format == pluginpackage.Cursor && (parts[0] == "rules" || strings.HasPrefix(entry, ".cursor/rules/"))) || entry == ".cursor/hooks.json" || entry == "hooks.json") {
 			requiresManifestSupport = true
 		}
 		if len(parts) >= 3 && parts[0] == "skills" && (len(parts) != 3 || parts[2] != "SKILL.md") {
