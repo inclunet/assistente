@@ -500,6 +500,80 @@ func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
 	})
 }
 
+func TestCursorAgentOptionsInPreviewAndActivation(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"agents", ".cursor-plugin"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".cursor-plugin", "plugin.json"), []byte(`{"name":"team"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ name, option, problem string }{
+		{"background", "is_background: true", "is_background"},
+		{"foreground", "is_background: false", ""},
+		{"writable", "readonly: false", ""},
+		{"bad-background", "is_background: 'false'", "is_background"},
+		{"bad-readonly", "readonly: 1", "readonly"},
+	}
+	for _, tc := range cases {
+		if err := os.WriteFile(filepath.Join(dir, "agents", tc.name+".md"), []byte("---\n"+tc.option+"\n---\nReview."), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := DiscoverComponents(snapshot)
+	store := NewInventory(managedJobTestDB(t))
+	ctx := database.WithUserID(t.Context(), "owner")
+	row, err := store.InstallLocal(ctx, dir, snapshot.Digest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "agents/" + tc.name + ".md"
+			for _, component := range preview {
+				if component.Key != key {
+					continue
+				}
+				if component.AgentProblemField != tc.problem {
+					t.Fatalf("campo da prévia: %+v", component)
+				}
+				err := store.SetAgentActive(ctx, row.ID, row.Digest, key, true, admit)
+				if tc.problem != "" {
+					if component.Reason != "agentConfiguration" || !errors.Is(err, ErrComponentUnavailable) {
+						t.Fatal(component, err)
+					}
+				} else if err != nil || component.Reason != "" || component.AgentTools != nil {
+					t.Fatalf("herança de ferramentas: %+v, %v", component, err)
+				} else {
+					installed, err := store.InstalledComponents(ctx, row.ID, row.Digest)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, agent := range installed {
+						if agent.Key == key && agent.Active {
+							_, run, err := store.ResolveAgentSlug(ctx, agent.Slug)
+							if err != nil || run.Tools != nil {
+								t.Fatalf("ferramentas da delegação: %v, %v", run.Tools, err)
+							}
+							return
+						}
+					}
+					t.Fatal("agente ausente depois da ativação", key)
+				}
+				return
+			}
+			t.Fatal("agente ausente da prévia", key)
+		})
+	}
+}
+
 func TestCursorReadonlyAgentGrantIsLocalAndRevocable(t *testing.T) {
 	for _, ext := range []string{".md", ".mdc", ".markdown"} {
 		t.Run(ext, func(t *testing.T) {
