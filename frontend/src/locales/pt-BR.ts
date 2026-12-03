@@ -330,6 +330,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       invalidLocalJson: 'Corrija o JSON antes de salvar.',
       localInputJson: 'Informe um valor JSON. Use aspas duplas para texto.',
 
+      builderJobProfileRequired: 'Inclua a definição correspondente do perfil {{name}} para exportar este job.',
       builderJobError: 'O job {{name}} está indisponível para exportação. Confira sua definição e se ele ainda existe.',
       builderJobInputs: 'O pacote inclui a definição do job e os valores literais das entradas. Revise os argumentos antes de publicar. Referências ao cofre são copiadas sem consultar o segredo.',
       jobRate: 'Limite de execuções por hora: {{limit}}',
@@ -479,6 +480,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       jobDependency: {
         PIPELINE_UNAVAILABLE: 'O pipeline {{name}} está indisponível nesta conta.',
         TOOL_UNAVAILABLE: 'A ferramenta {{name}} está indisponível nesta conta.',
+        PROFILE_UNAVAILABLE: 'Ative o perfil {{name}} desta instalação antes de preparar o job.',
         TOOL_AMBIGUOUS: 'Há mais de uma ferramenta correspondente a {{name}} nesta conta.',
       },
       componentError: 'Não foi possível alterar o componente. Confira a revisão instalada.',

@@ -12,15 +12,18 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
 	"assistente/internal/database"
+	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/portability"
 	"assistente/internal/providers"
+	"assistente/internal/tools"
 	"gorm.io/gorm"
 )
 
@@ -285,6 +288,27 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			}
 			if err != nil {
 				return err
+			}
+			if job.Tool == jobprofilegrant.ToolSubagent && job.ToolOrigin == tools.ToolOriginBuiltin {
+				target, _ := job.Inputs["profile"].(string)
+				target = strings.TrimSpace(target)
+				if profiles.IsPluginProfile(target) {
+					owner, err := database.RequireUserID(ctx)
+					if err != nil {
+						return err
+					}
+					var activation database.PluginProfileActivation
+					if err := tx.Model(&activation).Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").Where("p.user_id=? AND p.disabled=? AND plugin_profile_activations.slug=?", owner, false, target).Take(&activation).Error; err != nil {
+						return fmt.Errorf("PLUGIN_BUILDER_JOB_UNAVAILABLE: %s: %w", slug, err)
+					}
+					public := strings.TrimPrefix(activation.ComponentKey, "profiles/")
+					packaged, err := readPackageProfile(files[path.Join(nativeExtension, "profiles", public+".json")])
+					original, sourceErr := readPackageProfile(activation.Definition)
+					if err != nil || sourceErr != nil || !reflect.DeepEqual(packaged, original) {
+						return fmt.Errorf("PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:%s", public)
+					}
+					job.Inputs["profile"] = public
+				}
 			}
 			raw, err := jobs.MarshalPackageDefinition(job)
 			if err != nil {

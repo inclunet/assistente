@@ -246,6 +246,9 @@ export default function PluginBuilder({
           const key = /PLUGIN_BUILDER_SKILL_UNAVAILABLE:([a-z0-9-]+)/.exec(message)?.[1];
           setFailedResource(key ?? '');
           setStatus(key ? 'plugins.builderNamedSkillError' : 'plugins.builderSkillError');
+        } else if (message.includes('PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:')) {
+          setFailedResource(/PLUGIN_BUILDER_JOB_PROFILE_REQUIRED:([a-z0-9-]+)/.exec(message)?.[1] ?? '');
+          setStatus('plugins.builderJobProfileRequired');
         } else if (message.includes('PLUGIN_BUILDER_JOB_UNAVAILABLE:')) {
           setFailedResource(
             jobSelection.find((key) =>

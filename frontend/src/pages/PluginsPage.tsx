@@ -737,7 +737,7 @@ function InstalledPlugins({ session }: { session: string }) {
           setError({ key: missing[1] === 'ALLOWLIST' ? 'plugins.missingProfileAllowlist' : 'plugins.missingProfileProvider', name: missing[2] });
           return;
         }
-        const dependency = /PLUGIN_JOB_(PIPELINE_UNAVAILABLE|TOOL_UNAVAILABLE|TOOL_AMBIGUOUS): (.+)$/.exec(String(cause));
+        const dependency = /PLUGIN_JOB_(PROFILE_UNAVAILABLE|PIPELINE_UNAVAILABLE|TOOL_UNAVAILABLE|TOOL_AMBIGUOUS): (.+)$/.exec(String(cause));
         if (dependency) setError({key: 'plugins.jobDependency.' + dependency[1], name:dependency[2]});
         else setError(installationError(cause, 'plugins.componentError'));
       }

@@ -48,7 +48,7 @@ vi.mock('@wailsjs/go/wailsapi/Jobs', () => ({
 }));
 
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({
-  GetProfiles: getProfiles,
+  GetConversationProfiles: getProfiles,
 }));
 
 vi.mock('../../pickers/ToolPicker', () => ({

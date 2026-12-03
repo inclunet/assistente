@@ -1,13 +1,17 @@
 package plugins
 
 import (
+	"assistente/internal/tools"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"strings"
 	"time"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -36,8 +40,9 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 	if err != nil {
 		return "", err
 	}
+	components := DiscoverComponents(snap)
 	var definition *jobs.Job
-	for _, c := range DiscoverComponents(snap) {
+	for _, c := range components {
 		if c.Key == key && c.Kind == "job" && c.Reason == "" {
 			definition, err = jobs.ParsePackageDefinition(snap.Files[c.Entry])
 			if err != nil {
@@ -67,6 +72,28 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 			return err
 		}
 		job := *definition
+		if job.Tool == jobprofilegrant.ToolSubagent && (job.ToolOrigin == "" || job.ToolOrigin == tools.ToolOriginBuiltin) {
+			// Resolve only a literal reference declared by this package. Expressions
+			// and external profile names retain their native execution semantics.
+			target, _ := job.Inputs["profile"].(string)
+			target = strings.TrimSpace(target)
+			for _, component := range components {
+				if component.Kind != "profile" || component.Key != "profiles/"+target {
+					continue
+				}
+				var profile database.PluginProfileActivation
+				if err := tx.Select("slug").Where("installation_id=? AND digest=? AND component_key=?", id, digest, component.Key).Take(&profile).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						return fmt.Errorf("%w: PLUGIN_JOB_PROFILE_UNAVAILABLE: %s", err, target)
+					}
+					return err
+				}
+				job.Inputs = maps.Clone(job.Inputs)
+				job.ToolOrigin = tools.ToolOriginBuiltin
+				job.Inputs["profile"] = profile.Slug
+				break
+			}
+		}
 		job.ID = slug
 		job.Enabled = false
 		job.Metadata = jobs.Metadata{CreatedBy: "plugin"}

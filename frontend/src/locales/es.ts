@@ -329,6 +329,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       invalidLocalJson: 'Corrige el JSON antes de guardar.',
       localInputJson: 'Introduce un valor JSON. Usa comillas dobles para texto.',
 
+      builderJobProfileRequired: 'Incluye la definición correspondiente del perfil {{name}} para exportar este job.',
       builderJobError: 'El job {{name}} no está disponible para exportar. Compruebe su definición y si todavía existe.',
       builderJobInputs: 'El paquete incluye la definición del job y los valores literales de las entradas. Revise los argumentos antes de publicar. Las referencias a la bóveda se copian sin consultar el secreto.',
       jobRate: 'Máximo de ejecuciones por hora: {{limit}}',
@@ -478,6 +479,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       jobDependency: {
         PIPELINE_UNAVAILABLE: 'El pipeline {{name}} no está disponible en esta cuenta.',
         TOOL_UNAVAILABLE: 'La herramienta {{name}} no está disponible en esta cuenta.',
+        PROFILE_UNAVAILABLE: 'Activa el perfil {{name}} de esta instalación antes de preparar el job.',
         TOOL_AMBIGUOUS: 'Hay varias herramientas que coinciden con {{name}} en esta cuenta.',
       },
       componentError: 'No se pudo cambiar el componente. Comprueba la revisión instalada.',

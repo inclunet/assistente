@@ -18,7 +18,7 @@ import { YAMLPreview } from './YAMLPreview';
 import { isJobProfileAuthorizationError, useJobStore } from '../../../store/jobStore';
 import { useAnnouncer } from '../../../hooks/useAnnouncer';
 import { ListKnownEvents, InferEventSchema } from '@wailsjs/go/wailsapi/Jobs';
-import { GetProfiles } from '@wailsjs/go/wailsapi/Profiles';
+import { GetConversationProfiles } from '@wailsjs/go/wailsapi/Profiles';
 import { jobs } from '@wailsjs/go/models';
 import './JobBuilder.css';
 
@@ -186,7 +186,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
   const [persistedProfileExpression, setPersistedProfileExpression] = useState(
     typeof editJob?.inputs?.profile === 'string' ? editJob.inputs.profile.trim() : '',
   );
-  const [installedProfiles, setInstalledProfiles] = useState<Array<{ slug: string; name: string }>>([]);
+  const [installedProfiles, setInstalledProfiles] = useState<Array<{ slug: string; name: string; alias?: boolean }>>([]);
   const [authorizedProfiles, setAuthorizedProfiles] = useState<string[]>([]);
   const [selectedProfile, setSelectedProfile] = useState('');
   const [profileGrantBusy, setProfileGrantBusy] = useState(false);
@@ -242,12 +242,21 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
 
   useEffect(() => {
     if (!isSubagentJob) return;
-    GetProfiles()
-      .then((items) => setInstalledProfiles((items ?? []).map((item) => ({ slug: item.slug, name: item.name || item.slug }))))
-      .catch(() => setInstalledProfiles([]));
+    let current = true;
+    GetConversationProfiles()
+      .then(items => {
+        if (!current) return;
+        setInstalledProfiles((items ?? []).flatMap(item => {
+          if (item.origins?.length) return item.origins.map(origin => ({slug:origin.slug, name:item.name + ' · ' + origin.name}));
+          const aliases = item.aliases ?? [];
+          return [{slug:item.slug, name:item.name || item.slug}, ...aliases.filter(alias => alias !== item.slug).map(slug => ({slug, name:item.name, alias:true}))];
+        }));
+      })
+      .catch(() => { if (current) setInstalledProfiles([]); });
     if (persistedJobId) {
       refreshProfileGrants(persistedJobId).catch(() => {});
     }
+    return () => { current = false; };
   }, [isSubagentJob, persistedJobId, refreshProfileGrants]);
 
   const outputHasArrays = useMemo(() => hasArraysInData(testOutput), [testOutput]);
@@ -705,7 +714,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                       options={[
                         { value: '', label: t('jobs.builder.chooseProfilePlaceholder') },
                         ...installedProfiles
-                          .filter((profile) => !authorizedProfiles.includes(profile.slug))
+                          .filter((profile) => !profile.alias && !authorizedProfiles.includes(profile.slug))
                           .map((profile) => ({ value: profile.slug, label: profile.name })),
                       ]}
                       value={selectedProfile}
@@ -715,7 +724,7 @@ export function JobBuilder({ editJob, onClose, onSaved }: JobBuilderProps) {
                     />
                   </FormField>
                 ) : (
-                  <p>{profileExpression || t('jobs.builder.profileInputRequired')}</p>
+                  <p>{installedProfiles.find(profile => profile.slug === profileExpression)?.name || profileExpression || t('jobs.builder.profileInputRequired')}</p>
                 )}
                 <Button
                   variant="primary"
