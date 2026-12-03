@@ -641,24 +641,32 @@ func (t *TaskListTool) pagedDetails(ctx context.Context, taskListID string, para
 	taskList := page.TaskList
 
 	type pagedTaskInfo struct {
-		Code        string  `json:"code"`
-		ID          string  `json:"id"`
-		Title       string  `json:"title"`
-		Description string  `json:"description,omitempty"`
-		StatusID    int     `json:"status_id"`
-		ParentID    *string `json:"parent_id,omitempty"`
-		CreatedAt   string  `json:"created_at"`
+		Code         string  `json:"code"`
+		ID           string  `json:"id"`
+		Title        string  `json:"title"`
+		Description  string  `json:"description,omitempty"`
+		StatusID     int     `json:"status_id"`
+		ParentID     *string `json:"parent_id,omitempty"`
+		AssigneeName string  `json:"assigneename"`
+		AssigneeID   string  `json:"assigneeid"`
+		CreatorName  string  `json:"creatorname"`
+		CreatorID    string  `json:"creatorid"`
+		CreatedAt    string  `json:"created_at"`
 	}
 	tasks := make([]pagedTaskInfo, len(page.Tasks))
 	for i, task := range page.Tasks {
 		tasks[i] = pagedTaskInfo{
-			Code:        task.Code,
-			ID:          task.ID,
-			Title:       task.Title,
-			Description: task.Description,
-			StatusID:    task.StatusID,
-			ParentID:    task.ParentID,
-			CreatedAt:   task.CreatedAt.UTC().Format(time.RFC3339Nano),
+			Code:         task.Code,
+			ID:           task.ID,
+			Title:        task.Title,
+			Description:  task.Description,
+			StatusID:     task.StatusID,
+			ParentID:     task.ParentID,
+			AssigneeName: task.AssigneeName,
+			AssigneeID:   task.AssigneeID,
+			CreatorName:  task.CreatorName,
+			CreatorID:    task.CreatorID,
+			CreatedAt:    task.CreatedAt.UTC().Format(time.RFC3339Nano),
 		}
 	}
 	response := map[string]any{

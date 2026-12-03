@@ -1357,8 +1357,14 @@ describe('PluginsPage', () => {
     await user.click(within(dialog).getByRole('button',{name:/plugins.useSharedTemplate/}));
     await waitFor(() => expect(create).toBeDisabled());
     const next = screen.getByText('plugins.profileSettings');
-    if (moved) next.focus();
-    else create.closest<HTMLElement>('.modal-content')!.focus();
+    if (moved) {
+      next.focus();
+    } else {
+      // O Modal pode receber o foco enquanto o acionador está desabilitado.
+      const container = create.closest<HTMLElement>('.modal-content')!;
+      container.focus();
+      expect(container).toHaveFocus();
+    }
     finish();
     await waitFor(() => expect(create).toBeEnabled());
     await waitFor(() => expect(moved ? next : create).toHaveFocus());
