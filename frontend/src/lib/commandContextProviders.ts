@@ -404,6 +404,17 @@ export function ReadFocusContext(): FocusSnapshot {
   });
 }
 
+export function subscribeConversationProfileContext(listener: () => void): () => void {
+  const unsubscribeWorkspace = useWorkspaceStore.subscribe(listener);
+  const unsubscribeChat = useChatStore.subscribe((state, previous) => {
+    if (state.conversationInfoById !== previous.conversationInfoById) listener();
+  });
+  return () => {
+    unsubscribeWorkspace();
+    unsubscribeChat();
+  };
+}
+
 function profileSlug(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.trim() === '') return undefined;
   return value.trim();

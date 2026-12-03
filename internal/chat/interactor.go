@@ -169,7 +169,7 @@ func (i *Interactor) resolveWorkspaceTabModel(conversationID, source string, par
 	if tab == nil || strings.TrimSpace(tab.ConversationID) != strings.TrimSpace(conversationID) {
 		return ""
 	}
-	if tab.ModelProvider != "" && (profile == nil || profile.Chat.LLMProvider != tab.ModelProvider) {
+	if tab.ModelProvider == "" || profile == nil || profile.Chat.LLMProvider != tab.ModelProvider {
 		return ""
 	}
 	model := tab.ModelOverride

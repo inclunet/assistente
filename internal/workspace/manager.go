@@ -665,6 +665,11 @@ func (m *Manager) UpdateTab(tabID string, updates map[string]any) error {
 		}
 	}
 
+	if err := tab.Validate(); err != nil {
+		*tab = previousTab
+		return err
+	}
+
 	if err := m.saveWorkspace(m.active, m.activePath); err != nil {
 		*tab = previousTab
 		return err

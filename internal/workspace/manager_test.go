@@ -341,15 +341,26 @@ func TestUpdateTabModelOverridePermiteDefinirELimpar(t *testing.T) {
 	if err := m.AddTab(Tab{
 		ID:            "tab-model",
 		Type:          TabTypeChat,
-		ModelOverride: "modelo-antigo",
+		ModelOverride: "modelo-antigo", ModelProvider: "provedor",
 	}); err != nil {
 		t.Fatalf("AddTab: %v", err)
 	}
 
+	if err := m.UpdateTab("tab-model", map[string]any{"model_override": "sem-provedor"}); err == nil {
+		t.Fatal("aceitou modelo sem provedor")
+	}
 	if err := m.UpdateTab("tab-model", map[string]any{
-		"model_override": "modelo-novo",
+		"model_override": "modelo-novo", "model_provider": "provedor",
 	}); err != nil {
 		t.Fatalf("UpdateTab model: %v", err)
+	}
+	reloaded, err := m.loadWorkspaceFile(filepath.Join(m.activePath, assistenteDir, workspaceFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := reloaded.FindTab("tab-model")
+	if saved.ModelProvider != "provedor" || saved.ModelOverride != "modelo-novo" {
+		t.Fatalf("modelo após reabrir: %+v", saved)
 	}
 	tab := m.active.FindTab("tab-model")
 	if tab.ModelOverride != "modelo-novo" {
@@ -376,7 +387,7 @@ func TestUpdateTabModelOverrideRollsBackWhenSaveFails(t *testing.T) {
 		ID:            "tab-model",
 		Type:          TabTypeChat,
 		Title:         "antes",
-		ModelOverride: "modelo-antigo",
+		ModelOverride: "modelo-antigo", ModelProvider: "provedor",
 	}); err != nil {
 		t.Fatalf("AddTab: %v", err)
 	}
@@ -388,7 +399,7 @@ func TestUpdateTabModelOverrideRollsBackWhenSaveFails(t *testing.T) {
 
 	if err := m.UpdateTab("tab-model", map[string]any{
 		"title":          "depois",
-		"model_override": "modelo-novo",
+		"model_override": "modelo-novo", "model_provider": "provedor",
 	}); err == nil {
 		t.Fatal("esperava falha de persistência")
 	}

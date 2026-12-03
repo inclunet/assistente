@@ -1,9 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { useAuthStore } from '../store/authStore';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { resolveLocalCommandContextualBinding, type LocalCommandKeyContext, type LocalCommandContextualBinding, type LocalCommandKeyboardMap } from './commandLocalKeyboard';
-import { ReadProfileContext } from './commandContextProviders';
+import { ReadProfileContext, subscribeConversationProfileContext } from './commandContextProviders';
 import type { AppPage } from './commandAppPage';
 import { formatCommandKeyboardTrigger, serializeCommandKeyboardTrigger, type CommandKeyboardTrigger } from './commandShortcut';
 
@@ -80,16 +80,16 @@ function useCurrentProjection(): LocalCommandKeyboardMap | null {
 
 function useHintContext(surfaceType?: string, appPage?: AppPage): LocalCommandKeyContext | undefined {
   const workspace = useWorkspaceStore(state => state.workspace);
+  const profile = useSyncExternalStore(subscribeConversationProfileContext, () => ReadProfileContext()?.slug);
   return useMemo(() => {
     const tab = workspace?.tabs?.find(item => item.id === workspace.activeTabId);
-    const profile = ReadProfileContext()?.slug;
     const page = appPage ?? (surfaceType === 'profiles' || surfaceType === 'tasklists' || surfaceType === 'history' ? surfaceType : undefined);
     if (page && page !== 'workspace' && surfaceType) {
       return { surfaceId: 'command-toolbar', surfaceType, appPage: page, ...(profile ? { profile } : {}) };
     }
     if (!tab || tab.type !== surfaceType) return undefined;
     return { surfaceId: tab.id, surfaceType: tab.type, appPage: 'workspace', ...(profile ? { profile } : {}) };
-  }, [workspace, surfaceType, appPage]);
+  }, [workspace, surfaceType, appPage, profile]);
 }
 
 export function useCommandShortcutHints(surfaceType?: string, appPage?: AppPage): (commandID: string) => string | undefined {

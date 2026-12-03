@@ -899,6 +899,7 @@ func TestPrepareContext_ModeloDaAbaRespeitaPrecedencia(t *testing.T) {
 	profileMgr := setupProfileTestEnv(t)
 	profile := profiles.DefaultProfile()
 	profile.Name = "Perfil"
+	profile.Chat.LLMProvider = "provedor"
 	profile.Chat.Model = "modelo-perfil"
 	slug, err := profileMgr.Create(profile)
 	if err != nil {
@@ -914,7 +915,7 @@ func TestPrepareContext_ModeloDaAbaRespeitaPrecedencia(t *testing.T) {
 				ID:             "tab-chat",
 				Type:           workspace.TabTypeChat,
 				ConversationID: "conv-1",
-				ModelOverride:  "modelo-aba",
+				ModelOverride:  "modelo-aba", ModelProvider: "provedor",
 			}}},
 		}},
 	})
@@ -958,7 +959,7 @@ func TestPrepareContext_ModeloDaAbaExigeWailsTabExplicitaEVinculoValido(t *testi
 				ID:             "tab-dona",
 				Type:           workspace.TabTypeChat,
 				ConversationID: "conv-1",
-				ModelOverride:  "modelo-aba",
+				ModelOverride:  "modelo-aba", ModelProvider: "provedor",
 			},
 			{
 				ID:             "tab-outra",
@@ -1012,7 +1013,7 @@ func TestPrepareContext_NaoProcuraModeloPorConversationID(t *testing.T) {
 					ID:             "tab-com-modelo",
 					Type:           workspace.TabTypeChat,
 					ConversationID: "conv-1",
-					ModelOverride:  "modelo-aba",
+					ModelOverride:  "modelo-aba", ModelProvider: "provedor",
 				},
 				{
 					ID:             "tab-sem-modelo",
@@ -1040,6 +1041,7 @@ func TestPrepareContext_ModeloDoPerfilPrecedeDefaultGlobal(t *testing.T) {
 	profileMgr := setupProfileTestEnv(t)
 	profile := profiles.DefaultProfile()
 	profile.Name = "Perfil"
+	profile.Chat.LLMProvider = "provedor"
 	profile.Chat.Model = "modelo-perfil"
 	slug, err := profileMgr.Create(profile)
 	if err != nil {
@@ -1887,9 +1889,18 @@ func TestPrepareMessagesRejectsDisabledSkill(t *testing.T) {
 func testParameterPointer[T any](value T) *T { return &value }
 
 func TestPrepareContext_ModeloDaAbaPreservaIDExato(t *testing.T) {
+	mgr := setupProfileTestEnv(t)
+	profile := profiles.DefaultProfile()
+	profile.Name = "Modelo exato"
+	profile.Chat.Model = "default"
+	profile.Chat.LLMProvider = "provedor"
+	slug, err := mgr.Create(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, model := range []string{" team/private ", "team/private", "   "} {
 		t.Run(model, func(t *testing.T) {
-			interactor := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: noopConvRepo{}, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{ID: "ws", Tabs: workspace.TabsState{Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv", ModelOverride: model}}}}}})
+			interactor := NewInteractor(InteractorConfig{Emitter: &spyEmitter{}, ConvRepo: &convRepoDeTitulo{conv: &Conversation{ProfileSlug: slug}}, ProfileMgr: mgr, Workspace: staticWorkspaceProvider{ws: &workspace.Workspace{ID: "ws", Tabs: workspace.TabsState{Items: []workspace.Tab{{ID: "tab", Type: workspace.TabTypeChat, ConversationID: "conv", ModelOverride: model, ModelProvider: "provedor"}}}}}})
 			prepared, err := interactor.PrepareContext(t.Context(), PrepareContextRequest{ConversationID: "conv", Source: "wails", DefaultModel: "default", Params: ChatParams{SurfaceTabID: "tab"}})
 			if err != nil {
 				t.Fatal(err)

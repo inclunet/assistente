@@ -679,7 +679,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
               {nativeModelProviderID && (
                 <div data-chat-picker="model" style={{ display: 'contents' }}>
                   <ModelPicker
-                    value={(!panelTab.modelProvider || panelTab.modelProvider === nativeModelProviderID ? panelTab.modelOverride : null) || DEFAULT_ROUTING_SENTINEL}
+                    value={(panelTab.modelProvider && panelTab.modelProvider === nativeModelProviderID ? panelTab.modelOverride : null) || DEFAULT_ROUTING_SENTINEL}
                     onChange={(model) => void handleNativeModelChange(model)}
                     providerID={nativeModelProviderID}
                     variant="toolbar"

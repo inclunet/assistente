@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -128,6 +129,9 @@ func (w *Workspace) Validate() error {
 
 // Validate valida os campos obrigatórios de uma tab.
 func (t *Tab) Validate() error {
+	if (t.ModelOverride == "") != (strings.TrimSpace(t.ModelProvider) == "") {
+		return fmt.Errorf("modelo e provedor da aba devem ser escolhidos juntos")
+	}
 	if t.ID == "" {
 		return fmt.Errorf("tab id is required")
 	}

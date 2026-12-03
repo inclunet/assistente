@@ -1413,7 +1413,7 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
       id: 'tab-chat',
       title: 'Chat',
       type: 'chat',
-      modelOverride: 'modelo-b',
+      modelOverride: 'modelo-b', modelProvider: 'native-provider',
     } as unknown as Record<string, unknown>;
     renderToolbar();
     await screen.findByRole('button', { name: 'chat.modelOverride.label, modelo-b' });

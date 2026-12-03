@@ -170,11 +170,10 @@ func TestCommandSnapshotMutacaoComConversaMalformadaFalhaFechadoSemPanic(t *test
 	manager := commandSnapshotManager(t)
 	activeTabID := manager.Active().Tabs.Active
 
-	if err := manager.UpdateTab(activeTabID, map[string]any{
-		"conversation_id": "com espaço no fim ",
-	}); err != nil {
-		t.Fatalf("UpdateTab com conversa malformada: %v", err)
-	}
+	// Uma projeção corrompida em memória também precisa ser rejeitada na leitura.
+	manager.mu.Lock()
+	manager.active.FindTab(activeTabID).ConversationID = "com\x00controle"
+	manager.mu.Unlock()
 	if _, err := manager.CommandSnapshot(); !errors.Is(err, ErrCommandSnapshotInvalidData) {
 		t.Fatalf("conversa malformada deveria invalidar snapshot: %v", err)
 	}

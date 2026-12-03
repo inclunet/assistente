@@ -37,7 +37,7 @@ import { commandPalettePreferenceKey, EMPTY_COMMAND_PALETTE_PREFERENCES, readCom
 import { isCommandLayerAction } from '../../lib/commandLayerActions';
 import { createCommandUIEffectGuard, type CommandUIEffect, type CommandUIEffectToken } from '../../lib/commandUIEffect';
 import { createTrustedCommandContextSession, type TrustedCommandContextSession } from '../../lib/commandContextSession';
-import { ReadFocusContext, ReadProfileContext } from '../../lib/commandContextProviders';
+import { ReadFocusContext, ReadProfileContext, subscribeConversationProfileContext } from '../../lib/commandContextProviders';
 import { useCommandContextScope } from '../../lib/commandContextReact';
 import { isEditableKeyboardTarget } from '../../lib/decisionMnemonic';
 import { createCommandUIExecution, type CommandUIExecution } from '../../lib/commandUIExecution';
@@ -1888,7 +1888,7 @@ export function Topbar() {
     };
     let observedProfileKey = keyboardProfileKey();
     let keyboardProfileRevision = 0;
-    const unsubscribeKeyboardProfile = useWorkspaceStore.subscribe(() => {
+    const unsubscribeKeyboardProfile = subscribeConversationProfileContext(() => {
       const next = keyboardProfileKey();
       if (next !== observedProfileKey) {
         observedProfileKey = next;
