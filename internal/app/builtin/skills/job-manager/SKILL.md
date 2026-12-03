@@ -243,6 +243,7 @@ Key facts:
 | `json` | `{{ json .output }}` | Serialize a value to a JSON string (this is the `toJson` replacement) |
 | `default` | `{{ default 50 .event.limit }}` | **Argument order is `default <fallback> <value>`** — returns `<value>` unless it is nil/zero, in which case returns `<fallback>`. ⚠️ Fallback comes **first** (unlike Sprig's `default`). |
 | `date` | `{{ date .now "2006-01-02" }}` | Format a `time.Time` or a date string using a Go layout. Accepts RFC3339 **and** Jira-style ISO-8601 with a numeric `±HHMM` offset (no colon), e.g. `2026-05-25T15:35:53.521-0300`. |
+| `sameInstant` | `{{ sameInstant .event.updated .output.external_updated_at }}` | Compare two instants, including numeric offsets with or without a colon. Missing, invalid or unsupported timestamps return false. |
 | `jiraTime` | `{{ jiraTime .output.updated }}` | Normalize a Jira-style timestamp (`±HHMM` offset) to an RFC3339 string (`±HH:MM`) that downstream tools accept (e.g. `task_note.external_updated_at`). RFC3339 input passes through. Errors on unparseable input. |
 | `now` | `{{ date (now) "2006-01-02" }}` | Function returning the current `time.Time`. Takes **no arguments**. ⚠️ Distinct from the root variable `.now` — see the pitfall below. |
 | `secret` | `{{ secret "API_KEY" }}` | Resolve a secret by name — never hardcode credentials |
