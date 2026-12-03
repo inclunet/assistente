@@ -15,10 +15,12 @@ const (
 	ClaudeCode   = "claude-code"
 	Cursor       = "cursor"
 	Codex        = "codex"
+	CopilotCLI   = "copilot-cli"
 )
 
 var manifestFiles = []struct{ name, format string }{
 	{"plugin.json", AgentPlugins}, {".claude-plugin/plugin.json", ClaudeCode}, {".cursor-plugin/plugin.json", Cursor}, {".codex-plugin/plugin.json", Codex},
+	{".plugin/plugin.json", CopilotCLI}, {".github/plugin/plugin.json", CopilotCLI},
 }
 
 var ErrMissingManifest = fmt.Errorf("PLUGIN_MANIFEST_MISSING: %w", fs.ErrNotExist)
@@ -29,6 +31,9 @@ func LocateManifest(read func(string) ([]byte, error)) (string, []byte, Manifest
 	var selected, format string
 	var contents []byte
 	for _, file := range manifestFiles {
+		if format == CopilotCLI && file.format == CopilotCLI && file.name != ".plugin/plugin.json" {
+			continue // The legacy .plugin location takes precedence over .github/plugin.
+		}
 		raw, err := read(file.name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -36,7 +41,14 @@ func LocateManifest(read func(string) ([]byte, error)) (string, []byte, Manifest
 		if err != nil {
 			return "", nil, Manifest{}, nil, err
 		}
-		if selected != "" {
+		if file.format == AgentPlugins {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &fields) == nil && fields != nil && fields["$schema"] == nil {
+				selected, format, contents = file.name, CopilotCLI, raw
+				continue
+			}
+		}
+		if selected != "" && (format != CopilotCLI || file.format != CopilotCLI) {
 			return "", nil, Manifest{}, nil, errors.New("PLUGIN_FORMAT_AMBIGUOUS")
 		}
 		selected, format, contents = file.name, file.format, raw
@@ -105,11 +117,24 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 		case "skills":
 			m.DeclaresSkills = true
 			var dir string
-			if json.Unmarshal(fields[key], &dir) == nil && strings.TrimSuffix(strings.TrimPrefix(dir, "./"), "/") == "skills" {
+			if err := json.Unmarshal(fields[key], &dir); err != nil && format == CopilotCLI {
+				var paths []string
+				if json.Unmarshal(fields[key], &paths) == nil && len(paths) == 1 {
+					dir = paths[0]
+				}
+			}
+			if strings.TrimSuffix(strings.TrimPrefix(dir, "./"), "/") == "skills" {
 				continue
 			}
 		case "mcpServers":
 			var file string
+			if format == CopilotCLI && json.Unmarshal(fields[key], &file) == nil {
+				name := strings.TrimPrefix(file, "./")
+				if name == ".mcp.json" || name == ".github/mcp.json" {
+					m.MCPFile = name
+					continue
+				}
+			}
 			if json.Unmarshal(fields[key], &file) == nil && ((format == Cursor && strings.TrimPrefix(file, "./") == "mcp.json") || (format != Cursor && strings.TrimPrefix(file, "./") == ".mcp.json")) {
 				continue
 			}

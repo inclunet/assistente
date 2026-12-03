@@ -14,8 +14,58 @@ import (
 	"testing"
 )
 
+func TestCopilotManifestPrecedenceAndHostComponents(t *testing.T) {
+	files := map[string][]byte{"plugin.json": []byte(`{"name":"root"}`), ".plugin/plugin.json": []byte(`{"name":"primary"}`), ".github/plugin/plugin.json": []byte("invalid"), "agents/review.agent.md": []byte("Review"), "agents/README.md": []byte("docs"), ".github/lsp.json": []byte("{}")}
+	_, manifest, _, err := pluginpackage.CapturedManifest(files)
+	if err != nil || manifest.Name != "primary" || manifest.Format != pluginpackage.CopilotCLI {
+		t.Fatal(manifest, err)
+	}
+	parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Files: files, Manifest: manifest})
+	if len(parts) != 2 || parts[0].Entry != ".github/lsp.json" || parts[1].Entry != "agents/review.agent.md" || parts[0].Reason == "" || parts[1].Reason == "" {
+		t.Fatal(parts)
+	}
+	files["plugin.json"] = []byte(`{"name":"common","$schema":"` + pluginpackage.ManifestSchema + `"}`)
+	_, manifest, _, err = pluginpackage.CapturedManifest(files)
+	if err != nil || manifest.Format != pluginpackage.AgentPlugins {
+		t.Fatal(manifest, err)
+	}
+	files["plugin.json"] = []byte(`{"name":"future","$schema":"future"}`)
+	if _, _, _, err := pluginpackage.CapturedManifest(files); err == nil {
+		t.Fatal("interpretou schema desconhecido como legado")
+	}
+}
+
+func TestCopilotLegacyMCPSelection(t *testing.T) {
+	const config = `{"mcpServers":{"docs":{"type":"http","url":"https://example.org/mcp"}}}`
+	for _, tc := range []struct {
+		manifest, fields, want string
+		missing                bool
+	}{
+		{".github/plugin/plugin.json", "", "mcp/docs", false},
+		{".plugin/plugin.json", `,"mcpServers":"./.github/mcp.json"`, "mcp/docs", false},
+		{".plugin/plugin.json", `,"mcpServers":"./.mcp.json"`, "", true},
+	} {
+		files := map[string][]byte{tc.manifest: []byte(`{"name":"team"` + tc.fields + `}`), ".github/mcp.json": []byte(config)}
+		_, manifest, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil || manifest.Format != pluginpackage.CopilotCLI {
+			t.Fatal(manifest, err)
+		}
+		parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Files: files, Manifest: manifest})
+		if len(parts) != 1 {
+			t.Fatal(parts)
+		}
+		if tc.missing {
+			if parts[0].Kind != "invalidMcp" || parts[0].Entry != ".mcp.json" {
+				t.Fatal(parts)
+			}
+		} else if parts[0].Key != tc.want || parts[0].Reason != "" {
+			t.Fatal(parts)
+		}
+	}
+}
+
 func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
-	for _, format := range []string{"claude", "cursor", "codex", pluginpackage.AgentPlugins} {
+	for _, format := range []string{"claude", "cursor", "codex", pluginpackage.CopilotCLI, pluginpackage.AgentPlugins} {
 		t.Run(format, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, content string) {
@@ -34,7 +84,15 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 				write("mcp.json", `{"$schema":"`+mcpPackageSchema+`","mcpServers":{"docs":{"type":"streamable-http","url":"https://example.org/mcp"}}}`)
 				nameField = "name: note\n"
 			} else {
-				write("."+format+"-plugin/plugin.json", `{"name":"kit","version":"1","skills":"./skills/"}`)
+				manifestFile := "." + format + "-plugin/plugin.json"
+				if format == pluginpackage.CopilotCLI {
+					manifestFile = ".plugin/plugin.json"
+				}
+				manifest := `{"name":"kit","version":"1","skills":"./skills/"}`
+				if format == pluginpackage.CopilotCLI {
+					manifest = `{"name":"kit","version":"1","skills":["./skills/"]}`
+				}
+				write(manifestFile, manifest)
 				mcpFile := ".mcp.json"
 				if format == "cursor" {
 					mcpFile = "mcp.json"

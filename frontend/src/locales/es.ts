@@ -179,6 +179,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       missingTemplate: 'Falta el archivo del modelo {{path}}.',
       invalidTemplate: 'Comprueba el JSON y las definiciones del flujo y las tareas en {{path}}.',
       listCapacity: 'Has alcanzado el límite de listas. Elimina una lista antes de crear otra.',
+      languageServer: 'Servidor de lenguaje (LSP)',
       manifestPending: 'El manifiesto declara configuraciones aún no compatibles con este adaptador.',
       commandPolicy: 'Los comandos de esta skill siguen las reglas habituales de confirmación.',
       category: 'Categoría',

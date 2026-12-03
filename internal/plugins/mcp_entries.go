@@ -14,11 +14,23 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 	name := "mcp.json"
 	format := snapshot.Manifest.Format
 	vendor := format != "" && format != pluginpackage.AgentPlugins
-	if format == pluginpackage.ClaudeCode || format == pluginpackage.Codex {
+	if format == pluginpackage.ClaudeCode || format == pluginpackage.Codex || format == pluginpackage.CopilotCLI {
 		name = ".mcp.json"
+	}
+	if format == pluginpackage.CopilotCLI {
+		if snapshot.Manifest.MCPFile != "" {
+			name = snapshot.Manifest.MCPFile
+		} else if _, primary := snapshot.Files[name]; !primary {
+			if _, fallback := snapshot.Files[".github/mcp.json"]; fallback {
+				name = ".github/mcp.json"
+			}
+		}
 	}
 	raw, exists := snapshot.Files[name]
 	if !exists {
+		if snapshot.Manifest.MCPFile != "" {
+			return name, nil, true
+		}
 		for entry := range snapshot.Files {
 			if strings.HasPrefix(entry, name+"/") {
 				return name, nil, true
