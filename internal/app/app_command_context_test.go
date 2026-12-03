@@ -10,14 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"assistente/controllers"
 	"assistente/internal/auth"
 	"assistente/internal/commandcatalog"
 	"assistente/internal/commandcontext"
 	"assistente/internal/commandforeground"
 	"assistente/internal/configdir"
+	"assistente/internal/core/ports"
 	"assistente/internal/database"
+	"assistente/internal/profiles"
 	"assistente/internal/workspace"
 	"github.com/google/uuid"
+	"slices"
 )
 
 func bindTestConversationProfile(t *testing.T, manager *workspace.Manager, owner, tabID, slug string) string {
@@ -157,6 +161,118 @@ func TestCommandWorkspaceProviderCapturaManagerRealEProfileSemSurfaceInferida(t 
 	}
 	if profileUpdated.Snapshot.Version == updated.Snapshot.Version {
 		t.Fatal("provider não observou a versão realizada do profile da aba")
+	}
+}
+
+func TestConversationProfileControllerCommitsBeforePublishing(t *testing.T) {
+	_, principal, manager, _ := newCommandWorkspaceProviderFixture(t)
+	ctx := database.WithUserID(t.Context(), principal.UserID)
+	snapshot := func() workspace.CommandSnapshot {
+		value, err := manager.CommandSnapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	id := snapshot().Tab.ConversationID
+	profileMgr := profiles.NewManager()
+	makeProfile := func(name string) string {
+		profile := profiles.DefaultProfile()
+		profile.Name = name
+		slug, err := profileMgr.Create(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slug
+	}
+	first, second := makeProfile("Primeiro"), makeProfile("Segundo")
+	db := database.DB()
+	if err := db.Exec("CREATE TABLE profile_test_writes (slug TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TRIGGER profile_test_write AFTER UPDATE OF profile_slug ON conversations BEGIN INSERT INTO profile_test_writes VALUES (NEW.profile_slug); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ports.ConversationProfileChangedEvent, 8)
+	publishing := make(chan struct{})
+	release := make(chan struct{})
+	controller := controllers.NewProfilesController(controllers.ProfilesControllerConfig{
+		ProfileMgr: profileMgr, ChangeConversationProfile: manager.ChangeConversationProfile,
+		Emitter: globalJobTestEmitter(func(name string, event any) {
+			if name == "conversation:profile_changed" {
+				changed := event.(ports.ConversationProfileChangedEvent)
+				if changed.ProfileSlug == first {
+					close(publishing)
+					<-release
+				}
+				events <- changed
+			}
+		}),
+	})
+	done := make(chan error, 2)
+	go func() { done <- controller.SetConversationProfile(ctx, "tab-real", id, first) }()
+	select {
+	case <-publishing:
+	case err := <-done:
+		t.Fatalf("primeira troca terminou sem publicar: %v", err)
+	}
+	started := make(chan struct{})
+	go func() { close(started); done <- controller.SetConversationProfile(ctx, "tab-real", id, second) }()
+	<-started
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("segunda troca ultrapassou a primeira publicação: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var writes []string
+	if err := db.Table("profile_test_writes").Order("rowid").Pluck("slug", &writes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 2 || len(events) != 2 {
+		t.Fatalf("gravações=%v eventos=%d", writes, len(events))
+	}
+	for _, slug := range writes {
+		if event := <-events; event.ProfileSlug != slug || event.ConversationID != id || !event.FromTool {
+			t.Fatalf("ordem das gravações %v, evento %+v", writes, event)
+		}
+	}
+	version := snapshot().Version
+	if err := controller.SetConversationProfile(ctx, "tab-real", id, writes[1]); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot().Version != version || len(events) != 0 {
+		t.Fatal("seleção repetida publicou mudança")
+	}
+	if err := db.Exec("CREATE TRIGGER profile_test_fail BEFORE UPDATE OF profile_slug ON conversations BEGIN SELECT RAISE(ABORT,'falha de teste'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.SetConversationProfile(ctx, "tab-real", id, writes[0]); err == nil {
+		t.Fatal("gravação deveria falhar")
+	}
+	if snapshot().Version != version || len(events) != 0 {
+		t.Fatal("gravação recusada publicou mudança")
+	}
+	if err := db.Exec("DROP TRIGGER profile_test_fail").Error; err != nil {
+		t.Fatal(err)
+	}
+	bindTestConversationProfile(t, manager, principal.UserID, "tab-real", "")
+	version = snapshot().Version
+	if err := controller.SetConversationProfile(ctx, "tab-real", id, writes[0]); err == nil {
+		t.Fatal("aba já pertence a outra conversa")
+	}
+	if snapshot().Version != version || len(events) != 0 {
+		t.Fatal("vínculo antigo publicou mudança")
+	}
+	var after []string
+	if err := db.Table("profile_test_writes").Order("rowid").Pluck("slug", &after).Error; err != nil || !slices.Equal(writes, after) {
+		t.Fatal(after, err)
 	}
 }
 
