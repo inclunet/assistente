@@ -353,10 +353,11 @@ describe('JobBuilder grants de profiles', () => {
       profileExpression: 'pesquisa',
     });
     render(<JobBuilder editJob={subagentJob('pesquisa')} onClose={vi.fn()} />);
-    await screen.findByText('Pesquisa');
+    const revoke = await screen.findByRole('button', {name:'jobs.builder.revokeProfileAriaLabel:Pesquisa'});
+    expect(revoke).toBeEnabled();
     const callsBeforeEdit = getProfiles.mock.calls.length;
-    await user.click(screen.getByRole('button', { name: 'edit-profile' }));
-    expect(screen.getByRole('button', { name: 'jobs.builder.revokeProfileAriaLabel:Pesquisa' })).toBeDisabled();
+    await user.selectOptions(screen.getByRole('combobox', {name:'jobs.builder.chooseProfileToAuthorize'}), 'programacao');
+    expect(revoke).toBeDisabled();
     expect(screen.getByText('jobs.builder.saveProfileConfigurationFirst')).toBeInTheDocument();
     expect(getProfiles).toHaveBeenCalledTimes(callsBeforeEdit);
   });
