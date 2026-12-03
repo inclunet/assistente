@@ -34,7 +34,7 @@ func TestCatalogAdaptersReadLocalIndices(t *testing.T) {
 		}
 	}
 	got, err := ReadLocal(dir)
-	if err != nil || len(got) != 3 {
+	if err != nil || len(got) != 4 {
 		t.Fatal(got, err)
 	}
 	for n, index := range got {
@@ -140,7 +140,62 @@ func TestIndexDirectoryUsesKnownMarketplaceLocations(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	if _, _, err := IndexDirectory(filepath.Join(root, "marketplace.json")); err == nil {
+	unknown := filepath.Join(root, "catalog.json")
+	if err := os.WriteFile(unknown, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := IndexDirectory(unknown); err == nil {
 		t.Fatal("accepted unknown index location")
+	}
+}
+
+func TestCopilotCatalogUsesFirstPublishedLocation(t *testing.T) {
+	paths := []string{"marketplace.json", ".plugin/marketplace.json", ".github/plugin/marketplace.json"}
+	for pos, location := range paths {
+		t.Run(location, func(t *testing.T) {
+			got, err := ReadIndices(func(name string) ([]byte, error) {
+				if name == location {
+					return []byte(`{"name":"tools","owner":{"name":"team"},"plugins":[{"name":"helper","source":"plugins/helper"}]}`), nil
+				}
+				for _, later := range paths[pos+1:] {
+					if name == later {
+						t.Fatalf("consultou alias posterior %s", name)
+					}
+				}
+				return nil, os.ErrNotExist
+			})
+			if err != nil || len(got) != 1 || got[0].Format != Copilot || got[0].Entries[0].Path != "plugins/helper" {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
+func TestCopilotSelectedIndexAndSiblings(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := root.Mkdir(".plugin", 0700); err != nil {
+		t.Fatal(err)
+	}
+	const doc = `{"name":"primary","owner":{"name":"team"},"plugins":[{"name":"self","source":"."},{"name":"self2","source":"./"},{"name":"ok","strict":true,"source":"./sub"},{"name":"relaxed","strict":false,"source":"./sub"}]}`
+	for name, data := range map[string]string{"marketplace.json": doc, ".plugin/marketplace.json": strings.Replace(doc, "primary", "secondary", 1)} {
+		if err := root.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ReadSelectedRoot(root, ".plugin/marketplace.json"); err == nil || err.Error() != "PLUGIN_REPOSITORY_INDEX_SUPERSEDED" {
+		t.Fatal(err)
+	}
+	got, err := ReadSelectedRoot(root, "marketplace.json")
+	if err != nil || len(got) != 1 || got[0].Name != "primary" || len(got[0].Entries) != 4 {
+		t.Fatal(got, err)
+	}
+	for n, want := range []string{"source", "source", "", "configuration"} {
+		if got[0].Entries[n].Diagnostic != want {
+			t.Fatal(got)
+		}
 	}
 }

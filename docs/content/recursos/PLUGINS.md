@@ -252,3 +252,7 @@ Se um servidor equivalente já estiver cadastrado na conta, você pode confirmar
 Se a única diferença for o transporte SSE ou HTTP Streamable, abra os detalhes do plugin instalado e escolha **Alterar transporte**. Confira o servidor, o endereço e o transporte atual e proposto. Essa ação encerra a conexão atual. Para usar as ferramentas, reconecte pelo gerenciador MCP. O cadastro e a autenticação permanecem os mesmos. A ação exige uma verificação completa e fica indisponível se outro plugin, job ou perfil fizer referência explícita ao servidor.
 
 Se um plugin propuser outro endereço ou uma nova configuração OAuth para uma conexão OAuth compatível, escolha **Autenticar a nova conexão** nos detalhes. A conexão atual continua disponível enquanto você entra no serviço. O Assistente troca a autorização local somente depois do login e da nova conferência das dependências. Cancelar ou deixar o login expirar mantém o cadastro anterior. A troca não revoga a autorização no serviço externo.
+
+### Lojas do GitHub Copilot CLI
+
+O Assistente lê o primeiro índice disponível em `marketplace.json`, `.plugin/marketplace.json` ou `.github/plugin/marketplace.json`, nessa ordem. Se o repositório também publicar índices do Claude Code, Cursor ou Codex, eles continuam disponíveis no mesmo catálogo. Entradas com caminhos relativos usam a revisão da loja. Fontes externas aparecem com diagnóstico na prévia.

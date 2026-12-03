@@ -401,6 +401,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       storeSource: 'Origem da loja',
       storePreviewChanged: 'O ZIP selecionado mudou. Selecione-o novamente para revisar a loja.',
       indexSource: 'Escolher índice local…',
+      indexSuperseded: 'Outro índice tem prioridade nesta loja. Escolha a pasta da loja para importar o catálogo ativo.',
       indexPathError: 'Escolha o marketplace.json na pasta de configuração da loja.',
       gitURL: 'URL HTTPS do repositório Git',
       addGit: 'Adicionar repositório Git',

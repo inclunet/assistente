@@ -19,9 +19,10 @@ import (
 type Format string
 
 const (
-	Claude Format = "claude-code"
-	Cursor Format = "cursor"
-	Codex  Format = "codex"
+	Claude  Format = "claude-code"
+	Cursor  Format = "cursor"
+	Codex   Format = "codex"
+	Copilot Format = pluginpackage.CopilotCLI
 )
 
 var indices = []struct {
@@ -29,6 +30,7 @@ var indices = []struct {
 	file   string
 }{
 	{Claude, ".claude-plugin/marketplace.json"}, {Cursor, ".cursor-plugin/marketplace.json"}, {Codex, ".agents/plugins/marketplace.json"},
+	{Copilot, "marketplace.json"}, {Copilot, ".plugin/marketplace.json"}, {Copilot, ".github/plugin/marketplace.json"},
 }
 var identifier = regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,127}$")
 
@@ -88,6 +90,9 @@ func IndexDirectory(filename string) (string, Format, error) {
 	if !selected.Mode().IsRegular() {
 		return "", "", fs.ErrInvalid
 	}
+	var matchedRoot string
+	var matchedFormat Format
+	longest := 0
 	for _, index := range indices {
 		root := filename
 		for range strings.Split(index.file, "/") {
@@ -96,23 +101,51 @@ func IndexDirectory(filename string) (string, Format, error) {
 		candidate := filepath.Join(root, filepath.FromSlash(index.file))
 		if strings.EqualFold(candidate, filename) {
 			info, err := os.Stat(candidate)
-			if err == nil && os.SameFile(selected, info) {
-				return root, index.format, nil
+			if err == nil && len(index.file) > longest && os.SameFile(selected, info) {
+				matchedRoot, matchedFormat, longest = root, index.format, len(index.file)
 			}
 		}
+	}
+	if matchedRoot != "" {
+		return matchedRoot, matchedFormat, nil
 	}
 	return "", "", errors.New("PLUGIN_REPOSITORY_INDEX_PATH")
 }
 
 func ReadRoot(root *os.Root) ([]Index, error) {
-	return ReadIndices(func(name string) ([]byte, error) { return pluginpackage.ReadFile(root, name, 10<<20) })
+	return ReadSelectedRoot(root, "")
+}
+
+// ReadSelectedRoot rejects a picker selection shadowed by a higher priority index.
+func ReadSelectedRoot(root *os.Root, selected string) ([]Index, error) {
+	matched := selected == ""
+	attempted := false
+	indices, err := ReadIndices(func(name string) ([]byte, error) {
+		raw, err := pluginpackage.ReadFile(root, name, 10<<20)
+		if strings.EqualFold(name, selected) {
+			attempted = true
+			matched = err == nil
+		}
+		return raw, err
+	})
+	if err == nil && !matched {
+		if attempted {
+			return nil, errors.New("PLUGIN_REPOSITORY_INDEX_PATH")
+		}
+		return nil, errors.New("PLUGIN_REPOSITORY_INDEX_SUPERSEDED")
+	}
+	return indices, err
 }
 
 var ErrCatalogNotFound = errors.New("PLUGIN_CATALOG_NOT_FOUND")
 
 func ReadIndices(read func(string) ([]byte, error)) ([]Index, error) {
 	var result []Index
+	found := map[Format]bool{}
 	for _, index := range indices {
+		if found[index.format] {
+			continue
+		}
 		raw, err := read(index.file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -124,6 +157,7 @@ func ReadIndices(read func(string) ([]byte, error)) ([]Index, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", index.file, err)
 		}
+		found[index.format] = true
 		result = append(result, parsed)
 	}
 	if len(result) == 0 {
@@ -166,7 +200,7 @@ func Decode(format Format, raw []byte) (Index, error) {
 			}
 		}
 	}
-	if format != Claude && format != Cursor && format != Codex {
+	if format != Claude && format != Cursor && format != Codex && format != Copilot {
 		return Index{}, errors.New("unsupported catalog format")
 	}
 	if len(raw) > 10<<20 || !utf8.Valid(raw) || json.Unmarshal(raw, &doc) != nil || !identifier.MatchString(doc.Name) || doc.Plugins == nil || len(doc.Plugins) > 10000 || format != Codex && strings.TrimSpace(doc.Owner.Name) == "" {
@@ -216,7 +250,7 @@ func Decode(format Format, raw []byte) (Index, error) {
 				entry.Diagnostic = "source"
 			}
 		}
-		if format == Claude && dir == "." {
+		if (format == Claude && dir == ".") || (format == Copilot && (dir == "." || dir == "./")) {
 			entry.Diagnostic = "source"
 		}
 		if entry.Diagnostic == "" {
@@ -239,6 +273,9 @@ func Decode(format Format, raw []byte) (Index, error) {
 			entry.Diagnostic = "policy"
 		}
 		for _, field := range []string{"skills", "commands", "agents", "rules", "hooks", "mcpServers", "variables", "userConfig", "dependencies", "strict", "lspServers", "outputStyles", "channels", "monitors", "themes", "workflows"} {
+			if field == "strict" && format == Copilot && string(declared.Plugins[pos][field]) == "true" {
+				continue
+			}
 			if field == "strict" && format == Claude && (string(declared.Plugins[pos][field]) == "true" || string(declared.Plugins[pos][field]) == "false") {
 				continue
 			}

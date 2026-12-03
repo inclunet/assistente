@@ -2,6 +2,7 @@ const remoteErrors: Record<string, string> = {
   PLUGIN_REPOSITORY_PREVIEW_CHANGED: 'plugins.storePreviewChanged',
   PLUGIN_REPOSITORY_TOO_LARGE: 'plugins.gitSizeError',
   PLUGIN_REPOSITORY_GIT: 'plugins.gitError',
+  PLUGIN_REPOSITORY_INDEX_SUPERSEDED: 'plugins.indexSuperseded',
   PLUGIN_REPOSITORY_INDEX_PATH: 'plugins.indexPathError',
   PLUGIN_REPOSITORY_ACCESS_CHANGED: 'plugins.archiveAccessChanged',
   PLUGIN_REPOSITORY_URL: 'plugins.archiveURLError',

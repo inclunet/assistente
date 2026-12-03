@@ -57,7 +57,7 @@ function variantValues(variants: CatalogVariant[], field: 'description' | 'store
 }
 
 function platformName(format: string) {
-  return format === 'claude-code' ? 'Claude Code' : format === 'cursor' ? 'Cursor' : format === 'codex' ? 'Codex' : format;
+  return format === 'claude-code' ? 'Claude Code' : format === 'cursor' ? 'Cursor' : format === 'codex' ? 'Codex' : format === 'copilot-cli' ? 'GitHub Copilot CLI' : format;
 }
 
 function catalogStatus(diagnostic?: string) {

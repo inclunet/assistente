@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,13 +92,17 @@ func (i *Inventory) SaveRepository(ctx context.Context, absolute, id, expected s
 	return i.saveRepository(ctx, absolute, id, expected, "", admit)
 }
 func (i *Inventory) AddRepositoryIndex(ctx context.Context, filename string, admit commandsecurity.Admission) error {
-	root, format, err := plugincatalog.IndexDirectory(filename)
+	root, _, err := plugincatalog.IndexDirectory(filename)
 	if err != nil {
 		return err
 	}
-	return i.saveRepository(ctx, root, "", "", format, admit)
+	relative, err := filepath.Rel(root, filename)
+	if err != nil {
+		return err
+	}
+	return i.saveRepository(ctx, root, "", "", filepath.ToSlash(relative), admit)
 }
-func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected string, required plugincatalog.Format, admit commandsecurity.Admission) error {
+func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected string, selected string, admit commandsecurity.Admission) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -147,12 +150,9 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 	if id != "" && expectedRoot != rootID {
 		return ErrInstallationChanged
 	}
-	indices, err := plugincatalog.ReadRoot(root)
+	indices, err := plugincatalog.ReadSelectedRoot(root, selected)
 	if err != nil {
 		return err
-	}
-	if required != "" && !slices.ContainsFunc(indices, func(index plugincatalog.Index) bool { return index.Format == required }) {
-		return errors.New("PLUGIN_REPOSITORY_INDEX_PATH")
 	}
 	return i.publishRepository(ctx, owner, origin, rootID, "", false, id, expected, indices, repositoryValidators{}, admit)
 }

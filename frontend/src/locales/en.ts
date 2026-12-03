@@ -401,6 +401,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       storeSource: 'Store source',
       storePreviewChanged: 'The selected ZIP has changed. Select it again to review the store.',
       indexSource: 'Choose local index…',
+      indexSuperseded: 'Another index in this store takes precedence. Choose the store directory to import its active catalog.',
       indexPathError: 'Choose marketplace.json in the store configuration directory.',
       gitURL: 'Git repository HTTPS URL',
       addGit: 'Add Git repository',
