@@ -39,6 +39,12 @@ A leitura de MCP aceita o envelope com o schema Agent Plugins também em manifes
 
 Ativar uma skill compatível cobre a leitura sob demanda de arquivos da sua própria pasta na revisão instalada. A base, a invocação por barra e o carregamento sob demanda anunciam referências para a ferramenta nativa `read_file`. A consulta identifica conta, perfil e geração. Revogar a ativação invalida a referência. Leituras de caminhos externos e execução de scripts conservam suas autorizações próprias. O teste `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount` cobre o ZIP, a abertura em outra conta e a revogação. A validação de MCP local em consumidores externos continua pendente.
 
+### Monitores de conversa
+
+O backend mantém o monitor vinculado à conversa que o iniciou, inclusive quando ela pertence a um subagente em segundo plano (AEP-0040 e AEP-0068). Trocar de aba, fechar a última aba ou reabrir a conversa preserva o acompanhamento enquanto o Assistente está em execução. Uma conversa de subagente pode iniciar e receber avisos de seu monitor sem nunca abrir uma aba. A entrega usa a identidade da conversa de origem.
+
+A implementação permanece pendente. O aceite deve mostrar que um aviso chega à conversa correta depois do fechamento da última aba, que reabrir a conversa preserva uma única instância e que um subagente sem aba recebe seu aviso. A parada explícita e o encerramento do processo do Assistente devem liberar os recursos do monitor. Excluir uma conversa encerra seus monitores e descarta os avisos em trânsito destinados a ela. O aceite deve verificar que o monitor de outra conversa continua em execução.
+
 ### Regras nativas por arquivo
 
 O Assistente aplica as instruções por caminho no contexto da conversa. A importação do Cursor fornece padrões e instruções a esse mecanismo compartilhado. A primeira entrega dispensa uma tela própria de cadastro e edição.
