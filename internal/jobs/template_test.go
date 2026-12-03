@@ -938,6 +938,46 @@ func TestEvaluateCondition_TruthyValues(t *testing.T) {
 	}
 }
 
+func TestEvaluateConditionSameInstant(t *testing.T) {
+	const utc = "2026-05-25T18:35:53.521Z"
+	for _, tc := range []struct {
+		name   string
+		remote any
+		local  any
+		skip   bool
+	}{
+		{"negative offset", "2026-05-25T15:35:53.521-03:00", utc, true},
+		{"compact negative offset", "2026-05-25T15:35:53.521-0300", utc, true},
+		{"compact positive offset across midnight", "2026-05-26T00:05:53.521+0530", utc, true},
+		{"native time", time.Date(2026, 5, 25, 18, 35, 53, 521000000, time.UTC), utc, true},
+		{"different offsets at same wall time", "2026-05-25T18:35:53.521-0300", utc, false},
+		{"nanosecond difference", "2026-05-25T18:35:53.521000001Z", utc, false},
+		{"both missing", nil, nil, false},
+		{"missing remote", nil, utc, false},
+		{"missing local", utc, nil, false},
+		{"empty", "", "", false},
+		{"identical invalid strings", "bad", "bad", false},
+		{"invalid calendar date", "2026-02-30T00:00:00Z", "2026-02-30T00:00:00Z", false},
+		{"invalid numeric offset", "2026-05-25T19:35:53.521+0060", utc, false},
+		{"unsupported precision", "2026-05-25T18:35:53.5210000001Z", utc, false},
+		{"unexpected type", utc, 42, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := &TemplateContext{Event: map[string]any{}, Output: map[string]any{}}
+			if tc.remote != nil {
+				ctx.Event["updated"] = tc.remote
+			}
+			if tc.local != nil {
+				ctx.Output["external_updated_at"] = tc.local
+			}
+			upsert, err := EvaluateCondition(`{{ not (sameInstant .event.updated .output.external_updated_at) }}`, ctx)
+			if err != nil || upsert != !tc.skip {
+				t.Fatalf("upsert = %v, error = %v, want upsert = %v", upsert, err, !tc.skip)
+			}
+		})
+	}
+}
+
 func TestEvaluateCondition_InvalidTemplate(t *testing.T) {
 	_, err := EvaluateCondition("{{ invalid }", &TemplateContext{})
 	if err == nil {
