@@ -39,6 +39,12 @@ A leitura de MCP aceita o envelope com o schema Agent Plugins também em manifes
 
 Ativar uma skill compatível cobre a leitura sob demanda de arquivos da sua própria pasta na revisão instalada. A base, a invocação por barra e o carregamento sob demanda anunciam referências para a ferramenta nativa `read_file`. A consulta identifica conta, perfil e geração. Revogar a ativação invalida a referência. Leituras de caminhos externos e execução de scripts conservam suas autorizações próprias. O teste `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount` cobre o ZIP, a abertura em outra conta e a revogação. A validação de MCP local em consumidores externos continua pendente.
 
+### Regras do Cursor por arquivo
+
+Uma regra com padrão de caminho acompanha o arquivo do workspace envolvido no turno, inclusive com o editor fechado. Anexar ou referenciar um arquivo identificado pelo Assistente, ou abri-lo durante a tarefa por uma ferramenta autorizada, torna suas regras correspondentes aplicáveis ao trabalho com ele. A simples existência de arquivos correspondentes no projeto não ativa a regra. A correspondência não concede permissão para ler ou alterar um arquivo.
+
+A implementação deve cobrir o anexo ou referência antes da primeira resposta e a descoberta de um arquivo pelo agente durante o turno. O aceite exige observar as instruções entregues ao modelo nesses dois momentos, inclusive sem aba de editor, e verificar um arquivo fora do padrão e uma conversa sem arquivo. A integração com o contexto do turno permanece pendente.
+
 ### Aceite por plataforma e sentido da distribuição
 
 O Builder produz o manifesto comum na raiz e extensões próprias. A reabertura do ZIP pelo leitor nativo tem cobertura em `TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount`. A abertura e a execução nos consumidores externos abaixo aguardam comprovação. O mesmo ZIP inclui a configuração Claude Code para a seleção compatível descrita na seção de exportação compartilhada. Registrar a versão do consumidor, a origem e a revisão da amostra, o componente exercitado, a operação observada e a referência ao teste. Uma prévia bem-sucedida comprova descoberta. O aceite de execução exige observar o resultado no destino.
