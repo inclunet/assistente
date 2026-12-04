@@ -502,6 +502,24 @@ func TestClaudeDeclaredAgentPaths(t *testing.T) {
 	}
 }
 
+func TestCopilotToolSelection(t *testing.T) {
+	for _, tc := range []struct {
+		option         string
+		inherit, valid bool
+	}{
+		{"", true, true}, {"tools: ['*']", true, true}, {"tools: []", false, true}, {"tools: [read, unknown]", false, false}, {"disable-model-invocation: true", false, false}, {"target: vscode", false, false}, {"model: custom", false, false},
+	} {
+		run, _, err := readPackageAgent(pluginpackage.CopilotCLI, "agents/review.agent.md", []byte("---\ndescription: Review\n"+tc.option+"\n---\nReview the work."))
+		if (err == nil) != tc.valid || tc.valid && (run.Tools == nil) != tc.inherit {
+			t.Errorf("%q: tools %#v, error %v", tc.option, run.Tools, err)
+		}
+	}
+}
+
+func TestCopilotAgentGrantIsLocalAndRevocable(t *testing.T) {
+	testPackageAgentGrant(t, ".plugin/plugin.json", "tools: [read, SEARCH]", `{"name":"equipe"}`, "agents/reviewer.agent.md", "agents/reviewer.agent.md")
+}
+
 func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
 	t.Run("pasta padrão", func(t *testing.T) {
 		testPackageAgentGrant(t, ".claude-plugin/plugin.json", "tools: Read, Grep", `{"name":"equipe"}`, "agents/reviewer.md", "agents/reviewer.md")
@@ -627,14 +645,21 @@ func testPackageAgentGrant(t *testing.T, manifestPath, restriction, manifest, re
 	other := database.WithUserID(t.Context(), "other")
 	dir := t.TempDir()
 	header := "name: reviewer\ndescription: Review\n"
+	model := "\nmodel: inherit"
+	unsupportedEntry := "agents/unsupported.md"
+	if manifestPath == ".plugin/plugin.json" {
+		model = ""
+		unsupportedEntry = "agents/unsupported.agent.md"
+		header = "description: Review\n"
+	}
 	if manifestPath == ".cursor-plugin/plugin.json" {
 		header = ""
 	}
 	for name, content := range map[string]string{
-		manifestPath:            manifest,
-		reviewer:                "---\n" + header + restriction + "\nmodel: inherit\n---\nReview the change.",
-		"agents/unlisted.md":    "---\nname: unlisted\ndescription: Edit\n---\nEdit.",
-		"agents/unsupported.md": "---\nname: writer\ndescription: Edit\ntools: [UnknownTool]\n---\nEdit.",
+		manifestPath:         manifest,
+		reviewer:             "---\n" + header + restriction + model + "\n---\nReview the change.",
+		"agents/unlisted.md": "---\nname: unlisted\ndescription: Edit\n---\nEdit.",
+		unsupportedEntry:     "---\nname: writer\ndescription: Edit\ntools: [UnknownTool]\n---\nEdit.",
 	} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
@@ -656,7 +681,7 @@ func testPackageAgentGrant(t *testing.T, manifestPath, restriction, manifest, re
 	toggle := func(key string, active bool) error {
 		return store.SetAgentActive(user, row.ID, row.Digest, key, active, admit)
 	}
-	if err := toggle("agents/unsupported.md", true); err == nil {
+	if err := toggle(unsupportedEntry, true); err == nil {
 		t.Fatal("ativou uma restrição desconhecida")
 	}
 	if reviewer != key {
