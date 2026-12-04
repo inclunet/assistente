@@ -100,6 +100,11 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 				run.Tools = []string{"read_file", "grep_search"}
 			}
 		case "disable-model-invocation", "user-invocable", "infer":
+			if key == "infer" && format == pluginpackage.CopilotCLI {
+				if _, present := fields["disable-model-invocation"]; present {
+					continue
+				}
+			}
 			enabled, ok := value.(bool)
 			if format != pluginpackage.CopilotCLI || !ok || enabled != (key != "disable-model-invocation") {
 				return run, key, unsupported

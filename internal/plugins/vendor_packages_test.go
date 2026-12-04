@@ -518,7 +518,7 @@ func TestCopilotToolSelection(t *testing.T) {
 }
 
 func TestCopilotAgentGrantIsLocalAndRevocable(t *testing.T) {
-	testPackageAgentGrant(t, ".plugin/plugin.json", "tools: [read, SEARCH]", `{"name":"equipe"}`, "agents/reviewer.agent.md", "agents/reviewer.agent.md")
+	testPackageAgentGrant(t, ".plugin/plugin.json", "tools: [read, SEARCH]\ndisable-model-invocation: false\ninfer: false", `{"name":"equipe"}`, "agents/reviewer.agent.md", "agents/reviewer.agent.md")
 }
 
 func TestClaudeAgentGrantIsLocalAndRevocable(t *testing.T) {
