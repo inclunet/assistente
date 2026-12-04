@@ -292,7 +292,7 @@ func (i *Inventory) InspectRepositoryEntry(ctx context.Context, id, revision str
 			if entry.Diagnostic != "" {
 				return nil, ErrComponentUnavailable
 			}
-			snap, err := i.repositoryPackage(ctx, row, entry.Path)
+			snap, err := i.repositoryPackage(ctx, row, entry)
 			if err != nil {
 				return nil, err
 			}

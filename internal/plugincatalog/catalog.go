@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+
 	"os"
 	"path"
 	"path/filepath"
@@ -165,6 +166,36 @@ func portablePath(value string) (string, bool) {
 	return value, err == nil
 }
 
+// externalGitRoot accepts complete repositories only. Extra source fields can
+// select a different revision or directory and must never silently use HEAD.
+func externalGitRoot(format Format, kind string, raw json.RawMessage) (string, bool) {
+	if format != Claude && format != Copilot {
+		return "", false
+	}
+	var fields map[string]string
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != 2 {
+		return "", false
+	}
+	switch kind {
+	case "github":
+		owner, repo, ok := strings.Cut(fields["repo"], "/")
+		if !ok || !githubComponent.MatchString(owner) || !githubRepository.MatchString(repo) || repo == "." || repo == ".." {
+			return "", false
+		}
+		return "https://github.com/" + owner + "/" + repo + ".git", true
+	case "url":
+		u, err := RemoteURL(fields["url"])
+		if err != nil || u.Path == "/" {
+			return "", false
+		}
+		return u.String(), true
+	}
+	return "", false
+}
+
+var githubRepository = regexp.MustCompile("^[A-Za-z0-9._-]+$")
+var githubComponent = regexp.MustCompile("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
+
 func Decode(format Format, raw []byte) (Index, error) {
 	var doc struct {
 		Name     string
@@ -231,6 +262,8 @@ func Decode(format Format, raw []byte) (Index, error) {
 			}
 			if entry.SourceKind == "local" {
 				dir = spec.Path
+			} else if location, ok := externalGitRoot(format, entry.SourceKind, src.Source); ok {
+				entry.Path = location
 			} else {
 				entry.Diagnostic = "source"
 			}
@@ -238,7 +271,7 @@ func Decode(format Format, raw []byte) (Index, error) {
 		if (format == Claude && dir == ".") || (format == Copilot && (dir == "." || dir == "./")) {
 			entry.Diagnostic = "source"
 		}
-		if entry.Diagnostic == "" {
+		if entry.Diagnostic == "" && entry.SourceKind == "local" {
 			cleaned, ok := portablePath(dir)
 			if !ok || format == Codex && !strings.HasPrefix(dir, "./") {
 				return Index{}, errors.New("invalid plugin path")

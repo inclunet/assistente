@@ -8,9 +8,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/netip"
+
 	"net/url"
-	"strconv"
+	"os"
+
 	"strings"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"assistente/internal/plugincatalog"
 	"assistente/internal/pluginpackage"
 	httpclient "assistente/internal/tools/http"
-	"golang.org/x/net/idna"
 )
 
 // RemoteClient receives the exact authority selected for this repository.
@@ -33,7 +33,7 @@ func RepositoryHTTPClient(manager *credentials.Manager, reference string, author
 		Timeout:    45 * time.Second,
 		Authorizer: authorizer,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
-			if len(via) == 0 || next.URL.Scheme != "https" || next.URL.User != nil || addressHost(next.URL, true) != addressHost(via[0].URL, true) {
+			if len(via) == 0 || next.URL.Scheme != "https" || next.URL.User != nil || plugincatalog.AddressHost(next.URL, true) != plugincatalog.AddressHost(via[0].URL, true) {
 				return http.ErrUseLastResponse
 			}
 			// HTTP validators identify a representation at a particular URL.
@@ -55,32 +55,6 @@ func RepositoryHTTPClient(manager *credentials.Manager, reference string, author
 	return client
 }
 
-// addressHost normalizes the representation of a validated HTTPS authority.
-// The transfer retains an explicit default port for network consent.
-func addressHost(u *url.URL, omitDefault bool) string {
-	name := u.Hostname()
-	if addr, err := netip.ParseAddr(u.Hostname()); err == nil && addr.Is6() {
-		name = "[" + addr.String() + "]"
-	} else if !isASCIIHost(name) {
-		ascii, err := idna.Lookup.ToASCII(name)
-		if err != nil {
-			return ""
-		}
-		name = ascii
-	} else {
-		name = strings.ToLower(name)
-	}
-	port := u.Port()
-	if port == "" {
-		return name
-	}
-	number := strings.TrimLeft(port, "0")
-	if omitDefault && number == "443" {
-		return name
-	}
-	return name + ":" + number
-}
-
 func (i *Inventory) WithRemoteClient(create RemoteClient, watch func(context.Context) (context.Context, func(), error)) *Inventory {
 	copy := *i
 	copy.remote = create
@@ -88,35 +62,9 @@ func (i *Inventory) WithRemoteClient(create RemoteClient, watch func(context.Con
 	return &copy
 }
 
-func isASCIIHost(host string) bool {
-	return strings.IndexFunc(host, func(r rune) bool { return r > 127 }) < 0
-}
-
-func remoteURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("PLUGIN_REPOSITORY_URL")
-	}
-	if addressHost(u, true) == "" {
-		return nil, errors.New("PLUGIN_REPOSITORY_URL")
-	}
-	if u.Path == "" {
-		u.Path = "/"
-	}
-	if port := u.Port(); port != "" {
-		n, err := strconv.ParseUint(port, 10, 16)
-		if err != nil || n == 0 {
-			return nil, errors.New("PLUGIN_REPOSITORY_URL")
-		}
-	} else if strings.HasSuffix(u.Host, ":") {
-		return nil, errors.New("PLUGIN_REPOSITORY_URL")
-	}
-	return u, nil
-}
-
 // Validators describe the saved index. Package previews always read and hash the body.
 // Bump when discovery changes the interpretation of an unchanged remote store.
-const remoteCatalogRevisionPrefix = "catalog-v1:"
+const remoteCatalogRevisionPrefix = "catalog-v2:"
 
 type repositoryValidators struct {
 	etag, modified, root string
@@ -144,8 +92,8 @@ func (i *Inventory) download(ctx context.Context, origin, reference string, git 
 	if _, err := database.RequireUserID(ctx); err != nil {
 		return nil, "", err
 	}
-	u, err := remoteURL(origin)
-	if err != nil || (reference != "" && addressHost(&url.URL{Host: reference}, true) != addressHost(u, true)) || i.remote == nil {
+	u, err := plugincatalog.RemoteURL(origin)
+	if err != nil || (reference != "" && plugincatalog.AddressHost(&url.URL{Host: reference}, true) != plugincatalog.AddressHost(u, true)) || i.remote == nil {
 		return nil, "", errors.New("PLUGIN_REPOSITORY_URL")
 	}
 	if i.watchRemote != nil {
@@ -234,7 +182,7 @@ func (i *Inventory) SaveGitRepository(ctx context.Context, raw string, authentic
 	return i.addRemote(ctx, raw, authenticated, true, admit)
 }
 func (i *Inventory) addRemote(ctx context.Context, raw string, authenticated, git bool, admit commandsecurity.Admission) error {
-	u, err := remoteURL(raw)
+	u, err := plugincatalog.RemoteURL(raw)
 	if err != nil {
 		return err
 	}
@@ -242,7 +190,7 @@ func (i *Inventory) addRemote(ctx context.Context, raw string, authenticated, gi
 	if authenticated {
 		ref = u.Host
 	}
-	u.Host = addressHost(u, false)
+	u.Host = plugincatalog.AddressHost(u, false)
 	return i.saveRemote(ctx, u.String(), ref, nil, git, admit)
 }
 
@@ -252,7 +200,7 @@ func repositoryDownloadURL(row database.PluginRepository) string {
 	if !row.ExplicitHTTPSPort {
 		return row.Origin
 	}
-	u, err := remoteURL(row.Origin)
+	u, err := plugincatalog.RemoteURL(row.Origin)
 	if err != nil || u.Port() != "" {
 		return row.Origin
 	}
@@ -293,37 +241,66 @@ func (i *Inventory) saveRemote(ctx context.Context, origin, ref string, previous
 	if err != nil {
 		return err
 	}
-	u, err := remoteURL(origin)
+	u, err := plugincatalog.RemoteURL(origin)
 	if err != nil {
 		return err
 	}
 	explicitHTTPSPort := u.Port() == "443"
-	u.Host = addressHost(u, true)
+	u.Host = plugincatalog.AddressHost(u, true)
 	return i.publishRepository(ctx, owner, u.String(), digest, ref, explicitHTTPSPort, id, expected, indices, cache, admit)
 }
 
-func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRepository, entry string) (*pluginpackage.LocalSnapshot, error) {
-	if digest, ok := strings.CutPrefix(row.RootID, localZIPPrefix); ok {
-		archive, current, err := pluginpackage.OpenLocalArchive(row.Origin)
+func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRepository, source plugincatalog.Entry) (*pluginpackage.LocalSnapshot, error) {
+	external := source.SourceKind == "github" || source.SourceKind == "url"
+	if !external && source.SourceKind != "local" {
+		return nil, ErrComponentUnavailable
+	}
+	local := !strings.HasPrefix(row.Origin, "https://") && !strings.HasPrefix(row.RootID, localZIPPrefix)
+	if local {
+		if !external {
+			return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, source.Path)
+		}
+		root, err := os.OpenRoot(row.Origin)
 		if err != nil {
 			return nil, err
 		}
-		if digest != current {
+		defer func() { _ = root.Close() }()
+		identity, err := pluginpackage.RootIdentity(root)
+		if err != nil {
+			return nil, err
+		}
+		if identity != row.RootID {
+			return nil, ErrPackageChanged
+		}
+	} else {
+		var archive *pluginpackage.Archive
+		var revision string
+		var err error
+		if strings.HasPrefix(row.RootID, localZIPPrefix) {
+			archive, revision, err = pluginpackage.OpenLocalArchive(row.Origin)
+			revision = localZIPPrefix + revision
+		} else {
+			archive, revision, err = i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{})
+		}
+		if err != nil {
+			return nil, err
+		}
+		if revision != row.RootID {
 			return nil, errors.Join(ErrPackageChanged, errors.New("PLUGIN_REPOSITORY_ARCHIVE_CHANGED"))
 		}
-		return archive.Package(row.Origin+"#"+url.PathEscape(entry), plugincatalog.ArchivePrefix(archive)+entry)
+		if !external {
+			return archive.Package(row.Origin+"#"+url.PathEscape(source.Path), remoteCatalogPrefix(archive, revision)+source.Path)
+		}
 	}
-	if !strings.HasPrefix(row.Origin, "https://") {
-		return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, entry)
+	// The marketplace credential belongs only to its own transfer.
+	archive, _, err := i.download(ctx, source.Path, "", true, &repositoryValidators{})
+	if errors.Is(err, errRepositoryCredential) {
+		return nil, errors.New("PLUGIN_EXTERNAL_PRIVATE")
 	}
-	archive, digest, err := i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{})
 	if err != nil {
 		return nil, err
 	}
-	if digest != row.RootID {
-		return nil, errors.Join(ErrPackageChanged, errors.New("PLUGIN_REPOSITORY_ARCHIVE_CHANGED"))
-	}
-	return archive.Package(row.Origin+"#"+url.PathEscape(entry), remoteCatalogPrefix(archive, digest)+entry)
+	return archive.Package(source.Path, ".")
 }
 
 func remoteCatalogPrefix(archive *pluginpackage.Archive, revision string) string {

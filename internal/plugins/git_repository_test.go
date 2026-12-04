@@ -14,12 +14,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"assistente/internal/plugincatalog"
 	"assistente/internal/pluginpackage"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -108,6 +110,48 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("external package reads anonymously", func(t *testing.T) {
+		inventory := NewInventory(nil).WithRemoteClient(func(ref string) *httpclient.Client {
+			if ref != "" {
+				t.Fatalf("forwarded store credential %q", ref)
+			}
+			return client
+		}, nil)
+		origin := server.URL + "/team/store.git"
+		dir := t.TempDir()
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity, err := pluginpackage.RootIdentity(root)
+		_ = root.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := database.WithUserID(context.Background(), "owner")
+		row := database.PluginRepository{Origin: dir, RootID: identity, CredentialRef: "store.example.org"}
+		entry := plugincatalog.Entry{Path: origin, SourceKind: "url"}
+		packageSnapshot, err := inventory.repositoryPackage(ctx, row, entry)
+		if err != nil || packageSnapshot.Manifest.Name != "sample" || packageSnapshot.Origin != origin {
+			t.Fatalf("snapshot %v error %v", packageSnapshot, err)
+		}
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			private := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+			t.Cleanup(private.Close)
+			privateInventory := inventory.WithRemoteClient(func(ref string) *httpclient.Client {
+				if ref != "" {
+					t.Fatalf("forwarded store credential %q", ref)
+				}
+				c := RepositoryHTTPClient(nil, "", nil)
+				c.GetBaseClient().Transport = private.Client().Transport
+				return c
+			}, nil)
+			entry.Path = private.URL + "/private.git"
+			if _, err := privateInventory.repositoryPackage(ctx, row, entry); err == nil || err.Error() != "PLUGIN_EXTERNAL_PRIVATE" {
+				t.Fatalf("status %d: %v", status, err)
+			}
+		}
+	})
 	t.Run("refresh after catalog upgrade", func(t *testing.T) {
 		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "git.db")), &gorm.Config{})
 		if err != nil {

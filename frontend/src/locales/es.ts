@@ -430,6 +430,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       repoUpdated: 'Lista de repositorios actualizada.',
       archiveAccessChanged: 'Para cambiar la credencial del repositorio, elimínalo y vuelve a añadirlo.',
       archiveURLError: 'Introduce una URL HTTPS de un ZIP sin credenciales, consulta ni fragmento.',
+      externalPrivate: 'El repositorio del plugin rechazó el acceso anónimo. Clónalo con tu cuenta y elige su carpeta en Instalar plugin.',
       archiveCredentialError: 'Comprueba la credencial de la caja fuerte para este host y puerto.',
       archiveDownloadError: 'No se pudo leer el ZIP remoto. Comprueba la dirección y el archivo.',
       archiveNetworkError: 'Se denegó el acceso de red al repositorio.',

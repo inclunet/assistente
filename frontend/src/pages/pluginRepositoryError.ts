@@ -6,6 +6,7 @@ const remoteErrors: Record<string, string> = {
   PLUGIN_REPOSITORY_INDEX_PATH: 'plugins.indexPathError',
   PLUGIN_REPOSITORY_ACCESS_CHANGED: 'plugins.archiveAccessChanged',
   PLUGIN_REPOSITORY_URL: 'plugins.archiveURLError',
+  PLUGIN_EXTERNAL_PRIVATE: 'plugins.externalPrivate',
   PLUGIN_REPOSITORY_CREDENTIAL: 'plugins.archiveCredentialError',
   PLUGIN_REPOSITORY_DOWNLOAD: 'plugins.archiveDownloadError',
   PLUGIN_REPOSITORY_NETWORK_DENIED: 'plugins.archiveNetworkError',

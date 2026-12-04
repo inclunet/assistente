@@ -431,6 +431,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       repoUpdated: 'Repository list updated.',
       archiveAccessChanged: 'To change the vault credential for this repository, remove it and add it again.',
       archiveURLError: 'Enter an HTTPS ZIP URL without credentials, query or fragment.',
+      externalPrivate: 'The plugin repository denied anonymous access. Clone it with your account and select its folder under Install plugin.',
       archiveCredentialError: 'Check the vault credential for this host and port.',
       archiveDownloadError: 'Could not read the remote ZIP. Check the address and archive.',
       archiveNetworkError: 'Network access to this repository was denied.',

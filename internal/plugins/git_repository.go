@@ -31,6 +31,7 @@ const gitPackedLimit = 32 << 20
 const gitTreeLimit = 128 << 20
 const gitEntryLimit = 16384
 
+var errRepositoryCredential = errors.New("PLUGIN_REPOSITORY_CREDENTIAL")
 var errGitFormat = errors.New("PLUGIN_REPOSITORY_GIT")
 
 // Keep all Git HTTP calls on the application's session-bound credential and
@@ -79,7 +80,7 @@ func gitFailure(err error) error {
 	case errors.As(err, &blocked):
 		return errors.New("PLUGIN_REPOSITORY_NETWORK_DENIED")
 	case errors.Is(err, credentials.ErrCredentialResolution):
-		return errors.New("PLUGIN_REPOSITORY_CREDENTIAL")
+		return errRepositoryCredential
 	case errors.Is(err, pluginpackage.ErrTooLarge):
 		return errors.New("PLUGIN_REPOSITORY_TOO_LARGE")
 	default:
