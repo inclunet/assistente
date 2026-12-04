@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 	}
 	var payload bytes.Buffer
 	zw := zip.NewWriter(&payload)
-	for name, body := range map[string]string{".github-main/.claude-plugin/marketplace.json": `{"name":"demo","owner":{"name":"publisher"},"plugins":[{"name":"sample","source":"./plugins/sample"}]}`, ".github-main/plugins/sample/.git/HEAD": "fixture", ".github-main/plugins/sample/plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`} {
+	for name, body := range map[string]string{".github-main/marketplace.json": `{"name":"copilot","owner":{"name":"team"},"plugins":[]}`, ".github-main/.claude-plugin/marketplace.json": `{"name":"demo","owner":{"name":"publisher"},"plugins":[{"name":"sample","source":"./plugins/sample"}]}`, ".github-main/plugins/sample/.git/HEAD": "fixture", ".github-main/plugins/sample/plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`} {
 		w, err := zw.Create(name)
 		if err != nil {
 			t.Fatal(err)
@@ -168,11 +169,12 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 	row := rows[0]
+	exerciseLegacyCatalogRefresh(t, store, ctx, row, admit)
 	if err := store.SaveRepository(ctx, "", row.ID, row.Revision, admit); err != nil || conditional.Load() != 1 {
 		t.Fatalf("expected cached index on 304, got %v (%d)", err, conditional.Load())
 	}
 	refreshed, err := store.Repositories(ctx)
-	if err != nil || len(refreshed) != 1 || len(refreshed[0].Indices) != 1 || refreshed[0].Revision != row.Revision {
+	if err != nil || len(refreshed) != 1 || len(refreshed[0].Indices) != 2 || refreshed[0].Revision != row.Revision {
 		t.Fatal(refreshed, err)
 	}
 
@@ -453,5 +455,25 @@ func TestArchiveETagRequiresOneRepresentation(t *testing.T) {
 		if validArchiveETag(tag) {
 			t.Fatal(tag)
 		}
+	}
+}
+
+// Simulate an installation upgraded with valid network validators and an old
+// projection that lacks the Copilot catalog. Keep the remote content unchanged.
+func exerciseLegacyCatalogRefresh(t *testing.T, store *Inventory, ctx context.Context, row Repository, admit commandsecurity.Admission) {
+	t.Helper()
+	oldRevision := strings.TrimPrefix(row.Revision, remoteCatalogRevisionPrefix)
+	if oldRevision == row.Revision {
+		t.Fatal("expected a versioned revision")
+	}
+	if err := store.db.Model(&database.PluginRepository{}).Where("id=?", row.ID).Updates(map[string]any{"revision": oldRevision, "indices": []byte("[]")}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveRepository(ctx, "", row.ID, oldRevision, admit); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.Repositories(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Revision != row.Revision || !slices.ContainsFunc(rows[0].Indices, func(index plugincatalog.Index) bool { return index.Format == plugincatalog.Copilot }) {
+		t.Fatal(rows, err)
 	}
 }

@@ -115,6 +115,9 @@ func remoteURL(raw string) (*url.URL, error) {
 }
 
 // Validators describe the saved index. Package previews always read and hash the body.
+// Bump when discovery changes the interpretation of an unchanged remote store.
+const remoteCatalogRevisionPrefix = "catalog-v1:"
+
 type repositoryValidators struct {
 	etag, modified, root string
 }
@@ -271,7 +274,9 @@ func (i *Inventory) saveRemote(ctx context.Context, origin, ref string, previous
 	var cache repositoryValidators
 	var id, expected string
 	if previous != nil {
-		cache = repositoryValidators{etag: previous.ArchiveETag, modified: previous.ArchiveLastModified, root: previous.RootID}
+		if strings.HasPrefix(previous.Revision, remoteCatalogRevisionPrefix) {
+			cache = repositoryValidators{etag: previous.ArchiveETag, modified: previous.ArchiveLastModified, root: previous.RootID}
+		}
 		id, expected = previous.ID, previous.Revision
 	}
 	archive, digest, err := i.download(ctx, origin, ref, git, &cache)
