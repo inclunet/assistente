@@ -54,16 +54,6 @@ type Index struct {
 	Entries []Entry `json:"entries"`
 }
 
-// ReadLocal reports every format in a multi-client repository separately.
-func ReadLocal(directory string) ([]Index, error) {
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	return ReadRoot(root)
-}
-
 // ArchivePrefix prefers a catalog in the root to a common wrapper directory.
 func ArchivePrefix(archive *pluginpackage.Archive) string {
 	for _, index := range indices {
@@ -79,19 +69,18 @@ func ArchivePrefix(archive *pluginpackage.Archive) string {
 }
 
 // IndexDirectory resolves a native picker selection to its marketplace root.
-func IndexDirectory(filename string) (string, Format, error) {
+func IndexDirectory(filename string) (string, error) {
 	if !filepath.IsAbs(filename) {
-		return "", "", fs.ErrInvalid
+		return "", fs.ErrInvalid
 	}
 	selected, err := os.Stat(filename)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	if !selected.Mode().IsRegular() {
-		return "", "", fs.ErrInvalid
+		return "", fs.ErrInvalid
 	}
 	var matchedRoot string
-	var matchedFormat Format
 	longest := 0
 	for _, index := range indices {
 		root := filename
@@ -102,18 +91,14 @@ func IndexDirectory(filename string) (string, Format, error) {
 		if strings.EqualFold(candidate, filename) {
 			info, err := os.Stat(candidate)
 			if err == nil && len(index.file) > longest && os.SameFile(selected, info) {
-				matchedRoot, matchedFormat, longest = root, index.format, len(index.file)
+				matchedRoot, longest = root, len(index.file)
 			}
 		}
 	}
 	if matchedRoot != "" {
-		return matchedRoot, matchedFormat, nil
+		return matchedRoot, nil
 	}
-	return "", "", errors.New("PLUGIN_REPOSITORY_INDEX_PATH")
-}
-
-func ReadRoot(root *os.Root) ([]Index, error) {
-	return ReadSelectedRoot(root, "")
+	return "", errors.New("PLUGIN_REPOSITORY_INDEX_PATH")
 }
 
 // ReadSelectedRoot rejects a picker selection shadowed by a higher priority index.
