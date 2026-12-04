@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -507,7 +508,7 @@ func TestCopilotToolSelection(t *testing.T) {
 		option         string
 		inherit, valid bool
 	}{
-		{"", true, true}, {"tools: ['*']", true, true}, {"tools: []", false, true}, {"tools: [read, unknown]", false, false}, {"disable-model-invocation: true", false, false}, {"target: vscode", false, false}, {"model: custom", false, false},
+		{"", true, true}, {"tools: ['*']", true, true}, {"tools: []", false, true}, {"tools: [read, unknown]", false, false}, {"disable-model-invocation: true", false, false}, {"disable-model-invocation: false", true, true}, {"user-invocable: true", true, true}, {"infer: true", true, true}, {"target: vscode", false, false}, {"model: custom", false, false},
 	} {
 		run, _, err := readPackageAgent(pluginpackage.CopilotCLI, "agents/review.agent.md", []byte("---\ndescription: Review\n"+tc.option+"\n---\nReview the work."))
 		if (err == nil) != tc.valid || tc.valid && (run.Tools == nil) != tc.inherit {
@@ -713,7 +714,11 @@ func testPackageAgentGrant(t *testing.T, manifestPath, restriction, manifest, re
 		t.Fatal("outra conta resolveu o slug")
 	}
 	run, err := store.ResolveAgent(user, generation)
-	if err != nil || run.Title != "reviewer" || run.AgentInstructions != "Review the change." || len(run.Tools) != 2 || run.Tools[0] != "read_file" || run.Tools[1] != "grep_search" {
+	wantTools := []string{"read_file", "grep_search"}
+	if manifestPath == ".plugin/plugin.json" {
+		wantTools = append(wantTools, "search_files")
+	}
+	if err != nil || run.Title != "reviewer" || run.AgentInstructions != "Review the change." || !slices.Equal(run.Tools, wantTools) {
 		t.Fatal(run, err)
 	}
 	if err := toggle(key, false); err != nil {

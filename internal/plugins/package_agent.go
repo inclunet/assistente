@@ -3,6 +3,7 @@ package plugins
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -98,6 +99,11 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 				}
 				run.Tools = []string{"read_file", "grep_search"}
 			}
+		case "disable-model-invocation", "user-invocable", "infer":
+			enabled, ok := value.(bool)
+			if format != pluginpackage.CopilotCLI || !ok || enabled != (key != "disable-model-invocation") {
+				return run, key, unsupported
+			}
 		case "tools":
 			if format != pluginpackage.ClaudeCode && format != pluginpackage.CopilotCLI {
 				return run, key, unsupported
@@ -128,8 +134,13 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 					switch strings.ToLower(n) {
 					case "read", "notebookread":
 						n = "Read"
-					case "search", "grep":
-						n = "Grep"
+					case "search", "grep", "glob":
+						for _, tool := range []string{"grep_search", "search_files"} {
+							if !slices.Contains(run.Tools, tool) {
+								run.Tools = append(run.Tools, tool)
+							}
+						}
+						continue
 					default:
 						return run, key, unsupported
 					}
