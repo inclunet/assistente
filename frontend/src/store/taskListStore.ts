@@ -41,7 +41,9 @@ import {
   SetTaskListCustomActionsChecked,
   ListCardCustomActions,
   ListBoardCustomActions,
+  ListColumnCustomActions,
   TriggerCustomAction,
+  TriggerColumnCustomAction,
 } from '@wailsjs/go/wailsapi/TasklistActions';
 import type {
   Task,
@@ -221,9 +223,10 @@ interface TaskListStoreState {
    * senão rejeita com erro de conflito (ver isTaskListConfigConflict).
    */
   setTaskListCustomActions: (taskListId: string, actionsJSON: string, expectedJSON?: string) => Promise<void>;
-  listCardCustomActions: (taskId: string, surface: CustomActionSurface) => Promise<CustomActionView[]>;
+  listCardCustomActions: (taskId: string, surface: Extract<CustomActionSurface, 'card_menu' | 'card_detail'>) => Promise<CustomActionView[]>;
   listBoardCustomActions: (taskListId: string) => Promise<CustomActionView[]>;
-  triggerCustomAction: (taskListId: string, taskId: string, actionId: string) => Promise<string>;
+  listColumnCustomActions: (taskListId: string, columnId: number) => Promise<CustomActionView[]>;
+  triggerCustomAction: (taskListId: string, taskId: string, actionId: string, columnId?: number) => Promise<string>;
 
   // View mode
   setViewMode: (taskListId: string, viewMode: ViewMode) => Promise<void>;
@@ -718,7 +721,7 @@ export const useTaskListStore = create<TaskListStoreState>((set, get) => {
       await SetTaskListCustomActionsChecked(taskListId, expectedJSON, actionsJSON);
     },
 
-    listCardCustomActions: async (taskId: string, surface: CustomActionSurface) => {
+    listCardCustomActions: async (taskId, surface) => {
       const res = await ListCardCustomActions(taskId, surface);
       return (res as unknown as CustomActionView[]) || [];
     },
@@ -728,8 +731,15 @@ export const useTaskListStore = create<TaskListStoreState>((set, get) => {
       return (res as unknown as CustomActionView[]) || [];
     },
 
-    triggerCustomAction: async (taskListId: string, taskId: string, actionId: string) => {
-      return (await TriggerCustomAction(taskListId, taskId, actionId)) || '';
+    listColumnCustomActions: async (taskListId: string, columnId: number) => {
+      return (await ListColumnCustomActions(taskListId, columnId)) || [];
+    },
+
+    triggerCustomAction: async (taskListId: string, taskId: string, actionId: string, columnId?: number) => {
+      const link = columnId === undefined
+        ? await TriggerCustomAction(taskListId, taskId, actionId)
+        : await TriggerColumnCustomAction(taskListId, columnId, actionId);
+      return link || '';
     },
 
     // View mode

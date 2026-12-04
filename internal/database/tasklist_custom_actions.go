@@ -14,6 +14,7 @@ const (
 	CustomActionSurfaceCardMenu   = "card_menu"
 	CustomActionSurfaceCardDetail = "card_detail"
 	CustomActionSurfaceBoardMenu  = "board_menu"
+	CustomActionSurfaceColumnMenu = "column_menu"
 )
 
 // TaskListCustomActions é o conteúdo JSON da coluna custom_actions (AEP-0067).
@@ -27,7 +28,7 @@ type CustomAction struct {
 	ID              string   `json:"id"`                         // estável (slug)
 	Label           string   `json:"label"`                      // texto do item/botão
 	Icon            string   `json:"icon,omitempty"`             // emoji/ícone opcional
-	Surfaces        []string `json:"surfaces,omitempty"`         // card_menu (default) | card_detail | board_menu
+	Surfaces        []string `json:"surfaces,omitempty"`         // card_menu (default) | card_detail | board_menu | column_menu
 	Event           string   `json:"event,omitempty"`            // evento a publicar (opcional)
 	PayloadTemplate string   `json:"payload_template,omitempty"` // Go template -> objeto JSON
 	Link            string   `json:"link,omitempty"`             // Go template -> deeplink interno OU URL externa (opcional)
@@ -55,7 +56,7 @@ func isValidCustomActionSurface(s string) bool {
 	// HasSurface (EqualFold) — assim a validação não rejeita valores que a
 	// renderização aceitaria.
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case CustomActionSurfaceCardMenu, CustomActionSurfaceCardDetail, CustomActionSurfaceBoardMenu:
+	case CustomActionSurfaceCardMenu, CustomActionSurfaceCardDetail, CustomActionSurfaceBoardMenu, CustomActionSurfaceColumnMenu:
 		return true
 	default:
 		return false

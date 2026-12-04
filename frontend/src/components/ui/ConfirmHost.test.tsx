@@ -1,9 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ConfirmHost } from './ConfirmHost';
-
-const confirmSpy = vi.fn();
-const cancelSpy = vi.fn();
+import { requestConfirm } from '../../store/confirmStore';
 
 vi.mock('../../hooks/useAnnouncer', () => ({
   useAnnouncer: () => ({
@@ -22,27 +20,11 @@ vi.mock('../../store/settingsStore', () => ({
     selector({ config: { decisionAlertSound: false } }),
 }));
 
-vi.mock('../../store/confirmStore', () => ({
-  useConfirmStore: (selector: (state: {
-    active: { title: string; message: string; confirmText?: string; cancelText?: string } | null;
-    confirm: () => void;
-    cancel: () => void;
-  }) => unknown) =>
-    selector({
-      active: { title: 'Apagar', message: 'Tem certeza', confirmText: 'Confirmar', cancelText: 'Cancelar' },
-      confirm: confirmSpy,
-      cancel: cancelSpy,
-    }),
-}));
-
 describe('ConfirmHost', () => {
-  beforeEach(() => {
-    confirmSpy.mockClear();
-    cancelSpy.mockClear();
-  });
-
-  it('renderiza dialogo na ordem canônica e confirma', () => {
+  it('renderiza diálogo na ordem canônica e confirma', async () => {
     render(<ConfirmHost />);
+    let response!: Promise<boolean>;
+    act(() => { response = requestConfirm({ title: 'Apagar', message: 'Tem certeza' }); });
 
     expect(screen.getByText('Tem certeza')).toBeInTheDocument();
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
@@ -56,12 +38,31 @@ describe('ConfirmHost', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
-    expect(confirmSpy).toHaveBeenCalled();
+    await expect(response).resolves.toBe(true);
   });
 
-  it('aciona cancelamento', () => {
-    render(<ConfirmHost />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(cancelSpy).toHaveBeenCalled();
+  it.each(['Confirmar', 'Cancelar'])('volta ao acionador estável quando o item do menu é desmontado após %s', async (choice) => {
+    const view = (menuOpen: boolean) => (
+      <>
+        <button>Coluna</button>
+        {menuOpen && <button role="menuitem">Ação de coluna</button>}
+        <ConfirmHost />
+      </>
+    );
+    const { container, rerender } = render(view(true));
+    container.id = 'root';
+    const anchor = screen.getByRole('button', { name: 'Coluna' });
+    screen.getByRole('menuitem', { name: 'Ação de coluna' }).focus();
+
+    let response!: Promise<boolean>;
+    act(() => {
+      response = requestConfirm({ title: 'Ação', message: 'Tem certeza', restoreFocusTo: anchor });
+    });
+    expect(container).toHaveAttribute('inert');
+    rerender(view(false));
+    fireEvent.click(screen.getByRole('button', { name: choice }));
+
+    await expect(response).resolves.toBe(choice === 'Confirmar');
+    await waitFor(() => expect(anchor).toHaveFocus());
   });
 });

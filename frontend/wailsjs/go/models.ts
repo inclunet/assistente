@@ -1254,6 +1254,7 @@ export namespace apidto {
 	    confirm?: string;
 	    hasEvent: boolean;
 	    hasLink: boolean;
+	    hasColumnSurface?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CustomActionView(source);
@@ -1268,6 +1269,7 @@ export namespace apidto {
 	        this.confirm = source["confirm"];
 	        this.hasEvent = source["hasEvent"];
 	        this.hasLink = source["hasLink"];
+	        this.hasColumnSurface = source["hasColumnSurface"];
 	    }
 	}
 	export class EditorCommandCommitRequest {

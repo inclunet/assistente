@@ -32,6 +32,10 @@ func (c *TaskListController) GetTaskList(ctx context.Context, id string) (*datab
 	return c.taskSvc.GetTaskList(ctx, id)
 }
 
+func (c *TaskListController) GetTaskListMetadata(ctx context.Context, id string) (*database.TaskList, error) {
+	return c.taskSvc.GetTaskListMetadata(ctx, id)
+}
+
 func (c *TaskListController) GetAllTaskLists(ctx context.Context) ([]database.TaskList, error) {
 	return c.taskSvc.GetAllTaskLists(ctx)
 }

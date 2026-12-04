@@ -12,6 +12,8 @@ export interface ConfirmOptions {
   confirmText?: string;
   cancelText?: string;
   variant?: ConfirmVariant;
+  /** Acionador estável quando a ação veio de um controle que será desmontado. */
+  restoreFocusTo?: HTMLElement;
 }
 
 export interface ConfirmRequest extends Required<Pick<ConfirmOptions, 'title' | 'message'>>, Pick<ConfirmOptions, 'readingRegions'> {
@@ -114,7 +116,7 @@ export function requestConfirm(options: ConfirmOptions): Promise<boolean> {
     readingRegions: options.readingRegions,
   };
 
-  const restoreFocusTo = (document.activeElement as HTMLElement | null) ?? null;
+  const restoreFocusTo = options.restoreFocusTo ?? (document.activeElement as HTMLElement | null);
 
   return new Promise<boolean>((resolve) => {
     queue.push({ request, resolve, restoreFocusTo });

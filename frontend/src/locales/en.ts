@@ -5108,6 +5108,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         dropped: '{{name}} dropped',
         grabCancelled: 'Move cancelled',
         cardMenu: 'Card menu',
+        columnActions: 'Column actions',
         renameCard: 'Rename task',
         cardCreatedAt: 'created',
       },
@@ -5181,6 +5182,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       },
       // Custom actions (AEP-0067)
       customActions: {
+        columnConfirmationTitle: '{{action}} in column {{column}}',
         configure: 'Custom actions',
         hint: 'Define per-card or per-board actions. Each action can publish an event (which may trigger jobs) and/or open a link. Templates can read the card fields (.task.code, .task.link, etc.). Changes are saved automatically.',
         empty: 'No custom actions defined.',
@@ -5208,6 +5210,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           cardMenu: 'Card menu',
           cardDetail: 'Card detail',
           boardMenu: 'Board menu',
+          columnMenu: 'Kanban column',
+          columnContextHint: 'In Kanban, use .column.id and .column.label in conditions, links, and payloads.',
         },
         field: {
           id: 'ID',
