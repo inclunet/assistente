@@ -1231,7 +1231,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0033](0033-mcp-oauth-autodiscovery.md) | MCP OAuth Auto-Discovery; dados descobertos visíveis sem DCR; scopes limitados ao recurso | ✅ Done |
 | [0034](0034-unified-workspace.md) | Unified Workspace — perfil do chat por conversa, modelo por aba e ações na toolbar do workspace | ✅ Done |
 | [0035](0035-split-view.md) | Split View | 📝 Draft |
-| [0036](0036-plan-tasklistmanager.md) | Task List Manager Feature | 🚧 In Progress |
+| [0036](0036-plan-tasklistmanager.md) | Task List Manager Feature | 🚧 In Progress (leitura por atividade local entregue) |
 | [0037](0037-sdk-migration-chat-provider.md) | SDK Migration + ChatProvider Interface | 🚧 In Progress |
 | [0038](0038-voice-model-refactor.md) | Refatoração do Modelo de Voz (por Role) | ✅ Done |
 | [0039](0039-tool-calling-revamp.md) | Tool Calling — Revamp & Enhancements; orçamento de buscas locais | 🚧 In Progress |

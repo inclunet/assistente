@@ -83,7 +83,7 @@ func (t *TaskListTool) Description() string {
 Use when: you need the board/list itself, workflow status IDs, list-level policy, lightweight status counts, or a bounded task page. With no parameters it lists lists; task_list_id/task_list_slug reads legacy full details; summary_only avoids returning tasks. For automation, use status_id plus limit and sort, then continue with next_cursor while has_more is true.
 Do not use: use task for one card, task_note for a card's comments/history, or update_plan for the current conversation's simple execution plan. A job_pipeline groups automations, not tasks.
 Persistence, risk, and cost: writes persist in the database. Workflow changes can affect every task and removed statuses require status_migration; custom actions can later publish events or open links. Legacy full details may be large. Paged reads are flat (subtasks carry parent_id), database-backed, and capped at 100.
-Resolution: if both task_list_id and task_list_slug are supplied they must identify the same list. Paging cursors are opaque and bound to the list, normalized filters, and sort. created_at plus id is the stable ordering key. duplicate copies configuration but not tasks. Omitted policy/action fields are preserved; validation_policy {} and custom_actions [] clear them.
+Resolution: if both task_list_id and task_list_slug are supplied they must identify the same list. Paging cursors are opaque and bound to the list, normalized filters, and sort. The default is created_at:asc; use created_at:desc for latest creations or updated_at:desc for latest local updates. The selected timestamp and task ID form the stable ordering key. Pages are not a snapshot, so concurrent updates may move cards between pages. duplicate copies configuration but not tasks. Omitted policy/action fields are preserved; validation_policy {} and custom_actions [] clear them.
 Batch reads: codes or task_ids (mutually exclusive) require a list, enable paging without limit, and intersect with status_id. Supply 1-100 nonblank strings, independently of page size. Values are trimmed, case-sensitive and deduplicated; order is irrelevant. Only reads; incompatible with summary_only, duplicate and writes. Example: {"task_list_slug":"release","codes":["FSD-123","FSD-456"]}.
 Examples: list {}; summarize {"task_list_slug":"release","summary_only":true}; oldest open page {"task_list_slug":"release","status_id":1,"limit":20,"sort":"created_at:asc"}; continue {"task_list_slug":"release","status_id":1,"limit":20,"sort":"created_at:asc","cursor":"<next_cursor>"}; create {"title":"Release","slug":"release"}.`
 }
@@ -127,8 +127,8 @@ func (t *TaskListTool) Parameters() json.RawMessage {
 			},
 			"sort": {
 				"type": ["string", "null"],
-				"enum": ["created_at:asc", "created_at:desc", null],
-				"description": "Explicit stable order for paged reads. created_at is ordered with task id as a deterministic tie-breaker"
+				"enum": ["created_at:asc", "created_at:desc", "updated_at:desc", null],
+				"description": "Stable order for paged reads. Defaults to created_at:asc. updated_at:desc compares update timestamps as stored in SQLite. Mixed timezone offsets may order differently than UTC instants. Task ID breaks ties in the same direction."
 			},
 			"duplicate": {
 				"type": "boolean",
@@ -319,8 +319,12 @@ func (t *TaskListTool) Execute(ctx context.Context, args json.RawMessage) (tools
 	if params.Cursor != nil && strings.TrimSpace(*params.Cursor) == "" {
 		return tools.ToolResult{Content: "cursor must be a non-empty next_cursor or null", IsError: true}, nil
 	}
-	if params.Sort != nil && strings.TrimSpace(*params.Sort) == "" {
-		return tools.ToolResult{Content: "sort must be created_at:asc, created_at:desc, or null", IsError: true}, nil
+	if params.Sort != nil {
+		switch strings.TrimSpace(*params.Sort) {
+		case database.TaskSortCreatedAtAsc, database.TaskSortCreatedAtDesc, database.TaskSortUpdatedAtDesc:
+		default:
+			return tools.ToolResult{Content: "sort must be created_at:asc, created_at:desc, updated_at:desc, or null", IsError: true}, nil
+		}
 	}
 
 	if params.Duplicate && !hasListRef {

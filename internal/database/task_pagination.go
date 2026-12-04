@@ -20,6 +20,7 @@ const (
 
 	TaskSortCreatedAtAsc  = "created_at:asc"
 	TaskSortCreatedAtDesc = "created_at:desc"
+	TaskSortUpdatedAtDesc = "updated_at:desc"
 	TaskSortOrderAsc      = "order:asc"
 )
 
@@ -48,15 +49,23 @@ type TaskPage struct {
 }
 
 type taskPageCursor struct {
-	Batch      string `json:"batch,omitempty"`
-	Version    int    `json:"v"`
-	TaskListID string `json:"task_list_id"`
-	StatusID   *int   `json:"status_id,omitempty"`
-	Sort       string `json:"sort"`
-	CreatedAt  string `json:"created_at"`
-	Order      *int   `json:"order,omitempty"`
-	RootOnly   bool   `json:"root_only,omitempty"`
-	ID         string `json:"id"`
+	Batch      string          `json:"batch,omitempty"`
+	Version    int             `json:"v"`
+	TaskListID string          `json:"task_list_id"`
+	StatusID   *int            `json:"status_id,omitempty"`
+	Sort       string          `json:"sort"`
+	CreatedAt  string          `json:"created_at"`
+	UpdatedAt  json.RawMessage `json:"updated_at,omitempty"`
+	Order      *int            `json:"order,omitempty"`
+	RootOnly   bool            `json:"root_only,omitempty"`
+	ID         string          `json:"id"`
+
+	updatedAtKey *string
+}
+
+type taskPageUpdatedAtRow struct {
+	Task
+	UpdatedAtKey *string
 }
 
 // normalizeTaskFilterSet preserva nil (filtro omitido) e limita a entrada antes da deduplicação.
@@ -118,13 +127,13 @@ func normalizeTaskPageQuery(query TaskPageQuery) (TaskPageQuery, error) {
 		query.Sort = TaskSortCreatedAtAsc
 	}
 	switch query.Sort {
-	case TaskSortCreatedAtAsc, TaskSortCreatedAtDesc:
+	case TaskSortCreatedAtAsc, TaskSortCreatedAtDesc, TaskSortUpdatedAtDesc:
 	case TaskSortOrderAsc:
 		if !query.RootOnly {
 			return query, errors.New("sort order:asc exige root_only")
 		}
 	default:
-		return query, fmt.Errorf("sort inválido: use %q, %q ou %q", TaskSortCreatedAtAsc, TaskSortCreatedAtDesc, TaskSortOrderAsc)
+		return query, fmt.Errorf("sort inválido: use %q, %q, %q ou %q", TaskSortCreatedAtAsc, TaskSortCreatedAtDesc, TaskSortUpdatedAtDesc, TaskSortOrderAsc)
 	}
 	return query, nil
 }
@@ -146,8 +155,15 @@ func decodeTaskPageCursor(encoded string, query TaskPageQuery) (*taskPageCursor,
 		!sameOptionalInt(cursor.StatusID, query.StatusID) || strings.TrimSpace(cursor.ID) == "" {
 		return nil, time.Time{}, errors.New("cursor não corresponde à lista, filtro e ordenação informados")
 	}
-	if query.Sort == TaskSortOrderAsc {
+	switch query.Sort {
+	case TaskSortOrderAsc:
 		if cursor.Order == nil {
+			return nil, time.Time{}, errors.New("cursor inválido")
+		}
+		return &cursor, time.Time{}, nil
+	case TaskSortUpdatedAtDesc:
+		// O valor pode ser null, mas a chave deve estar presente neste sort.
+		if err := json.Unmarshal(cursor.UpdatedAt, &cursor.updatedAtKey); err != nil {
 			return nil, time.Time{}, errors.New("cursor inválido")
 		}
 		return &cursor, time.Time{}, nil
@@ -166,7 +182,7 @@ func sameOptionalInt(left, right *int) bool {
 	return *left == *right
 }
 
-func encodeTaskPageCursor(query TaskPageQuery, task Task) (string, error) {
+func encodeTaskPageCursor(query TaskPageQuery, task Task, updatedAtKey *string) (string, error) {
 	cursor := taskPageCursor{
 		Version:    1,
 		Batch:      taskBatchKey("tasks", query.Codes, query.TaskIDs),
@@ -176,10 +192,17 @@ func encodeTaskPageCursor(query TaskPageQuery, task Task) (string, error) {
 		RootOnly:   query.RootOnly,
 		ID:         task.ID,
 	}
-	if query.Sort == TaskSortOrderAsc {
+	switch query.Sort {
+	case TaskSortOrderAsc:
 		order := task.Order
 		cursor.Order = &order
-	} else {
+	case TaskSortUpdatedAtDesc:
+		value, err := json.Marshal(updatedAtKey)
+		if err != nil {
+			return "", err
+		}
+		cursor.UpdatedAt = value
+	default:
 		cursor.CreatedAt = task.CreatedAt.Format(time.RFC3339Nano)
 	}
 	raw, err := json.Marshal(cursor)
@@ -189,9 +212,37 @@ func encodeTaskPageCursor(query TaskPageQuery, task Task) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
+func readTasksByUpdatedAt(query *gorm.DB, cursor *taskPageCursor, limit int) ([]taskPageUpdatedAtRow, error) {
+	// Conserve a representação usada na comparação SQLite. Uma data
+	// legada sem hora, por exemplo, mudaria ao formatar um time.Time.
+	ordered := query.Session(&gorm.Session{}).Select("tasks.*, CAST(tasks.updated_at AS TEXT) AS updated_at_key").
+		Order("tasks.updated_at DESC").Order("tasks.id DESC")
+	var rows []taskPageUpdatedAtRow
+	if cursor == nil {
+		err := ordered.Limit(limit).Find(&rows).Error
+		return rows, err
+	}
+	nulls := ordered.Session(&gorm.Session{}).Where("tasks.updated_at IS NULL")
+	if cursor.updatedAtKey == nil {
+		err := nulls.Where("tasks.id < ?", cursor.ID).Limit(limit).Find(&rows).Error
+		return rows, err
+	}
+	err := ordered.Where("(tasks.updated_at, tasks.id) < (?, ?)", *cursor.updatedAtKey, cursor.ID).
+		Limit(limit).Find(&rows).Error
+	if err != nil || len(rows) == limit {
+		return rows, err
+	}
+	// Em DESC, NULLs vêm após as datas. Buscá-los só ao fim da faixa
+	// mantém a busca por intervalo de updated_at utilizável pelo índice.
+	var tail []taskPageUpdatedAtRow
+	err = nulls.Limit(limit - len(rows)).Find(&tail).Error
+	return append(rows, tail...), err
+}
+
 // ListTasksPageWithContext executa paginação keyset no banco, usando
-// (created_at, id) nas tools ou (order, id) nas raízes da UI. A consulta busca
-// limit+1 para calcular HasMore sem carregar o restante do backlog em memória.
+// (created_at, id) ou (updated_at, id) nas tools e (order, id) na ordem visual.
+// O cursor não representa um snapshot: atualizações entre páginas podem
+// deslocar cards ordenados por updated_at. A consulta busca limit+1 registros.
 func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPage, error) {
 	query, err := normalizeTaskPageQuery(input)
 	if err != nil {
@@ -241,7 +292,7 @@ func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPag
 				"(tasks.created_at > ?) OR (tasks.created_at = ? AND tasks.id > ?)",
 				cursorTime, cursorTime, cursor.ID,
 			)
-		default:
+		case TaskSortCreatedAtDesc:
 			dbQuery = dbQuery.Where(
 				"(tasks.created_at < ?) OR (tasks.created_at = ? AND tasks.id < ?)",
 				cursorTime, cursorTime, cursor.ID,
@@ -250,21 +301,32 @@ func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPag
 	}
 
 	var tasks []Task
+	var updatedAtRows []taskPageUpdatedAtRow
 	err = WithSQLiteBusyRetry(ctx, "tasklist.tasks.page", func() error {
-		paged := dbQuery
-		if query.Sort == TaskSortOrderAsc {
-			paged = paged.Order(`tasks."order" ASC`).Order("tasks.id ASC")
-		} else {
-			direction := "ASC"
-			if query.Sort == TaskSortCreatedAtDesc {
-				direction = "DESC"
-			}
-			paged = paged.Order("tasks.created_at " + direction).Order("tasks.id " + direction)
+		if query.Sort == TaskSortUpdatedAtDesc {
+			var readErr error
+			updatedAtRows, readErr = readTasksByUpdatedAt(dbQuery, cursor, query.Limit+1)
+			return readErr
 		}
-		return paged.Limit(query.Limit + 1).Find(&tasks).Error
+		paged := dbQuery.Session(&gorm.Session{}).Limit(query.Limit + 1)
+		switch query.Sort {
+		case TaskSortOrderAsc:
+			paged = paged.Order(`tasks."order" ASC`).Order("tasks.id ASC")
+		case TaskSortCreatedAtDesc:
+			paged = paged.Order("tasks.created_at DESC").Order("tasks.id DESC")
+		default:
+			paged = paged.Order("tasks.created_at ASC").Order("tasks.id ASC")
+		}
+		return paged.Find(&tasks).Error
 	})
 	if err != nil {
 		return TaskPage{}, err
+	}
+	if query.Sort == TaskSortUpdatedAtDesc {
+		tasks = make([]Task, len(updatedAtRows))
+		for i, row := range updatedAtRows {
+			tasks[i] = row.Task
+		}
 	}
 
 	hasMore := len(tasks) > query.Limit
@@ -288,7 +350,12 @@ func ListTasksPageWithContext(ctx context.Context, input TaskPageQuery) (TaskPag
 
 	page := TaskPage{TaskList: taskList, Tasks: tasks, HasMore: hasMore, TotalCount: totalCount}
 	if page.HasMore {
-		nextCursor, err := encodeTaskPageCursor(query, page.Tasks[len(page.Tasks)-1])
+		last := len(page.Tasks) - 1
+		var updatedAtKey *string
+		if query.Sort == TaskSortUpdatedAtDesc {
+			updatedAtKey = updatedAtRows[last].UpdatedAtKey
+		}
+		nextCursor, err := encodeTaskPageCursor(query, page.Tasks[last], updatedAtKey)
 		if err != nil {
 			return TaskPage{}, err
 		}
