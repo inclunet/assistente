@@ -40,9 +40,10 @@ var errGitFormat = errors.New("PLUGIN_REPOSITORY_GIT")
 type gitHTTPTransport struct {
 	client            *httpclient.Client
 	explicitAuthority string
+	discoveredPath    string
 }
 
-func (t gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// go-git omits HTTPS port 443 when rendering its endpoint. Restore the
 	// selected authority before the application resolves network consent.
 	if t.explicitAuthority != "" && req.URL.Scheme == "https" && req.URL.Port() == "" && strings.EqualFold(req.URL.Host+":443", t.explicitAuthority) {
@@ -76,6 +77,9 @@ func (t gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if int64(len(data)) > limit {
 		return nil, pluginpackage.ErrTooLarge
 	}
+	if req.Method == http.MethodGet && res.Request != nil {
+		t.discoveredPath, _ = strings.CutSuffix(res.Request.URL.EscapedPath(), "/info/refs")
+	}
 	res.Body = io.NopCloser(bytes.NewReader(data))
 	return res, nil
 }
@@ -104,12 +108,14 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if err != nil {
 		return nil, "", errGitFormat
 	}
-	gitTransport := gitHTTPTransport{client: client}
+	u, err := plugincatalog.RemoteURL(origin)
+	if err != nil {
+		return nil, "", err
+	}
+	// go-git renders Endpoint.Path literally, also after discovery redirects.
+	endpoint.Path = u.EscapedPath()
+	gitTransport := &gitHTTPTransport{client: client}
 	if endpoint.Port == 443 {
-		u, err := plugincatalog.RemoteURL(origin)
-		if err != nil {
-			return nil, "", err
-		}
 		gitTransport.explicitAuthority = plugincatalog.AddressHost(u, false)
 	}
 	gitClient := githttp.NewClientWithOptions(&http.Client{Transport: gitTransport}, &githttp.ClientOptions{RedirectPolicy: githttp.NoFollowRedirects})
@@ -121,6 +127,9 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	refs, err := session.AdvertisedReferencesContext(ctx)
 	if err != nil {
 		return nil, "", err
+	}
+	if gitTransport.discoveredPath != "" {
+		endpoint.Path = gitTransport.discoveredPath
 	}
 	if refs.Head == nil || !refs.Capabilities.Supports(capability.Shallow) {
 		return nil, "", errGitFormat

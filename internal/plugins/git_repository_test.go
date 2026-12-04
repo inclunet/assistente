@@ -85,13 +85,13 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			current, pack = next, second
 		}
 		switch r.URL.Path {
-		case "/team/store.git/info/refs":
+		case "/team/store.git/info/refs", "/team/release#v2.git/info/refs":
 			if r.Method != "GET" || r.URL.Query().Get("service") != "git-upload-pack" {
 				t.Error(r.Method, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
 			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+"0000")
-		case "/team/store.git/git-upload-pack":
+		case "/team/store.git/git-upload-pack", "/team/release#v2.git/git-upload-pack":
 			packs.Add(1)
 			data, err := io.ReadAll(r.Body)
 			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+current.String()) || !strings.Contains(string(data), "deepen 1") {
@@ -123,6 +123,12 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("escaped repository path", func(t *testing.T) {
+		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git", "")
+		if err != nil || archive == nil || rev != revision {
+			t.Fatal(rev, err)
+		}
+	})
 	t.Run("external package reads anonymously", func(t *testing.T) {
 		inventory := NewInventory(nil).WithRemoteClient(func(ref string) *httpclient.Client {
 			if ref != "" {
