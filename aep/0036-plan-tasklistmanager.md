@@ -657,7 +657,8 @@ Locales: `frontend/src/locales/{pt-BR,en,es}.ts`
   a lista, os filtros normalizados e a ordenação escolhida. Atualizações
   concorrentes podem deslocar cards, pois cada página lê o estado vigente.
   A migração cria um índice em `(task_list_id, status_id, updated_at, id)`
-  para evitar a ordenação temporária nas páginas com status. Num ensaio
+  para evitar a ordenação temporária nas páginas com status. Uma falha de
+  criação é retentada na próxima inicialização. Num ensaio
   SQLite em memória com 80 mil cards (20 mil por lista), a mediana do
   `SELECT` da primeira página por status passou de 1,39 ms para 0,14 ms.
   A atualização em lote sobre um status passou de 2,63 ms para 6,81 ms com o índice e

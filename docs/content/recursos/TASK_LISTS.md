@@ -163,6 +163,8 @@ limitadas no banco. Informe `task_list_id` ou `task_list_slug` e combine:
 
 O cursor indica uma posição na ordenação. Um card atualizado entre duas
 páginas pode mudar de posição na consulta com `updated_at:desc`.
+A comparação segue os valores armazenados no SQLite. Se a base tiver
+horários com offsets de fuso diferentes, a ordem pode divergir da ordem em UTC.
 
 O resultado informa `has_more` e `next_cursor`. Enquanto `has_more` for
 verdadeiro, envie o cursor seguinte mantendo a mesma lista, o mesmo

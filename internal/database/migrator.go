@@ -512,7 +512,7 @@ var schemaMigrations = []migration{
 		if !db.Migrator().HasTable(&Task{}) {
 			return errMigrationDeferred
 		}
-		return db.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_list_status_updated_id ON tasks (task_list_id, status_id, updated_at, id)`).Error
+		return deferIfErr(db.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_list_status_updated_id ON tasks (task_list_id, status_id, updated_at, id)`).Error)
 	}},
 }
 

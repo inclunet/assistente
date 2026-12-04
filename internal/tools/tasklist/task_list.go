@@ -128,7 +128,7 @@ func (t *TaskListTool) Parameters() json.RawMessage {
 			"sort": {
 				"type": ["string", "null"],
 				"enum": ["created_at:asc", "created_at:desc", "updated_at:desc", null],
-				"description": "Stable order for paged reads. Defaults to created_at:asc. updated_at:desc uses the local database update time. Task ID breaks ties in the same direction."
+				"description": "Stable order for paged reads. Defaults to created_at:asc. updated_at:desc compares update timestamps as stored in SQLite. Mixed timezone offsets may order differently than UTC instants. Task ID breaks ties in the same direction."
 			},
 			"duplicate": {
 				"type": "boolean",

@@ -633,14 +633,37 @@ func TestTaskUpdatedAtIndexMigrationSupportsStatusPages(t *testing.T) {
 	if err := ensureTaskPaginationIndexes(testDB); err != nil {
 		t.Fatal(err)
 	}
-	for _, migration := range schemaMigrations {
-		if migration.Name == "task_status_updated_at_index" {
-			for range 2 {
-				if err := migration.Run(testDB); err != nil {
-					t.Fatal(err)
-				}
+	migrationIndex := slices.IndexFunc(schemaMigrations, func(step migration) bool {
+		return step.Name == "task_status_updated_at_index"
+	})
+	if migrationIndex < 0 {
+		t.Fatal("migração do índice de updated_at não encontrada")
+	}
+	steps := schemaMigrations[migrationIndex : migrationIndex+1]
+	var attempts int
+	if err := testDB.Callback().Raw().Before("gorm:raw").Register("test:busy_task_updated_at_index", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "CREATE INDEX IF NOT EXISTS idx_tasks_list_status_updated_id") {
+			attempts++
+			if attempts == 1 {
+				_ = tx.AddError(errors.New("database is locked (SQLITE_BUSY)"))
 			}
 		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runMigrationList(testDB, phasePostAutoMigrate, steps); err != nil {
+		t.Fatalf("falha no índice auxiliar não deve bloquear o startup: %v", err)
+	}
+	if versions := schemaMigrationRows(t, testDB); attempts != 1 || len(versions) != 0 {
+		t.Fatalf("migração adiada foi registrada: tentativas=%d, versões=%v", attempts, versions)
+	}
+	for range 2 {
+		if err := runMigrationList(testDB, phasePostAutoMigrate, steps); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if versions := schemaMigrationRows(t, testDB); attempts != 2 || !slices.Equal(versions, []int{steps[0].Version}) {
+		t.Fatalf("retry do índice: tentativas=%d, versões=%v", attempts, versions)
 	}
 	for _, continuation := range []string{
 		"",
