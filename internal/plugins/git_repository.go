@@ -78,7 +78,9 @@ func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		return nil, pluginpackage.ErrTooLarge
 	}
 	if req.Method == http.MethodGet && res.Request != nil {
-		t.discoveredPath, _ = strings.CutSuffix(res.Request.URL.EscapedPath(), "/info/refs")
+		if selected, ok := strings.CutSuffix(res.Request.URL.EscapedPath(), "/info/refs"); ok {
+			t.discoveredPath = selected
+		}
 	}
 	res.Body = io.NopCloser(bytes.NewReader(data))
 	return res, nil
