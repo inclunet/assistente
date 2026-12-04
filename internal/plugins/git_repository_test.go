@@ -2,15 +2,19 @@ package plugins
 
 import (
 	"archive/zip"
+	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/sqlite"
 	httpclient "assistente/internal/tools/http"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"gorm.io/gorm"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,7 +45,12 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if _, err := blob.Write([]byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`)); err != nil {
 		t.Fatal(err)
 	}
-	tree := object.Tree{Entries: []object.TreeEntry{{Name: "plugin.json", Mode: filemode.Regular, Hash: store(blob)}}}
+	index := new(plumbing.MemoryObject)
+	index.SetType(plumbing.BlobObject)
+	if _, err := index.Write([]byte(`{"name":"store","owner":{"name":"team"},"plugins":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	tree := object.Tree{Entries: []object.TreeEntry{{Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: store(blob)}}}
 	treeObj := new(plumbing.MemoryObject)
 	if err := tree.Encode(treeObj); err != nil {
 		t.Fatal(err)
@@ -99,6 +108,42 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("refresh after catalog upgrade", func(t *testing.T) {
+		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "git.db")), &gorm.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := db.AutoMigrate(&database.PluginRepository{}); err != nil {
+			t.Fatal(err)
+		}
+		inventory := NewInventory(db).WithRemoteClient(func(string) *httpclient.Client { return client }, nil)
+		ctx := database.WithUserID(context.Background(), "owner")
+		admit := commandsecurity.Admission(func(_ *gorm.DB, fn func() error) error { return fn() })
+		if err := inventory.SaveGitRepository(ctx, server.URL+"/team/store.git", false, admit); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := inventory.Repositories(ctx)
+		if err != nil || len(rows) != 1 {
+			t.Fatal(rows, err)
+		}
+		before := packs.Load()
+		exerciseLegacyCatalogRefresh(t, inventory, ctx, rows[0], admit)
+		if err := inventory.SaveRepository(ctx, "", rows[0].ID, rows[0].Revision, admit); err != nil {
+			t.Fatal(err)
+		}
+		if packs.Load() != before+1 {
+			t.Fatalf("expected one new pack, got %d", packs.Load()-before)
+		}
+	})
 }
 
 func TestGitStoreRejectsOtherContainersBeforeDecoding(t *testing.T) {

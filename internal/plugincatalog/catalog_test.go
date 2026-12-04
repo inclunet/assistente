@@ -33,7 +33,16 @@ func TestCatalogAdaptersReadLocalIndices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := ReadLocal(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	got, err := ReadSelectedRoot(root, "")
 	if err != nil || len(got) != 4 {
 		t.Fatal(got, err)
 	}
@@ -125,15 +134,12 @@ func TestIndexDirectoryUsesKnownMarketplaceLocations(t *testing.T) {
 		if err := os.WriteFile(file, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		got, format, err := IndexDirectory(file)
-		if format != i.format {
-			t.Fatal(format)
-		}
+		got, err := IndexDirectory(file)
 		upper := filepath.Join(root, strings.ToUpper(filepath.FromSlash(i.file)))
 		if _, err := os.Stat(upper); err == nil {
-			alias, fmt, e := IndexDirectory(upper)
-			if e != nil || alias != root || fmt != i.format {
-				t.Fatal(alias, fmt, e)
+			alias, e := IndexDirectory(upper)
+			if e != nil || alias != root {
+				t.Fatal(alias, e)
 			}
 		}
 		if err != nil || got != root {
@@ -144,7 +150,7 @@ func TestIndexDirectoryUsesKnownMarketplaceLocations(t *testing.T) {
 	if err := os.WriteFile(unknown, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := IndexDirectory(unknown); err == nil {
+	if _, err := IndexDirectory(unknown); err == nil {
 		t.Fatal("accepted unknown index location")
 	}
 }
@@ -176,7 +182,11 @@ func TestCopilotSelectedIndexAndSiblings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Errorf("closing catalog root: %v", err)
+		}
+	})
 	if err := root.Mkdir(".plugin", 0700); err != nil {
 		t.Fatal(err)
 	}
