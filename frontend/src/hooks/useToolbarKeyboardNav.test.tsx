@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useToolbarKeyboardNav } from './useToolbarKeyboardNav';
 
-function Fixture({ onFocusContent }: { onFocusContent?: () => void }) {
+function Fixture({ onFocusContent, showSecond = true }: { onFocusContent?: () => void; showSecond?: boolean }) {
   const ref = useToolbarKeyboardNav(onFocusContent);
   return (
     <div ref={ref}>
       <button>Primeiro</button>
-      <button>Segundo</button>
+      {showSecond && <button>Segundo</button>}
     </div>
   );
 }
@@ -24,6 +24,24 @@ describe('useToolbarKeyboardNav', () => {
     fireEvent.keyDown(first, { key: 'ArrowRight' });
 
     expect(second).toHaveFocus();
+  });
+
+  it.each([false, true])('reaplica o foco só quando a remoção deixou o foco no body (foco já mudou: %s)', async (leftToolbar) => {
+    const view = (showSecond: boolean) => <><Fixture showSecond={showSecond} /><button>Fora</button></>;
+    const { rerender } = render(view(true));
+    const second = screen.getByRole('button', { name: 'Segundo' });
+    const outside = screen.getByRole('button', { name: 'Fora' });
+    act(() => second.focus());
+    if (leftToolbar) {
+      act(() => outside.focus());
+    } else {
+      fireEvent.focusOut(second, { relatedTarget: null });
+    }
+
+    rerender(view(false));
+    const first = screen.getByRole('button', { name: 'Primeiro' });
+    await waitFor(() => expect(first).toHaveAttribute('tabindex', '0'));
+    expect(leftToolbar ? outside : first).toHaveFocus();
   });
 
   it('inclui checkbox no roving tabindex, navega com setas/Home/End e não o marca ao focar', async () => {

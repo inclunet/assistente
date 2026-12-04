@@ -5186,6 +5186,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       },
       // Custom actions (AEP-0067)
       customActions: {
+        columnConfirmationTitle: '{{action}} en la columna {{column}}',
         configure: 'Acciones personalizadas',
         hint: 'Define acciones por tarjeta o por tablero. Cada acción puede publicar un evento (que puede disparar jobs) y/o abrir un enlace. Las plantillas pueden leer los campos de la tarjeta (.task.code, .task.link, etc.). Los cambios se guardan automáticamente.',
         empty: 'Ninguna acción personalizada definida.',

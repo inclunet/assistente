@@ -153,6 +153,7 @@ export interface CustomActionView {
   confirm?: string;
   hasEvent: boolean;
   hasLink: boolean;
+  hasColumnSurface?: boolean;
 }
 
 // ==================== UI/Store Types ====================

@@ -5184,6 +5184,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       },
       // Custom actions (AEP-0067)
       customActions: {
+        columnConfirmationTitle: '{{action}} na coluna {{column}}',
         configure: 'Ações customizadas',
         hint: 'Defina ações por card ou quadro. Cada ação pode publicar um evento (que pode disparar jobs) e/ou abrir um link. Os templates têm acesso aos campos do card (.task.code, .task.link, etc.). As alterações são salvas automaticamente.',
         empty: 'Nenhuma ação customizada definida.',

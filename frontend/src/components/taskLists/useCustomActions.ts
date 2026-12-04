@@ -5,7 +5,12 @@ import { useTaskListStore } from '../../store/taskListStore';
 import { useUIStore } from '../../store/uiStore';
 import { requestConfirm } from '../../store/confirmStore';
 import { openTaskLink } from '../../lib/deepLinks';
-import type { CustomActionView } from '../../types/tasklist';
+import type { CustomActionView, TaskListWorkflowStatus } from '../../types/tasklist';
+
+interface CustomActionContext {
+  column?: Pick<TaskListWorkflowStatus, 'id' | 'label'>;
+  restoreFocusTo?: HTMLElement;
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error ?? '');
@@ -25,12 +30,18 @@ export function useCustomActions() {
   const triggerCustomAction = useTaskListStore((s) => s.triggerCustomAction);
 
   const runCustomAction = useCallback(
-    async (action: CustomActionView, taskListId: string, taskId: string, columnId?: number) => {
+    async (action: CustomActionView, taskListId: string, taskId: string, { column, restoreFocusTo }: CustomActionContext = {}) => {
+      const columnId = column?.id;
       if (action.confirm) {
         const ok = await requestConfirm({
-          title: action.label,
+          title: column
+            ? t('tasklist.customActions.columnConfirmationTitle', '{{action}} na coluna {{column}}', {
+                action: action.label, column: column.label,
+              })
+            : action.label,
           message: action.confirm,
           variant: action.danger ? 'danger' : 'warning',
+          restoreFocusTo,
         });
         if (!ok) return;
       }

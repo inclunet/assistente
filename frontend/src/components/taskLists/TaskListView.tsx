@@ -147,12 +147,15 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
   const [editDescription, setEditDescription] = useState('');
   const [editSaving, setEditSaving] = useState(false);
   const [actionsRevision, setActionsRevision] = useState(0);
-  const [boardActions, setBoardActions] = useState<{ listId: string; actions: CustomActionView[] }>();
+  const actionsUpdatedAt = taskList?.updatedAt;
+  const actionsSource = useMemo(() => ({
+    listId: taskListId, updatedAt: actionsUpdatedAt, revision: actionsRevision,
+  }), [taskListId, actionsUpdatedAt, actionsRevision]);
+  const [boardActions, setBoardActions] = useState<{ source: typeof actionsSource; actions: CustomActionView[] }>();
   const [kanbanColumn, setKanbanColumn] = useState<TaskListWorkflowStatus>();
   const [columnActions, setColumnActions] = useState<{
-    listId: string;
+    source: typeof actionsSource;
     column: TaskListWorkflowStatus;
-    revision: number;
     actions: CustomActionView[];
   }>();
   const [taskCountsByStatus, setTaskCountsByStatus] = useState<Record<number, number>>({});
@@ -181,11 +184,11 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
 
   useEffect(() => {
     let active = true;
-    void listBoardCustomActions(taskListId).catch(() => []).then((actions) => {
-      if (active) setBoardActions({ listId: taskListId, actions });
+    void listBoardCustomActions(actionsSource.listId).catch(() => []).then((actions) => {
+      if (active) setBoardActions({ source: actionsSource, actions });
     });
     return () => { active = false; };
-  }, [listBoardCustomActions, taskListId, actionsRevision]);
+  }, [listBoardCustomActions, actionsSource]);
 
   useEffect(() => {
     if ((!taskList || !taskPage) && !initialLoadError) {
@@ -229,11 +232,11 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
     if (!currentColumn) return;
 
     let active = true;
-    void listColumnCustomActions(taskListId, currentColumn.id).catch(() => []).then((actions) => {
-      if (active) setColumnActions({ listId: taskListId, column: currentColumn, revision: actionsRevision, actions });
+    void listColumnCustomActions(actionsSource.listId, currentColumn.id).catch(() => []).then((actions) => {
+      if (active) setColumnActions({ source: actionsSource, column: currentColumn, actions });
     });
     return () => { active = false; };
-  }, [listColumnCustomActions, taskListId, currentColumn, actionsRevision]);
+  }, [listColumnCustomActions, actionsSource, currentColumn]);
   const hasTasks = tasks.length > 0;
   const hasAnyTasks = hasTasks || (taskList?.taskCount ?? 0) > 0;
   const hasTaskPage = taskPage !== undefined;
@@ -773,14 +776,16 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
     return <div className="tasklist-loading">{t('tasklist.loading', 'Carregando...')}</div>;
   }
 
-  const visibleColumnActions = columnActions?.listId === taskListId
-    && columnActions.column === currentColumn && columnActions.revision === actionsRevision
+  const visibleColumnActions = columnActions?.source === actionsSource && columnActions.column === currentColumn
     ? columnActions.actions : [];
+  const visibleBoardActions = boardActions?.source === actionsSource
+    ? boardActions.actions : [];
   const toolbarCustomActions = [
-    ...(boardActions?.listId === taskListId ? boardActions.actions : [])
-      .filter((action) => !visibleColumnActions.some((columnAction) => columnAction.id === action.id))
-      .map((action) => ({ action, columnId: undefined })),
-    ...visibleColumnActions.map((action) => ({ action, columnId: currentColumn?.id })),
+    ...visibleBoardActions
+      .filter((action) => !(currentColumn && action.hasColumnSurface)
+        && !visibleColumnActions.some((columnAction) => columnAction.id === action.id))
+      .map((action) => ({ action, column: undefined })),
+    ...visibleColumnActions.map((action) => ({ action, column: currentColumn })),
   ];
 
   return (
@@ -826,14 +831,11 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
                   },
                 ]
               : []),
-            ...toolbarCustomActions.map(({ action, columnId }) => ({
+            ...toolbarCustomActions.map(({ action, column }) => ({
               key: `custom-${action.id}`,
               label: action.label,
               icon: action.icon ? action.icon : <ThunderboltOutlined aria-hidden="true" />,
-              onClick: () => {
-                if (columnId === undefined) void runCustomAction(action, taskListId, '');
-                else void runCustomAction(action, taskListId, '', columnId);
-              },
+              onClick: () => void runCustomAction(action, taskListId, '', { column }),
               variant: (action.danger ? 'danger' : 'secondary') as 'danger' | 'secondary',
             })),
           ]}

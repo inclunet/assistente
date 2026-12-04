@@ -220,8 +220,10 @@ Ver o schema completo em "Schema de custom_actions" abaixo.
   `.column.label` para avaliar `when` e renderizar payload e link. Nos
   eventos, `column_id` e `column_label` são campos-base protegidos.
 - O contexto é capturado no acionamento e sobrevive à confirmação. Navegar
-  entre colunas só atualiza a listagem de ações. A toolbar mostra uma ação
-  por ID, priorizando a versão contextual quando ambas estiverem disponíveis.
+  entre colunas só atualiza a listagem de ações. O DTO identifica ações gerais
+  também configuradas para coluna. Quando há coluna atual, a toolbar usa
+  a superfície contextual dessas ações e aguarda a listagem vigente para
+  aplicar o `when` da coluna.
 
 ### 5) Refresh manual
 

@@ -13,13 +13,14 @@ import (
 
 func toCustomActionView(a database.CustomAction) apidto.CustomActionView {
 	return apidto.CustomActionView{
-		ID:       a.ID,
-		Label:    a.Label,
-		Icon:     a.Icon,
-		Danger:   a.Danger,
-		Confirm:  a.Confirm,
-		HasEvent: a.Event != "",
-		HasLink:  a.Link != "",
+		ID:               a.ID,
+		Label:            a.Label,
+		Icon:             a.Icon,
+		Danger:           a.Danger,
+		Confirm:          a.Confirm,
+		HasEvent:         a.Event != "",
+		HasLink:          a.Link != "",
+		HasColumnSurface: a.HasSurface(database.CustomActionSurfaceColumnMenu),
 	}
 }
 

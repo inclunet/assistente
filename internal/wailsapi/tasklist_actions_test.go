@@ -172,6 +172,11 @@ func TestTasklistActionsColumnContext(t *testing.T) {
 				"event": "test.board", "link": "https://example.test/boards/{{ .task.task_list_slug }}"
 			},
 			{
+				"id": "dual", "label": "Duas superfícies", "surfaces": ["board_menu", "column_menu"],
+				"when": "{{ if .column }}false{{ else }}true{{ end }}",
+				"link": "https://example.test/boards"
+			},
+			{
 				"id": "card", "label": "Card", "when": "{{ eq .task.status_id 1 }}",
 				"event": "test.card", "link": "https://example.test/cards/{{ .task.code }}"
 			}
@@ -242,7 +247,8 @@ func TestTasklistActionsColumnContext(t *testing.T) {
 	t.Run("card e quadro geral preservam o contrato anterior", func(t *testing.T) {
 		publisher.events, publisher.payloads = nil, nil
 		actions, err := api.ListBoardCustomActions("list")
-		if err != nil || len(actions) != 1 || actions[0].ID != "board" {
+		if err != nil || len(actions) != 2 || actions[0].ID != "board" || actions[0].HasColumnSurface ||
+			actions[1].ID != "dual" || !actions[1].HasColumnSurface {
 			t.Fatalf("listagem do quadro: %v, %v", actions, err)
 		}
 		actions, err = api.ListCardCustomActions("card-1", "card_menu")

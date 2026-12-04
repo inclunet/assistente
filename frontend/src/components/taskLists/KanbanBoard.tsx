@@ -90,6 +90,8 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
   // para que o effect de recuperação saiba que deve reposicionar o foco.
   const boardOwnsFocusRef = useRef(false);
   const menuRequestRef = useRef(0);
+  const focusPosRef = useRef(focusPos);
+  focusPosRef.current = focusPos;
 
   // ── Context menu ───────────────────────────────────────────
   const {
@@ -417,35 +419,35 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
   );
 
   const customMenuItem = useCallback(
-    (action: CustomActionView, taskId: string, columnId?: number): MenuItem => ({
-      id: columnId === undefined ? `custom-${action.id}` : `column-custom-${action.id}`,
+    (action: CustomActionView, taskId: string, trigger: HTMLElement, column?: TaskListWorkflowStatus): MenuItem => ({
+      id: column ? `column-custom-${action.id}` : `custom-${action.id}`,
       label: action.label,
       icon: action.icon || undefined,
       danger: action.danger,
-      action: () => {
-        if (columnId === undefined) void runCustomAction(action, taskListId, taskId);
-        else void runCustomAction(action, taskListId, taskId, columnId);
-      },
+      action: () => { void runCustomAction(action, taskListId, taskId, { column, restoreFocusTo: trigger }); },
     }),
     [runCustomAction, taskListId],
   );
 
-  const beginMenuRequest = useCallback((trigger: HTMLElement) => {
+  const beginMenuRequest = useCallback((trigger: HTMLElement, fromKeyboard: boolean) => {
     const request = ++menuRequestRef.current;
     const initialFocus = document.activeElement;
+    const initialPosition = focusPosRef.current;
     return () => menuRequestRef.current === request && trigger.isConnected
       && !trigger.closest('[hidden], [inert], [aria-hidden="true"]') && !isModalOpen()
-      && (document.activeElement === initialFocus || document.activeElement === trigger);
+      && (document.activeElement === initialFocus || document.activeElement === trigger)
+      // Em colunas vazias, as setas mudam focusPos sem mover o foco do DOM.
+      && (!fromKeyboard || focusPosRef.current === initialPosition);
   }, []);
 
   const openColumnContextMenu = useCallback(
-    async (columnId: number, trigger: HTMLElement, point?: { x: number; y: number }) => {
-      const canOpen = beginMenuRequest(trigger);
-      const actions = await listColumnCustomActions(taskListId, columnId).catch(() => []);
+    async (column: TaskListWorkflowStatus, trigger: HTMLElement, point?: { x: number; y: number }) => {
+      const canOpen = beginMenuRequest(trigger, !point);
+      const actions = await listColumnCustomActions(taskListId, column.id).catch(() => []);
       if (!canOpen() || actions.length === 0) return;
 
       const label = t('tasklist.kanban.columnActions', 'Ações da coluna');
-      const items = actions.map((action) => customMenuItem(action, '', columnId));
+      const items = actions.map((action) => customMenuItem(action, '', trigger, column));
       if (point) openAtPoint(point.x, point.y, label, items, trigger);
       else openForTrigger(trigger, label, items);
     },
@@ -454,9 +456,9 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
 
   // ── Context menu para card ─────────────────────────────────
   const openCardContextMenu = useCallback(
-    async (task: Task, colIdx: number, trigger: HTMLElement) => {
-      const canOpen = beginMenuRequest(trigger);
-      const columnId = statuses[colIdx]?.id;
+    async (task: Task, colIdx: number, trigger: HTMLElement, fromKeyboard: boolean) => {
+      const canOpen = beginMenuRequest(trigger, fromKeyboard);
+      const column = statuses[colIdx];
       const items: MenuItem[] = [
         {
           id: 'details',
@@ -516,17 +518,17 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
       // Custom actions (AEP-0067): when avaliado server-side; só aparecem as visíveis.
       const [cardActions, columnActions] = await Promise.all([
         listCardCustomActions(task.id, 'card_menu').catch(() => []),
-        columnId === undefined ? [] : listColumnCustomActions(taskListId, columnId).catch(() => []),
+        column ? listColumnCustomActions(taskListId, column.id).catch(() => []) : [],
       ]);
       if (cardActions.length > 0) {
         items.push({ separator: true, id: 'sep-custom' });
-        items.push(...cardActions.map((action) => customMenuItem(action, task.id)));
+        items.push(...cardActions.map((action) => customMenuItem(action, task.id, trigger)));
       }
       if (columnActions.length > 0) {
         items.push({
           id: 'column-actions',
           label: t('tasklist.kanban.columnActions', 'Ações da coluna'),
-          submenu: columnActions.map((action) => customMenuItem(action, '', columnId)),
+          submenu: columnActions.map((action) => customMenuItem(action, '', trigger, column)),
         });
       }
 
@@ -832,9 +834,9 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
           if (currentTask) {
             const key = `${col}-${row}`;
             const el = cardRefs.current.get(key);
-            if (el) void openCardContextMenu(currentTask, col, el);
+            if (el) void openCardContextMenu(currentTask, col, el, true);
           } else if (statuses[col] && e.target instanceof HTMLElement) {
-            void openColumnContextMenu(statuses[col].id, e.target);
+            void openColumnContextMenu(statuses[col], e.target);
           }
           break;
         }
@@ -1028,7 +1030,7 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
                   const board = boardRef.current;
                   const active = document.activeElement;
                   const trigger = active instanceof HTMLElement && board?.contains(active) ? active : board;
-                  if (trigger) void openColumnContextMenu(status.id, trigger, { x: e.clientX, y: e.clientY });
+                  if (trigger) void openColumnContextMenu(status, trigger, { x: e.clientX, y: e.clientY });
                 }}
               >
                 <div className="kanban-column__header">
@@ -1081,7 +1083,7 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
                             e.preventDefault();
                             e.stopPropagation();
                             setFocusPos({ col: colIdx, row: rowIdx });
-                            openCardContextMenu(task, colIdx, e.currentTarget);
+                            void openCardContextMenu(task, colIdx, e.currentTarget, false);
                           }}
                           onKeyDown={(e) => handleCardKeyDown(e, task, colIdx)}
                         >
