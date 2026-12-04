@@ -25,20 +25,21 @@ func ValidManifestName(name string) bool {
 }
 
 type Manifest struct {
-	AgentFiles     map[string]bool `json:"-"`
-	MCPFile        string          `json:"-"`
-	DeclaresSkills bool            `json:"-"`
-	Format         string
-	Unmapped       []string
-	Name           string
-	Version        string
-	Description    string
-	Author         Author
-	Homepage       string
-	Repository     string
-	License        string
-	Keywords       []string
-	Extensions     map[string]json.RawMessage
+	AgentFiles      map[string]bool `json:"-"`
+	HookDeclaration json.RawMessage `json:"-"`
+	MCPFile         string          `json:"-"`
+	DeclaresSkills  bool            `json:"-"`
+	Format          string
+	Unmapped        []string
+	Name            string
+	Version         string
+	Description     string
+	Author          Author
+	Homepage        string
+	Repository      string
+	License         string
+	Keywords        []string
+	Extensions      map[string]json.RawMessage
 }
 
 // ReadManifest interprets only the local 1.0.0 schema. It never retrieves

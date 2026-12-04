@@ -1,0 +1,101 @@
+package plugins
+
+import (
+	"assistente/internal/pluginpackage"
+	"strings"
+	"testing"
+)
+
+func TestCodexHookRequirementsFromCapturedManifest(t *testing.T) {
+	const config = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./check.sh"}]}]}}`
+	const other = `{"hooks":{"Stop":[{}]}}`
+	for _, tc := range []struct {
+		name, manifest, raw, event, reason string
+		blocked                            bool
+	}{
+		{"convencional", ".codex-plugin/plugin.json", `{"name":"team"}`, "Stop", "hookExecutionPending", true},
+		{"inline", ".codex-plugin/plugin.json", `{"name":"team","hooks":` + config + `}`, "PreToolUse", "hookExecutionPending", true},
+		{"comum", "plugin.json", `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"team","extensions":{"com.openai":{"hooks":["./custom.json","./custom.json"]}}}`, "PreToolUse", "hookExecutionPending", true},
+		{"ausente", ".codex-plugin/plugin.json", `{"name":"team","hooks":"./missing.json"}`, "missing.json", "missingPackageFile", true},
+		{"externo", ".codex-plugin/plugin.json", `{"name":"team","hooks":"./../outside"}`, "hooks", "hookConfiguration", true},
+		{"lista vazia", ".codex-plugin/plugin.json", `{"name":"team","hooks":[]}`, "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string][]byte{tc.manifest: []byte(tc.raw), "custom.json": []byte(config), "hooks/hooks.json": []byte(other), "skills/note/SKILL.md": []byte("---\nname: note\ndescription: Notes\n---\nRead.")}
+			_, manifest, _, err := pluginpackage.CapturedManifest(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			components := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: files})
+			var hooks, skills int
+			for _, c := range components {
+				switch c.Kind {
+				case "hook":
+					hooks++
+					if c.Name != tc.event || c.Reason != tc.reason || c.HookScript != "" {
+						t.Fatal(c)
+					}
+				case "skill":
+					skills++
+					if (c.Reason != "") != tc.blocked {
+						t.Fatal(c)
+					}
+				default:
+					t.Fatal(c)
+				}
+			}
+			if skills != 1 || hooks > 1 || (hooks == 1) != (tc.event != "") {
+				t.Fatal(components)
+			}
+		})
+	}
+}
+
+func TestCommonManifestSelectsCodexHookSource(t *testing.T) {
+	const overlay = `{"name":"kit","hooks":{"hooks":{"Interrupt":[{}]}}}`
+	for _, tc := range []struct{ name, fields, overlay, event string }{
+		{"overlay", "", overlay, "Interrupt"},
+		{"explicit", `,"extensions":{"com.openai":{}}`, overlay, "Stop"},
+		{"default", "", "", "Stop"},
+	} {
+		files := map[string][]byte{"plugin.json": []byte(`{"name":"kit","$schema":"` + pluginpackage.ManifestSchema + `"` + tc.fields + `}`), "hooks/hooks.json": []byte(`{"hooks":{"Stop":[{}]}}`)}
+		if tc.overlay != "" {
+			files[".codex-plugin/plugin.json"] = []byte(tc.overlay)
+		}
+		_, m, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: m, Files: files})
+		if len(parts) != 1 || parts[0].Name != tc.event {
+			t.Fatal(tc.name, parts)
+		}
+	}
+}
+
+func TestCodexHookDeclarationBoundsAndKeys(t *testing.T) {
+	snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Codex}, Files: map[string][]byte{"custom.json": []byte(`{"hooks":{"PreToolUse":[{}]}}`)}}
+	snap.Manifest.HookDeclaration = []byte(`["./custom.json","./1/custom.json#PreToolUse"]`)
+	parts := DiscoverComponents(snap)
+	if len(parts) != 2 || parts[0].Key == parts[1].Key {
+		t.Fatal(parts)
+	}
+	for _, count := range []int{64, 65} {
+		snap.Manifest.HookDeclaration = []byte("[" + strings.Repeat(`"./custom.json",`, count-1) + `"./custom.json"]`)
+		parts := DiscoverComponents(snap)
+		if len(parts) != 1 || (parts[0].Reason == "hookInspectionLimit") != (count > 64) {
+			t.Fatal(count, parts)
+		}
+	}
+}
+
+func TestCodexInvalidOverlayReportsSelectedFile(t *testing.T) {
+	const path = ".codex-plugin/plugin.json"
+	for _, tc := range []struct{ raw, reason string }{{"{", "manifestConfiguration"}, {strings.Repeat(" ", (1<<20)+1), "hookInspectionLimit"}} {
+		snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.AgentPlugins}, Files: map[string][]byte{path: []byte(tc.raw)}}
+		parts := DiscoverComponents(snap)
+		if len(parts) != 1 || parts[0].Name != path || parts[0].Entry != path || parts[0].Reason != tc.reason {
+			t.Fatal(parts)
+		}
+	}
+}

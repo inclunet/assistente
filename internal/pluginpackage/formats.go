@@ -110,6 +110,11 @@ func decodeVendorManifest(format string, raw []byte) (Manifest, []string, error)
 			continue
 		}
 		switch key {
+		case "hooks":
+			if format == Codex {
+				m.HookDeclaration = fields[key]
+				continue
+			}
 		case "agents":
 			if format == ClaudeCode || format == Cursor {
 				paths, valid := declaredAgentPaths(format, fields[key])
