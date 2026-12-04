@@ -345,4 +345,6 @@ Instalações da mesma conta que preparam o mesmo componente com definição equ
 
 O Assistente lê o primeiro índice disponível em `marketplace.json`, `.plugin/marketplace.json` ou `.github/plugin/marketplace.json`, nessa ordem. Se o repositório também publicar índices do Claude Code, Cursor ou Codex, eles continuam disponíveis no mesmo catálogo. Entradas com caminhos relativos usam a revisão da loja. Nos índices do Claude Code e do Copilot CLI, a prévia de uma fonte `github` ou `url` lê o pacote na raiz da revisão padrão por Git HTTPS, sem enviar a credencial da loja. A instalação confere novamente o conteúdo aceito. Fontes que exigem outra revisão, uma subpasta ou outro transporte continuam identificadas como indisponíveis.
 
+O teste integrado de instalação em `TestGitStoreReadsAdvertisedCommitOverApplicationHTTP` observa a autoridade recebida no transporte. Duas entradas podem compartilhar a identidade do pacote e conservar a porta explícita na consulta. Uma mudança do conteúdo remoto depois da prévia impede a gravação.
+
 Na primeira atualização de uma loja remota após a mudança do leitor de índices, o Assistente relê o conteúdo para descobrir os novos catálogos, mesmo quando o ZIP ou o commit Git é o mesmo. As atualizações seguintes voltam a aproveitar o cache.
