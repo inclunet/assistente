@@ -3,6 +3,8 @@ package tasklist
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1198,6 +1200,74 @@ func TestGetTaskList_PagedByStatusWithCursor(t *testing.T) {
 	}
 }
 
+func TestGetTaskList_UpdatedAtDescendingByStatus(t *testing.T) {
+	fixture := newRealTaskListFixture(t)
+	list, err := fixture.mgr.CreateTaskList(fixture.ctx, "Atividade local", "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 9, 5, 10, 0, 0, 0, time.UTC)
+	cards := make([]database.Task, 103)
+	for i := range cards {
+		cards[i] = database.Task{
+			UUIDModel: database.UUIDModel{
+				ID: fmt.Sprintf("card-%03d", i), CreatedAt: base.Add(time.Duration(i) * time.Minute),
+				UpdatedAt: base.Add(time.Duration(300-i) * time.Minute),
+			},
+			TaskListID: list.ID, Title: "Card", StatusID: 1,
+		}
+	}
+	// A página por status deve ignorar até o card mais recentemente alterado.
+	cards[102].StatusID = 2
+	cards[102].UpdatedAt = base.Add(24 * time.Hour)
+	if err := database.DB().CreateInBatches(&cards, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties struct {
+			Sort struct{ Enum []any }
+		}
+	}
+	if err := json.Unmarshal(fixture.tool.Parameters(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(schema.Properties.Sort.Enum, any("updated_at:desc")) {
+		t.Fatal("schema da tool não expõe updated_at:desc")
+	}
+
+	args := map[string]any{"task_list_id": list.ID, "status_id": 1, "sort": "updated_at:desc", "limit": 100}
+	for _, bounds := range [][2]int{{0, 100}, {100, 102}} {
+		result, err := fixture.tool.Execute(fixture.ctx, mustMarshal(t, args))
+		if err != nil || result.IsError || !result.Structured {
+			t.Fatalf("leitura paginada: %v, %+v", err, result)
+		}
+		var page struct {
+			Tasks []struct {
+				ID       string `json:"id"`
+				StatusID int    `json:"status_id"`
+			}
+			Sort       string
+			Limit      int
+			HasMore    bool   `json:"has_more"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := json.Unmarshal([]byte(result.Content), &page); err != nil {
+			t.Fatal(err)
+		}
+		hasMore := bounds[1] == 100
+		if len(page.Tasks) != bounds[1]-bounds[0] || page.Sort != "updated_at:desc" ||
+			page.Limit != 100 || page.HasMore != hasMore || (page.NextCursor != "") != hasMore {
+			t.Fatalf("página %v com metadados inválidos: %+v", bounds, page)
+		}
+		for i, card := range page.Tasks {
+			if wantID := cards[bounds[0]+i].ID; card.ID != wantID || card.StatusID != 1 {
+				t.Fatalf("posição %d: card %+v, esperado %s no status 1", bounds[0]+i, card, wantID)
+			}
+		}
+		args["cursor"] = page.NextCursor
+	}
+}
+
 func TestGetTaskList_PagingValidation(t *testing.T) {
 	mgr := newFakeManager(t)
 	tl := mgr.addTaskList("Triagem", defaultStatuses())
@@ -1214,7 +1284,7 @@ func TestGetTaskList_PagingValidation(t *testing.T) {
 		{name: "summary conflict", args: map[string]any{"task_list_id": tl.ID, "limit": 10, "summary_only": true}, want: "cannot be combined"},
 		{name: "write conflict", args: map[string]any{"task_list_id": tl.ID, "limit": 10, "title": "Novo"}, want: "read-only parameters"},
 		{name: "unknown status", args: map[string]any{"task_list_id": tl.ID, "status_id": 99}, want: "does not exist"},
-		{name: "invalid sort", args: map[string]any{"task_list_id": tl.ID, "sort": "updated_at:desc"}, want: "sort inválido"},
+		{name: "invalid sort", args: map[string]any{"task_list_id": tl.ID, "sort": "updated_at:asc"}, want: "sort must be created_at"},
 		{name: "invalid cursor", args: map[string]any{"task_list_id": tl.ID, "cursor": "not-a-cursor"}, want: "cursor inválido"},
 		{name: "empty cursor", args: map[string]any{"task_list_id": tl.ID, "cursor": "  "}, want: "cursor must be a non-empty"},
 		{name: "empty sort", args: map[string]any{"task_list_id": tl.ID, "sort": "  "}, want: "sort must be created_at"},

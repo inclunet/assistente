@@ -1,6 +1,6 @@
 # Plano: Task List Manager Feature
 
-**Status:** In Progress — implementação funcional entregue; verificações manuais de teclado, temas e restauração de abas permanecem abertas
+**Status:** In Progress — implementação funcional e leitura por atividade local entregues; verificações manuais de teclado, temas e restauração de abas permanecem abertas
 
 > **Nota de status (alinhamento 2026-06)** — Documento parcialmente **histórico**.
 > A feature foi implementada, mas o **modelo de dados** abaixo divergiu do código
@@ -651,6 +651,23 @@ Locales: `frontend/src/locales/{pt-BR,en,es}.ts`
   textual, em vez de ler conteúdo que seria truncado.
 - **Índice da ordem visual**: `(task_list_id, parent_id, "order", id)` cobre
   filtro, paginação e desempate; `EXPLAIN QUERY PLAN` é verificado por teste.
+- **Leitura paginada por atividade local**: a tool `task_list` aceita
+  `updated_at:desc` com limite de 100 cards e desempate por ID decrescente.
+  O cursor guarda o valor armazenado em `updated_at` e mantém o vínculo com
+  a lista, os filtros normalizados e a ordenação escolhida. Atualizações
+  concorrentes podem deslocar cards, pois cada página lê o estado vigente.
+  A migração cria um índice em `(task_list_id, status_id, updated_at, id)`
+  para evitar a ordenação temporária nas páginas com status. Num ensaio
+  SQLite em memória com 80 mil cards (20 mil por lista), a mediana do
+  `SELECT` da primeira página por status passou de 1,39 ms para 0,14 ms.
+  A atualização em lote sobre um status passou de 2,63 ms para 6,81 ms com o índice e
+  chegaria a 10,08 ms com um segundo índice para leituras sem status. A
+  consulta sem status ainda ordena o resultado da lista. A ordenação compara
+  os valores armazenados pelo SQLite, preservando a representação legada. Em
+  bases com offsets de fuso diferentes, essa ordem pode divergir da cronologia
+  dos instantes em UTC.
+  Os testes de `task_pagination_test.go` e `tasklist_test.go` cobrem o
+  contrato de leitura e os formatos de cursor.
 - **Subtarefas**: cada página seleciona raízes por keyset e hidrata toda a
   descendência delas com uma CTE recursiva única, preservando profundidade
   arbitrária sem N+1.

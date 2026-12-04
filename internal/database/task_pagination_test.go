@@ -2,7 +2,10 @@ package database
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +125,174 @@ func TestListTasksPageWithContext_DescendingAndCursorBinding(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "não corresponde") {
 		t.Fatalf("expected cursor binding error, got %v", err)
+	}
+}
+
+func TestListTasksPageWithContext_UpdatedAtDescending(t *testing.T) {
+	testDB := setupTaskPaginationTestDB(t)
+	ctx := WithUserID(context.Background(), "user-a")
+	for _, id := range []string{"list-a", "list-b"} {
+		if err := testDB.Create(&TaskList{UUIDModel: UUIDModel{ID: id}, UserID: "user-a", Title: id}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := time.Date(2026, 9, 5, 12, 0, 0, 123456789, time.UTC)
+	tasks := []Task{
+		{UUIDModel: UUIDModel{ID: "old-a", CreatedAt: base, UpdatedAt: base.Add(4 * time.Hour)}, TaskListID: "list-a", StatusID: 1},
+		{UUIDModel: UUIDModel{ID: "old-b", CreatedAt: base.Add(time.Minute), UpdatedAt: base.Add(4 * time.Hour)}, TaskListID: "list-a", StatusID: 1},
+		{UUIDModel: UUIDModel{ID: "newest-created", CreatedAt: base.Add(time.Hour), UpdatedAt: base.Add(2 * time.Hour)}, TaskListID: "list-a", StatusID: 1},
+		{UUIDModel: UUIDModel{ID: "other-status", CreatedAt: base, UpdatedAt: base.Add(5 * time.Hour)}, TaskListID: "list-a", StatusID: 2},
+		{UUIDModel: UUIDModel{ID: "other-list", CreatedAt: base, UpdatedAt: base.Add(5 * time.Hour)}, TaskListID: "list-b", StatusID: 1},
+	}
+	if err := testDB.Create(&tasks).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	status := 1
+	q := TaskPageQuery{TaskListID: "list-a", StatusID: &status, Limit: 1, Sort: TaskSortUpdatedAtDesc}
+	for i, want := range []string{"old-b", "old-a", "newest-created"} {
+		page, err := ListTasksPageWithContext(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasMore := i < 2
+		if page.TotalCount != 3 || len(page.Tasks) != 1 || page.Tasks[0].ID != want ||
+			page.HasMore != hasMore || (page.NextCursor != "") != hasMore {
+			t.Fatalf("página %d: esperava %q e has_more=%v, veio %+v", i+1, want, hasMore, page)
+		}
+		if i == 0 {
+			otherStatus := 2
+			for _, mismatch := range []TaskPageQuery{
+				{TaskListID: "list-b", StatusID: &status, Sort: q.Sort},
+				{TaskListID: q.TaskListID, StatusID: &otherStatus, Sort: q.Sort},
+				{TaskListID: q.TaskListID, Sort: q.Sort},
+				{TaskListID: q.TaskListID, StatusID: &status, Codes: []string{"new"}, Sort: q.Sort},
+				{TaskListID: q.TaskListID, StatusID: &status, Sort: TaskSortCreatedAtDesc},
+			} {
+				mismatch.Cursor = page.NextCursor
+				if _, err := ListTasksPageWithContext(ctx, mismatch); err == nil || !strings.Contains(err.Error(), "cursor não corresponde") {
+					t.Fatalf("consulta com origem do cursor incompatível: %+v, erro=%v", mismatch, err)
+				}
+			}
+		}
+		q.Cursor = page.NextCursor
+	}
+}
+
+func TestListTasksPageWithContext_UpdatedAtUsesStoredKeyIncludingNull(t *testing.T) {
+	testDB := setupTaskPaginationTestDB(t)
+	ctx := WithUserID(context.Background(), "user-a")
+	list := TaskList{UUIDModel: UUIDModel{ID: "list-a"}, UserID: "user-a", Title: "Fila"}
+	if err := testDB.Create(&list).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		id  string
+		key any
+	}{{"legacy-b", "2026-09-05"}, {"legacy-a", "2026-09-05"}, {"null-a", nil}, {"null-b", nil}} {
+		task := Task{UUIDModel: UUIDModel{ID: row.id}, TaskListID: list.ID, StatusID: 1}
+		if err := testDB.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := testDB.Model(&task).UpdateColumn("updated_at", row.key).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := TaskPageQuery{TaskListID: list.ID, Sort: TaskSortUpdatedAtDesc, Limit: 1}
+	var ids []string
+	for range 4 {
+		page, err := ListTasksPageWithContext(ctx, q)
+		if err != nil || len(page.Tasks) != 1 {
+			t.Fatalf("página inválida: %+v, erro=%v", page, err)
+		}
+		ids = append(ids, page.Tasks[0].ID)
+		q.Cursor = page.NextCursor
+		if !page.HasMore {
+			break
+		}
+	}
+	if want := []string{"legacy-b", "legacy-a", "null-b", "null-a"}; !slices.Equal(ids, want) || q.Cursor != "" {
+		t.Fatalf("ordem das chaves legadas e nulas: %v, cursor final=%q", ids, q.Cursor)
+	}
+}
+
+func TestListTasksPageWithContext_AcceptsLegacyCursors(t *testing.T) {
+	testDB := setupTaskPaginationTestDB(t)
+	ctx := WithUserID(context.Background(), "user-a")
+	list := TaskList{UUIDModel: UUIDModel{ID: "list-a"}, UserID: "user-a", Title: "Fila"}
+	if err := testDB.Create(&list).Error; err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
+	tasks := []Task{
+		{UUIDModel: UUIDModel{ID: "task-a", CreatedAt: base}, TaskListID: list.ID, StatusID: 1, Order: 1},
+		{UUIDModel: UUIDModel{ID: "task-b", CreatedAt: base.Add(time.Minute)}, TaskListID: list.ID, StatusID: 1, Order: 2},
+	}
+	if err := testDB.Create(&tasks).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		sort     string
+		rootOnly bool
+		raw      string
+		want     string
+	}{
+		{"", false, `{"v":1,"task_list_id":"list-a","sort":"created_at:asc","created_at":"2026-09-05T12:00:00Z","id":"task-a"}`, "task-b"},
+		{TaskSortCreatedAtDesc, false, `{"v":1,"task_list_id":"list-a","sort":"created_at:desc","created_at":"2026-09-05T12:01:00Z","id":"task-b"}`, "task-a"},
+		{TaskSortOrderAsc, true, `{"v":1,"task_list_id":"list-a","sort":"order:asc","created_at":"","order":1,"root_only":true,"id":"task-a"}`, "task-b"},
+	} {
+		page, err := ListTasksPageWithContext(ctx, TaskPageQuery{
+			TaskListID: list.ID, Sort: tc.sort, RootOnly: tc.rootOnly,
+			Cursor: base64.RawURLEncoding.EncodeToString([]byte(tc.raw)),
+		})
+		if err != nil || len(page.Tasks) != 1 || page.Tasks[0].ID != tc.want || page.HasMore {
+			t.Fatalf("cursor legado (%q): página=%+v, erro=%v", tc.sort, page, err)
+		}
+	}
+}
+
+func TestListTasksPageWithContext_RetriesContinuation(t *testing.T) {
+	for _, sort := range []string{TaskSortCreatedAtDesc, TaskSortUpdatedAtDesc} {
+		t.Run(sort, func(t *testing.T) {
+			testDB := setupTaskPaginationTestDB(t)
+			ctx := WithUserID(context.Background(), "user-a")
+			list := TaskList{UUIDModel: UUIDModel{ID: "list-a"}, UserID: "user-a", Title: "Fila"}
+			if err := testDB.Create(&list).Error; err != nil {
+				t.Fatal(err)
+			}
+			base := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
+			tasks := []Task{
+				{UUIDModel: UUIDModel{ID: "task-a", CreatedAt: base, UpdatedAt: base}, TaskListID: list.ID, StatusID: 1},
+				{UUIDModel: UUIDModel{ID: "task-b", CreatedAt: base, UpdatedAt: base}, TaskListID: list.ID, StatusID: 1},
+			}
+			if err := testDB.Create(&tasks).Error; err != nil {
+				t.Fatal(err)
+			}
+			q := TaskPageQuery{TaskListID: list.ID, Limit: 1, Sort: sort}
+			first, err := ListTasksPageWithContext(ctx, q)
+			if err != nil || first.NextCursor == "" {
+				t.Fatalf("primeira página: %+v, erro=%v", first, err)
+			}
+			var attempts int
+			if err := testDB.Callback().Query().Before("gorm:query").Register("test:busy_task_page", func(tx *gorm.DB) {
+				if tx.Statement.Table == "tasks" && tx.Error == nil {
+					attempts++
+					if attempts == 1 {
+						_ = tx.AddError(errors.New("database is locked (SQLITE_BUSY)"))
+					}
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			q.Cursor = first.NextCursor
+			next, err := ListTasksPageWithContext(ctx, q)
+			if err != nil || attempts < 2 || len(next.Tasks) != 1 || next.Tasks[0].ID != "task-a" || next.HasMore {
+				t.Fatalf("continuação após SQLITE_BUSY: página=%+v, tentativas=%d, erro=%v", next, attempts, err)
+			}
+		})
 	}
 }
 
@@ -453,6 +624,46 @@ func TestEnsureTaskPaginationIndexes(t *testing.T) {
 	for _, name := range []string{"idx_tasks_list_created_id", "idx_tasks_list_status_created_id", "idx_tasks_list_parent_order"} {
 		if !got[name] {
 			t.Fatalf("expected pagination index %q, got %v", name, got)
+		}
+	}
+}
+
+func TestTaskUpdatedAtIndexMigrationSupportsStatusPages(t *testing.T) {
+	testDB := setupTaskPaginationTestDB(t)
+	if err := ensureTaskPaginationIndexes(testDB); err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range schemaMigrations {
+		if migration.Name == "task_status_updated_at_index" {
+			for range 2 {
+				if err := migration.Run(testDB); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for _, continuation := range []string{
+		"",
+		" AND (tasks.updated_at, tasks.id) < ('2026-09-05', 'task-a')",
+		" AND tasks.updated_at IS NULL",
+		" AND tasks.updated_at IS NULL AND tasks.id < 'task-a'",
+	} {
+		var plan []struct{ Detail string }
+		if err := testDB.Raw(`EXPLAIN QUERY PLAN SELECT tasks.*, CAST(tasks.updated_at AS TEXT) AS updated_at_key FROM tasks
+			JOIN task_lists ON task_lists.id = tasks.task_list_id
+			WHERE task_lists.user_id = 'user-a' AND tasks.task_list_id = 'list-a' AND tasks.status_id = 1` +
+			continuation + " ORDER BY tasks.updated_at DESC, tasks.id DESC LIMIT 101").Scan(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
+		var usesIndex bool
+		for _, row := range plan {
+			usesIndex = usesIndex || strings.Contains(row.Detail, "idx_tasks_list_status_updated_id")
+			if strings.Contains(row.Detail, "TEMP B-TREE") {
+				t.Fatalf("o plano ordenou temporariamente: %+v", plan)
+			}
+		}
+		if !usesIndex {
+			t.Fatalf("o plano não usou o índice novo: %+v", plan)
 		}
 	}
 }

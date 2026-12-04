@@ -508,6 +508,12 @@ var schemaMigrations = []migration{
 			FROM plugin_mcp_bindings b JOIN plugin_installations p ON p.id=b.installation_id JOIN mcp_servers s ON s.id=b.server_id AND s.user_id=p.user_id
 			WHERE s.transport='plugin-stdio' ON CONFLICT(installation_id,component_key) DO NOTHING`).Error
 	}},
+	{Version: 54, Name: "task_status_updated_at_index", Phase: phasePostAutoMigrate, Run: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&Task{}) {
+			return errMigrationDeferred
+		}
+		return db.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_list_status_updated_id ON tasks (task_list_id, status_id, updated_at, id)`).Error
+	}},
 }
 
 // runMigrations aplica, na ordem de Version, todas as migrações da fase

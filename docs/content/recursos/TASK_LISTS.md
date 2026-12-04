@@ -156,9 +156,13 @@ limitadas no banco. Informe `task_list_id` ou `task_list_slug` e combine:
 
 - `status_id`: retorna apenas tarefas daquele status do workflow;
 - `limit`: limita a página entre 1 e 100 tarefas (padrão 100);
-- `sort`: usa `created_at:asc` para tarefas mais antigas primeiro ou
-  `created_at:desc` para as mais novas primeiro;
+- `sort`: usa `created_at:asc` (padrão) para as primeiras criações,
+  `created_at:desc` para as últimas criações ou `updated_at:desc` para as
+  atualizações mais recentes na base local. O ID desempata na mesma direção.
 - `cursor`: continua a partir do `next_cursor` retornado pela página anterior.
+
+O cursor indica uma posição na ordenação. Um card atualizado entre duas
+páginas pode mudar de posição na consulta com `updated_at:desc`.
 
 O resultado informa `has_more` e `next_cursor`. Enquanto `has_more` for
 verdadeiro, envie o cursor seguinte mantendo a mesma lista, o mesmo
