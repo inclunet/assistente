@@ -92,7 +92,7 @@ func (i *Inventory) SaveRepository(ctx context.Context, absolute, id, expected s
 	return i.saveRepository(ctx, absolute, id, expected, "", admit)
 }
 func (i *Inventory) AddRepositoryIndex(ctx context.Context, filename string, admit commandsecurity.Admission) error {
-	root, _, err := plugincatalog.IndexDirectory(filename)
+	root, err := plugincatalog.IndexDirectory(filename)
 	if err != nil {
 		return err
 	}
@@ -203,6 +203,9 @@ func (i *Inventory) publishRepository(ctx context.Context, owner, origin, rootID
 	}
 	digest := sha256.Sum256(hashInput)
 	revision := hex.EncodeToString(digest[:])
+	if strings.HasPrefix(origin, "https://") {
+		revision = remoteCatalogRevisionPrefix + revision
+	}
 	publish, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return database.WithSQLiteAdmittedCommit(publish, i.db, "plugins.repository.save", func(tx *gorm.DB) error {
