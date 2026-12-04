@@ -300,7 +300,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 	if err != nil {
 		return nil, err
 	}
-	return archive.Package(source.Path, ".")
+	return archive.Package(source.PackageIdentity(), ".")
 }
 
 func remoteCatalogPrefix(archive *pluginpackage.Archive, revision string) string {

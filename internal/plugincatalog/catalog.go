@@ -194,6 +194,26 @@ func externalGitRoot(format Format, kind string, raw json.RawMessage) (string, b
 	return "", false
 }
 
+// PackageIdentity identifies the package independently of how the request was
+// authorized. Path retains its explicit port for the actual network request.
+func (e Entry) PackageIdentity() string {
+	if e.SourceKind != "github" && e.SourceKind != "url" {
+		return e.Path
+	}
+	u, err := RemoteURL(e.Path)
+	if err != nil {
+		return e.Path
+	}
+	u.Host = AddressHost(u, true)
+	if u.Host == "github.com" && u.RawPath == "" {
+		owner, repo, ok := strings.Cut(strings.TrimPrefix(strings.TrimSuffix(u.Path, "/"), "/"), "/")
+		if ok && githubComponent.MatchString(owner) && githubRepository.MatchString(repo) {
+			u.Path = "/" + strings.ToLower(owner) + "/" + strings.TrimSuffix(strings.ToLower(repo), ".git") + ".git"
+		}
+	}
+	return u.String()
+}
+
 var githubRepository = regexp.MustCompile("^[A-Za-z0-9._-]+$")
 var githubComponent = regexp.MustCompile("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 

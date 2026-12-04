@@ -236,3 +236,16 @@ func TestExternalGitRootSources(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalIdentityPreservesRequestAuthority(t *testing.T) {
+	for _, raw := range []string{"https://github.com/Team/Sample.git", "https://github.com:443/team/sample", "https://GITHUB.COM/team/sample.git/"} {
+		entry := Entry{SourceKind: "url", Path: raw}
+		if got := entry.PackageIdentity(); got != "https://github.com/team/sample.git" || entry.Path != raw {
+			t.Fatalf("%s: identity %s, transfer %s", raw, got, entry.Path)
+		}
+	}
+	entry := Entry{SourceKind: "url", Path: "https://example.org:8443/Team/Sample"}
+	if got := entry.PackageIdentity(); got != entry.Path {
+		t.Fatal(got)
+	}
+}
