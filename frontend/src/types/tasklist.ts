@@ -125,7 +125,7 @@ export interface TaskListWithWorkflow extends TaskList {
 
 // ==================== Custom Actions (AEP-0067) ====================
 
-export type CustomActionSurface = 'card_menu' | 'card_detail' | 'board_menu';
+export type CustomActionSurface = 'card_menu' | 'card_detail' | 'board_menu' | 'column_menu';
 
 export interface CustomAction {
   id: string;
@@ -153,6 +153,7 @@ export interface CustomActionView {
   confirm?: string;
   hasEvent: boolean;
   hasLink: boolean;
+  hasColumnSurface?: boolean;
 }
 
 // ==================== UI/Store Types ====================

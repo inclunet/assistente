@@ -87,7 +87,8 @@ Use only these keys:
 - `id` (string, required): stable slug; no whitespace or path separators (`/` or `\`); unique within the list.
 - `label` (string, required): text shown on the item/button.
 - `icon` (string, optional): emoji/icon.
-- `surfaces` (string array, optional): any of `card_menu`, `card_detail`, `board_menu`; defaults to `["card_menu"]` when omitted.
+- `surfaces` (string array, optional): any of `card_menu`, `card_detail`, `board_menu`, `column_menu`; defaults to `["card_menu"]` when omitted.
+- `column_menu` shows the action in the Kanban toolbar for the current column and in the context menu for the column opened, including empty columns. Use `.column.id` and `.column.label` in `when`, `link`, and `payload_template`. Events from this surface include validated `column_id` and `column_label`.
 - `event` (string, optional): domain event name to publish; no whitespace. Required unless `link` is set.
 - `payload_template` (string, optional): Go template string that must render to a JSON object; used as the event payload. Only valid together with `event`. It is not a JSON object literal.
 - `link` (string, optional): Go template string that renders to a deep link (`assistente://...`) or `http(s)://` URL. Required unless `event` is set.

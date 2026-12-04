@@ -5109,6 +5109,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         dropped: '{{name}} solto',
         grabCancelled: 'Movimentação cancelada',
         cardMenu: 'Menu do card',
+        columnActions: 'Ações da coluna',
         renameCard: 'Renomear tarefa',
         cardCreatedAt: 'criado',
       },
@@ -5183,6 +5184,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       },
       // Custom actions (AEP-0067)
       customActions: {
+        columnConfirmationTitle: '{{action}} na coluna {{column}}',
         configure: 'Ações customizadas',
         hint: 'Defina ações por card ou quadro. Cada ação pode publicar um evento (que pode disparar jobs) e/ou abrir um link. Os templates têm acesso aos campos do card (.task.code, .task.link, etc.). As alterações são salvas automaticamente.',
         empty: 'Nenhuma ação customizada definida.',
@@ -5210,6 +5212,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           cardMenu: 'Menu do card',
           cardDetail: 'Detalhe do card',
           boardMenu: 'Menu do quadro',
+          columnMenu: 'Coluna do Kanban',
+          columnContextHint: 'No Kanban, use .column.id e .column.label nas condições, links e payloads.',
         },
         field: {
           id: 'ID',

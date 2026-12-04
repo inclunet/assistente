@@ -5112,6 +5112,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         dropped: '{{name}} soltado',
         grabCancelled: 'Movimiento cancelado',
         cardMenu: 'Menú de tarjeta',
+        columnActions: 'Acciones de la columna',
         renameCard: 'Renombrar tarea',
         cardCreatedAt: 'creado',
       },
@@ -5185,6 +5186,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       },
       // Custom actions (AEP-0067)
       customActions: {
+        columnConfirmationTitle: '{{action}} en la columna {{column}}',
         configure: 'Acciones personalizadas',
         hint: 'Define acciones por tarjeta o por tablero. Cada acción puede publicar un evento (que puede disparar jobs) y/o abrir un enlace. Las plantillas pueden leer los campos de la tarjeta (.task.code, .task.link, etc.). Los cambios se guardan automáticamente.',
         empty: 'Ninguna acción personalizada definida.',
@@ -5212,6 +5214,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
           cardMenu: 'Menú de la tarjeta',
           cardDetail: 'Detalle de la tarjeta',
           boardMenu: 'Menú del tablero',
+          columnMenu: 'Columna del Kanban',
+          columnContextHint: 'En Kanban, usa .column.id y .column.label en condiciones, enlaces y payloads.',
         },
         field: {
           id: 'ID',

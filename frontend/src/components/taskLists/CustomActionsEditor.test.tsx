@@ -91,6 +91,8 @@ describe('CustomActionsEditor', () => {
     // (offsetParent sempre null) e os caracteres se perderiam.
     fireEvent.change(screen.getByLabelText(/ID/), { target: { value: 'atualizar' } });
     fireEvent.change(screen.getByLabelText(/Rótulo/), { target: { value: 'Atualizar' } });
+    await user.click(screen.getByRole('checkbox', { name: 'Coluna do Kanban' }));
+    expect(screen.getByText(/\.column\.id/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
 
     expect(await screen.findByRole('row', { name: /Atualizar/ })).toBeInTheDocument();
@@ -100,6 +102,7 @@ describe('CustomActionsEditor', () => {
     const parsed = JSON.parse(json as string);
     expect(parsed.actions.map((a: { id: string }) => a.id).sort()).toEqual(['atualizar', 'investigar']);
     expect(parsed.actions[1]).not.toHaveProperty('_uiId');
+    expect(parsed.actions[1].surfaces).toEqual(['card_menu', 'column_menu']);
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(mockAnnounce).toHaveBeenCalledWith('Ação adicionada');
   });

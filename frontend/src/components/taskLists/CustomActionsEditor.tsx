@@ -33,6 +33,7 @@ const SURFACES: { value: CustomActionSurface; labelKey: string; fallback: string
   { value: 'card_menu', labelKey: 'tasklist.customActions.surface.cardMenu', fallback: 'Menu do card' },
   { value: 'card_detail', labelKey: 'tasklist.customActions.surface.cardDetail', fallback: 'Detalhe do card' },
   { value: 'board_menu', labelKey: 'tasklist.customActions.surface.boardMenu', fallback: 'Menu do quadro' },
+  { value: 'column_menu', labelKey: 'tasklist.customActions.surface.columnMenu', fallback: 'Coluna do Kanban' },
 ];
 
 // EditableAction adiciona um id de UI estável (não persistido) para usar como
@@ -474,8 +475,13 @@ export default function CustomActionsEditor({ taskListId, onSaved }: CustomActio
               maxLength={32}
             />
           </FormField>
-          <FormField label={t('tasklist.customActions.field.surfaces', 'Onde aparece')}>
-            <div className="custom-action-form__surfaces">
+          <FormField
+            label={t('tasklist.customActions.field.surfaces', 'Onde aparece')}
+            description={draft.surfaces?.includes('column_menu')
+              ? t('tasklist.customActions.surface.columnContextHint', 'No Kanban, use .column.id e .column.label nas condições, links e payloads.')
+              : undefined}
+          >
+            <div className="custom-action-form__surfaces" role="group" aria-label={t('tasklist.customActions.field.surfaces', 'Onde aparece')}>
               {SURFACES.map((s) => (
                 <Checkbox
                   key={s.value}

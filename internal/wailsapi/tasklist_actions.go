@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -101,6 +102,9 @@ func (api *TasklistActions) ListCardCustomActions(taskID string, surface string)
 		return nil, err
 	}
 	return WithUser(session, func(ctx context.Context) ([]apidto.CustomActionView, error) {
+		if strings.EqualFold(surface, database.CustomActionSurfaceColumnMenu) {
+			return nil, fmt.Errorf("column actions require a column context")
+		}
 		task, err := ctrl.GetTask(ctx, taskID)
 		if err != nil {
 			return nil, err
@@ -120,17 +124,32 @@ func (api *TasklistActions) ListCardCustomActions(taskID string, surface string)
 // ListBoardCustomActions retorna as custom actions de board (board_menu) de uma
 // lista. Sem card de contexto, mas `.task` ainda carrega a lista atual.
 func (api *TasklistActions) ListBoardCustomActions(taskListID string) ([]apidto.CustomActionView, error) {
+	return api.listBoardCustomActions(taskListID, nil)
+}
+
+// ListColumnCustomActions avalia a superfície de coluna com o status validado.
+func (api *TasklistActions) ListColumnCustomActions(taskListID string, columnID int) ([]apidto.CustomActionView, error) {
+	return api.listBoardCustomActions(taskListID, &columnID)
+}
+
+func (api *TasklistActions) listBoardCustomActions(taskListID string, columnID *int) ([]apidto.CustomActionView, error) {
 	session, ctrl, _, err := api.deps()
 	if err != nil {
 		return nil, err
 	}
 	return WithUser(session, func(ctx context.Context) ([]apidto.CustomActionView, error) {
 		ca, err := ctrl.GetTaskListCustomActions(ctx, taskListID)
-		if err != nil || ca == nil {
-			return []apidto.CustomActionView{}, err
+		if err != nil {
+			return nil, err
 		}
-		data := map[string]any{"task": customActionBoardTaskMap(ctx, ctrl, taskListID), "now": time.Now()}
-		return filterVisibleActions(ca.Actions, database.CustomActionSurfaceBoardMenu, data), nil
+		target, err := customActionBoardContext(ctx, ctrl, taskListID, columnID)
+		if err != nil {
+			return nil, err
+		}
+		if ca == nil {
+			return []apidto.CustomActionView{}, nil
+		}
+		return filterVisibleActions(ca.Actions, boardActionSurface(columnID), target.templateData()), nil
 	})
 }
 
@@ -138,12 +157,21 @@ func (api *TasklistActions) ListBoardCustomActions(taskListID string) ([]apidto.
 // evento (proveniência user, pois é iniciada por humano) e devolve o link
 // renderizado para o frontend abrir via openTaskLink.
 func (api *TasklistActions) TriggerCustomAction(taskListID string, taskID string, actionID string) (string, error) {
+	return api.triggerCustomAction(taskListID, taskID, actionID, nil)
+}
+
+// TriggerColumnCustomAction executa a mesma ação com contexto de coluna.
+func (api *TasklistActions) TriggerColumnCustomAction(taskListID string, columnID int, actionID string) (string, error) {
+	return api.triggerCustomAction(taskListID, "", actionID, &columnID)
+}
+
+func (api *TasklistActions) triggerCustomAction(taskListID, taskID, actionID string, columnID *int) (string, error) {
 	session, ctrl, jobMgr, err := api.deps()
 	if err != nil {
 		return "", err
 	}
 	return WithUser(session, func(ctx context.Context) (string, error) {
-		return triggerCustomAction(ctx, ctrl, jobMgr, taskListID, taskID, actionID)
+		return triggerCustomAction(ctx, ctrl, jobMgr, taskListID, taskID, actionID, columnID)
 	})
 }
 
@@ -152,6 +180,7 @@ func triggerCustomAction(
 	ctrl *controllers.TaskListController,
 	jobMgr DomainEventPublisher,
 	taskListID, taskID, actionID string,
+	columnID *int,
 ) (string, error) {
 	var task *database.Task
 	var err error
@@ -191,21 +220,23 @@ func triggerCustomAction(
 		return "", fmt.Errorf("custom action %q not found", actionID)
 	}
 
-	if taskID != "" {
+	var target customActionContext
+	if task != nil {
 		if !action.HasSurface(database.CustomActionSurfaceCardMenu) && !action.HasSurface(database.CustomActionSurfaceCardDetail) {
 			return "", fmt.Errorf("custom action %q is not available for cards", actionID)
 		}
-	} else if !action.HasSurface(database.CustomActionSurfaceBoardMenu) {
-		return "", fmt.Errorf("custom action %q is not available as a board action", actionID)
-	}
-
-	var taskMap map[string]any
-	if task != nil {
-		taskMap = customActionTaskMap(ctx, ctrl, task)
+		target.task = customActionTaskMap(ctx, ctrl, task)
 	} else {
-		taskMap = customActionBoardTaskMap(ctx, ctrl, taskListID)
+		surface := boardActionSurface(columnID)
+		if !action.HasSurface(surface) {
+			return "", fmt.Errorf("custom action %q is not available on surface %q", actionID, surface)
+		}
+		target, err = customActionBoardContext(ctx, ctrl, taskListID, columnID)
+		if err != nil {
+			return "", err
+		}
 	}
-	data := map[string]any{"task": taskMap, "now": time.Now()}
+	data := target.templateData()
 
 	if action.When != "" {
 		ok, werr := jobs.EvaluateConditionWithRoot(action.When, data)
@@ -238,7 +269,11 @@ func triggerCustomAction(
 		payload := map[string]any{
 			"action_id":      action.ID,
 			"task_list_id":   taskListID,
-			"task_list_slug": taskMap["task_list_slug"],
+			"task_list_slug": target.task["task_list_slug"],
+		}
+		if target.column != nil {
+			payload["column_id"] = target.column.ID
+			payload["column_label"] = target.column.Label
 		}
 		if task != nil {
 			payload["task_id"] = task.ID

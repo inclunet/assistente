@@ -1260,7 +1260,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0064](0064-streaming-recovery-explicito.md) | Recuperação explícita de resposta interrompida (continuação) e cancelamento de geração | ✅ Done — recuperação automática de texto, continuação explícita e cancelamento implementados |
 | [0065](0065-llm-rate-limiting.md) | Rate Limiting nas Chamadas ao Provedor LLM | ✅ Done |
 | [0066](0066-connection-status-indicator.md) | Indicador de Status de Conexão com a API LLM | ✅ Done |
-| [0067](0067-tasklist-domain-events-and-custom-actions.md) | Eventos de Domínio de Tasklists e Custom Actions | 🚧 In Progress |
+| [0067](0067-tasklist-domain-events-and-custom-actions.md) | Eventos de Domínio de Tasklists e Custom Actions | 🚧 In Progress (contexto de coluna entregue, cobertura no JobBuilder pendente) |
 | [0068](0068-subagentes-segundo-plano.md) | Sub-agentes em segundo plano (tool de sub-conversas) | ✅ Done |
 | [0069](0069-feed-read-tool.md) | Tool `feed_read` (RSS/Atom/JSON Feed/Podcast → JSON canônico) | ✅ Done |
 | [0070](0070-web-search-tool.md) | Tool `web_search` (busca web → JSON canônico paginável) | ✅ Done |

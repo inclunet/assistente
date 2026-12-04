@@ -90,6 +90,25 @@ sem botão Salvar. Ao abrir, o foco fica no grid.
   digitou no formulário, para você conferir e aplicar de novo. Se o item que você
   editava foi apagado, o aviso diz isso e o formulário fecha.
 
+#### Ações com contexto de coluna
+
+Em **Onde aparece**, marque **Coluna do Kanban** para usar o status da coluna
+na ação. A toolbar usa a coluna atual do quadro. O botão direito no cabeçalho
+ou no espaço da coluna usa a coluna onde você abriu o menu, mesmo se estiver
+vazia. Pelo teclado, use **Shift+F10** ou a **tecla Menu**. Em um card, abra
+o submenu **Ações da coluna**. Em uma coluna vazia, o gesto abre esse menu
+diretamente. A coluna fica definida quando você aciona a ação. Se houver
+confirmação, o diálogo identifica essa coluna.
+
+Use `.column.id` (ID numérico do status) e `.column.label` (nome do status) em
+`when`, no modelo de payload e no link. A condição `when` é verificada para
+cada coluna antes de exibir a ação. O evento inclui `column_id` e
+`column_label`, preenchidos pelo Assistente a partir do workflow.
+**Menu do quadro** continua disponível para ações gerais da lista. Se uma ação
+tiver as duas superfícies, a toolbar do Kanban usa a versão contextual sempre
+que houver uma coluna atual. Nesse caso, a condição da coluna determina se a
+ação aparece.
+
 ## Modos de Visualização
 
 - **Lista**: Visualização linear com agrupamento por status

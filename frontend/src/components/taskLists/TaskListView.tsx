@@ -100,7 +100,7 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
   const initialLoadError = useTaskListStore((s) => s.errors?.get(initialLoadErrorKey));
   const isLoadingTaskPage = useTaskListStore((s) => s.loadingTaskPagesByListId?.has(taskListId) ?? false);
   const taskPageLoadError = useTaskListStore((s) => s.taskPageLoadErrors?.get(taskListId));
-  const { loadTaskList, loadMoreTasks, loadAllTasksForBoard, cancelBoardTaskLoad, clearError, setViewMode, deleteTaskList, updateTaskList, updateWorkflowFull, getTaskCountsByStatus, listBoardCustomActions, setTaskListConversation } = useTaskListStore();
+  const { loadTaskList, loadMoreTasks, loadAllTasksForBoard, cancelBoardTaskLoad, clearError, setViewMode, deleteTaskList, updateTaskList, updateWorkflowFull, getTaskCountsByStatus, listBoardCustomActions, listColumnCustomActions, setTaskListConversation } = useTaskListStore();
   const { runCustomAction } = useCustomActions();
 
   const readTaskListSurface = useCallback(() => {
@@ -146,7 +146,18 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editSaving, setEditSaving] = useState(false);
-  const [boardActions, setBoardActions] = useState<CustomActionView[]>([]);
+  const [actionsRevision, setActionsRevision] = useState(0);
+  const actionsUpdatedAt = taskList?.updatedAt;
+  const actionsSource = useMemo(() => ({
+    listId: taskListId, updatedAt: actionsUpdatedAt, revision: actionsRevision,
+  }), [taskListId, actionsUpdatedAt, actionsRevision]);
+  const [boardActions, setBoardActions] = useState<{ source: typeof actionsSource; actions: CustomActionView[] }>();
+  const [kanbanColumn, setKanbanColumn] = useState<TaskListWorkflowStatus>();
+  const [columnActions, setColumnActions] = useState<{
+    source: typeof actionsSource;
+    column: TaskListWorkflowStatus;
+    actions: CustomActionView[];
+  }>();
   const [taskCountsByStatus, setTaskCountsByStatus] = useState<Record<number, number>>({});
 
   // Conversa atualmente vinculada ao chat embutido desta aba (quando o modal de
@@ -155,7 +166,6 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
     (s) => (s.isOpen && s.boundTabId === panelTab?.id ? s.boundConversationId : null),
   );
 
-  const boardActionsReqRef = useRef(0);
   const announcedInitialLoadErrorRef = useRef<string | null>(null);
   const initialLoadRequestRef = useRef<string | null>(null);
   const requestInitialLoad = useCallback(() => {
@@ -169,17 +179,16 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
   }, [loadTaskList, taskListId]);
 
   const reloadBoardActions = useCallback(() => {
-    // Guard por request-id: se taskListId mudar enquanto a Promise anterior ainda
-    // está pendente, a resposta antiga não deve sobrescrever a lista mais recente.
-    const reqId = ++boardActionsReqRef.current;
-    listBoardCustomActions(taskListId)
-      .then((res) => { if (boardActionsReqRef.current === reqId) setBoardActions(res); })
-      .catch(() => { if (boardActionsReqRef.current === reqId) setBoardActions([]); });
-  }, [listBoardCustomActions, taskListId]);
+    setActionsRevision((revision) => revision + 1);
+  }, []);
 
   useEffect(() => {
-    reloadBoardActions();
-  }, [reloadBoardActions]);
+    let active = true;
+    void listBoardCustomActions(actionsSource.listId).catch(() => []).then((actions) => {
+      if (active) setBoardActions({ source: actionsSource, actions });
+    });
+    return () => { active = false; };
+  }, [listBoardCustomActions, actionsSource]);
 
   useEffect(() => {
     if ((!taskList || !taskPage) && !initialLoadError) {
@@ -215,6 +224,19 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
 
   const tasks = useMemo(() => taskList?.tasks || [], [taskList?.tasks]);
   const currentViewMode: ViewMode = taskList?.preferredViewMode || 'list';
+  const currentColumn = currentViewMode === 'kanban' && kanbanColumn
+    && taskList?.workflow?.statuses.includes(kanbanColumn) ? kanbanColumn : undefined;
+
+  useEffect(() => {
+    setColumnActions(undefined);
+    if (!currentColumn) return;
+
+    let active = true;
+    void listColumnCustomActions(actionsSource.listId, currentColumn.id).catch(() => []).then((actions) => {
+      if (active) setColumnActions({ source: actionsSource, column: currentColumn, actions });
+    });
+    return () => { active = false; };
+  }, [listColumnCustomActions, actionsSource, currentColumn]);
   const hasTasks = tasks.length > 0;
   const hasAnyTasks = hasTasks || (taskList?.taskCount ?? 0) > 0;
   const hasTaskPage = taskPage !== undefined;
@@ -754,6 +776,18 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
     return <div className="tasklist-loading">{t('tasklist.loading', 'Carregando...')}</div>;
   }
 
+  const visibleColumnActions = columnActions?.source === actionsSource && columnActions.column === currentColumn
+    ? columnActions.actions : [];
+  const visibleBoardActions = boardActions?.source === actionsSource
+    ? boardActions.actions : [];
+  const toolbarCustomActions = [
+    ...visibleBoardActions
+      .filter((action) => !(currentColumn && action.hasColumnSurface)
+        && !visibleColumnActions.some((columnAction) => columnAction.id === action.id))
+      .map((action) => ({ action, column: undefined })),
+    ...visibleColumnActions.map((action) => ({ action, column: currentColumn })),
+  ];
+
   return (
     <div ref={commandRootRef} className="tasklist-detail">
       <div className="ws-content-toolbar">
@@ -797,12 +831,12 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
                   },
                 ]
               : []),
-            ...boardActions.map((ca) => ({
-              key: `custom-${ca.id}`,
-              label: ca.label,
-              icon: ca.icon ? ca.icon : <ThunderboltOutlined />,
-              onClick: () => void runCustomAction(ca, taskListId, ''),
-              variant: (ca.danger ? 'danger' : 'secondary') as 'danger' | 'secondary',
+            ...toolbarCustomActions.map(({ action, column }) => ({
+              key: `custom-${action.id}`,
+              label: action.label,
+              icon: action.icon ? action.icon : <ThunderboltOutlined aria-hidden="true" />,
+              onClick: () => void runCustomAction(action, taskListId, '', { column }),
+              variant: (action.danger ? 'danger' : 'secondary') as 'danger' | 'secondary',
             })),
           ]}
           rightEnd={
@@ -860,10 +894,12 @@ export default function TaskListView({ taskListId }: TaskListViewProps) {
       <div className="ws-content-area" ref={contentAreaRef}>
         {currentViewMode === 'kanban' ? (
           <KanbanBoard
+            key={taskListId}
             ref={(r) => { tasksRef.current = r; }}
             taskListId={taskListId}
             tasks={tasks}
             taskList={taskList}
+            onCurrentColumnChange={setKanbanColumn}
             onTaskCreated={() => {}}
             onTaskUpdated={() => {}}
             onTaskDeleted={() => {}}

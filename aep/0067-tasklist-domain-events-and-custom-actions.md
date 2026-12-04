@@ -1,6 +1,6 @@
 # AEP-0067 — Eventos de domínio de Tasklists e Custom Actions
 
-Status: In Progress — núcleo entregue; cobertura do picker e do fluxo frontend completo ainda não foi comprovada
+Status: In Progress — núcleo e contexto de coluna no Kanban entregues; cobertura do picker e do fluxo completo no JobBuilder ainda pendente
 Data: 2026-06-02
 Autor: Inclunet + Cursor Agent
 
@@ -207,6 +207,24 @@ detalhes (`TaskDetailModal`) e/ou pelo menu do board.
 
 Ver o schema completo em "Schema de custom_actions" abaixo.
 
+#### Contexto de coluna no Kanban
+
+- A superfície opt-in `column_menu` usa a coluna de `focusPos` na toolbar e
+  a coluna onde o menu foi aberto no Kanban. O menu existente expõe as ações
+  da coluna em submenu quando aberto pelo card. Em coluna vazia, Shift+F10 ou
+  a tecla Menu abrem diretamente o menu da coluna.
+- `ListColumnCustomActions(listID, columnID)` e
+  `TriggerColumnCustomAction(listID, columnID, actionID)` estendem o bind
+  `TasklistActions` sem alterar as assinaturas anteriores. Os dois caminhos
+  validam o status no workflow da lista autenticada e usam `.column.id` e
+  `.column.label` para avaliar `when` e renderizar payload e link. Nos
+  eventos, `column_id` e `column_label` são campos-base protegidos.
+- O contexto é capturado no acionamento e sobrevive à confirmação. Navegar
+  entre colunas só atualiza a listagem de ações. O DTO identifica ações gerais
+  também configuradas para coluna. Quando há coluna atual, a toolbar usa
+  a superfície contextual dessas ações e aguarda a listagem vigente para
+  aplicar o `when` da coluna.
+
 ### 5) Refresh manual
 
 - **Não é um item nativo/fixo.** O refresh é uma **custom action opcional** que o
@@ -314,7 +332,7 @@ type CustomAction struct {
     ID              string   `json:"id"`                          // estável (slug)
     Label           string   `json:"label"`                       // texto do item/botão
     Icon            string   `json:"icon,omitempty"`              // emoji/ícone opcional
-    Surfaces        []string `json:"surfaces,omitempty"`          // "card_menu" (default) | "card_detail" | "board_menu"
+    Surfaces        []string `json:"surfaces,omitempty"`          // "card_menu" (default) | "card_detail" | "board_menu" | "column_menu"
     Event           string   `json:"event,omitempty"`             // evento a publicar (opcional)
     PayloadTemplate string   `json:"payload_template,omitempty"`  // Go template -> JSON object
     Link            string   `json:"link,omitempty"`              // Go template -> deeplink interno OU URL externa (opcional)
@@ -331,7 +349,8 @@ Regras:
 - `payload_template`, `link` e `when` são avaliados com a stack de
   `internal/jobs/template.go`, com a raiz **`.task`** (campos normalizados do
   card) + `.now` + funções (`json`, `default`, `pluck`, `date`, `now`, ...).
-- `when` é avaliado no frontend sobre os campos do card (truthy = mostra o item).
+  A superfície `column_menu` acrescenta `.column`.
+- `when` é avaliado no backend na listagem e na execução da ação (truthy = disponível).
   O `code` ≡ external id do card; ex.: só mostrar para cards externos com
   `{{ ne .task.code "" }}`.
 - `link` pode usar o link externo do card: `{{ .task.link }}` (campo `Task.Link`).
@@ -407,7 +426,7 @@ steps:
 - **Fase 4 — Proveniência/anti-loop**: carimbo no ctx do run + leitura no
   `Service`; default `when` por `_source`.
 - **Fase 5 — Custom actions**: storage `custom_actions`, bindings, editor UI,
-  render aditivo (menu/detalhes/board).
+  render aditivo (menu, detalhes, quadro e coluna do Kanban).
 - **Transversal — Docs**: atualizar a skill `job-manager` (novos eventos, recipes
   de refresh/investigar, avisos de loop/filtros).
 
@@ -448,6 +467,10 @@ de domínio desta AEP.
 - [x] Proveniência (`_source`/`_source_job_id`/`_chain_id`) no payload; job que muta card não re-dispara a si mesmo com `when {{ eq .event._source "user" }}`.
 - [x] `custom_actions` persistido (coluna JSON), editável via UI; itens nativos preservados.
 - [x] `TriggerCustomAction` renderiza `payload_template`/`link` e publica o evento; `link` abre deeplink interno ou URL externa.
+- [x] Ações de coluna respeitam o contexto da toolbar ou do menu durante a
+      confirmação. Listagem e execução validam o workflow, avaliam `when` e
+      protegem os campos-base do evento. Evidências em `KanbanBoard.test.tsx`,
+      `TaskListView.test.tsx` e `internal/wailsapi/tasklist_actions_test.go`.
 - [ ] Eventos de domínio + eventos das custom actions aparecem no picker do
       `JobBuilder` com teste focado de regressão.
 - [x] Skill `job-manager` documenta os novos eventos e recipes.

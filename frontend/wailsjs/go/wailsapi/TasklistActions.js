@@ -14,12 +14,20 @@ export function ListCardCustomActions(arg1, arg2) {
   return window['go']['wailsapi']['TasklistActions']['ListCardCustomActions'](arg1, arg2);
 }
 
+export function ListColumnCustomActions(arg1, arg2) {
+  return window['go']['wailsapi']['TasklistActions']['ListColumnCustomActions'](arg1, arg2);
+}
+
 export function SetTaskListCustomActions(arg1, arg2) {
   return window['go']['wailsapi']['TasklistActions']['SetTaskListCustomActions'](arg1, arg2);
 }
 
 export function SetTaskListCustomActionsChecked(arg1, arg2, arg3) {
   return window['go']['wailsapi']['TasklistActions']['SetTaskListCustomActionsChecked'](arg1, arg2, arg3);
+}
+
+export function TriggerColumnCustomAction(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['TasklistActions']['TriggerColumnCustomAction'](arg1, arg2, arg3);
 }
 
 export function TriggerCustomAction(arg1, arg2, arg3) {

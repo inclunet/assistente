@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { playBumpSound } from '../services/audioFeedback';
 import { restoreDefaultFocus } from './useDefaultFocus';
+import { isModalOpen } from '../lib/modalRegistry';
 
 /**
  * Hook para gerenciar navegação por teclado em uma toolbar com ARIA
@@ -13,6 +14,7 @@ import { restoreDefaultFocus } from './useDefaultFocus';
  */
 export const useToolbarKeyboardNav = (onFocusContent?: (() => void) | null) => {
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const focusedItemRef = useRef<HTMLElement | null>(null);
   const [focusedIndex, setFocusedIndex] = useState(0);
 
   const isDisabledItem = (item: HTMLElement) =>
@@ -169,17 +171,40 @@ export const useToolbarKeyboardNav = (onFocusContent?: (() => void) | null) => {
       const items = getFocusableItems();
       const index = items.indexOf(target);
       if (index >= 0) {
+        focusedItemRef.current = target;
         setFocusedIndex(index);
         updateTabIndexes(index);
       }
     };
 
+    const handleFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget) {
+        focusedItemRef.current = null;
+        return;
+      }
+      const target = event.target;
+      // O WebView pode emitir focusout antes de desconectar o botão removido.
+      queueMicrotask(() => {
+        if (target instanceof HTMLElement && target.isConnected && focusedItemRef.current === target) {
+          focusedItemRef.current = null;
+        }
+      });
+    };
+
     toolbar.addEventListener('keydown', handleKeyDown);
     toolbar.addEventListener('focusin', handleFocusIn);
+    toolbar.addEventListener('focusout', handleFocusOut);
 
     // Observer para detectar mudanças nos itens (adição/remoção de botões)
     const observer = new MutationObserver(() => {
       updateTabIndexes(focusedIndex);
+      const previous = focusedItemRef.current;
+      if (!previous || previous.isConnected) return;
+      focusedItemRef.current = null;
+      if (document.activeElement === document.body && !isModalOpen()
+        && !toolbar.closest('[hidden], [inert], [aria-hidden="true"]')) {
+        getFocusableItems().find((item) => item.tabIndex === 0)?.focus();
+      }
     });
 
     observer.observe(toolbar, {
@@ -192,6 +217,7 @@ export const useToolbarKeyboardNav = (onFocusContent?: (() => void) | null) => {
     return () => {
       toolbar.removeEventListener('keydown', handleKeyDown);
       toolbar.removeEventListener('focusin', handleFocusIn);
+      toolbar.removeEventListener('focusout', handleFocusOut);
       observer.disconnect();
     };
   }, [focusedIndex, onFocusContent]);
