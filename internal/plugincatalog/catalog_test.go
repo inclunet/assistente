@@ -216,6 +216,7 @@ func TestExternalGitRootSources(t *testing.T) {
 		path   string
 	}{
 		{`{"source":"github","repo":"Team/sample"}`, "https://github.com/Team/sample.git"},
+		{`{"source":"url","url":"https://GitHub.com/Team/sample.git"}`, "https://github.com/Team/sample.git"},
 		{`{"source":"url","url":"https://git.example.org/repo.git"}`, "https://git.example.org/repo.git"},
 		{`{"source":"github","repo":"Team/sample","ref":"next"}`, ""},
 		{`{"source":"github","repo":"Team/.github"}`, "https://github.com/Team/.github.git"},

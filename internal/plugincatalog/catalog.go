@@ -188,6 +188,7 @@ func externalGitRoot(format Format, kind string, raw json.RawMessage) (string, b
 		if err != nil || u.Path == "/" {
 			return "", false
 		}
+		u.Host = AddressHost(u, false)
 		return u.String(), true
 	}
 	return "", false
