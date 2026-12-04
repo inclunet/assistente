@@ -57,11 +57,22 @@ func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, 
 	}
 	event := strings.TrimPrefix(key, "hooks/hooks.json#")
 	var handlers []struct {
-		Command    string `json:"command"`
-		Matcher    string `json:"matcher"`
-		FailClosed *bool  `json:"failClosed"`
+		Type       json.RawMessage `json:"type"`
+		Command    string          `json:"command"`
+		Matcher    string          `json:"matcher"`
+		FailClosed *bool           `json:"failClosed"`
 	}
-	if !strictHookJSON(config.Hooks[event], &handlers) || len(handlers) != 1 || handlers[0].Matcher != "Shell" {
+	if !strictHookJSON(config.Hooks[event], &handlers) || len(handlers) != 1 {
+		return "", false
+	}
+	handler := handlers[0]
+	if handler.Type != nil {
+		var kind string
+		if json.Unmarshal(handler.Type, &kind) != nil || kind != "command" {
+			return "", false
+		}
+	}
+	if handler.Matcher != "Shell" && handler.Matcher != "^Shell$" {
 		return "", false
 	}
 	if key == cursorPreToolKey && (handlers[0].FailClosed == nil || !*handlers[0].FailClosed) || key == cursorPostToolKey && handlers[0].FailClosed != nil {
