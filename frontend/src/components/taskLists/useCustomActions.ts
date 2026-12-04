@@ -25,7 +25,7 @@ export function useCustomActions() {
   const triggerCustomAction = useTaskListStore((s) => s.triggerCustomAction);
 
   const runCustomAction = useCallback(
-    async (action: CustomActionView, taskListId: string, taskId: string) => {
+    async (action: CustomActionView, taskListId: string, taskId: string, columnId?: number) => {
       if (action.confirm) {
         const ok = await requestConfirm({
           title: action.label,
@@ -36,7 +36,9 @@ export function useCustomActions() {
       }
 
       try {
-        const link = await triggerCustomAction(taskListId, taskId, action.id);
+        const link = columnId === undefined
+          ? await triggerCustomAction(taskListId, taskId, action.id)
+          : await triggerCustomAction(taskListId, taskId, action.id, columnId);
         if (link) {
           openTaskLink(link, { navigate });
         }

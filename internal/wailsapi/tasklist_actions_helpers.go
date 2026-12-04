@@ -5,7 +5,10 @@ import (
 	"assistente/internal/apidto"
 	"assistente/internal/database"
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
+	"time"
 )
 
 func toCustomActionView(a database.CustomAction) apidto.CustomActionView {
@@ -55,22 +58,59 @@ func customActionTaskMap(ctx context.Context, ctrl *controllers.TaskListControll
 		m["parent_id"] = *task.ParentID
 	}
 	if ctrl != nil {
-		if tl, err := ctrl.GetTaskList(ctx, task.TaskListID); err == nil && tl != nil {
+		if tl, err := ctrl.GetTaskListMetadata(ctx, task.TaskListID); err == nil && tl != nil {
 			m["task_list_slug"] = tl.Slug
 		}
 	}
 	return m
 }
 
-func customActionBoardTaskMap(ctx context.Context, ctrl *controllers.TaskListController, taskListID string) map[string]any {
-	m := emptyTaskMap()
-	m["task_list_id"] = taskListID
-	if ctrl != nil {
-		if tl, err := ctrl.GetTaskList(ctx, taskListID); err == nil && tl != nil {
-			m["task_list_slug"] = tl.Slug
+type customActionContext struct {
+	task   map[string]any
+	column *database.TaskListWorkflowStatus
+}
+
+func (target customActionContext) templateData() map[string]any {
+	data := map[string]any{"task": target.task, "now": time.Now()}
+	if target.column != nil {
+		data["column"] = map[string]any{"id": target.column.ID, "label": target.column.Label}
+	}
+	return data
+}
+
+func boardActionSurface(columnID *int) string {
+	if columnID != nil {
+		return database.CustomActionSurfaceColumnMenu
+	}
+	return database.CustomActionSurfaceBoardMenu
+}
+
+func customActionBoardContext(ctx context.Context, ctrl *controllers.TaskListController, taskListID string, columnID *int) (customActionContext, error) {
+	target := customActionContext{task: emptyTaskMap()}
+	target.task["task_list_id"] = taskListID
+	list, err := ctrl.GetTaskListMetadata(ctx, taskListID)
+	if err == nil && list != nil {
+		target.task["task_list_slug"] = list.Slug
+	}
+	if columnID == nil {
+		return target, nil
+	}
+	if err != nil {
+		return customActionContext{}, err
+	}
+	if list != nil && list.Workflow != nil {
+		var statuses []database.TaskListWorkflowStatus
+		if err := json.Unmarshal([]byte(list.Workflow.Statuses), &statuses); err != nil {
+			return customActionContext{}, fmt.Errorf("read workflow statuses: %w", err)
+		}
+		for _, status := range statuses {
+			if status.ID == *columnID {
+				target.column = &status
+				return target, nil
+			}
 		}
 	}
-	return m
+	return customActionContext{}, fmt.Errorf("column %d does not belong to task list %q", *columnID, taskListID)
 }
 
 func emptyTaskMap() map[string]any {

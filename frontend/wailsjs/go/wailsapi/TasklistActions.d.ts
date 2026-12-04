@@ -9,8 +9,12 @@ export function ListBoardCustomActions(arg1:string):Promise<Array<apidto.CustomA
 
 export function ListCardCustomActions(arg1:string,arg2:string):Promise<Array<apidto.CustomActionView>>;
 
+export function ListColumnCustomActions(arg1:string,arg2:number):Promise<Array<apidto.CustomActionView>>;
+
 export function SetTaskListCustomActions(arg1:string,arg2:string):Promise<void>;
 
 export function SetTaskListCustomActionsChecked(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function TriggerColumnCustomAction(arg1:string,arg2:number,arg3:string):Promise<string>;
 
 export function TriggerCustomAction(arg1:string,arg2:string,arg3:string):Promise<string>;

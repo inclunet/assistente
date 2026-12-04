@@ -1,8 +1,9 @@
-import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
+import { forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from 'react';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { WorkspaceTab } from '../../store/workspaceStore';
+import type { CustomActionView, TaskListWithWorkflow, TaskListWorkflowStatus } from '../../types/tasklist';
 import TaskListView from './TaskListView';
 import {
   canFocusWorkspacePanelImmediately,
@@ -65,6 +66,7 @@ const taskListStoreState = vi.hoisted(() => ({
   updateWorkflowFull: vi.fn(),
   getTaskCountsByStatus: vi.fn(),
   listBoardCustomActions: vi.fn(),
+  listColumnCustomActions: vi.fn(),
   triggerCustomAction: vi.fn(),
   setTaskListConversation: vi.fn(),
   updateTaskList: vi.fn(),
@@ -93,12 +95,13 @@ vi.mock('../../lib/commandPageMutationWails', () => ({
   readTaskListCommandTarget: (...args: unknown[]) => readTaskListCommandTargetMock(...args),
 }));
 
-vi.mock('react-i18next', () => ({
-  initReactI18next: { type: '3rdParty', init: () => {} },
-  useTranslation: () => ({
-    t: (_key: string, fallback?: string) => fallback ?? _key,
-  }),
-}));
+vi.mock('react-i18next', () => {
+  const t = (key: string, fallback?: string) => fallback ?? key;
+  return {
+    initReactI18next: { type: '3rdParty', init: () => {} },
+    useTranslation: () => ({ t }),
+  };
+});
 
 vi.mock('../workspace/WorkspacePanelContext', async () => {
   const actual = await vi.importActual<typeof import('../workspace/WorkspacePanelContext')>(
@@ -154,6 +157,12 @@ vi.mock('../../hooks/useAnnouncer', () => ({
 }));
 
 const confirmMock = vi.hoisted(() => vi.fn());
+const actionConfirmMock = vi.hoisted(() => vi.fn());
+
+vi.mock('../../store/confirmStore', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../store/confirmStore')>(),
+  requestConfirm: actionConfirmMock,
+}));
 const toastMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../hooks/useConfirm', () => ({
@@ -235,21 +244,28 @@ vi.mock('./TasksTable', () => ({
 }));
 
 vi.mock('./KanbanBoard', () => ({
-  default: forwardRef((_props, ref) => {
+  default: forwardRef(({ taskList, onCurrentColumnChange }: {
+    taskList: TaskListWithWorkflow;
+    onCurrentColumnChange: (column: TaskListWorkflowStatus | undefined) => void;
+  }, ref) => {
     useImperativeHandle(ref, () => ({
       openCreateModal: openCreateModalMock,
     }));
+    const statuses = taskList.workflow?.statuses;
+    useLayoutEffect(() => {
+      onCurrentColumnChange(statuses?.[0]);
+      return () => onCurrentColumnChange(undefined);
+    }, [onCurrentColumnChange, statuses]);
     // Espelha o contrato de foco real: container focável com role="grid".
     return (
       <div className="kanban-board" role="grid" tabIndex={0}>
         kanban-board
+        {statuses?.map((column) => (
+          <button key={column.id} onClick={() => onCurrentColumnChange(column)}>{column.label}</button>
+        ))}
       </div>
     );
   }),
-}));
-
-vi.mock('./useCustomActions', () => ({
-  useCustomActions: () => ({ runCustomAction: vi.fn() }),
 }));
 
 function deferred<T>() {
@@ -293,6 +309,7 @@ describe('TaskListView', () => {
     toastMock.mockReset();
     confirmMock.mockReset();
     confirmMock.mockResolvedValue(false);
+    actionConfirmMock.mockReset();
     taskListStoreState.loadTaskList.mockReset();
     taskListStoreState.loadMoreTasks.mockReset();
     taskListStoreState.loadAllTasksForBoard.mockReset();
@@ -308,6 +325,10 @@ describe('TaskListView', () => {
     taskListStoreState.clearError.mockReset();
     taskListStoreState.listBoardCustomActions.mockReset();
     taskListStoreState.listBoardCustomActions.mockResolvedValue([]);
+    taskListStoreState.listColumnCustomActions.mockReset();
+    taskListStoreState.listColumnCustomActions.mockResolvedValue([]);
+    taskListStoreState.triggerCustomAction.mockReset();
+    taskListStoreState.triggerCustomAction.mockResolvedValue('');
     taskListStoreState.setTaskListConversation.mockReset();
     taskListStoreState.setTaskListConversation.mockResolvedValue(undefined);
     taskListStoreState.updateTaskList.mockReset();
@@ -321,6 +342,52 @@ describe('TaskListView', () => {
         workflow: { id: 'workflow-1', taskListId: 'tasklist-1', statuses: [], allowedTransitions: {}, initialStatusId: 1 },
       }],
     ]);
+  });
+
+  it('lista a coluna atual na toolbar e conserva essa coluna durante a confirmação', async () => {
+    const general = { id: 'general', label: 'Ação do quadro' };
+    const contextual = { id: 'column', label: 'Ação da coluna', confirm: 'Confirmar ação?' };
+    taskListStoreState.listBoardCustomActions.mockResolvedValue([general]);
+    let resolveFirstRequest!: (actions: CustomActionView[]) => void;
+    taskListStoreState.listColumnCustomActions
+      .mockImplementationOnce(() => new Promise<CustomActionView[]>((resolve) => { resolveFirstRequest = resolve; }))
+      .mockImplementation(async (_listId: string, columnId: number) => columnId === 2 ? [contextual] : []);
+    let confirm!: (accepted: boolean) => void;
+    actionConfirmMock.mockImplementation(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+    const list = taskListStoreState.taskLists.get('tasklist-1') as TaskListWithWorkflow;
+    taskListStoreState.taskLists.set('tasklist-1', {
+      ...list,
+      preferredViewMode: 'kanban',
+      workflow: {
+        ...list.workflow,
+        statuses: [
+          { id: 1, label: 'Aberta', order: 0, color: '', icon: '' },
+          { id: 2, label: 'Em revisão', order: 1, color: '', icon: '' },
+        ],
+      },
+    });
+    render(<TaskListView taskListId="tasklist-1" />);
+    const generalButton = await screen.findByRole('button', { name: 'Ação do quadro' });
+    expect(taskListStoreState.listColumnCustomActions).toHaveBeenCalledWith('tasklist-1', 1);
+    expect(screen.queryByRole('button', { name: contextual.label })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Em revisão' }));
+    expect(taskListStoreState.listColumnCustomActions).toHaveBeenCalledWith('tasklist-1', 2);
+
+    const columnButton = await screen.findByRole('button', { name: contextual.label });
+    await act(async () => resolveFirstRequest([{ ...contextual, hasEvent: false, hasLink: true }]));
+    expect(columnButton).toBeInTheDocument();
+    expect(taskListStoreState.triggerCustomAction).not.toHaveBeenCalled();
+
+    fireEvent.click(columnButton);
+    expect(actionConfirmMock).toHaveBeenCalledWith(expect.objectContaining({ message: contextual.confirm }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aberta' }));
+    expect(screen.queryByRole('button', { name: contextual.label })).not.toBeInTheDocument();
+    expect(taskListStoreState.triggerCustomAction).not.toHaveBeenCalled();
+    await act(async () => confirm(true));
+    expect(taskListStoreState.triggerCustomAction).toHaveBeenCalledWith('tasklist-1', '', contextual.id, 2);
+
+    fireEvent.click(generalButton);
+    expect(taskListStoreState.triggerCustomAction).toHaveBeenLastCalledWith('tasklist-1', '', general.id);
   });
 
   it('getter relê retarget da mesma aba sem rerender ou Notify', () => {

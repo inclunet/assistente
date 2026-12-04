@@ -5112,6 +5112,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         dropped: '{{name}} soltado',
         grabCancelled: 'Movimiento cancelado',
         cardMenu: 'Menú de tarjeta',
+        columnActions: 'Acciones de la columna',
         renameCard: 'Renombrar tarea',
         cardCreatedAt: 'creado',
       },
@@ -5212,6 +5213,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
           cardMenu: 'Menú de la tarjeta',
           cardDetail: 'Detalle de la tarjeta',
           boardMenu: 'Menú del tablero',
+          columnMenu: 'Columna del Kanban',
+          columnContextHint: 'En Kanban, usa .column.id y .column.label en condiciones, enlaces y payloads.',
         },
         field: {
           id: 'ID',

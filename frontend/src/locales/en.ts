@@ -5108,6 +5108,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         dropped: '{{name}} dropped',
         grabCancelled: 'Move cancelled',
         cardMenu: 'Card menu',
+        columnActions: 'Column actions',
         renameCard: 'Rename task',
         cardCreatedAt: 'created',
       },
@@ -5208,6 +5209,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           cardMenu: 'Card menu',
           cardDetail: 'Card detail',
           boardMenu: 'Board menu',
+          columnMenu: 'Kanban column',
+          columnContextHint: 'In Kanban, use .column.id and .column.label in conditions, links, and payloads.',
         },
         field: {
           id: 'ID',

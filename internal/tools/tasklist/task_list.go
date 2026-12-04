@@ -188,7 +188,7 @@ func (t *TaskListTool) Parameters() json.RawMessage {
 							"description": "Where the action appears. Defaults to card_menu when omitted",
 							"items": {
 								"type": "string",
-								"enum": ["card_menu", "card_detail", "board_menu"]
+								"enum": ["card_menu", "card_detail", "board_menu", "column_menu"]
 							}
 						},
 						"event": {

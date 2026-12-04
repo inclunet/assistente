@@ -5109,6 +5109,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         dropped: '{{name}} solto',
         grabCancelled: 'Movimentação cancelada',
         cardMenu: 'Menu do card',
+        columnActions: 'Ações da coluna',
         renameCard: 'Renomear tarefa',
         cardCreatedAt: 'criado',
       },
@@ -5210,6 +5211,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           cardMenu: 'Menu do card',
           cardDetail: 'Detalhe do card',
           boardMenu: 'Menu do quadro',
+          columnMenu: 'Coluna do Kanban',
+          columnContextHint: 'No Kanban, use .column.id e .column.label nas condições, links e payloads.',
         },
         field: {
           id: 'ID',
