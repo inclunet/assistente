@@ -64,6 +64,12 @@ O adaptador de plugins do AEP-0119 deve ler `monitors/monitors.json` e a declara
 
 A ferramenta nativa do Claude Code também permite iniciar um acompanhamento avulso com comando ou `ws`, com prazo e parada explícita. No modo WebSocket, a origem aceita `url` e `protocols` opcional. Isso orienta o desenho da ferramenta nativa do Assistente. A declaração de plugin do Claude exige `command`. [Referência da ferramenta](https://code.claude.com/docs/en/tools-reference#monitor-tool)
 
+## Proposta adiada — eventos dirigidos a uma execução de job
+
+Hoje, um evento usado como gatilho inicia uma execução de job. A ferramenta devolve seu resultado e outros jobs podem reagir ao evento de conclusão. Foi levantada a possibilidade de usar um contrato comum para jobs e monitores no qual uma execução de ferramenta permaneceria ativa, publicaria eventos intermediários e, se aceitasse entrada, receberia eventos destinados àquela instância. Por exemplo, uma nova nota no ticket poderia ser entregue ao processo que já investiga esse ticket.
+
+**Decisão adiada.** O Assistente ainda não oferece essa comunicação bidirecional. As fases e os critérios de aceite deste AEP não exigem sua implementação. Um job iniciar um monitor ou aguardar seu resultado, como descrito acima, não pressupõe entregar mensagens à execução de ferramenta em andamento.
+
 ## Fases
 
 1. **Backend e contrato de eventos.** Propriedade, estados, início idempotente, fila, parada, expiração e descarte. Validar com uma fonte controlada.
