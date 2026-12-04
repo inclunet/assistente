@@ -933,10 +933,11 @@ describe('KanbanBoard', () => {
   });
 
   it.each([
-    { destination: 'fora do quadro', startsOnCard: false },
-    { destination: 'outra coluna vazia', startsOnCard: false },
-    { destination: 'coluna vazia a partir de um card', startsOnCard: true },
-  ])('descarta a abertura tardia ao mover o foco para $destination', async ({ destination, startsOnCard }) => {
+    { destination: 'fora do quadro', startsOnCard: false, pointer: false },
+    { destination: 'outra coluna vazia', startsOnCard: false, pointer: false },
+    { destination: 'coluna vazia a partir de um card', startsOnCard: true, pointer: false },
+    { destination: 'coluna vazia após usar o botão direito', startsOnCard: false, pointer: true },
+  ])('descarta a abertura tardia ao mover o foco para $destination', async ({ destination, startsOnCard, pointer }) => {
     let listActions!: (actions: Array<{ id: string; label: string }>) => void;
     mockListColumnCustomActions.mockImplementationOnce(() => new Promise((resolve) => { listActions = resolve; }));
     const tasks = startsOnCard ? makeTasks().slice(0, 1) : [];
@@ -949,7 +950,11 @@ describe('KanbanBoard', () => {
     const board = screen.getByRole('grid');
     act(() => board.focus());
     const trigger = startsOnCard ? screen.getByRole('gridcell', { name: 'Tarefa Alpha' }) : board;
-    fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
+    if (pointer) {
+      fireEvent.contextMenu(screen.getByRole('gridcell', { name: 'A Fazer, 0 tarefas' }));
+    } else {
+      fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
+    }
     expect(mockListColumnCustomActions).toHaveBeenCalledWith('1', 1);
     const outside = screen.getByRole('button', { name: 'Fora do quadro' });
     if (destination === 'fora do quadro') {
@@ -960,7 +965,33 @@ describe('KanbanBoard', () => {
     await act(async () => listActions([{ id: 'column', label: 'Ação de coluna' }]));
 
     expect(mockOpenForTrigger).not.toHaveBeenCalled();
+    expect(mockOpenAtPoint).not.toHaveBeenCalled();
     expect(destination === 'fora do quadro' ? outside : trigger).toHaveFocus();
+  });
+
+  it('descarta um menu pendente quando o workflow muda a coluna da posição focada', async () => {
+    let listActions!: (actions: Array<{ id: string; label: string }>) => void;
+    mockListColumnCustomActions.mockImplementationOnce(() => new Promise((resolve) => { listActions = resolve; }));
+    const view = (currentWorkflow: typeof workflow) => (
+      <MemoryRouter>
+        <KanbanBoard taskListId="1" tasks={[]} taskList={{ ...makeTaskList([]), workflow: currentWorkflow }} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view(workflow));
+    const board = screen.getByRole('grid');
+    act(() => board.focus());
+    fireEvent.keyDown(board, { key: 'F10', shiftKey: true });
+    expect(mockListColumnCustomActions).toHaveBeenCalledWith('1', 1);
+
+    rerender(view({
+      ...workflow,
+      statuses: [{ ...statuses[0], order: 1 }, { ...statuses[1], order: 0 }, statuses[2]],
+    }));
+    expect(screen.getAllByRole('gridcell')[0]).toHaveAccessibleName('Em Progresso, 0 tarefas');
+    await act(async () => listActions([{ id: 'column', label: 'Ação de coluna' }]));
+
+    expect(mockOpenForTrigger).not.toHaveBeenCalled();
+    expect(board).toHaveFocus();
   });
 
   it('adiciona o submenu da coluna e mantém a ação do card com seu próprio contexto', async () => {

@@ -90,8 +90,6 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
   // para que o effect de recuperação saiba que deve reposicionar o foco.
   const boardOwnsFocusRef = useRef(false);
   const menuRequestRef = useRef(0);
-  const focusPosRef = useRef(focusPos);
-  focusPosRef.current = focusPos;
 
   // ── Context menu ───────────────────────────────────────────
   const {
@@ -107,6 +105,8 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
     () => [...(taskList.workflow?.statuses ?? [])].sort((a, b) => a.order - b.order),
     [taskList.workflow?.statuses],
   );
+  const navigationRef = useRef({ focusPos, statuses });
+  navigationRef.current = { focusPos, statuses };
   const currentColumn = statuses[focusPos.col];
   useLayoutEffect(() => {
     onCurrentColumnChange?.(currentColumn);
@@ -429,20 +429,21 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
     [runCustomAction, taskListId],
   );
 
-  const beginMenuRequest = useCallback((trigger: HTMLElement, fromKeyboard: boolean) => {
+  const beginMenuRequest = useCallback((trigger: HTMLElement, expectedPosition = navigationRef.current.focusPos) => {
     const request = ++menuRequestRef.current;
     const initialFocus = document.activeElement;
-    const initialPosition = focusPosRef.current;
+    const initialStatuses = navigationRef.current.statuses;
     return () => menuRequestRef.current === request && trigger.isConnected
       && !trigger.closest('[hidden], [inert], [aria-hidden="true"]') && !isModalOpen()
       && (document.activeElement === initialFocus || document.activeElement === trigger)
       // Em colunas vazias, as setas mudam focusPos sem mover o foco do DOM.
-      && (!fromKeyboard || focusPosRef.current === initialPosition);
+      && navigationRef.current.focusPos === expectedPosition
+      && navigationRef.current.statuses === initialStatuses;
   }, []);
 
   const openColumnContextMenu = useCallback(
     async (column: TaskListWorkflowStatus, trigger: HTMLElement, point?: { x: number; y: number }) => {
-      const canOpen = beginMenuRequest(trigger, !point);
+      const canOpen = beginMenuRequest(trigger);
       const actions = await listColumnCustomActions(taskListId, column.id).catch(() => []);
       if (!canOpen() || actions.length === 0) return;
 
@@ -456,9 +457,9 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
 
   // ── Context menu para card ─────────────────────────────────
   const openCardContextMenu = useCallback(
-    async (task: Task, colIdx: number, trigger: HTMLElement, fromKeyboard: boolean) => {
-      const canOpen = beginMenuRequest(trigger, fromKeyboard);
-      const column = statuses[colIdx];
+    async (task: Task, position: FocusPos, trigger: HTMLElement) => {
+      const canOpen = beginMenuRequest(trigger, position);
+      const column = statuses[position.col];
       const items: MenuItem[] = [
         {
           id: 'details',
@@ -834,7 +835,7 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
           if (currentTask) {
             const key = `${col}-${row}`;
             const el = cardRefs.current.get(key);
-            if (el) void openCardContextMenu(currentTask, col, el, true);
+            if (el) void openCardContextMenu(currentTask, focusPos, el);
           } else if (statuses[col] && e.target instanceof HTMLElement) {
             void openColumnContextMenu(statuses[col], e.target);
           }
@@ -1082,8 +1083,9 @@ const KanbanBoard = forwardRef<KanbanBoardRef, KanbanBoardProps>(function Kanban
                           onContextMenu={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            setFocusPos({ col: colIdx, row: rowIdx });
-                            void openCardContextMenu(task, colIdx, e.currentTarget, false);
+                            const position = { col: colIdx, row: rowIdx };
+                            setFocusPos(position);
+                            void openCardContextMenu(task, position, e.currentTarget);
                           }}
                           onKeyDown={(e) => handleCardKeyDown(e, task, colIdx)}
                         >
