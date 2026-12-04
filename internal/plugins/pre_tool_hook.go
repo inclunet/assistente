@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"assistente/internal/authorization"
+	"assistente/internal/commandjson"
 	"assistente/internal/logging"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
@@ -47,38 +48,44 @@ func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, 
 			return "", false
 		}
 	}
-	var config struct {
-		Version int                        `json:"version"`
-		Hooks   map[string]json.RawMessage `json:"hooks"`
-	}
 	doc := snapshot.Files["hooks/hooks.json"]
-	if len(doc) > 64<<10 || !strictHookJSON(doc, &config) || config.Version != 1 || len(config.Hooks) != 1 {
+	if _, err := commandjson.Canonicalize(doc); err != nil {
+		return "", false
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(doc, &config) != nil || len(config) != 2 || string(config["version"]) != "1" {
+		return "", false
+	}
+	var hooks map[string]json.RawMessage
+	if json.Unmarshal(config["hooks"], &hooks) != nil || len(hooks) != 1 {
 		return "", false
 	}
 	event := strings.TrimPrefix(key, "hooks/hooks.json#")
-	var handlers []struct {
-		Type       json.RawMessage `json:"type"`
-		Command    string          `json:"command"`
-		Matcher    string          `json:"matcher"`
-		FailClosed *bool           `json:"failClosed"`
-	}
-	if !strictHookJSON(config.Hooks[event], &handlers) || len(handlers) != 1 {
+	var handlers []map[string]any
+	if json.Unmarshal(hooks[event], &handlers) != nil || len(handlers) != 1 {
 		return "", false
 	}
 	handler := handlers[0]
-	if handler.Type != nil {
-		var kind string
-		if json.Unmarshal(handler.Type, &kind) != nil || kind != "command" {
+	for field := range handler {
+		switch field {
+		case "command", "matcher", "failClosed":
+		case "type":
+			if handler[field] != "command" {
+				return "", false
+			}
+		default:
 			return "", false
 		}
 	}
-	if handler.Matcher != "Shell" && handler.Matcher != "^Shell$" {
+	if handler["matcher"] != "Shell" && handler["matcher"] != "^Shell$" {
 		return "", false
 	}
-	if key == cursorPreToolKey && (handlers[0].FailClosed == nil || !*handlers[0].FailClosed) || key == cursorPostToolKey && handlers[0].FailClosed != nil {
+	failClosed, present := handler["failClosed"]
+	if key == cursorPreToolKey && failClosed != true || key == cursorPostToolKey && present {
 		return "", false
 	}
-	entry, ok := strings.CutPrefix(handlers[0].Command, "./")
+	command, _ := handler["command"].(string)
+	entry, ok := strings.CutPrefix(command, "./")
 	if !ok || !fs.ValidPath(entry) || !hookPath.MatchString(entry) {
 		return "", false
 	}

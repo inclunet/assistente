@@ -322,19 +322,23 @@ func TestCursorCommandHookMatcherAndType(t *testing.T) {
 		ext = ".ps1"
 	}
 	for _, tc := range []struct {
-		kind, matcher string
-		want          bool
+		typeFields, matcher string
+		want                bool
 	}{
-		{"command", "^Shell$", true}, {"command", "Shell", true}, {"prompt", "Shell", false}, {"command", "Shell|Read", false}, {"command", "", false},
+		{`"type":"command",`, "^Shell$", true}, {`"type":"command",`, "Shell", true},
+		{`"type":"prompt","Type":"command",`, "Shell", false},
+		{`"Type":"command","type":"prompt",`, "Shell", false},
+		{`"type":"prompt","type":"command",`, "Shell", false},
+		{`"type":null,`, "Shell", false}, {`"type":"prompt",`, "Shell", false}, {`"type":"command",`, "Shell|Read", false}, {`"type":"command",`, "", false},
 	} {
 		file := "hooks/check" + ext
 		snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Cursor}, Files: map[string][]byte{
 			file:               []byte("fixture"),
-			"hooks/hooks.json": []byte(fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"type":%q,"matcher":%q,"command":"./%s","failClosed":true}]}}`, tc.kind, tc.matcher, file)),
+			"hooks/hooks.json": []byte(fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{%s"matcher":%q,"command":"./%s","failClosed":true}]}}`, tc.typeFields, tc.matcher, file)),
 		}}
 		script, ok := toolHookScript(snap, cursorPreToolKey)
 		if ok != tc.want || ok && script != file {
-			t.Errorf("type=%q matcher=%q: %q %v", tc.kind, tc.matcher, script, ok)
+			t.Errorf("type=%q matcher=%q: %q %v", tc.typeFields, tc.matcher, script, ok)
 		}
 	}
 }
