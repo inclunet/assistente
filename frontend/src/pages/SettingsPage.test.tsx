@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { createLocalCommandKeyboard, type LocalCommandKeyboardMap } from '../lib/commandLocalKeyboard';
-import { registerOpenModal, unregisterOpenModal } from '../lib/modalRegistry';
+import { Modal } from '../components/ui/Modal';
 import keyboardMap from '../lib/__fixtures__/commandKeyboardMap.json';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import { useAuthStore } from '../store/authStore';
@@ -288,14 +288,16 @@ describe('SettingsPage', () => {
     });
 
     it('preserva a guia enquanto um diálogo está aberto', () => {
-      render(<><SettingsPage /><div className="modal-overlay" data-modal-id="settings-test-dialog" role="dialog" aria-label="Diálogo de teste" /></>);
-      registerOpenModal('settings-test-dialog');
-      try {
-        fireEvent.keyDown(screen.getByRole('tablist', { hidden: true }), { key: 'Tab', code: 'Tab', ctrlKey: true });
-        expect(mockNavigate).not.toHaveBeenCalled();
-      } finally {
-        unregisterOpenModal('settings-test-dialog');
-      }
+      render(
+        <>
+          <SettingsPage />
+          <Modal isOpen onClose={vi.fn()} title="Diálogo de teste">
+            <button>Continuar</button>
+          </Modal>
+        </>,
+      );
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Continuar' }), { key: 'Tab', code: 'Tab', ctrlKey: true });
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it('setas mantêm foco na lista de abas', () => {
