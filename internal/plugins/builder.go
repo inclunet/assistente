@@ -285,6 +285,9 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 			for id, file := range builderRuleFiles(request.ContextRules) {
 				var rule database.ContextRule
 				if err := scope.Where("id=?", id).Take(&rule).Error; err != nil {
+					if !errors.Is(err, gorm.ErrRecordNotFound) {
+						return err
+					}
 					return fmt.Errorf("PLUGIN_BUILDER_RULE_UNAVAILABLE:%s", id)
 				}
 				raw, err := contextrules.MarshalCursor(rule)

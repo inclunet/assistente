@@ -106,7 +106,11 @@ func ParseCursor(name string, raw []byte) (Rule, error) {
 		return Rule{}, ErrInvalid
 	}
 	instructions := strings.TrimSpace(strings.Join(lines[end+1:], "\n"))
-	return definition(name, patterns, instructions)
+	rule, err := definition(name, patterns, instructions)
+	if description, ok := fields["description"].(string); ok && len(description) <= 256 {
+		rule.DisplayName = strings.TrimSpace(description)
+	}
+	return rule, err
 }
 
 // MarshalCursor writes the portable definition without local ownership or activation.

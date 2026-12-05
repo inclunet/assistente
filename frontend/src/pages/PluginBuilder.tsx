@@ -319,12 +319,6 @@ export default function PluginBuilder({
       : list.title,
   }));
   const groups = [
-    {
-      tab: 'builderRules', packagePrefix: 'rules', options: ruleOptions.map(rule => ({...rule, description: [t('contextRules.'+rule.scope),rule.description].filter(Boolean).join(' · ')})),
-      selection: Object.keys(ruleNames),
-      update: (ids: string[]) => setRuleNames(Object.fromEntries(ids.map(id =>
-        [id, ruleNames[id] ?? ruleOptions.find(option => option.id === id)!.label]))),
-    },
     { tab: 'builderMCP', packagePrefix: 'mcp', options: mcpOptions.map(option => option.requiresAuthentication ? { ...option, description: [option.description, t('plugins.destinationSignIn')].filter(Boolean).join(' · ') } : option), selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
     {
       tab: 'builderProviders', packagePrefix: 'providers',
@@ -352,6 +346,12 @@ export default function PluginBuilder({
       selection: skillSelection,
       update: setSkillSelection,
     },
+    {
+      tab: 'builderRules', packagePrefix: 'rules', options: ruleOptions.map(rule => ({...rule, description: [t('contextRules.'+rule.scope),rule.description].filter(Boolean).join(' · ')})),
+      selection: Object.keys(ruleNames),
+      update: (ids: string[]) => setRuleNames(Object.fromEntries(ids.map(id =>
+        [id, ruleNames[id] ?? ruleOptions.find(option => option.id === id)!.label]))),
+    },
   ];
   const componentEntries = new Map(preview?.components?.map(component => {
     if (component.kind === 'contextRule' && component.slug) return ['rules/' + component.slug, component.entry] as const;
@@ -359,6 +359,7 @@ export default function PluginBuilder({
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
   }));
+  const cursorManifest = preview?.files?.includes('.cursor-plugin/plugin.json');
   const sharedManifest = preview?.files?.includes('.claude-plugin/plugin.json');
   const nativeCategory = (label: string) => sharedManifest ? t('plugins.nativePackageCategory', { category: label }) : label;
   const included = [
@@ -368,7 +369,7 @@ export default function PluginBuilder({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || (group.tab === 'builderRules' && ruleNames[id]) || id,
-      category: (group.packagePrefix === 'rules' && preview?.files?.includes('.cursor-plugin/plugin.json')) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+      category: (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
         ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));
@@ -566,7 +567,7 @@ export default function PluginBuilder({
           {preview && (
             <section aria-label={t('plugins.builderContents')}>
               <p>{preview.name}</p>
-              <p>{t(preview?.files?.includes('gemini-extension.json') ? 'plugins.geminiManifests' : sharedManifest ? 'plugins.sharedManifests' : 'plugins.standardManifest')}</p>
+              <p>{t(preview?.files?.includes('gemini-extension.json') ? 'plugins.geminiManifests' : sharedManifest ? 'plugins.sharedManifests' : cursorManifest ? 'plugins.cursorManifests' : 'plugins.standardManifest')}</p>
               {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}
