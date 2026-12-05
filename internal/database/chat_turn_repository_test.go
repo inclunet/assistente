@@ -521,3 +521,52 @@ func TestMigrateChatTurnsNativeOriginAndRetrySelection(t *testing.T) {
 		})
 	}
 }
+
+func TestConversationWriterBloqueiaMesmoBancoPorHardlink(t *testing.T) {
+	db := newChatTurnTestDB(t, true)
+	if err := migrateChatConversationWriters(db); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewChatTurnRepository(db)
+	path, err := repo.chatDatabasePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias.db")
+	if err := os.Link(path, alias); err != nil {
+		t.Skipf("hardlink indisponível: %v", err)
+	}
+	other, err := gorm.Open(sqlite.Open(SQLiteDSN(alias)), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := other.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	ctx := WithUserID(t.Context(), "user")
+	lease, err := repo.AcquireConversationWriter(ctx, "conv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deferCtx, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer stop()
+	second, err := NewChatTurnRepository(other).AcquireConversationWriter(deferCtx, "conv")
+	if second != nil {
+		_ = second.Close()
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("alias obteve posse concorrente: %v", err)
+	}
+	reclaimed, err := NewChatTurnRepository(other).AcquireConversationWriter(ctx, "conv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reclaimed.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

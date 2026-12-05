@@ -68,7 +68,7 @@ func (r *ChatTurnRepository) getMany(ctx context.Context, conversationID string,
 		query := r.db.WithContext(ctx).Table("chat_turns").Select("chat_turns.*")
 		if presentation {
 			restart := hasRestartInChainSQL("SELECT current_attempt.execution_id,NULL,0", "chat_turns.user_message_id")
-			query = query.Select("chat_turns.*, COALESCE(current_attempt.terminal_reason, '') AS terminal_reason, CASE WHEN current_attempt.terminal_reason='restart' THEN 1 WHEN current_attempt.mode='continue' AND chat_turns.state IN ('failed','interrupted') THEN "+restart+" ELSE 0 END AS restart_in_chain").Joins("LEFT JOIN chat_turn_attempts current_attempt ON current_attempt.execution_id = chat_turns.current_execution_id AND current_attempt.turn_id = chat_turns.user_message_id")
+			query = query.Select("chat_turns.*, COALESCE(current_attempt.terminal_reason, '') AS terminal_reason, CASE WHEN current_attempt.terminal_reason='restart' THEN 1 WHEN current_attempt.mode='continue' AND chat_turns.state IN ('failed','interrupted') THEN " + restart + " ELSE 0 END AS restart_in_chain").Joins("LEFT JOIN chat_turn_attempts current_attempt ON current_attempt.execution_id = chat_turns.current_execution_id AND current_attempt.turn_id = chat_turns.user_message_id")
 		}
 		if err := query.
 			Joins("JOIN conversations c ON c.id=chat_turns.conversation_id").
@@ -80,6 +80,23 @@ func (r *ChatTurnRepository) getMany(ctx context.Context, conversationID string,
 		}
 	}
 	return result, nil
+}
+
+// LatestDelegationTarget seleciona a pergunta raiz mais recente na ordem
+// canônica. Um aviso automático antigo na conversa principal não é uma
+// pergunta do usuário. Em sub-conversas o próprio pedido delegado é a pergunta.
+func (r *ChatTurnRepository) LatestDelegationTarget(ctx context.Context, conversationID string) (string, error) {
+	userID, err := RequireUserID(ctx)
+	if err != nil {
+		return "", err
+	}
+	var row struct{ ID string }
+	err = r.db.WithContext(ctx).Table("chat_messages AS m").Select("m.id").
+		Joins("JOIN conversations AS c ON c.id=m.conversation_id").
+		Where("c.id=? AND c.user_id=? AND m.parent_id IS NULL AND m.role='user'", conversationID, userID).
+		Where("COALESCE(m.source,'') <> 'subagent' OR c.kind=?", ConversationKindSubagent).
+		Order("m.created_at DESC, m.id DESC").Take(&row).Error
+	return row.ID, err
 }
 
 // Begin gera executionId no backend. Retry/continue preservam a identidade do turno.
@@ -100,6 +117,10 @@ func (r *ChatTurnRepository) Begin(ctx context.Context, conversationID, turnID, 
 // BeginExecution admite o ID cujo lease o worker já adquiriu. Begin é a API
 // de armazenamento isolado; o pipeline usa BeginExecution com posse comprovada.
 func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID, turnID, responseID, mode, executionID, leasePath string) (*ChatTurnAttempt, error) {
+	delegated := mode == TurnModeDelegatedResult
+	if delegated {
+		mode = TurnModeContinue
+	}
 	if mode != TurnModeNew && mode != TurnModeRetry && mode != TurnModeContinue {
 		return nil, ErrChatTurnInvalid
 	}
@@ -110,6 +131,15 @@ func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID,
 	attempt := &ChatTurnAttempt{ExecutionID: executionID, TurnID: turnID, Mode: mode, State: TurnPreparing, StartedAt: time.Now().UTC()}
 	err = r.transaction(ctx, func(tx *gorm.DB) error {
 		userID, _ := RequireUserID(ctx)
+		if delegated {
+			latest, err := NewChatTurnRepository(tx).LatestDelegationTarget(ctx, conversationID)
+			if err != nil {
+				return err
+			}
+			if latest != turnID {
+				return ErrChatTurnInvalid
+			}
+		}
 		var question ChatMessage
 		if err := tx.Table("chat_messages").Select("chat_messages.*").Joins("JOIN conversations c ON c.id = chat_messages.conversation_id").
 			Where("c.user_id = ? AND c.id = ? AND chat_messages.id = ? AND chat_messages.role = 'user'", userID, conversationID, turnID).Take(&question).Error; err != nil {
@@ -148,7 +178,12 @@ func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID,
 		if responseID != "" && (turn.ResponseMessageID == nil || *turn.ResponseMessageID != responseID) {
 			return ErrChatTurnInvalid
 		}
-		if mode == TurnModeContinue {
+		// Falha de preparação pode ter encerrado a execução antes do primeiro
+		// placeholder. O resultado inicia a resposta no mesmo item visual.
+		if delegated && turn.ResponseMessageID == nil && turn.State == TurnFailed {
+			attempt.Mode = TurnModeRetry
+		}
+		if attempt.Mode == TurnModeContinue {
 			if turn.ResponseMessageID == nil {
 				return ErrChatTurnInvalid
 			}

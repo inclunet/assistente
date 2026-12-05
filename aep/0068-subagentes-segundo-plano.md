@@ -216,9 +216,10 @@ propagada:
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
 
 **Andamento.** A liberação da sub-conversa é coberta por
-`TestReleaseSlotBeforeDeliverBackground`. A entrega atual ainda abre um turno
-de origem `subagent`. Faltam o agrupamento, a admissão no último turno e a
-recuperação idempotente da entrega após reinício.
+`TestReleaseSlotBeforeDeliverBackground`. A admissão revalida a última pergunta raiz na transação de continuação.
+O resultado chega ao modelo no turno atual e o histórico preserva a alternância
+entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
+Faltam o agrupamento e a recuperação idempotente da entrega após reinício.
 
 ### Profundidade e segurança
 

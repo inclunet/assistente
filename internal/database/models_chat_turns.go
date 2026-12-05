@@ -37,7 +37,9 @@ const (
 	TurnInterrupted       = "interrupted"
 	TurnFailed            = "failed"
 	TurnHistoricalUnknown = "historical_unknown"
-	TurnModeNew           = "new"
-	TurnModeRetry         = "retry"
-	TurnModeContinue      = "continue"
+	// Modo de admissão, persistido como continuação após conferir o turno atual.
+	TurnModeDelegatedResult = "delegated_result"
+	TurnModeNew             = "new"
+	TurnModeRetry           = "retry"
+	TurnModeContinue        = "continue"
 )

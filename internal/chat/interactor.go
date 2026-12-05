@@ -299,7 +299,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	profileIsAuthoritative := resolvedProfileSlug != "" &&
 		(req.Source == "wails" || req.Source == "subagent")
 	useInvocationProfile := resolvedProfileSlug != "" && (subagentConversation || req.Params.InvocationProfileOverride)
-	if req.Source == "wails" && !useInvocationProfile {
+	if (req.Source == "wails" || req.Source == DelegatedResultSource) && !useInvocationProfile {
 		resolvedProfileSlug = conversationProfile
 		req.Params.ProfileSlug = resolvedProfileSlug
 		profileIsAuthoritative = resolvedProfileSlug != ""
@@ -556,6 +556,9 @@ type RecordUserMessageResponse struct {
 	Messages            []llm.Message
 	ConversationSummary string
 }
+
+// DelegatedResultSource identifica a continuação interna acionada por um filho.
+const DelegatedResultSource = "subagent_result"
 
 // GetRetryableUserMessage retorna uma mensagem existente validando que ela pode ser reenviada.
 func (i *Interactor) GetRetryableUserMessage(ctx context.Context, conversationID string, messageID string) (*Message, error) {

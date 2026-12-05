@@ -1121,3 +1121,119 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 		t.Fatal("resultado persistido ausente no request ao provedor")
 	}
 }
+
+func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
+	for _, semBase := range []bool{false, true} {
+		t.Run(map[bool]string{false: "resposta existente", true: "falha antes do placeholder"}[semBase], func(t *testing.T) {
+			setupTestDB(t)
+			ctx := database.WithUserID(t.Context(), "test-user")
+			mgr := setupProfileDir(t)
+			setupProfileWith(t, mgr, minValidProfile("Último turno", "resume-chat"))
+			const notice = "resultado-filho-458"
+			var received atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct{ Messages []llm.Message }
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Error(err)
+				}
+				if len(request.Messages) > 0 && request.Messages[len(request.Messages)-1].GetContentAsString() == notice {
+					received.Store(true)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\" complemento\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+			}))
+			defer server.Close()
+			uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
+			conv, original := createRetryableUserMessage(t, ctx)
+			repo := database.NewChatTurnRepository(database.DB())
+			finish := func(turn, text string) string {
+				run, err := repo.Begin(ctx, conv, turn, "", database.TurnModeNew)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id, err := repo.EnsureResponse(ctx, conv, turn, run.ExecutionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = repo.FinishResponse(ctx, conv, turn, run.ExecutionID, database.TurnCompleted, "completed", id, &database.MessageOptions{Content: text})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			frozen := finish(original, "resposta congelada")
+			latest, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv, Role: "user", Content: "considere só o segundo"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "resposta atual complemento"
+			if semBase {
+				a, err := repo.Begin(ctx, conv, latest.ID, "", database.TurnModeNew)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := repo.Finish(ctx, conv, latest.ID, a.ExecutionID, database.TurnFailed, "internal_error"); err != nil {
+					t.Fatal(err)
+				}
+				want = " complemento"
+			} else {
+				finish(latest.ID, "resposta atual")
+			}
+			done := make(chan struct{})
+			_, err = uc.Execute(usecases.SendMessageRequest{Ctx: ctx, ConversationID: conv, Source: chat.DelegatedResultSource, DelegatedResult: notice, OnFinished: func() { close(done) }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("a continuação não terminou")
+			}
+			if !received.Load() {
+				t.Fatal("resultado ausente no pedido ao modelo")
+			}
+			current, err := repo.Get(ctx, conv, latest.ID)
+			if err != nil || current.ResponseMessageID == nil {
+				t.Fatalf("turno atual: %+v %v", current, err)
+			}
+			msg, err := database.GetMessageWithContext(ctx, *current.ResponseMessageID)
+			if err != nil || msg.Content != want {
+				t.Fatalf("resposta atual=%+v erro=%v", msg, err)
+			}
+			previous, err := repo.Get(ctx, conv, original)
+			if err != nil || previous.ResponseMessageID == nil || *previous.ResponseMessageID != frozen {
+				t.Fatalf("turno congelado=%+v erro=%v", previous, err)
+			}
+			var count int64
+			if err := database.DB().Model(&database.ChatMessage{}).Where("conversation_id=? AND role='user'", conv).Count(&count).Error; err != nil || count != 2 {
+				t.Fatalf("perguntas=%d erro=%v", count, err)
+			}
+		})
+	}
+}
+
+func TestEnvioConcorrenteAguardaWriterDaConversa(t *testing.T) {
+	setupTestDB(t)
+	ctx := database.WithUserID(t.Context(), "test-user")
+	mgr := setupProfileDir(t)
+	setupProfileWith(t, mgr, minValidProfile("Posse", "resume-chat"))
+	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "teste", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI})
+	conv, _ := createRetryableUserMessage(t, ctx)
+	other := database.NewChatTurnRepository(database.DB())
+	lock, err := other.AcquireConversationWriter(ctx, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	// Simula outra instância usando outro StreamingManager no mesmo arquivo.
+	cancelled, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	_, err = uc.Execute(usecases.SendMessageRequest{Ctx: cancelled, ConversationID: conv, Source: "wails", UserContent: "pedido concorrente"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("envio atravessou a posse do worker: %v", err)
+	}
+	var count int64
+	if err = database.DB().Model(&database.ChatMessage{}).Where("conversation_id=? AND content=?", conv, "pedido concorrente").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("gravação antes da admissão: %d %v", count, err)
+	}
+}

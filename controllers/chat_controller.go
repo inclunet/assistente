@@ -176,6 +176,11 @@ func (c *ChatController) SendForSubagent(ctx context.Context, conversationID, pr
 	})
 }
 
+// DeliverSubagentResult retoma a resposta atual após a admissão na conversa.
+func (c *ChatController) DeliverSubagentResult(ctx context.Context, conversationID, result string) (string, error) {
+	return c.sendMsgUC.Execute(usecases.SendMessageRequest{Ctx: ctx, ConversationID: conversationID, Source: chat.DelegatedResultSource, DelegatedResult: result})
+}
+
 // CancelStreamingForConversation cancela um streaming LLM em andamento (barge-in).
 func (c *ChatController) CancelStreamingForConversation(conversationID string) {
 	c.streamMgr.Cancel(conversationID)
