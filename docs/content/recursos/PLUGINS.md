@@ -258,3 +258,7 @@ Se um plugin propuser outro endereço ou uma nova configuração OAuth para uma 
 O Assistente lê o primeiro índice disponível em `marketplace.json`, `.plugin/marketplace.json` ou `.github/plugin/marketplace.json`, nessa ordem. Se o repositório também publicar índices do Claude Code, Cursor ou Codex, eles continuam disponíveis no mesmo catálogo. Entradas com caminhos relativos usam a revisão da loja. Nos índices do Claude Code e do Copilot CLI, a prévia de uma fonte `github` ou `url` lê o pacote na raiz da revisão padrão por Git HTTPS, sem enviar a credencial da loja. A instalação confere novamente o conteúdo aceito. Fontes que exigem outra revisão, uma subpasta ou outro transporte continuam identificadas como indisponíveis.
 
 Na primeira atualização de uma loja remota após a mudança do leitor de índices, o Assistente relê o conteúdo para descobrir os novos catálogos, mesmo quando o ZIP ou o commit Git é o mesmo. As atualizações seguintes voltam a aproveitar o cache.
+
+### Comandos ajustados por um plugin Codex
+
+Ao ativar um hook `PreToolUse` de Bash, você permite que seu script examine, vete ou altere o comando. O Assistente reconhece um único handler `command` em `hooks/hooks.json`, com script relativo da revisão instalada. A regra normal do shell decide sobre o comando final. Quando houver uma pergunta, confira esse comando no diálogo. O diretório, o terminal e o prazo pedidos originalmente são preservados.

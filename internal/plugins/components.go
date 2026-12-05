@@ -87,7 +87,12 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 	openAIHooks := codexHookRequirements(snapshot)
 	if len(openAIHooks) > 0 {
 		components = append(components, openAIHooks...)
-		requiresManifestSupport = true
+		for _, hook := range openAIHooks {
+			if _, supported := toolHookScript(snapshot, hook.Key); !supported {
+				requiresManifestSupport = true
+				break
+			}
+		}
 	}
 	for _, key := range snapshot.Manifest.Unmapped {
 		kind := ""

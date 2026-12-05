@@ -26,7 +26,7 @@ func TestBeforeToolCancellationDuringGrantRecheck(t *testing.T) {
 	var calls atomic.Int32
 	tool := &mockTool{name: "run_command", exec: func(context.Context, json.RawMessage) (ToolResult, error) { calls.Add(1); return ToolResult{}, nil }}
 	cfg := DefaultExecutorConfig()
-	cfg.BeforeTool = func(context.Context, ToolCall) error { return nil }
+	cfg.BeforeTool = func(context.Context, ToolCall) (string, error) { return "", nil }
 	r := NewExecutor(newRegistry(tool), cfg).ExecuteOne(ctx, ToolCall{Function: FunctionCall{Name: tool.name, Arguments: "{}"}})
 	if calls.Load() != 0 || r.ErrorCode != "plugin_hook_blocked" || checks.Load() != 2 {
 		t.Fatalf("resultado=%+v chamadas=%d verificações=%d", r, calls.Load(), checks.Load())
@@ -53,20 +53,20 @@ func TestBeforeToolInVerifiedWorkspace(t *testing.T) {
 				defer close(release)
 				cfg := DefaultExecutorConfig()
 				cfg.ToolTimeout = time.Second
-				cfg.BeforeTool = func(ctx context.Context, call ToolCall) error {
+				cfg.BeforeTool = func(ctx context.Context, call ToolCall) (string, error) {
 					seen.Add(1)
 					if call.ID != "1" || call.Function.Name != "run_command" || call.Function.Arguments != "{}" || invocationctx.VerifiedWorkspaceID(ctx) != "w" {
 						t.Error("evento ou origem incorretos")
 					}
 					switch tc.mode {
 					case "deny":
-						return errors.New("detalhes privados")
+						return "", errors.New("detalhes privados")
 					case "panic":
 						panic("detalhes privados")
 					case "timeout":
 						<-release
 					}
-					return nil
+					return "", nil
 				}
 				tool := &mockTool{name: "run_command", exec: func(context.Context, json.RawMessage) (ToolResult, error) {
 					called.Add(1)

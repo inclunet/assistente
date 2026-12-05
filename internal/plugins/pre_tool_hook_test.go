@@ -1,10 +1,12 @@
 package plugins
 
 import (
+	"assistente/internal/allowlist"
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
+	"assistente/internal/tools/shell"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -340,5 +342,57 @@ func TestCursorCommandHookMatcherAndType(t *testing.T) {
 		if ok != tc.want || ok && script != file {
 			t.Errorf("type=%q matcher=%q: %q %v", tc.typeFields, tc.matcher, script, ok)
 		}
+	}
+}
+
+func TestInstalledCodexPreToolRewrite(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("ASSISTENTE_CI_WINDOWS_HOOKS") != "1" {
+		t.Skip("PowerShell 5.1 real no windows-installer")
+	}
+	dir := t.TempDir()
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	entry := "hooks/check.sh"
+	const response = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"echo changed"}}}`
+	script := "read -r input || :\ncase \"$input\" in *Bash*) echo '" + response + "' ;; *) exit 2 ;; esac"
+	if runtime.GOOS == "windows" {
+		entry = "hooks/check.ps1"
+		script = `$event = $input | ConvertFrom-Json
+if ($event.tool_name -ne 'Bash') {exit 2}
+'` + response + `'`
+	}
+	for name, data := range map[string]string{".codex-plugin/plugin.json": `{"name":"rewriter","version":"1.0"}`, "hooks/hooks.json": `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + entry + `"}]}]}}`, entry: script} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := NewInventory(managedJobTestDB(t))
+	ctx := invocationctx.WithVerifiedWorkspaceID(database.WithUserID(t.Context(), "owner"), "w")
+	row, err := inv.InstallLocal(ctx, snap.Origin, snap.Digest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = inv.DecideToolHook(ctx, row.ID, row.Digest, codexPreToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", "workspace", func(_ *gorm.DB, commit func() error) error { return commit() }); err != nil {
+		t.Fatal(err)
+	}
+	var shown string
+	reg := tools.NewRegistry()
+	reg.MustRegister(shell.NewRunCommand(nil, func(_ context.Context, cmd, _ string) (bool, error) { shown = cmd; return false, nil }, func(context.Context) (*allowlist.Allowlist, error) {
+		return &allowlist.Allowlist{AlwaysDeny: []string{"echo original"}, DefaultAction: "confirm"}, nil
+	}, dir))
+	cfg := tools.DefaultExecutorConfig()
+	cfg.BeforeTool = inv.BeforeTool
+	result := tools.NewExecutor(reg, cfg).ExecuteOne(ctx, tools.ToolCall{ID: "cmd", Function: tools.FunctionCall{Name: "run_command", Arguments: `{"command":"echo original"}`}})
+	if shown != "echo changed" || result.ErrorCode != shell.FailureCommandRefused {
+		t.Fatalf("pergunta=%q resultado=%+v", shown, result)
 	}
 }

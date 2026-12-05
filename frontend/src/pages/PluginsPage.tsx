@@ -1061,7 +1061,7 @@ function InstalledPlugins({ session }: { session: string }) {
       </li>)}</ul>}
     </Modal>}
     {hookDecision && <DecisionDialog isOpen title={t('plugins.hookPermission')}
-      description={t(hookDecision.component.name === 'postToolUse' ? 'plugins.postHookConsent' : 'plugins.hookConsent', {name:hookDecision.installation.name, version:hookDecision.installation.version, origin:hookDecision.installation.origin, digest:hookDecision.installation.digest, script:hookDecision.component.hookScript, workspace:hookDecision.workspaceName})}
+      description={t(hookDecision.component.name === 'postToolUse' ? 'plugins.postHookConsent' : 'plugins.hookConsent', {name:hookDecision.installation.name, version:hookDecision.installation.version, origin:hookDecision.installation.origin, digest:hookDecision.installation.digest, script:hookDecision.component.hookScript, workspace:hookDecision.workspaceName}) + (hookDecision.component.name === 'PreToolUse' ? ' ' + t('plugins.hookRewriteConsent') : '')}
       actions={[{id:'workspace',label:t('plugins.hookHere'),primary:true}, {id:'global',label:t('plugins.hookGlobal')}, {id:'denyWorkspace',label:t('plugins.hookDenyHere')}, {id:'cancel',label:t('common.cancel')}]}
       onCancel={() => setHookDecision(null)} onAction={async choice => {
         const decision = hookDecision;

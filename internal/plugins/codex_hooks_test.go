@@ -2,6 +2,9 @@ package plugins
 
 import (
 	"assistente/internal/pluginpackage"
+	"assistente/internal/tools"
+	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -97,5 +100,62 @@ func TestCodexInvalidOverlayReportsSelectedFile(t *testing.T) {
 		if len(parts) != 1 || parts[0].Name != path || parts[0].Entry != path || parts[0].Reason != tc.reason {
 			t.Fatal(parts)
 		}
+	}
+}
+
+func TestCodexPreToolRewrite(t *testing.T) {
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	script := "hooks/update" + ext
+	config := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + script + `"}]}]}}`
+	snap := pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Codex}, Files: map[string][]byte{"hooks/hooks.json": []byte(config), script: []byte("# script")}}
+	snap.Files["skills/notes/SKILL.md"] = []byte("---\nname: notes\ndescription: Notes\n---\nRead.")
+	var exposed bool
+	for _, part := range DiscoverComponents(&snap) {
+		if part.Kind == "skill" && part.Name == "notes" && part.Reason == "" {
+			exposed = true
+		}
+	}
+	if !exposed {
+		t.Fatal("a skill irmã do hook deve estar disponível")
+	}
+	entry, ok := toolHookScript(&snap, codexPreToolKey)
+	if !ok || entry != script {
+		t.Fatalf("script %q, ativo=%v", entry, ok)
+	}
+	const original = `{"command":"echo original","timeout_seconds":33,"working_directory":"work"}`
+	for _, output := range []string{"", "checagem concluída", "{}"} {
+		call := tools.ToolCall{Function: tools.FunctionCall{Arguments: original}}
+		if err := applyCodexPreToolOutput(&call, []byte(output)); err != nil || call.Function.Arguments != original {
+			t.Fatalf("texto informativo: %q, %v", output, err)
+		}
+	}
+	for _, tc := range []struct {
+		name, decision, update string
+		wantErr                bool
+	}{
+		{"rewrite", "allow", `, "updatedInput":{"command":"echo final"}`, false},
+		{"deny", "deny", "", true}, {"extra", "allow", `,"updatedInput":{"command":"echo final","working_directory":"other"}`, true},
+		{"duplicate", "allow", `,"updatedInput":{"command":"echo final","command":"echo second"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			call := tools.ToolCall{Function: tools.FunctionCall{Arguments: original}}
+			err := applyCodexPreToolOutput(&call, []byte(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"`+tc.decision+`"`+tc.update+`}}`))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("erro=%v", err)
+			}
+			if tc.wantErr {
+				if call.Function.Arguments != original {
+					t.Fatal("argumentos alterados na falha")
+				}
+				return
+			}
+			var got map[string]any
+			if json.Unmarshal([]byte(call.Function.Arguments), &got) != nil || got["command"] != "echo final" || got["working_directory"] != "work" || got["timeout_seconds"] != float64(33) {
+				t.Fatal(got)
+			}
+		})
 	}
 }
