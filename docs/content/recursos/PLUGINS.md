@@ -101,7 +101,7 @@ A prévia e os detalhes identificam skills que pedem execução de comandos. Ao 
 
 A ferramenta `load_skill` entrega ao modelo o texto da definição, com os comandos literais. A execução automática das diretivas ocorre na preparação da base ou na invocação pela barra.
 
-A compatibilidade depende dos recursos usados pelo pacote. Os detalhes indicam requisitos que impedem a ativação, como a combinação de arquivos auxiliares com comandos embutidos ou restrições de execução que o Assistente ainda não consegue aplicar.
+A compatibilidade depende dos recursos usados pelo pacote. Os detalhes indicam requisitos que impedem a ativação, como a combinação de scripts auxiliares com comandos embutidos ou restrições de execução que o Assistente ainda não consegue aplicar.
 
 ## Adicionar uma loja remota
 
@@ -272,3 +272,5 @@ Em **Meus plugins**, abra o projeto e escolha **Regras de contexto**. A grade ap
 Um pacote composto exclusivamente por regras inclui o manifesto Cursor. Para distribuir regras junto com outros tipos de recurso, use a variante Assistente do pacote.
 
 Uma regra em `.cursor/rules/` do projeto com `alwaysApply: true` aparece como **Todos os turnos deste projeto**. Ela se aplica inclusive quando você conversa sem mencionar um arquivo. Você pode desativá-la na mesma grade.
+
+Skills do Claude Code com comandos inline também podem trazer documentos `.md`, `.markdown` ou `.txt`. Ao usar a skill, o modelo recebe referências para pedir a leitura desses documentos da revisão instalada quando necessário. A política normal de shell continua valendo para cada comando.
