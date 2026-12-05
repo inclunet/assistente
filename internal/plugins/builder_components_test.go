@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,8 +87,10 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if len(req.SourceComponents) != 2 {
 		t.Fatalf("opções: %+v", list)
 	}
-	if _, _, err := inv.BuildPackage(to, req); err == nil {
-		t.Fatal("seleção aceita em outra conta")
+	for _, ref := range req.SourceComponents {
+		if _, _, err := inv.BuildPackage(to, BuilderRequest{Name: req.Name, SourceComponents: []string{ref}}); err == nil || err.Error() != "PLUGIN_BUILDER_SOURCE_UNAVAILABLE:"+ref {
+			t.Fatalf("seleção de outra conta: %v", err)
+		}
 	}
 	data, preview, err := inv.BuildPackage(from, req)
 	if err != nil {
@@ -129,10 +132,20 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	blocked := *preview
 	blocked.Manifest.Extensions = maps.Clone(preview.Manifest.Extensions)
 	blocked.Manifest.Extensions["com.openai"] = json.RawMessage(`{"hooks":42}`)
+	expected := map[string]bool{}
+	for _, c := range DiscoverComponents(preview) {
+		if portableSourceKind(c) {
+			expected[c.Key] = true
+		}
+	}
 	for _, c := range DiscoverComponents(&blocked) {
+		delete(expected, c.Key)
 		if portableSourceKind(c) && (c.Reason == "" || c.HookScript != "") {
 			t.Fatalf("requisito do recipiente ignorado: %+v", c)
 		}
+	}
+	if len(expected) != 0 {
+		t.Fatalf("componentes ausentes na prévia: %v", expected)
 	}
 	archive, err := pluginpackage.OpenArchive(data)
 	if err != nil {
@@ -182,6 +195,31 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if _, err := inv.BeforeTool(invocationctx.WithVerifiedWorkspaceID(to, "other"), call); err != nil {
 		t.Fatalf("hook fora do workspace: %v", err)
 	}
+	manual := database.WithUserID(t.Context(), "manual")
+	installed, err := inv.InstallSource(manual, "team-kit", preview.Digest, "", nil, admit, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped := invocationctx.WithVerifiedWorkspaceID(manual, workspace)
+	if _, err := inv.BeforeTool(scoped, call); err != nil {
+		t.Fatalf("ativação antecipada: %v", err)
+	}
+	var hookKey string
+	for _, c := range components {
+		if c.Kind == "hook" {
+			hookKey = c.Key
+		}
+	}
+	if err := inv.DecideToolHook(manual, installed.ID, installed.Digest, hookKey, strconv.FormatUint(installed.HookGeneration, 10), workspace, "workspace", admit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inv.BeforeTool(scoped, call); !errors.Is(err, errHookVeto) {
+		t.Fatalf("veto manual: %v", err)
+	}
+	if _, err := inv.BeforeTool(invocationctx.WithVerifiedWorkspaceID(manual, "other"), call); err != nil {
+		t.Fatalf("concessão manual fora do workspace: %v", err)
+	}
+
 	// Uma instalação removida durante a leitura não deve apagar as opções saudáveis.
 	if err := db.Where("installation_id = ?", strings.Split(req.SourceComponents[0], "/")[0]).Delete(&database.PluginRevision{}).Error; err != nil {
 		t.Fatal(err)
@@ -189,6 +227,17 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	partial, err := inv.BuilderSourceComponents(from)
 	if err != nil || !partial.Partial || len(partial.Options) == 0 {
 		t.Fatalf("catálogo parcial: %+v, %v", partial, err)
+	}
+
+	remaining := make(map[string]bool)
+	for _, opt := range partial.Options {
+		remaining[opt.Slug] = true
+		if strings.HasPrefix(opt.Slug, strings.Split(req.SourceComponents[0], "/")[0]+"/") {
+			t.Fatalf("revisão removida: %v", opt)
+		}
+	}
+	if !remaining[req.SourceComponents[1]] {
+		t.Fatalf("revisão saudável ausente: %v", remaining)
 	}
 
 }

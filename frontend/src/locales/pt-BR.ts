@@ -353,6 +353,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       builderSourceAgent: 'Agente',
       builderSourceHook: 'Hook',
       builderSourceHint: 'O ZIP inclui todos os arquivos da revisão de origem, inclusive os de outros componentes. Somente os itens selecionados ficam disponíveis para ativação. Confira os arquivos na prévia.',
+      builderSourceChanged: 'A revisão de {{name}} está indisponível. Remova a seleção antiga em Agentes e hooks e escolha a revisão atual, se disponível.',
       builderSourceUnavailable: 'Indisponível nesta revisão.',
       builderRules: 'Regras de contexto',
       builderSkills: 'Skills de instrução para incluir no pacote',

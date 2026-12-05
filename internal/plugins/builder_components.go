@@ -3,6 +3,9 @@ package plugins
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"gorm.io/gorm"
 	"slices"
 	"sort"
 	"strings"
@@ -156,6 +159,9 @@ func (i *Inventory) includeSourceComponents(ctx context.Context, refs []string, 
 	for revision, keys := range grouped {
 		id, digest, _ := strings.Cut(revision, "/")
 		snap, err := i.installedSnapshot(ctx, id, digest)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("PLUGIN_BUILDER_SOURCE_UNAVAILABLE:%s/%s", revision, keys[0])
+		}
 		if err != nil {
 			return err
 		}
@@ -167,7 +173,7 @@ func (i *Inventory) includeSourceComponents(ctx context.Context, refs []string, 
 		}
 		for _, key := range keys {
 			if !available[key] {
-				return ErrComponentUnavailable
+				return fmt.Errorf("PLUGIN_BUILDER_SOURCE_UNAVAILABLE:%s/%s", revision, key)
 			}
 			src, entry, err := selectedSource(snap, key)
 			if err != nil {

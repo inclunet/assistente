@@ -353,6 +353,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       builderSourceAgent: 'Agent',
       builderSourceHook: 'Hook',
       builderSourceHint: 'The ZIP includes every file in the source revision, including files of other components. Only selected components are available for activation. Review the files in the preview.',
+      builderSourceChanged: 'The selected revision of {{name}} is unavailable. Remove the old selection in Agents and hooks and choose the current revision if available.',
       builderSourceUnavailable: 'Unavailable in this revision.',
       builderRules: 'Context rules',
       builderSkills: 'Instruction skills to include in the package',

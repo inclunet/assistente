@@ -352,6 +352,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       builderSourceAgent: 'Agente',
       builderSourceHook: 'Hook',
       builderSourceHint: 'El ZIP incluye todos los archivos de la revisión de origen, incluidos los de otros componentes. Solo los elementos seleccionados quedan disponibles para su activación. Revisa los archivos en la vista previa.',
+      builderSourceChanged: 'La revisión de {{name}} no está disponible. Quita la selección anterior en Agentes y hooks y elige la revisión actual si está disponible.',
       builderSourceUnavailable: 'No disponible en esta revisión.',
       builderRules: 'Reglas de contexto',
       builderSkills: 'Skills de instrucciones para incluir en el paquete',

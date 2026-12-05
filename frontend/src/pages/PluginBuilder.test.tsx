@@ -42,6 +42,17 @@ describe('PluginBuilder', () => {
     expect(within(grid).getByText('Verificador').closest('[role="row"]')).toHaveTextContent('plugins.builderSourceComponents (Assistente)');
   });
 
+  it('orienta a refazer uma seleção cuja revisão ficou indisponível', async () => {
+    mock.list.mockResolvedValue([]);
+    mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:origem/antiga/agents/leitor.md'));
+    const user = userEvent.setup();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:['origem/antiga/agents/leitor.md']})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.builderSourceChanged')).toBeVisible();
+    await user.click(screen.getByRole('button',{name:'plugins.builderSourceComponents'}));
+    expect(screen.getByRole('tab',{name:'plugins.builderSourceComponents'})).toHaveAttribute('aria-selected','true');
+  });
+
   it('seleciona as regras locais na grade do projeto', async () => {
     mock.list.mockResolvedValue([]);
     const user = userEvent.setup();

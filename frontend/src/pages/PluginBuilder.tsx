@@ -231,7 +231,11 @@ export default function PluginBuilder({
       } else {
         setPreview(null);
         if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
-        else if (message.includes('PLUGIN_BUILDER_RULE_UNAVAILABLE:')) {
+        else if (message.includes('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:')) {
+          const ref = sourceSelection.find(value => message.endsWith(':' + value));
+          setFailedResource(sourceOptions.find(option => option.id === ref)?.label || ref?.split('/').slice(2).join('/') || '');
+          setStatus('plugins.builderSourceChanged');
+        } else if (message.includes('PLUGIN_BUILDER_RULE_UNAVAILABLE:')) {
           const id = Object.keys(ruleNames).find(key => message.endsWith(':' + key));
           setFailedResource(id ? ruleNames[id] : '');
           setStatus('plugins.builderRuleUnavailable');
@@ -607,6 +611,10 @@ export default function PluginBuilder({
         }
       />
       {status && <p>{t(status, { name: failedResource })}</p>}
+      {status === 'plugins.builderSourceChanged' && <Button type="button" onClick={() => {
+        flushSync(() => setTab('builderSourceComponents'));
+        focusPluginPanel();
+      }}>{t('plugins.builderSourceComponents')}</Button>}
       {status === 'plugins.builderNamedSkillError' && <Button type="button" onClick={() => {
         flushSync(() => setTab('builderSkills'));
         focusPluginPanel();
