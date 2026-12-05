@@ -43,15 +43,16 @@ describe('PluginBuilder', () => {
     expect(within(grid).getByText('Verificador').closest('[role="row"]')).toHaveTextContent('plugins.builderSourceComponents (Assistente)');
   });
 
-  it('orienta a refazer uma seleção cuja revisão ficou indisponível', async () => {
-    mock.list.mockResolvedValue([]);
+  it.each([false,true])('recarrega a revisão alterada preservando avisos de outras fontes (%s)', async (otherIncomplete) => {
+    if (otherIncomplete) mock.list.mockRejectedValueOnce(new Error('lista indisponível')); else mock.list.mockResolvedValue([]);
     const option = (revision:string) => ({options:[{slug:'origem/'+revision+'/agents/leitor.md', name:'Leitor '+revision,type:'agent'}],partial:false});
-    sourceCatalog.mockReturnValueOnce(option('antiga')).mockReturnValueOnce(option('atual'));
+    sourceCatalog.mockReturnValueOnce({...option('antiga'), partial:true}).mockReturnValueOnce(option('atual'));
     mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:origem/antiga/agents/leitor.md')).mockResolvedValueOnce({name:'Equipe',digest:'atual',files:['plugin.json'],contents:{},components:[]});
     const user = userEvent.setup();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:['origem/antiga/agents/leitor.md']})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     expect(await screen.findByText('plugins.builderSourceChanged')).toBeVisible();
+    expect(Boolean(screen.queryByText('plugins.builderSourcesError'))).toBe(otherIncomplete);
     await user.click(screen.getByRole('button',{name:'plugins.builderSourceComponents'}));
     expect(screen.getByRole('tab',{name:'plugins.builderSourceComponents'})).toHaveAttribute('aria-selected','true');
     await user.click(screen.getByRole('gridcell',{name:'origem/antiga/agents/leitor.md'}));

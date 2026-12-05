@@ -93,7 +93,9 @@ export default function PluginBuilder({
   );
   const [preview, setPreview] = useState<wailsapi.BuilderPreview | null>(null);
   const [failedResource, setFailedResource] = useState('');
-  const [sourcesIncomplete, setSourcesIncomplete] = useState(false);
+  const [otherSourcesIncomplete, setOtherSourcesIncomplete] = useState(false);
+  const [sourceComponentsIncomplete, setSourceComponentsIncomplete] = useState(false);
+  const sourcesIncomplete = otherSourcesIncomplete || sourceComponentsIncomplete;
   const [status, setStatus] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [loadingSources, setLoadingSources] = useState(true);
@@ -138,8 +140,9 @@ export default function PluginBuilder({
         id: item.slug, label: item.name || item.slug, description: item.type,
       })));
       setLoadingSources(false);
-      setSourcesIncomplete(
-        sourceList.status === 'rejected' || sourceList.value.partial || ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
+      setSourceComponentsIncomplete(sourceList.status === 'rejected' || sourceList.value.partial);
+      setOtherSourcesIncomplete(
+        ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
           providerList.status === 'rejected' || mcpList.status === 'rejected' ||
           jobList.status === 'rejected' ||
           profileList.status === 'rejected' ||
@@ -240,10 +243,10 @@ export default function PluginBuilder({
             const catalog = await BuilderSourceComponents();
             if (!mounted.current) return;
             setSourceOptions(sourceRows(catalog));
-            if (catalog.partial) setSourcesIncomplete(true);
+            setSourceComponentsIncomplete(catalog.partial);
           } catch {
             if (!mounted.current) return;
-            setSourcesIncomplete(true);
+            setSourceComponentsIncomplete(true);
           }
           const ref = sourceSelection.find(value => message.endsWith(':' + value));
           setFailedResource(sourceOptions.find(option => option.id === ref)?.label || ref?.split('/').slice(2).join('/') || '');
