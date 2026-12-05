@@ -174,6 +174,8 @@ A página usa uma barra de ações por lista. A instalação por pasta parte da 
 
 Antes de qualquer execução, apresentar origem, versão, integridade disponível, dependências, scripts, processos locais, conexões de rede e permissões solicitadas. Verificar hashes e assinaturas quando presentes, recusar divergências e identificar artefatos sem verificação. Validar limites e caminhos inclusive em arquivos auxiliares e links. Inspecionar um catálogo ou abrir a prévia nunca dispara código do pacote.
 
+A prévia reúne a ativação de agentes da conta, hooks do workspace indicado e programações elegíveis em uma única decisão explícita. A escolha de apenas instalar preserva a ativação manual. A instalação grava as concessões da revisão na mesma transação do inventário; o teste `TestReviewedInstallationActivatesAgentAndWorkspaceHook` verifica o rollback, o escopo e a exclusão de componentes incompatíveis.
+
 Instalar prepara recursos. Ativar jobs, hooks ou processos MCP exige autorização no destino, com identidade, escopo e restrições verificáveis. Para scripts e processos locais, o runtime deve conseguir impor as restrições requeridas. Caso contrário, o componente fica indisponível e a prévia explica a limitação. Segredos ficam no cofre. A atualização apresenta as mudanças e pede nova autorização para capacidades ampliadas. Registrar falhas e ações com origem do componente e sem valores secretos.
 
 Preparar os arquivos em área de staging, validar dependências e registrar a transição antes de publicar uma versão. Manter a versão anterior recuperável até concluir a publicação. Reiniciar após interrupção deve concluir ou desfazer a transição de forma idempotente, inclusive quando o banco já confirmou mas o runtime ainda usa a versão anterior.

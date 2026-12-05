@@ -17,9 +17,11 @@ Se sair da página antes de confirmar, selecione a origem novamente para instala
 
 Uma skill com campos de definição ainda sem suporte aparece na prévia. Se a revisão for instalada, essa skill ficará indisponível para ativação. Os demais componentes compatíveis continuam disponíveis.
 
-Se os arquivos mudarem depois da prévia, selecione a origem novamente para examinar a nova revisão. Para atualizar um pacote, selecione a mesma pasta ou arquivo ZIP. A prévia mostra o digest instalado e o novo digest. Escolha **Atualizar revisão** para confirmar. Se ambos forem iguais, a tela informa que essa revisão já está instalada. A nova revisão começa com os componentes inativos.
+Se os arquivos mudarem depois da prévia, selecione a origem novamente para examinar a nova revisão. Para atualizar um pacote, selecione a mesma pasta ou arquivo ZIP. A prévia mostra o digest instalado e o novo digest. Escolha **Atualizar revisão** para confirmar. Se ambos forem iguais, a tela informa que essa revisão já está instalada. A prévia informa quais componentes podem ser ativados nessa atualização.
 
 ### Hooks declarados pelo plugin
+
+Quando o pacote traz agentes ou hooks compatíveis, a prévia oferece **Confirmar e usar**. Essa ação disponibiliza os agentes para delegação na conta e autoriza os hooks no workspace indicado. Leia nos detalhes quais dados cada script recebe e se ele pode vetar ou alterar o comando. Se houver programações novas ou alteradas, a mesma decisão também as habilita quando os requisitos estiverem disponíveis. **Só instalar** permite decidir depois nos detalhes do plugin. Em pacotes mistos, **Ativar só as programações** preserva a escolha dos jobs sem conceder permissões aos hooks. Para autorizar hooks após mudar de workspace, reabra a prévia no workspace desejado.
 
 Na prévia de plugins Claude Code ou Cursor, cada evento declarado em `hooks/hooks.json` aparece com o caminho de origem. O Cursor também admite `.cursor/hooks.json`. A inspeção apenas lê o arquivo e aceita até 64 KiB, 64 eventos por arquivo e 80 bytes por nome de evento. A prévia avisa quando a declaração ultrapassa esses limites. Enquanto a execução estiver indisponível, a prévia informa a limitação e os componentes dependentes continuam bloqueados.
 

@@ -160,6 +160,10 @@ func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewe
 
 // InstallationBindings records the relationships presented before updating a package.
 type InstallationBindings struct {
+	// ActivationWorkspace registra a opção de usar os agentes e hooks da revisão apresentada.
+	// Uma escolha sem workspace permite ativar apenas agentes.
+	ActivationWorkspace    *string
+	PreviousHookGeneration uint64
 	// SelectedProviders contém somente escolhas explícitas da prévia consumida.
 	SelectedProviders map[string]string
 	Jobs              *ReviewedJobs
@@ -327,6 +331,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 		case lookup != nil:
 			return lookup
 		case installed.Digest == snapshot.Digest:
+			if reviewed != nil && reviewed.ActivationWorkspace != nil {
+				return ErrInstallationChanged
+			}
 			if apply != nil {
 				return errProviderReviewChanged
 			}
@@ -334,6 +341,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 		case installed.Digest != previousDigest:
 			return ErrInstallationChanged
 		default:
+			if reviewed != nil && reviewed.ActivationWorkspace != nil && (installed.ID != reviewed.installationID || installed.HookGeneration != reviewed.PreviousHookGeneration) {
+				return ErrInstallationChanged
+			}
 			actual, err := boundMCPServers(publishCtx, tx, owner, installed.ID, previousDigest)
 			if err != nil {
 				return err
@@ -437,6 +447,34 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			}
 			if err := tx.Where("installation_id = ?", installed.ID).Delete(&database.PluginAgentActivation{}).Error; err != nil {
 				return err
+			}
+		}
+		if reviewed != nil && reviewed.ActivationWorkspace != nil {
+			if installed.Disabled {
+				return ErrInstallationDisabled
+			}
+			for _, component := range DiscoverComponents(snapshot) {
+				if component.Reason != "" {
+					continue
+				}
+				switch component.Kind {
+				case "agent":
+					grant, err := newAgentGrant(installed.ID, snapshot.Digest, component)
+					if err != nil {
+						return err
+					}
+					if err := tx.Create(&grant).Error; err != nil {
+						return err
+					}
+				case "hook":
+					if component.HookScript == "" {
+						continue
+					}
+					hook := authorization.PluginHook{Origin: installed.Origin, Name: installed.Name, InstallationID: installed.ID, Digest: snapshot.Digest, Generation: installed.HookGeneration, Component: component.Key}
+					if err := authorization.RememberPluginHookInTransaction(tx, owner, hook, authorization.ScopeWorkspace, *reviewed.ActivationWorkspace, "allow"); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if reviewed != nil && reviewed.Jobs != nil && reviewed.Jobs.choice != nil && !installed.Disabled {

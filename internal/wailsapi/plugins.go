@@ -18,6 +18,8 @@ import (
 )
 
 type PluginPreview struct {
+	PreviousDisabled       bool                                         `json:"previousDisabled,omitempty"`
+	HookWorkspace          string                                       `json:"hookWorkspace,omitempty"`
 	JobChoices             []string                                     `json:"jobChoices,omitempty"`
 	PreviousInstallationID string                                       `json:"previousInstallationId,omitempty"`
 	ProviderReplacements   map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
@@ -218,9 +220,12 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
+	var previousGeneration uint64
 	var bindings plugins.InstallationBindings
 	for _, row := range list {
 		if row.Origin == p.Origin && row.Name == p.Name {
+			p.PreviousDisabled = row.Disabled
+			previousGeneration = row.HookGeneration
 			p.PreviousInstallationID = row.ID
 			p.PreviousDigest = row.Digest
 			break
@@ -230,6 +235,7 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	if err != nil {
 		return nil, err
 	}
+	bindings.PreviousHookGeneration = previousGeneration
 	p.ProviderReplacements, err = inventory.PreviewUpdateReplacements(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
 	if err != nil {
 		return nil, err
@@ -299,6 +305,14 @@ func (api *Plugins) rememberPreview(generation uint64, selection *pluginSelectio
 	if generation != api.previewGeneration {
 		return nil, errPreviewSuperseded
 	}
+	for _, c := range selection.preview.Components {
+		if c.Kind == "hook" && c.HookScript != "" && c.Reason == "" {
+			if source, ok := api.session.(interface{ ActiveWorkspaceID() string }); ok {
+				selection.preview.HookWorkspace = source.ActiveWorkspaceID()
+			}
+			break
+		}
+	}
 	api.selection = selection
 	return &selection.preview, nil
 }
@@ -313,7 +327,7 @@ func (api *Plugins) InstallReviewed(token string) (database.PluginInstallation, 
 }
 
 func (api *Plugins) InstallReviewedWithProviders(token string, keys []string) (database.PluginInstallation, error) {
-	return api.installReviewed(token, keys, nil, nil)
+	return api.installReviewed(token, keys, nil, nil, nil)
 }
 
 // PluginJobInstallResult mantém os avisos de preparação mesmo quando o runtime precisa sincronizar.
@@ -324,8 +338,17 @@ type PluginJobInstallResult struct {
 
 // InstallReviewedWithJobs aplica a decisão da prévia aos jobs novos ou alterados.
 func (api *Plugins) InstallReviewedWithJobs(token string, keys []string, enable bool) (PluginJobInstallResult, error) {
+	return api.installWithChoices(token, keys, &enable, nil)
+}
+
+// InstallReviewedForUse ativa os agentes da conta, os hooks do workspace apresentado e os novos jobs aceitos.
+func (api *Plugins) InstallReviewedForUse(token string, keys []string, workspace string) (PluginJobInstallResult, error) {
+	return api.installWithChoices(token, keys, nil, &workspace)
+}
+
+func (api *Plugins) installWithChoices(token string, keys []string, enable *bool, workspace *string) (PluginJobInstallResult, error) {
 	pending := map[string]string{}
-	_, err := api.installReviewed(token, keys, &enable, pending)
+	_, err := api.installReviewed(token, keys, enable, pending, workspace)
 	result := PluginJobInstallResult{Pending: pending}
 	if err != nil && (pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending)) {
 		result.SyncError = err.Error()
@@ -334,7 +357,7 @@ func (api *Plugins) InstallReviewedWithJobs(token string, keys []string, enable 
 	return result, err
 }
 
-func (api *Plugins) installReviewed(token string, keys []string, enable *bool, pending map[string]string) (database.PluginInstallation, error) {
+func (api *Plugins) installReviewed(token string, keys []string, enable *bool, pending map[string]string, workspace *string) (database.PluginInstallation, error) {
 	session, inventory, _, _, err := api.wired()
 	if err != nil {
 		return database.PluginInstallation{}, err
@@ -366,6 +389,35 @@ func (api *Plugins) installReviewed(token string, keys []string, enable *bool, p
 				return database.PluginInstallation{}, plugins.ErrInstallationChanged
 			}
 			selection.bindings.SelectedProviders[key] = review.Token
+		}
+		if workspace != nil {
+			if p.PreviousDisabled {
+				return database.PluginInstallation{}, plugins.ErrInstallationDisabled
+			}
+			offered := false
+			for _, component := range p.Components {
+				if component.Reason != "" {
+					continue
+				}
+				if component.Kind == "hook" && component.HookScript != "" {
+					source, ok := session.(interface{ ActiveWorkspaceID() string })
+					if !ok || *workspace == "" || p.HookWorkspace != *workspace || source.ActiveWorkspaceID() != *workspace {
+						return database.PluginInstallation{}, database.ErrUserScopeRequired
+					}
+					offered = true
+				}
+				if component.Kind == "agent" {
+					offered = true
+				}
+			}
+			if !offered {
+				return database.PluginInstallation{}, plugins.ErrInstallationChanged
+			}
+			selection.bindings.ActivationWorkspace = workspace
+			if len(p.JobChoices) > 0 {
+				yes := true
+				enable = &yes
+			}
 		}
 		if enable != nil {
 			if selection.bindings.Jobs == nil || len(p.JobChoices) == 0 {

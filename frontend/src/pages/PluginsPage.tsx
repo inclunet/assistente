@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { usePluginTabCommands } from './usePluginTabCommands';
 import { repositoryError } from './pluginRepositoryError';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, InstallReviewedWithJobs, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, SetJobContinuation, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, InstallReviewedWithJobs, InstallReviewedForUse, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, SetJobContinuation, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -132,6 +133,20 @@ function providerDifference(reason?: string) {
     case 'providerBothChanged':
       return `plugins.${reason}` as const;
   }
+}
+
+function hookConsentDescription(
+  t: TFunction,
+  component: plugins.Component,
+  source: { name: string; version?: string; origin: string; digest: string },
+  workspace: string,
+) {
+  const key = component.name === 'postToolUse' ? 'plugins.postHookConsent' : 'plugins.hookConsent';
+  const text = t(key, {
+    name: source.name, version: source.version, origin: source.origin,
+    digest: source.digest, script: component.hookScript, workspace,
+  });
+  return component.name === 'PreToolUse' ? text + ' ' + t('plugins.hookRewriteConsent') : text;
 }
 
 function componentRequirement(component: plugins.Component) {
@@ -898,8 +913,13 @@ function InstalledPlugins({ session }: { session: string }) {
     : preview?.previousDigest ? 'plugins.updateNotice' : 'plugins.inactive';
   const jobChoices = sameRevision ? [] : preview?.jobChoices ?? [];
   const jobNames = preview?.components?.filter(component => jobChoices.includes(component.key)).map(component => component.name || component.key);
-  const install = async (enableJobs?: boolean) => {
-    if (!preview || busy || sameRevision || editedServers.length > 0) return;
+  const agentsForUse = preview?.components?.filter(c => c.kind === 'agent' && !c.reason) ?? [];
+  const hooksForUse = preview?.components?.filter(c => c.kind === 'hook' && c.hookScript && !c.reason) ?? [];
+  const offersActivation = !preview?.previousDisabled && !sameRevision && (agentsForUse.length > 0 || hooksForUse.length > 0);
+  const hookWorkspace = workspace?.id && workspace.id === preview?.hookWorkspace ? workspace : undefined;
+  const canActivate = !hooksForUse.length || Boolean(hookWorkspace);
+  const install = async (enableJobs?: boolean, useComponents = false) => {
+    if (!preview || busy || sameRevision || editedServers.length > 0 || (useComponents && !canActivate)) return;
     setError('');
     setBusy(true);
     const clearPreviousJobNotices = () => usePendingJobNotices.setState(current => current.filter(n => !sameJobSource(n,session,preview) || n.digest === preview.digest),true);
@@ -914,7 +934,9 @@ function InstalledPlugins({ session }: { session: string }) {
     };
     try {
       openToken.current = null;
-      const operation = enableJobs !== undefined ? InstallReviewedWithJobs(preview.token, selectedProviders, enableJobs).then(result => {
+      const choices = useComponents ? InstallReviewedForUse(preview.token, selectedProviders, preview.hookWorkspace ?? '')
+        : enableJobs !== undefined ? InstallReviewedWithJobs(preview.token, selectedProviders, enableJobs) : undefined;
+      const operation = choices ? choices.then(result => {
         if (useAuthStore.getState().user?.sessionId === session) {
           const notices = Object.entries(result.pending ?? {}).map(([key, reason]) => ({
             session, origin:preview.origin, plugin:preview.name, digest:preview.digest, key, reason,
@@ -1094,7 +1116,7 @@ function InstalledPlugins({ session }: { session: string }) {
       </li>)}</ul>}
     </Modal>}
     {hookDecision && <DecisionDialog isOpen title={t('plugins.hookPermission')}
-      description={t(hookDecision.component.name === 'postToolUse' ? 'plugins.postHookConsent' : 'plugins.hookConsent', {name:hookDecision.installation.name, version:hookDecision.installation.version, origin:hookDecision.installation.origin, digest:hookDecision.installation.digest, script:hookDecision.component.hookScript, workspace:hookDecision.workspaceName}) + (hookDecision.component.name === 'PreToolUse' ? ' ' + t('plugins.hookRewriteConsent') : '')}
+      description={hookConsentDescription(t, hookDecision.component, hookDecision.installation, hookDecision.workspaceName)}
       actions={[{id:'workspace',label:t('plugins.hookHere'),primary:true}, {id:'global',label:t('plugins.hookGlobal')}, {id:'denyWorkspace',label:t('plugins.hookDenyHere')}, {id:'cancel',label:t('common.cancel')}]}
       onCancel={() => setHookDecision(null)} onAction={async choice => {
         const decision = hookDecision;
@@ -1152,18 +1174,19 @@ function InstalledPlugins({ session }: { session: string }) {
         finally { if (mounted.current) { restoreFocus.current = true; setPreview(null); setBusy(false); } }
       }} />}
     {preview && !preview.repository && <DecisionDialog isOpen title={t('plugins.preview', { name: preview.name })}
-      description={[!(jobChoices.length && previewDescription === 'plugins.inactive') && t(previewDescription), preview.previousDigest && !sameRevision && t('plugins.preserveJobNotice'), jobChoices.length > 0 && t('plugins.jobsInstallQuestion', { names: jobNames?.join(', ') })].filter(Boolean).join(' ')} allowClose={!busy} size="lg"
+      description={[!((jobChoices.length || offersActivation) && previewDescription === 'plugins.inactive') && t(previewDescription), preview.previousDigest && !sameRevision && t('plugins.preserveJobNotice'), jobChoices.length > 0 && t('plugins.jobsInstallQuestion', { names: jobNames?.join(', ') }), offersActivation && agentsForUse.length > 0 && t('plugins.useAgents', {names: agentsForUse.map(c => c.name).join(', ')}), offersActivation && hooksForUse.length > 0 && (hookWorkspace ? t('plugins.useHooks', {name: hookWorkspace.name, names: hooksForUse.map(c => c.name).join(', ')}) : t('plugins.useNeedsWorkspace'))].filter(Boolean).join(' ')} allowClose={!busy} size="lg"
       body={replacementOptions.length ? <div>{replacementOptions.map(c =>
         <Button key={c.key} disabled={busy || editedServers.length > 0} onClick={() => void chooseReplacement(c.key)}>
           {t(selectedProviders.includes(c.key) ? 'plugins.undoProviderChoice' : 'plugins.reviewProviderChoice',{name:c.name, slug:c.slug})}
         </Button>
       )}</div> : undefined}
       actions={[
-        { id: 'install', label: t(jobChoices.length ? 'plugins.applyEnableJobs' : preview.previousDigest ? 'plugins.update' : 'plugins.install'), primary: true, polarity: 'affirmative', disabled: busy || sameRevision || editedServers.length > 0 },
-        ...(jobChoices.length ? [{ id:'install-paused', label:t('plugins.applyPausedJobs'), disabled:busy || sameRevision || editedServers.length > 0 }] : []),
+        { id: 'install', label: t(offersActivation ? 'plugins.installForUse' : jobChoices.length ? 'plugins.applyEnableJobs' : preview.previousDigest ? 'plugins.update' : 'plugins.install'), primary: true, polarity: 'affirmative', disabled: busy || sameRevision || editedServers.length > 0 || (offersActivation && !canActivate) },
+        ...(offersActivation && jobChoices.length ? [{ id: 'jobs-only', label: t('plugins.onlyEnableJobs'), disabled: busy || editedServers.length > 0 }] : []),
+        ...(jobChoices.length || offersActivation ? [{ id:'install-paused', label:t(offersActivation ? 'plugins.onlyInstall' : 'plugins.applyPausedJobs'), disabled:busy || sameRevision || editedServers.length > 0 }] : []),
         { id: 'cancel', label: t('common.cancel'), disabled: busy },
       ]}
-      onAction={id => { if (id === 'install') void install(jobChoices.length ? true : undefined); else if (id === 'install-paused') void install(false); else void discard(); }}
+      onAction={id => { if (id === 'install') void install(jobChoices.length ? true : undefined, offersActivation); else if (id === 'jobs-only') void install(true); else if (id === 'install-paused') void install(jobChoices.length ? false : undefined); else void discard(); }}
       onCancel={() => void discard()}
       readingRegions={[{ id: 'package', label: t('plugins.preview', { name: preview.name }), content: <>
       {error && <p>{errorText}</p>}
@@ -1175,7 +1198,7 @@ function InstalledPlugins({ session }: { session: string }) {
         {preview.authentication && <><dt>{t('plugins.authentication')}</dt><dd>{preview.authentication}</dd></>}
         <dt>SHA-256</dt><dd>{preview.digest}</dd>
       </dl>
-      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<ComponentConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
+      {(preview.components ?? []).length > 0 && <ul aria-label={t('plugins.components')}>{preview.components.map(component => <li key={component.key}>{component.name} · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}{component.kind === 'hook' && component.hookScript && !component.reason && hookWorkspace && <p>{hookConsentDescription(t, component, preview, hookWorkspace.name)}</p>}<ComponentConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />{component.requestsShell && <span> · {t('plugins.commandPolicy')}</span>}{component.retainsSkillSelection && <p>{t('plugins.retainsSkillSelection')}</p>}{component.pendingSkill && <p>{t('plugins.pendingProfileSkill',{name:component.pendingSkill})}</p>}{component.pendingProvider && <p>{t('plugins.pendingProfileProvider',{name:component.pendingProvider})}</p>}{component.missingAllowlist && <p>{t('plugins.missingProfileAllowlist',{name:component.missingAllowlist})}</p>}{component.missingProvider && <p>{t('plugins.missingProfileProvider',{name:component.missingProvider})}</p>}{component.profileDefinition && <details><summary>{t('plugins.profileSettings')}</summary><pre>{component.profileDefinition}</pre></details>}{(component.kind === 'mcp' || component.kind === 'provider') && <p>{connectionLabel(component,t('plugins.destinationSignIn'))}</p>}{componentRequirement(component) && <p>{t(componentRequirement(component)!, { path: component.entry })}</p>}</li>)}</ul>}
       {(preview.diagnostics ?? []).length > 0 && <details>
         <summary>{t('plugins.warnings', { count: preview.diagnostics.length })}</summary>
         <ul>{preview.diagnostics.map(warning => {

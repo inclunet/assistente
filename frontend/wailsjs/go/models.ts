@@ -10762,6 +10762,8 @@ export namespace wailsapi {
 	    }
 	}
 	export class PluginPreview {
+	    previousDisabled?: boolean;
+	    hookWorkspace?: string;
 	    jobChoices?: string[];
 	    previousInstallationId?: string;
 	    providerReplacements?: Record<string, plugins.ProviderReplacementReview>;
@@ -10786,6 +10788,8 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.previousDisabled = source["previousDisabled"];
+	        this.hookWorkspace = source["hookWorkspace"];
 	        this.jobChoices = source["jobChoices"];
 	        this.previousInstallationId = source["previousInstallationId"];
 	        this.providerReplacements = this.convertValues(source["providerReplacements"], plugins.ProviderReplacementReview, true);
