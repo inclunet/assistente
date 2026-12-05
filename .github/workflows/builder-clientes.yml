@@ -94,6 +94,7 @@ jobs:
           unzip -q plugin.zip -d pacote
           npm install --prefix leitor --no-fund --no-audit --no-save @google/gemini-cli@0.72.0
           GEMINI_CLI_TRUST_WORKSPACE=true leitor/node_modules/.bin/gemini extensions install "$PWD/pacote" --consent
-          leitor/node_modules/.bin/gemini extensions list > extensoes.txt
-          grep -F 'manual' extensoes.txt
+          leitor/node_modules/.bin/gemini extensions list > extensoes.txt 2>&1
+          grep -Eq '^[[:space:]]+manual: Consulta o guia$' extensoes.txt
+          grep -Eq '^[[:space:]]+aux$' extensoes.txt
           cmp pacote/skills/manual/refs/guia.md "$HOME/.gemini/extensions/manual/skills/manual/refs/guia.md"
