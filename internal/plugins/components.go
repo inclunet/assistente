@@ -180,8 +180,8 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			}
 		}
 		if snapshot.Manifest.Format == pluginpackage.CopilotCLI {
-			switch {
-			case entry == "lsp.json" || entry == ".github/lsp.json" || entry == "lsp-config/servers.json":
+			switch entry {
+			case "lsp.json", ".github/lsp.json", "lsp-config/servers.json":
 				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "lsp", Reason: "manifestConfiguration"})
 			}
 		}
