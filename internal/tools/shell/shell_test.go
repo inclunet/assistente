@@ -1082,3 +1082,46 @@ func contains(s, substr string) bool {
 	}
 	return false
 }
+
+func TestEffectiveHookCommandUsesNativePolicy(t *testing.T) {
+	const effective = "echo final"
+	const effectiveArgs = `{"command":"echo final"}`
+	for _, policy := range []string{"allow", "deny", "confirm"} {
+		for _, origin := range []string{"direct", "hook"} {
+			t.Run(policy+"/"+origin, func(t *testing.T) {
+				mgr := new(MockSessionManager)
+				al := &allowlist.Allowlist{AutoApprove: []string{"echo original"}, DefaultAction: "confirm"}
+				if policy == "deny" {
+					al.DefaultAction = "deny"
+				}
+				if policy == "allow" {
+					al.AutoApprove = append(al.AutoApprove, effective)
+				}
+				var shown []string
+				rc := NewRunCommand(mgr, func(_ context.Context, cmd, _ string) (bool, error) { shown = append(shown, cmd); return true, nil }, func(context.Context) (*allowlist.Allowlist, error) { return al, nil }, ".")
+				reg := tools.NewRegistry()
+				reg.MustRegister(rc)
+				cfg := tools.DefaultExecutorConfig()
+				args := effectiveArgs
+				if origin == "hook" {
+					args = `{"command":"echo original"}`
+					cfg.BeforeTool = func(context.Context, tools.ToolCall) (string, error) { return effectiveArgs, nil }
+				}
+				ctx := invocationctx.WithVerifiedWorkspaceID(t.Context(), "w")
+				result := tools.NewExecutor(reg, cfg).ExecuteOne(ctx, tools.ToolCall{ID: "call", Function: tools.FunctionCall{Name: "run_command", Arguments: args}})
+				if policy == "deny" {
+					if result.ErrorCode != FailurePolicyVetoed || mgr.runEphemeralCalls.Load() != 0 || len(shown) != 0 {
+						t.Fatalf("veto: %+v, perguntas=%v", result, shown)
+					}
+					return
+				}
+				if result.Result.IsError || mgr.runEphemeralCalls.Load() != 1 || mgr.runCommandText != effective || mgr.runCommandDisplay != effective {
+					t.Fatalf("despacho: %+v, comando=%q, histórico=%q", result, mgr.runCommandText, mgr.runCommandDisplay)
+				}
+				if policy == "confirm" && !reflect.DeepEqual(shown, []string{effective}) || policy == "allow" && len(shown) != 0 {
+					t.Fatalf("perguntas=%v", shown)
+				}
+			})
+		}
+	}
+}

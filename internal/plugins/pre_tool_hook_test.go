@@ -1,10 +1,12 @@
 package plugins
 
 import (
+	"assistente/internal/allowlist"
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
+	"assistente/internal/tools/shell"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -340,5 +342,89 @@ func TestCursorCommandHookMatcherAndType(t *testing.T) {
 		if ok != tc.want || ok && script != file {
 			t.Errorf("type=%q matcher=%q: %q %v", tc.typeFields, tc.matcher, script, ok)
 		}
+	}
+}
+
+func TestInstalledCodexPreToolRewrite(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("ASSISTENTE_CI_WINDOWS_HOOKS") != "1" {
+		t.Skip("PowerShell 5.1 real no windows-installer")
+	}
+	dir := t.TempDir()
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	entry := "hooks/check.sh"
+	const response = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"echo changed"}}}`
+	script := "read -r input || :\ncase \"$input\" in *Bash*) echo '" + response + "' ;; *) exit 2 ;; esac"
+	if runtime.GOOS == "windows" {
+		entry = "hooks/check.ps1"
+		script = `$event = $input | ConvertFrom-Json
+if ($event.tool_name -ne 'Bash') {exit 2}
+'` + response + `'`
+	}
+	inv := NewInventory(managedJobTestDB(t))
+	ctx := invocationctx.WithVerifiedWorkspaceID(database.WithUserID(t.Context(), "owner"), "w")
+	codexConfig := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + entry + `"}]}]}}`
+	install := func(name, scope, script, manifest, config, key string) {
+		t.Helper()
+		dir := t.TempDir()
+		for name, data := range map[string]string{manifest: `{"name":"` + name + `","version":"1.0"}`, "hooks/hooks.json": config, entry: script} {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snap, err := pluginpackage.InspectLocal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := inv.InstallLocal(ctx, snap.Origin, snap.Digest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = inv.DecideToolHook(ctx, row.ID, row.Digest, key, strconv.FormatUint(row.HookGeneration, 10), "w", scope, func(_ *gorm.DB, commit func() error) error { return commit() }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("rewriter", "workspace", script, ".codex-plugin/plugin.json", codexConfig, codexPreToolKey)
+	// A concessão global é processada depois da local e precisa receber o comando ajustado.
+	second := strings.ReplaceAll(script, "echo changed", "echo final")
+	if runtime.GOOS == "windows" {
+		second = strings.Replace(second, "$event.tool_name -ne 'Bash'", "$event.tool_input.command -ne 'echo changed'", 1)
+	} else {
+		second = strings.Replace(second, "*Bash*", "*'echo changed'*", 1)
+	}
+	install("finalizer", "global", second, ".codex-plugin/plugin.json", codexConfig, codexPreToolKey)
+	var shown string
+	reg := tools.NewRegistry()
+	reg.MustRegister(shell.NewRunCommand(nil, func(_ context.Context, cmd, _ string) (bool, error) { shown = cmd; return false, nil }, func(context.Context) (*allowlist.Allowlist, error) {
+		return &allowlist.Allowlist{AlwaysDeny: []string{"echo original"}, DefaultAction: "confirm"}, nil
+	}, dir))
+	cfg := tools.DefaultExecutorConfig()
+	cfg.BeforeTool = inv.BeforeTool
+	result := tools.NewExecutor(reg, cfg).ExecuteOne(ctx, tools.ToolCall{ID: "cmd", Function: tools.FunctionCall{Name: "run_command", Arguments: `{"command":"echo original"}`}})
+	if shown != "echo final" || result.ErrorCode != shell.FailureCommandRefused {
+		t.Fatalf("pergunta=%q resultado=%+v", shown, result)
+	}
+
+	// O filtro Cursor local é consultado depois da substituição pelo Codex global.
+	guard := "read -r input || :\ncase \"$input\" in *'echo final'*) exit 2 ;; *) echo '{\"permission\":\"allow\"}' ;; esac"
+	if runtime.GOOS == "windows" {
+		guard = `$event = $input | ConvertFrom-Json
+if ($event.tool_input.command -eq 'echo final') {exit 2}
+'{"permission":"allow"}'`
+	}
+	cursorConfig := `{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./` + entry + `","failClosed":true}]}}`
+	install("guard", "workspace", guard, ".cursor-plugin/plugin.json", cursorConfig, cursorPreToolKey)
+	count := new(countedShell)
+	countReg := tools.NewRegistry()
+	countReg.MustRegister(count)
+	call := tools.ToolCall{ID: "guarded", Function: tools.FunctionCall{Name: "run_command", Arguments: `{"command":"echo original"}`}}
+	veto := tools.NewExecutor(countReg, cfg).ExecuteOne(ctx, call)
+	if veto.ErrorCode != "plugin_hook_blocked" || count.calls.Load() != 0 {
+		t.Fatalf("veto=%+v, despachos=%d", veto, count.calls.Load())
 	}
 }

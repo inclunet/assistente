@@ -20,7 +20,7 @@ func (i *Inventory) DecideToolHook(ctx context.Context, id, digest, key, generat
 	if err := i.db.WithContext(ctx).Where("id=? AND user_id=? AND digest=? AND disabled=?", id, owner, digest, false).Take(&row).Error; err != nil {
 		return err
 	}
-	if (key != cursorPreToolKey && key != cursorPostToolKey) || strconv.FormatUint(row.HookGeneration, 10) != generation {
+	if strconv.FormatUint(row.HookGeneration, 10) != generation {
 		return ErrInstallationChanged
 	}
 	snapshot, err := i.installedSnapshot(ctx, id, digest)

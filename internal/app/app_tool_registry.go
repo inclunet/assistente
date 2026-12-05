@@ -260,13 +260,13 @@ func (e *appDeepLinkEmitter) EmitDeepLink(uri string) {
 func (a *App) initToolRegistry() {
 	a.toolRegistry = tools.NewRegistry()
 	cfg := tools.DefaultExecutorConfig()
-	cfg.BeforeTool = func(ctx context.Context, call tools.ToolCall) error {
+	cfg.BeforeTool = func(ctx context.Context, call tools.ToolCall) (string, error) {
 		if call.Function.Name != "run_command" {
-			return nil
+			return "", nil
 		}
 		db := database.DB()
 		if db == nil {
-			return database.ErrUserScopeRequired
+			return "", database.ErrUserScopeRequired
 		}
 		return plugins.NewInventory(db).BeforeTool(ctx, call)
 	}
