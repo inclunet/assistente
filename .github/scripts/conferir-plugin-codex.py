@@ -15,6 +15,10 @@ def solicitar(processo, numero, metodo, parametros):
     enviar(processo, {"id": numero, "method": metodo, "params": parametros})
     for linha in processo.stdout:
         resposta = json.loads(linha)
+        if resposta.get("method") == "mcpServer/startupStatus/updated":
+            evento = resposta["params"]
+            if evento.get("status") == "failed":
+                raise RuntimeError(f"Falha na inicialização de {evento['name']}: {evento.get('error')}")
         if resposta.get("id") == numero:
             if "error" in resposta:
                 raise RuntimeError(f"{metodo}: {resposta['error']}")

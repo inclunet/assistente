@@ -12,12 +12,15 @@ input.on('line', (line) => {
     case 'initialize':
       result = {
         protocolVersion: params.protocolVersion,
-        capabilities: { resources: {} },
+        capabilities: { resources: {}, tools: {} },
         serverInfo: { name: 'builder-ci', version: '1' },
       };
       break;
     case 'ping':
       result = {};
+      break;
+    case 'tools/list':
+      result = { tools: [] };
       break;
     case 'resources/list':
       result = { resources: [resource] };
