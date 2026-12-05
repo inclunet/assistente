@@ -23,7 +23,7 @@ Trilha de leitura sugerida — comece pelo Kickstart e siga na ordem. Cada item 
 | 12 | [Questionários](QUESTIONNAIRE/) | Diálogos de decisão acessíveis |
 | 13 | [Allowlist](ALLOWLIST/) | Rede e arquivos permitidos |
 | 14 | [Ferramentas](TOOLS/) | 15 famílias de tools |
-| 15 | [Context Providers](CONTEXT_PROVIDERS/) | Memória, workspace e prompt cache |
+| 15 | [Context Providers](CONTEXT_PROVIDERS/) | Regras por arquivo, memória, workspace e prompt cache |
 | 16 | [Credenciais](CREDENCIAIS/) | Cofre e perda defensiva |
 | 17 | [Gestão de dados](DATABASE/) | Exportação/importação de camadas, SQLite, migrações e compactação |
 | 18 | [Infra](INFRA/) | Atualização, conexão e wake lock |

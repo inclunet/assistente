@@ -7,6 +7,7 @@ import (
 	"assistente/internal/commandcatalog"
 	"assistente/internal/commandruntime"
 	"assistente/internal/commandsecurity"
+	"assistente/internal/contextrules"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
 	"assistente/internal/logging"
@@ -17,6 +18,12 @@ import (
 	"context"
 	"fmt"
 )
+
+func (a *App) fileRuleCatalog() contextrules.Catalog {
+	return contextrules.Catalog{DB: database.DB, PluginRules: func(ctx context.Context) ([]contextrules.Rule, error) {
+		return plugins.NewInventory(database.DB()).ContextRules(ctx)
+	}}
+}
 
 // wireTokens monta o TokensController e associa o bind Wails (AEP-0088 Fase 4).
 func (a *App) wireTokens() {
@@ -392,6 +399,9 @@ func (a *App) wireSettings() {
 	})
 	if a.settingsAPI != nil {
 		wailsapi.AttachSettings(a.settingsAPI, wailsSession{app: a}, a.settingsCtrl)
+		if a.workspaceMgr != nil {
+			wailsapi.AttachContextRules(a.settingsAPI, a.fileRuleCatalog(), a.workspaceMgr.ActivePath, a.captureDialogAdmission)
+		}
 	}
 }
 

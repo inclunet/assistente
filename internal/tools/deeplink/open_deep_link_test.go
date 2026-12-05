@@ -68,6 +68,7 @@ func TestOpenDeepLink_DescriptionDocumentsNavigationContract(t *testing.T) {
 		"settings/providers",
 		"settings/mcp",
 		"settings/skills",
+		"settings/context-rules",
 		"settings/channels",
 		"settings/contacts",
 		"settings/credentials",

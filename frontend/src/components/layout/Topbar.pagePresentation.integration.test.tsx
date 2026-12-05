@@ -29,6 +29,7 @@ const ids = [
 ] as const satisfies readonly PagePresentationCommandID[];
 const palettePreferencesKey = 'assistente.command-palette.v1.user-a.workspace-a';
 const shortcuts: Record<PagePresentationCommandID, string> = {
+ 'context_rules.create.open': 'Ctrl+N', 'context_rules.edit.open': '', 'context_rules.state.open': '', 'context_rules.delete.open': '',
  'workspaces.rename.open': 'F2',
  'workspaces.delete.open': 'Delete',
   'allowlists.create.open': 'Ctrl+N',

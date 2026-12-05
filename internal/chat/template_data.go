@@ -6,6 +6,7 @@ import "assistente/internal/profiles"
 // Definido aqui (não em internal/prompt) para que ambos os pacotes possam referenciá-lo
 // sem criar um import circular: prompt já importa chat.
 type TemplateData struct {
+	AttachmentNames    []string
 	Profile            *profiles.Profile
 	ProfileSlug        string
 	ToolCallingEnabled bool

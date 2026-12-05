@@ -21,6 +21,7 @@ export const LOCAL_UI_COMMAND_IDS = [
   'navigation.tasklists.open',
   'navigation.jobs.open',
   'navigation.profiles.open',
+  'navigation.context_rules.open',
   'navigation.settings.open',
   'navigation.palette.open',
   'navigation.data.export.open',

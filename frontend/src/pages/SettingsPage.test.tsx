@@ -13,6 +13,7 @@ vi.mock('../hooks/useAnnouncer', () => ({
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ tab: mockTab }),
   useNavigate: () => mockNavigate,
+  useLocation: () => ({key: 'settings',state:null}),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -22,6 +23,7 @@ vi.mock('react-i18next', () => ({
         'settingsPage.tabListLabel': 'Configurações',
         'settingsPage.tabs.providers': 'Provedores LLM',
         'settingsPage.tabs.mcp': 'MCP',
+        'settingsPage.tabs.context-rules': 'Regras de contexto',
         'settingsPage.tabs.skills': 'Skills',
         'settingsPage.tabs.channels': 'Canais',
         'settingsPage.tabs.contacts': 'Contatos',
@@ -39,6 +41,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('./ProvidersPage', () => ({ default: () => <button data-testid="providers-default">ProvidersPage</button> }));
 vi.mock('./McpPage', () => ({ default: () => <button data-testid="mcp-default">McpPage</button> }));
 vi.mock('./SkillsPage', () => ({ default: () => <button data-testid="skills-default">SkillsPage</button> }));
+vi.mock('./ContextRulesPage', () => ({default: () => <div role="grid" aria-label="Regras de contexto" tabIndex={0} />}));
 vi.mock('./ChannelsPage', () => ({ default: () => <button data-testid="channels-default">ChannelsPage</button> }));
 vi.mock('./ContactsPage', () => ({ default: () => <button data-testid="contacts-default">ContactsPage</button> }));
 vi.mock('./CredentialsPage', () => ({ default: () => <button data-testid="credentials-default">CredentialsPage</button> }));
@@ -67,6 +70,7 @@ describe('SettingsPage', () => {
 
     expect(screen.getByText('MCP')).toBeInTheDocument();
     expect(screen.getByText('Skills')).toBeInTheDocument();
+    expect(screen.getByText('Regras de contexto')).toBeInTheDocument();
     expect(screen.getByText('Canais')).toBeInTheDocument();
     expect(screen.getByText('Contatos')).toBeInTheDocument();
     expect(screen.getByText('Cred Manager')).toBeInTheDocument();
@@ -115,14 +119,14 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
 
     const tabs = screen.getAllByRole('tab');
-    expect(tabs).toHaveLength(12);
+    expect(tabs).toHaveLength(13);
   });
 
   it('renderiza todos os 12 tabpanels', () => {
     render(<SettingsPage />);
 
     const panels = screen.getAllByRole('tabpanel', { hidden: true });
-    expect(panels).toHaveLength(12);
+    expect(panels).toHaveLength(13);
   });
 
   it('renderiza o conteúdo do ProvidersPage no panel correspondente', async () => {

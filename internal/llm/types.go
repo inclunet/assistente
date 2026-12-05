@@ -25,8 +25,9 @@ type Message struct {
 	// contexto transitório ao turno correto mesmo em retries/branches.
 	MessageID string `json:"-"`
 	// ContinuationBase identifica apenas a cauda montada pelo backend para uma continuação.
-	ContinuationBase  bool `json:"-"`
-	TurnContextTarget bool `json:"-"`
+	ContinuationBase    bool `json:"-"`
+	TurnContextTarget   bool `json:"-"`
+	TurnContextPrepared bool `json:"-"`
 	// TurnCompactionSummary identifica as mensagens sintéticas de um resumo deste turno.
 	TurnCompactionSummary bool `json:"-"`
 	// SystemCacheControlPrefixLen marca quantos bytes iniciais do system prompt

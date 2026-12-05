@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Spin } from 'antd';
 import { Tabs, TabList, Tab, TabPanel } from '../components/ui/tabs';
@@ -12,6 +12,7 @@ import './SettingsPage.css';
 const ProvidersPage = lazy(() => import('./ProvidersPage'));
 const McpPage = lazy(() => import('./McpPage'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
+const ContextRulesPage = lazy(() => import('./ContextRulesPage'));
 const ChannelsPage = lazy(() => import('./ChannelsPage'));
 const ContactsPage = lazy(() => import('./ContactsPage'));
 const CredentialsPage = lazy(() => import('./CredentialsPage'));
@@ -26,6 +27,7 @@ const SETTINGS_TABS = [
   { id: 'providers',        component: ProvidersPage },
   { id: 'mcp',              component: McpPage },
   { id: 'skills',           component: SkillsPage },
+  { id: 'context-rules', component: ContextRulesPage },
   { id: 'channels',         component: ChannelsPage },
   { id: 'contacts',         component: ContactsPage },
   { id: 'credentials',      component: CredentialsPage },
@@ -54,6 +56,7 @@ function resolveTab(param: string | undefined): SettingsTabId {
 export default function SettingsPage() {
   const { tab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingShortcutFocusRef = useRef<SettingsTabId | null>(null);
@@ -229,12 +232,16 @@ export default function SettingsPage() {
   );
 
   useLayoutEffect(() => {
+    if (location.state?.focusSettingsContent === true) {
+      focusSettingsContentWhenReady(activeTab);
+      return;
+    }
     if (!pendingShortcutFocusRef.current) return;
     if (pendingShortcutFocusRef.current !== activeTab) return;
     clearPendingShortcutFocus();
 
     focusSettingsContentWhenReady(activeTab);
-  }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady]);
+  }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady, location.key, location.state]);
 
   useEffect(() => {
     const el = containerRef.current;

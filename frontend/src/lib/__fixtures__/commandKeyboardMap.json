@@ -884,11 +884,15 @@
           },
           "bySurface": {
             "allowlists": null,
+            "context-rules": null,
             "providers": null,
             "toolbar": null
           },
           "sequenceFallbacks": {
             "allowlists": {
+              "": true
+            },
+            "context-rules": {
               "": true
             },
             "providers": {
@@ -1138,6 +1142,17 @@
                 ]
               },
               "commandId": "allowlists.create.open",
+              "handler": "local_ui"
+            },
+            "context-rules": {
+              "shortcut": {
+                "version": 1,
+                "code": "KeyN",
+                "modifiers": [
+                  "Control"
+                ]
+              },
+              "commandId": "context_rules.create.open",
               "handler": "local_ui"
             },
             "providers": {
@@ -1484,6 +1499,17 @@
           },
           "bySurface": {
             "allowlists": {
+              "shortcut": {
+                "version": 1,
+                "code": "PageDown",
+                "modifiers": [
+                  "Control"
+                ]
+              },
+              "commandId": "workspace.tab.next",
+              "handler": "local_ui"
+            },
+            "context-rules": {
               "shortcut": {
                 "version": 1,
                 "code": "PageDown",
@@ -1915,6 +1941,17 @@
           },
           "bySurface": {
             "allowlists": {
+              "shortcut": {
+                "version": 1,
+                "code": "PageUp",
+                "modifiers": [
+                  "Control"
+                ]
+              },
+              "commandId": "workspace.tab.previous",
+              "handler": "local_ui"
+            },
+            "context-rules": {
               "shortcut": {
                 "version": 1,
                 "code": "PageUp",
@@ -2380,6 +2417,18 @@
               "commandId": "workspace.tab.previous",
               "handler": "local_ui"
             },
+            "context-rules": {
+              "shortcut": {
+                "version": 1,
+                "code": "Tab",
+                "modifiers": [
+                  "Control",
+                  "Shift"
+                ]
+              },
+              "commandId": "workspace.tab.previous",
+              "handler": "local_ui"
+            },
             "providers": {
               "shortcut": {
                 "version": 1,
@@ -2826,6 +2875,17 @@
               "commandId": "workspace.tab.next",
               "handler": "local_ui"
             },
+            "context-rules": {
+              "shortcut": {
+                "version": 1,
+                "code": "Tab",
+                "modifiers": [
+                  "Control"
+                ]
+              },
+              "commandId": "workspace.tab.next",
+              "handler": "local_ui"
+            },
             "providers": {
               "shortcut": {
                 "version": 1,
@@ -3053,6 +3113,10 @@
     "chat.profile.open",
     "chat.tokens.open",
     "command_settings.create.open",
+    "context_rules.create.open",
+    "context_rules.delete.open",
+    "context_rules.edit.open",
+    "context_rules.state.open",
     "editor.menu.file.open",
     "editor.menu.format.open",
     "editor.menu.insert.open",
@@ -3064,6 +3128,7 @@
     "editor.table.cell.previous",
     "help.shortcuts.show",
     "navigation.about.open",
+    "navigation.context_rules.open",
     "navigation.data.export.open",
     "navigation.data.import.open",
     "navigation.help.open",

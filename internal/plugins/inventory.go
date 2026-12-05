@@ -428,6 +428,9 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := tx.Where("installation_id=?", installed.ID).Delete(&database.PluginProfileActivation{}).Error; err != nil {
 				return err
 			}
+			if err := tx.Where("origin=? AND source=?", "plugin", installed.ID).Delete(&database.ContextRule{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("installation_id = ?", installed.ID).Delete(&database.PluginSkillActivation{}).Error; err != nil {
 				return err
 			}

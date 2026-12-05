@@ -27,6 +27,7 @@ import (
 	"assistente/internal/commandui"
 	"assistente/internal/connstatus"
 	"assistente/internal/contextprovider"
+	"assistente/internal/contextrules"
 	"assistente/internal/conversation"
 	"assistente/internal/core/ports"
 	"assistente/internal/credentials"
@@ -1149,6 +1150,7 @@ func (a *App) StartupWithAdapters(ctx context.Context, emitter events.Emitter, w
 		deeplinkprotocol.NewContextProvider(),
 		workspace.NewContextProvider(),
 		workspace.NewSurfaceContextProvider(),
+		contextrules.Provider{Catalog: a.fileRuleCatalog()},
 	)
 
 	// Inicializa o ChatInteractor (após skillMgr e promptBuilder estarem prontos)

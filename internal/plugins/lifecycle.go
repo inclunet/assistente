@@ -103,6 +103,9 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 			if err := tx.Where("installation_id=?", id).Delete(&database.PluginProfileActivation{}).Error; err != nil {
 				return err
 			}
+			if err := tx.Where("origin=? AND source=?", "plugin", id).Delete(&database.ContextRule{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("installation_id=?", id).Delete(&database.PluginSkillActivation{}).Error; err != nil {
 				return err
 			}

@@ -54,7 +54,7 @@ func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, 
 		return "", false
 	}
 	for name := range snapshot.Files {
-		if name == ".cursor/hooks.json" || name == "hooks.json" || strings.HasPrefix(name, ".cursor/rules/") || strings.HasPrefix(name, "rules/") {
+		if name == ".cursor/hooks.json" || name == "hooks.json" || unsupportedCursorRule(snapshot, name) {
 			return "", false
 		}
 	}

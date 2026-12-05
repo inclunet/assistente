@@ -46,7 +46,7 @@ export type DeepLinkAction =
 
 // Routes the app actually supports (validated in navigate action)
 const VALID_ROUTES = new Set([
-  '', 'settings', 'settings/providers', 'settings/mcp', 'settings/skills',
+  '', 'settings', 'settings/providers', 'settings/mcp', 'settings/skills', 'settings/context-rules',
   'settings/channels', 'settings/contacts', 'settings/credentials',
   'settings/permissions',
   'settings/appearance', 'settings/restore-defaults',
@@ -120,6 +120,7 @@ const ROUTE_I18N_KEYS: Record<string, string> = {
   settings: 'menu.settings',
   'settings/providers': 'menu.providers',
   'settings/mcp': 'menu.mcp',
+  'settings/context-rules': 'contextRules.title',
   'settings/skills': 'menu.skills',
   'settings/channels': 'menu.channels',
   'settings/contacts': 'settingsPage.tabs.contacts',

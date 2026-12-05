@@ -196,7 +196,9 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		if parts[0] == "skills" {
 			hasSkillFiles = true
 		}
-		if snapshot.Manifest.Format != "" && snapshot.Manifest.Format != pluginpackage.AgentPlugins &&
+		if _, ok := packageFileRule(snapshot, entry); ok {
+			components = append(components, Component{Kind: "contextRule", Name: entry, Entry: entry, Key: entry})
+		} else if snapshot.Manifest.Format != "" && snapshot.Manifest.Format != pluginpackage.AgentPlugins &&
 			(parts[0] == "hooks" && snapshot.Manifest.Format != pluginpackage.Codex || (snapshot.Manifest.Format == pluginpackage.Cursor && (parts[0] == "rules" || strings.HasPrefix(entry, ".cursor/rules/"))) || entry == ".cursor/hooks.json" || entry == "hooks.json") {
 			requiresManifestSupport = true
 		}

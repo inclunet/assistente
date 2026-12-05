@@ -2,12 +2,14 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 
 	"assistente/internal/contextprovider"
+	"assistente/internal/contextrules"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
 	"assistente/internal/events"
@@ -781,6 +783,7 @@ func (i *Interactor) PersistUserTranscription(ctx context.Context, messageID, co
 
 // PrepareMessagesRequest carries inputs for the PrepareMessages pipeline.
 type PrepareMessagesRequest struct {
+	UserMedia           string
 	AgentInstructions   string
 	AllowSkillShell     bool
 	Messages            []llm.Message
@@ -800,6 +803,7 @@ type PrepareMessagesRequest struct {
 
 // PrepareMessagesResponse carries the outputs of PrepareMessages.
 type PrepareMessagesResponse struct {
+	FileRules                   *contextrules.Turn
 	Messages                    []llm.Message
 	InvokedSkillSlug            string
 	InvokedScope                *tools.FilesystemScope
@@ -842,6 +846,18 @@ func (i *Interactor) PrepareMessages(ctx context.Context, req PrepareMessagesReq
 		skillTplData = i.promptBuilder.BuildTemplateData(ctx, req.ActiveProfile, req.Params, req.ConversationID)
 	}
 
+	if req.UserMedia != "" {
+		var attachments []struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal([]byte(req.UserMedia), &attachments) == nil {
+			for _, attachment := range attachments {
+				if attachment.Name != "" {
+					skillTplData.AttachmentNames = append(skillTplData.AttachmentNames, attachment.Name)
+				}
+			}
+		}
+	}
 	var slashSkillContent string
 	var pendingInvokedSkillSlug string
 	var pendingInvokedDisplayName string
@@ -1026,7 +1042,16 @@ func (i *Interactor) PrepareMessages(ctx context.Context, req PrepareMessagesReq
 	}
 	messages = PreprocessMessages(ctx, messages, audioSupported, docSupported)
 
+	var fileRules *contextrules.Turn
+	for _, provider := range i.contextProviders.Providers() {
+		if p, ok := provider.(contextrules.Provider); ok {
+			reqContext := i.dynamicContextRequest(skillTplData, req.UserContent, req.ConversationSummary, slashSkillContent, linkedTaskLists, taskListContextEnabled, req.ActiveProfile)
+			fileRules = p.NewTurn(ctx, reqContext, contextBlocks)
+			break
+		}
+	}
 	return PrepareMessagesResponse{
+		FileRules:                   fileRules,
 		Messages:                    messages,
 		InvokedSkillSlug:            invokedSkillSlug,
 		InvokedScope:                invokedScope,
@@ -1182,6 +1207,7 @@ func (i *Interactor) buildDynamicContext(ctx context.Context, data TemplateData,
 func (i *Interactor) dynamicContextRequest(data TemplateData, currentUserText, conversationSummary, slashSkillContent string, linkedTaskLists []contextprovider.LinkedTaskList, taskListContextEnabled bool, activeProfile *profiles.Profile) contextprovider.BuildRequest {
 	providerBudgets, providerEnabled, providerSettings := resolveContextProviderProfileConfig(i.contextProviders.Metadata(), activeProfile)
 	req := contextprovider.BuildRequest{
+		AttachmentNames:                  data.AttachmentNames,
 		ConversationID:                   data.ConversationID,
 		WorkspaceID:                      data.WorkspaceID,
 		ProjectID:                        data.ProjectID,

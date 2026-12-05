@@ -20,6 +20,7 @@ describe('commandNavigation', () => {
       'navigation.jobs.open': '/jobs',
       'navigation.profiles.open': '/profiles',
       'navigation.settings.open': '/settings',
+      'navigation.context_rules.open': '/settings/context-rules',
       'navigation.data.export.open': '/settings/data?action=export',
       'navigation.data.import.open': '/settings/data?action=import',
       'navigation.help.open': '/help',
@@ -35,7 +36,8 @@ describe('commandNavigation', () => {
       expect(handlers.has(commandID)).toBe(true);
       const result = handlers.get(commandID)?.();
       expect(result).toBeUndefined();
-      expect(navigate).toHaveBeenLastCalledWith(path);
+      if (path === '/settings/context-rules') expect(navigate).toHaveBeenLastCalledWith(path,{state:{focusSettingsContent:true}});
+      else expect(navigate).toHaveBeenLastCalledWith(path);
     }
   });
 

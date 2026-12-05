@@ -3,6 +3,7 @@ package usecases
 import (
 	"assistente/internal/agent"
 	"assistente/internal/chat"
+	"assistente/internal/contextrules"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
 	"assistente/internal/llm"
@@ -634,6 +635,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		PreferredPackages: preferredToolPackages,
 	}
 	prepResult := uc.chatInteractor.PrepareMessages(ctx, chat.PrepareMessagesRequest{
+		UserMedia:           req.UserMedia,
 		AllowSkillShell:     toolPolicy.ResolveEffectiveToolPolicy(toolCfg).AllowsRuntimeLoad("run_command"),
 		Messages:            messages,
 		UserContent:         userContent,
@@ -850,7 +852,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	convCtx := ctx
+	convCtx := contextrules.WithTurn(ctx, prepResult.FileRules)
 
 	// Roteia para o loop agêntico sempre que houver tools em modo adapter (inclui o
 	// caso em que o caminho nativo removeu todas as bridges): assim o fallback

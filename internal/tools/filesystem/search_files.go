@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"assistente/internal/pathpattern"
 	"assistente/internal/tools"
 )
 
@@ -181,7 +182,7 @@ func (t *SearchFiles) Execute(ctx context.Context, args json.RawMessage) (out to
 			// Normaliza para / para match consistente
 			relPath = filepath.ToSlash(relPath)
 
-			if matchesSearchPath(segments, relPath) {
+			if pathpattern.Match(segments, relPath) {
 				if len(matches) >= maxResults {
 					truncated = true
 					return filepath.SkipAll
@@ -335,35 +336,4 @@ func hasSearchAlternatives(pattern string, allowEscape bool) bool {
 		}
 	}
 	return false
-}
-
-// matchesSearchPath compara componentes inteiros. O último ** pode absorver
-// mais um diretório quando o sufixo não casar, sem recursão nem expansão.
-func matchesSearchPath(pattern []string, rel string) bool {
-	parts := strings.Split(rel, "/")
-	i, j := 0, 0
-	star, consumed := -1, 0
-	for j < len(parts) {
-		if i < len(pattern) {
-			if pattern[i] == "**" {
-				star, consumed = i, j
-				i++
-				continue
-			}
-			if ok, _ := path.Match(pattern[i], parts[j]); ok {
-				i++
-				j++
-				continue
-			}
-		}
-		if star < 0 {
-			return false
-		}
-		consumed++
-		i, j = star+1, consumed
-	}
-	for i < len(pattern) && pattern[i] == "**" {
-		i++
-	}
-	return i == len(pattern)
 }
