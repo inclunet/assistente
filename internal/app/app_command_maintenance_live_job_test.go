@@ -20,6 +20,7 @@ import (
 	"assistente/internal/jobs"
 	"assistente/internal/tools"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 const liveCommandTool = "test.command_maintenance_live_block"
@@ -110,14 +111,24 @@ func startCommandJobWithConditionNamed(t *testing.T, a *App, condition, toolName
 	layerID := uuid.Must(uuid.NewV7()).String()
 	ruleID := uuid.Must(uuid.NewV7()).String()
 	now := time.Now().UTC()
-	if err := db.Create(&commandconfig.Layer{ID: layerID, UserID: a.currentUserID, Name: "live-job-layer-" + layerID, Description: "camada de teste do job vivo", Enabled: true, Source: "user", CreatedAt: now, UpdatedAt: now}).Error; err != nil {
-		t.Fatalf("criar camada do job: %v", err)
-	}
+	layer := &commandconfig.Layer{ID: layerID, UserID: a.currentUserID, Name: "live-job-layer-" + layerID, Description: "camada de teste do job vivo", Enabled: true, Source: "user", CreatedAt: now, UpdatedAt: now}
 	eventName := commandautomation.JobRunStateEvent
 	producerTypes := `["jobs.runtime"]`
 	rule := commandactivation.Rule{ID: ruleID, UserID: a.currentUserID, LayerRefKind: commandactivation.UserRef, LayerRef: layerID, RuleRefKind: commandactivation.UserRef, RuleRef: ruleID, Mode: commandactivation.ModeEvent, Condition: condition, Lifecycle: commandactivation.LifecyclePersistent, EventName: &eventName, AllowedInternalProducerTypes: &producerTypes, Enabled: false, Source: "user", ReviewStatus: "active"}
-	if err := db.Create(&rule).Error; err != nil {
-		t.Fatalf("criar regra do job: %v", err)
+	catalogID := uuid.Must(uuid.NewV7()).String()
+	catalog := &database.ToolCatalog{UUIDModel: database.UUIDModel{ID: catalogID}, Name: toolName, DisplayName: toolName, Description: "tool bloqueada do teste", Origin: "builtin", Schema: string(tool.Parameters()), AvailabilityStatus: "available"}
+	// Outro job pode estar renovando sua lease enquanto preparamos a próxima camada.
+	// Reserve o writer apenas para as três definições, antes de confirmar ou iniciar o job.
+	if err := database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, db, "test.command_job.definitions", func(tx *gorm.DB) error {
+		if err := tx.Create(layer).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&rule).Error; err != nil {
+			return err
+		}
+		return tx.Create(catalog).Error
+	}); err != nil {
+		t.Fatalf("preparar definições do job %q: %v", toolName, err)
 	}
 
 	decisionStore, err := commanddecision.New(db, liveCommandDecisionPresenter{}, time.Now)
@@ -150,10 +161,6 @@ func startCommandJobWithConditionNamed(t *testing.T, a *App, condition, toolName
 	}
 
 	jobID := uuid.Must(uuid.NewV7()).String()
-	catalogID := uuid.Must(uuid.NewV7()).String()
-	if err := db.Create(&database.ToolCatalog{UUIDModel: database.UUIDModel{ID: catalogID}, Name: toolName, DisplayName: toolName, Description: "tool bloqueada do teste", Origin: "builtin", Schema: string(tool.Parameters()), AvailabilityStatus: "available"}).Error; err != nil {
-		t.Fatalf("criar tool do job: %v", err)
-	}
 	job := &jobs.Job{ID: jobID, Name: "live-command-maintenance-" + jobID, Description: "job vivo de teste", Tool: toolName, Inputs: map[string]any{}, Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}, ErrorPolicy: jobs.ErrorPolicy{Strategy: jobs.ErrorStop}}
 	if err := a.jobMgr.CreateJobContext(ctx, job); err != nil {
 		t.Fatalf("criar job: %v", err)
