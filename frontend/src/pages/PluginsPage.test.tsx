@@ -344,6 +344,9 @@ describe('PluginsPage', () => {
   });
 
   it.each([true, false])('applies one decision to the jobs in the preview (%s)', async enable => {
+    const auth = useAuthStore.getState();
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    onTestFinished(() => useAuthStore.setState(auth,true));
     const user = userEvent.setup();
     mocks.archive.mockResolvedValueOnce({token:'jobs-token', name:'demo', digest:'first', files:[], diagnostics:[],
       jobChoices:['jobs/a','jobs/b'], components:['a','b','unchanged'].map(key => ({key:'jobs/'+key, kind:'job', name:key}))});
@@ -360,6 +363,36 @@ describe('PluginsPage', () => {
       expect(await screen.findByText('plugins.jobNeeds.tool a')).toBeVisible();
       expect(screen.getAllByText('plugins.syncPending').length).toBeGreaterThan(0);
     }
+  });
+
+  it('retains a pending job across navigation and clears its notice after preparation', async () => {
+    const auth = useAuthStore.getState();
+    useAuthStore.setState({isAuthenticated:true,user:{userId:'owner',sessionId:'session',role:'admin'}});
+    onTestFinished(() => useAuthStore.setState(auth,true));
+    const user = userEvent.setup();
+    const plugin = { id:'installed', origin:'source', name:'Jobs', digest:'digest' };
+    const component = { key:'jobs/watch', kind:'job', name:'Watch', tool:'notify' };
+    mocks.archive.mockResolvedValueOnce({...plugin, token:'review', files:[], diagnostics:[], components:[component], jobChoices:[component.key]});
+    let complete!: (result:unknown) => void;
+    mocks.installJobs.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const page = render(<PluginsPage />);
+    await user.click(await screen.findByRole('button',{name:'plugins.choose'}));
+    await user.click(await screen.findByRole('button',{name:'plugins.zipSource'}));
+    await user.click(await screen.findByRole('button',{name:'plugins.applyEnableJobs'}));
+    page.unmount();
+    mocks.list.mockResolvedValue([plugin]);
+    mocks.components.mockResolvedValue([component]);
+    render(<PluginsPage />);
+    await act(async () => complete({pending:{'jobs/watch':'tool'}}));
+    expect(await screen.findByText('plugins.jobNeeds.tool Watch')).toBeVisible();
+    const cell = await screen.findByRole('gridcell',{name:/Jobs/});
+    cell.focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button',{name:'plugins.prepareJob'}));
+    await waitFor(() => expect(mocks.prepareJob).toHaveBeenCalledWith('installed','digest','jobs/watch'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText('plugins.jobNeeds.tool Watch')).not.toBeInTheDocument();
   });
 
   it('opens a preview from the keyboard and installs only after confirmation', async () => {

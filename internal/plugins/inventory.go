@@ -401,7 +401,7 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 					if err != nil {
 						return err
 					}
-					if err := tx.Model(&live).Updates(map[string]any{"plugin_digest": snapshot.Digest, "plugin_refresh_pending": true}).Error; err != nil {
+					if err := tx.Model(&live).Updates(map[string]any{"plugin_digest": snapshot.Digest, "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}).Error; err != nil {
 						return err
 					}
 					revokedJobs = append(revokedJobs, live.Slug)

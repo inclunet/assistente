@@ -506,11 +506,12 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       jobsInstallQuestion: '¿Activar las programaciones nuevas o modificadas ({{names}})? Los jobs compartidos conservan su estado.',
       applyEnableJobs: 'Confirmar y activar las programaciones',
       applyPausedJobs: 'Confirmar con las programaciones desactivadas',
+      dismissJobNotices: 'Descartar avisos de la instalación',
       jobNeeds: {
         profile: '{{name}} necesita un perfil activo.',
         pipeline: '{{name}} necesita un pipeline disponible.',
         tool: '{{name}} necesita una herramienta disponible.',
-        authorization: 'Revisa la autorización de {{name}} en Jobs.',
+        authorization: 'Al instalar, {{name}} quedó desactivado por falta de autorización. Se puede activar en Jobs.',
       },
       preserveJobNotice: 'Puedes conservar un job guardado como copia independiente en su editor de Jobs.',
       updateNotice: 'La actualización reemplaza la revisión instalada en esta cuenta.',

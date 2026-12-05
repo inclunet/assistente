@@ -753,3 +753,27 @@ func TestReviewedInstallationPartialPreparation(t *testing.T) {
 		t.Fatalf("disabled choices %v: %v", choices, err)
 	}
 }
+
+func TestJobSyncAcknowledgesOnlyObservedGeneration(t *testing.T) {
+	db := managedJobTestDB(t)
+	ctx := database.WithUserID(t.Context(), "owner")
+	job := database.Job{UserID: "owner", Slug: "scheduled", PluginDigest: "A", PluginRefreshPending: true}
+	if err := db.Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	store := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error {
+		for _, digest := range []string{"B", "A"} {
+			if err := db.Model(&job).Updates(map[string]any{"plugin_digest": digest, "plugin_refresh_pending": true, "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1")}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err := store.SyncPendingJobs(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	var current database.Job
+	if err := db.First(&current, "id=?", job.ID).Error; err != nil || !current.PluginRefreshPending || current.PluginDigest != "A" {
+		t.Fatalf("estado após confirmação atrasada %+v: %v", current, err)
+	}
+}

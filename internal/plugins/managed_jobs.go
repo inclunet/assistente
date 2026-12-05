@@ -307,7 +307,7 @@ func revokeJobs(tx *gorm.DB, owner, id string, keepDigest string) ([]string, err
 		if err != nil {
 			return nil, err
 		}
-		updates := map[string]any{"enabled": false, "plugin_digest": "", "plugin_refresh_pending": true}
+		updates := map[string]any{"enabled": false, "plugin_digest": "", "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}
 		if len(remaining) > 0 {
 			next := remaining[0]
 			updates["plugin_installation_id"] = next.InstallationID
@@ -354,7 +354,7 @@ func (i *Inventory) syncPendingJob(ctx context.Context, slug string, admit comma
 		return err
 	}
 	var job database.Job
-	err = i.db.WithContext(ctx).Select("id", "plugin_digest").Where("user_id=? AND slug=? AND plugin_refresh_pending=?", owner, slug, true).Take(&job).Error
+	err = i.db.WithContext(ctx).Select("id", "plugin_refresh_generation").Where("user_id=? AND slug=? AND plugin_refresh_pending=?", owner, slug, true).Take(&job).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -367,7 +367,7 @@ func (i *Inventory) syncPendingJob(ctx context.Context, slug string, admit comma
 	if err := i.refreshJob(ctx, slug, admit); err != nil {
 		return errors.Join(ErrJobSyncPending, err)
 	}
-	return i.db.WithContext(ctx).Model(&database.Job{}).Where("id=? AND user_id=? AND plugin_digest=?", job.ID, owner, job.PluginDigest).UpdateColumn("plugin_refresh_pending", false).Error
+	return i.db.WithContext(ctx).Model(&database.Job{}).Where("id=? AND user_id=? AND plugin_refresh_generation=?", job.ID, owner, job.PluginRefreshGeneration).UpdateColumn("plugin_refresh_pending", false).Error
 }
 
 func (i *Inventory) refreshRuntime(ctx context.Context, slugs []string, syncMCP bool, admit commandsecurity.Admission) error {

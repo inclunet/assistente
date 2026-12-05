@@ -507,11 +507,12 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       jobsInstallQuestion: 'Enable the new or changed schedules ({{names}})? Shared jobs keep their current state.',
       applyEnableJobs: 'Confirm and enable schedules',
       applyPausedJobs: 'Confirm with schedules disabled',
+      dismissJobNotices: 'Dismiss installation notices',
       jobNeeds: {
         profile: '{{name}} needs an active profile.',
         pipeline: '{{name}} needs an available pipeline.',
         tool: '{{name}} needs an available tool.',
-        authorization: 'Review authorization for {{name}} in Jobs.',
+        authorization: 'At installation, {{name}} was left disabled because authorization was missing. You can enable it in Jobs.',
       },
       preserveJobNotice: 'You can preserve a saved job as an independent copy in its Jobs editor.',
       updateNotice: 'Updating replaces the installed revision for this account.',

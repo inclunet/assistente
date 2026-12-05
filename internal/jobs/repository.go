@@ -548,7 +548,7 @@ func CreatePluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, installationI
 	if err := repo.createJobTx(ctx, tx, owner, normalizeSlug(job.ID), "", job); err != nil {
 		return err
 	}
-	return tx.Model(&database.Job{}).Where("id=? AND user_id=?", job.DatabaseID, owner).Updates(map[string]any{"plugin_installation_id": installationID, "plugin_digest": digest, "plugin_component_key": key, "plugin_refresh_pending": true}).Error
+	return tx.Model(&database.Job{}).Where("id=? AND user_id=?", job.DatabaseID, owner).Updates(map[string]any{"plugin_installation_id": installationID, "plugin_digest": digest, "plugin_component_key": key, "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}).Error
 }
 
 // CopyManagedJobTx copies the saved definition in the owner's transaction. A retry
@@ -609,7 +609,7 @@ func CopyManagedJobTx(ctx context.Context, tx *gorm.DB, installationID, sourceSl
 		return "", err
 	}
 	return slug, tx.Model(&database.Job{}).Where("id=? AND user_id=?", id, owner).Updates(map[string]any{
-		"plugin_refresh_pending": true,
+		"plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true,
 	}).Error
 }
 
@@ -718,6 +718,7 @@ func (r *DBRepository) SaveJob(ctx context.Context, job *Job) error {
 				row.PluginInstallationID = existing.PluginInstallationID
 				row.PluginDigest = existing.PluginDigest
 				row.PluginRefreshPending = existing.PluginRefreshPending
+				row.PluginRefreshGeneration = existing.PluginRefreshGeneration
 				row.PluginComponentKey = existing.PluginComponentKey
 				if row.Enabled && existing.PluginInstallationID != "" {
 					if err := checkPluginJobRevision(ctx, tx, userID, &existing); err != nil {
