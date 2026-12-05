@@ -215,7 +215,7 @@ propagada:
   e **idempotência por `run_id`** (sem aviso duplicado em retry/recovery).
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
 
-**Andamento.** A liberação da sub-conversa é coberta por
+**Andamento.** Se a execução falhar antes da admissão, a tool devolve a falha imediatamente ao pai. O aviso em segundo plano pode aguardar que o pai termine a chamada (`TestFalhaInicialEmBackgroundDevolveControleAntesDaEntrega`). A liberação da sub-conversa é coberta por
 `TestReleaseSlotBeforeDeliverBackground`. A entrega atual ainda abre um turno
 de origem `subagent`. Faltam o agrupamento, a admissão no último turno e a
 recuperação idempotente da entrega após reinício.
