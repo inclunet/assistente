@@ -349,3 +349,5 @@ O Assistente lê o primeiro índice disponível em `marketplace.json`, `.plugin/
 O teste integrado de instalação em `TestGitStoreReadsAdvertisedCommitOverApplicationHTTP` observa a autoridade recebida no transporte. Duas entradas podem compartilhar a identidade do pacote e conservar a porta explícita na consulta. Uma mudança do conteúdo remoto depois da prévia impede a gravação.
 
 Na primeira atualização de uma loja remota após a mudança do leitor de índices, o Assistente relê o conteúdo para descobrir os novos catálogos, mesmo quando o ZIP ou o commit Git é o mesmo. As atualizações seguintes voltam a aproveitar o cache.
+
+A aferição do Builder no Codex usa um MCP stdio sintético. No CI, o cliente instala o ZIP extraído, lê pelo protocolo um recurso relativo à pasta de trabalho e verifica o encerramento do servidor. A aferição de outros destinos e o percurso com NVDA são acompanhados na #1261.
