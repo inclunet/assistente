@@ -355,6 +355,19 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 					return err
 				}
 			}
+			var keep map[string]retainedJob
+			if reviewed.Jobs != nil {
+				if installed.Disabled {
+					return ErrInstallationChanged
+				}
+				keep, err = reviewJobContinuity(ctx, tx, owner, installed.ID, previousDigest, snapshot, reviewed)
+				if err != nil {
+					return err
+				}
+				if !maps.Equal(keep, reviewed.Jobs.retained) {
+					return ErrInstallationChanged
+				}
+			}
 			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "description": snapshot.Manifest.Description, "hook_generation": installed.HookGeneration + 1})
 			if update.Error != nil {
 				return update.Error
@@ -370,18 +383,14 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 				return err
 			}
 			if reviewed.Jobs != nil {
-				if installed.Disabled {
-					return ErrInstallationChanged
-				}
-				keep, err := reviewJobContinuity(ctx, tx, owner, installed.ID, previousDigest, snapshot, reviewed)
-				if err != nil {
-					return err
-				}
-				if !maps.Equal(keep, reviewed.Jobs.retained) {
-					return ErrInstallationChanged
-				}
-				for key, jobID := range keep {
-					if err := tx.Model(&database.PluginJobBinding{}).Where("installation_id=? AND component_key=? AND digest=? AND job_id=?", installed.ID, key, previousDigest, jobID).Update("digest", snapshot.Digest).Error; err != nil {
+				for key, kept := range keep {
+					jobID := kept.id
+					if kept.legacyDefinition != "" {
+						binding := database.PluginJobBinding{InstallationID: installed.ID, ComponentKey: key, Digest: snapshot.Digest, JobID: jobID, RequestedDefinition: kept.legacyDefinition, SavedDefinition: kept.legacyDefinition}
+						if err := tx.Create(&binding).Error; err != nil {
+							return err
+						}
+					} else if err := tx.Model(&database.PluginJobBinding{}).Where("installation_id=? AND component_key=? AND digest=? AND job_id=?", installed.ID, key, previousDigest, jobID).Update("digest", snapshot.Digest).Error; err != nil {
 						return err
 					}
 					var live database.Job

@@ -669,6 +669,12 @@ func TestReviewedInstallationJobChoiceAndUpdate(t *testing.T) {
 			if err := db.Where("user_id=? AND plugin_installation_id=?", "owner", installed.ID).Take(&before).Error; err != nil || before.Enabled != enable {
 				t.Fatal(before, err)
 			}
+			// A instalação habilitada representa o formato anterior aos recibos.
+			if enable {
+				if err := db.Where("job_id=?", before.ID).Delete(&database.PluginJobBinding{}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("revised documentation"), 0600); err != nil {
 				t.Fatal(err)
 			}

@@ -1,22 +1,29 @@
 package plugins
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+
 	"assistente/internal/database"
 	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/profiles"
-	"context"
-	"errors"
 	"gorm.io/gorm"
-	"strings"
 )
 
 // ReviewedJobs belongs to the one-shot installation preview for this account.
 type ReviewedJobs struct {
-	retained map[string]string
+	retained map[string]retainedJob
 	choice   *bool
 	Pending  map[string]string
+}
+
+type retainedJob struct {
+	id               string
+	legacyDefinition string
 }
 
 func (r *ReviewedJobs) Choose(enable bool) { r.choice = &enable }
@@ -41,18 +48,19 @@ func (i *Inventory) PreviewInstallationJobs(ctx context.Context, id, digest stri
 	bindings.Jobs = &ReviewedJobs{retained: retained}
 	var pending []string
 	for _, c := range DiscoverComponents(snap) {
-		if c.Kind == "job" && c.Reason == "" && retained[c.Key] == "" {
+		if c.Kind == "job" && c.Reason == "" && retained[c.Key].id == "" {
 			pending = append(pending, c.Key)
 		}
 	}
 	return pending, nil
 }
 
-func reviewJobContinuity(ctx context.Context, tx *gorm.DB, owner, id, digest string, snap *pluginpackage.LocalSnapshot, bindings *InstallationBindings) (map[string]string, error) {
-	retained := map[string]string{}
+func reviewJobContinuity(ctx context.Context, tx *gorm.DB, owner, id, digest string, snap *pluginpackage.LocalSnapshot, bindings *InstallationBindings) (map[string]retainedJob, error) {
+	retained := map[string]retainedJob{}
 	if id == "" {
 		return retained, nil
 	}
+	var previous *pluginpackage.LocalSnapshot
 	repo := jobs.NewDBRepository(tx)
 	components := DiscoverComponents(snap)
 	for _, c := range components {
@@ -61,8 +69,17 @@ func reviewJobContinuity(ctx context.Context, tx *gorm.DB, owner, id, digest str
 		}
 		var b database.PluginJobBinding
 		err := tx.Where("installation_id=? AND digest=? AND component_key=?", id, digest, c.Key).Take(&b).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			continue
+		legacy := errors.Is(err, gorm.ErrRecordNotFound)
+		if legacy {
+			var ids []string
+			err = tx.Model(&database.Job{}).Where("user_id=? AND plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?", owner, id, digest, c.Key).
+				Where("NOT EXISTS (SELECT 1 FROM plugin_job_bindings b WHERE b.job_id=jobs.id)").Limit(2).Pluck("id", &ids).Error
+			if err == nil && len(ids) != 1 {
+				continue
+			}
+			if len(ids) == 1 {
+				b.JobID = ids[0]
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -129,8 +146,30 @@ func reviewJobContinuity(ctx context.Context, tx *gorm.DB, owner, id, digest str
 		if err != nil {
 			return nil, err
 		}
-		if requested == b.RequestedDefinition && saved == b.SavedDefinition {
-			retained[c.Key] = b.JobID
+		if legacy && requested == saved {
+			// Sem o recibo da definição solicitada, confirme também a fonte anterior.
+			if previous == nil {
+				previous, err = NewInventory(tx).installedSnapshot(ctx, id, digest)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if !bytes.Equal(previous.Files[c.Entry], snap.Files[c.Entry]) {
+				old, err := jobs.ParsePackageDefinition(previous.Files[c.Entry])
+				if err != nil {
+					continue
+				}
+				if old.ToolOrigin == "" {
+					old.ToolOrigin = tool.Origin
+				}
+				oldDigest, err := jobs.PackageDefinitionDigest(old)
+				if err != nil || oldDigest != requested {
+					continue
+				}
+			}
+			retained[c.Key] = retainedJob{id: b.JobID, legacyDefinition: saved}
+		} else if !legacy && requested == b.RequestedDefinition && saved == b.SavedDefinition {
+			retained[c.Key] = retainedJob{id: b.JobID}
 		}
 	}
 	return retained, nil
@@ -141,7 +180,7 @@ func (i *Inventory) installReviewedJobs(ctx context.Context, tx *gorm.DB, owner,
 	review.Pending = map[string]string{}
 	var slugs []string
 	for _, c := range components {
-		if c.Kind != "job" || c.Reason != "" || review.retained[c.Key] != "" {
+		if c.Kind != "job" || c.Reason != "" || review.retained[c.Key].id != "" {
 			continue
 		}
 		var result preparedJob
