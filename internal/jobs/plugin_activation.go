@@ -92,6 +92,18 @@ func (m *Manager) RefreshPluginJob(ctx context.Context, slug string, admit comma
 	}
 	if err := admit(nil, func() error {
 		if previous := m.registry.Get(slug); previous != nil {
+			// Os callbacks consultam o registro novamente no despacho. Quando
+			// só a revisão muda, manter o registro dos gatilhos preserva a fase do timer.
+			if previous.PluginInstallationID != "" && previous.PluginInstallationID == job.PluginInstallationID &&
+				previous.DatabaseID == job.DatabaseID && previous.PluginDigest != job.PluginDigest &&
+				previous.Enabled == job.Enabled && previous.PipelineEnabled == job.PipelineEnabled {
+				before, beforeErr := PackageDefinitionDigest(previous)
+				after, afterErr := PackageDefinitionDigest(job)
+				if beforeErr == nil && afterErr == nil && before == after {
+					m.registry.Set(job)
+					return nil
+				}
+			}
 			m.unregisterTriggers(previous)
 		}
 		m.registerJob(job)

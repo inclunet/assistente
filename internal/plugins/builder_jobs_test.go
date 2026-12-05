@@ -79,7 +79,7 @@ func TestBuilderTransfersJobDefinitionAcrossAccounts(t *testing.T) {
 	unqualified.Enabled = false
 	unqualified.ToolOrigin = ""
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		return jobs.CreateDisabledPluginJobTx(destination, tx, &unqualified, installed.ID, installed.Digest, "jobs/ambiguous")
+		return jobs.CreatePluginJobTx(destination, tx, &unqualified, installed.ID, installed.Digest, "jobs/ambiguous")
 	}); err == nil {
 		t.Fatal("aceitou ferramenta homônima sem origem")
 	}

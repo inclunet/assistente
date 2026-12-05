@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -160,6 +161,7 @@ func (i *Inventory) InstallReviewed(ctx context.Context, reviewedOrigin, reviewe
 type InstallationBindings struct {
 	// SelectedProviders contém somente escolhas explícitas da prévia consumida.
 	SelectedProviders map[string]string
+	Jobs              *ReviewedJobs
 	installationID    string
 	Servers           []BoundMCPServer
 	Providers         []reviewedProviderBinding
@@ -353,6 +355,19 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 					return err
 				}
 			}
+			var keep map[string]retainedJob
+			if reviewed.Jobs != nil {
+				if installed.Disabled {
+					return ErrInstallationChanged
+				}
+				keep, err = reviewJobContinuity(ctx, tx, owner, installed.ID, previousDigest, snapshot, reviewed)
+				if err != nil {
+					return err
+				}
+				if !maps.Equal(keep, reviewed.Jobs.retained) {
+					return ErrInstallationChanged
+				}
+			}
 			update := tx.Model(&installed).Where("user_id = ? AND digest = ?", owner, previousDigest).Updates(map[string]any{"digest": snapshot.Digest, "version": snapshot.Manifest.Version, "description": snapshot.Manifest.Description, "hook_generation": installed.HookGeneration + 1})
 			if update.Error != nil {
 				return update.Error
@@ -367,11 +382,36 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := tx.Model(&database.PluginMCPBinding{}).Where("installation_id=?", installed.ID).Count(&count).Error; err != nil {
 				return err
 			}
-			revoked, err := revokeJobs(tx, owner, installed.ID)
+			if reviewed.Jobs != nil {
+				for key, kept := range keep {
+					jobID := kept.id
+					if kept.legacyDefinition != "" {
+						binding := database.PluginJobBinding{InstallationID: installed.ID, ComponentKey: key, Digest: snapshot.Digest, JobID: jobID, RequestedDefinition: kept.legacyDefinition, SavedDefinition: kept.legacyDefinition}
+						if err := tx.Create(&binding).Error; err != nil {
+							return err
+						}
+					} else if err := tx.Model(&database.PluginJobBinding{}).Where("installation_id=? AND component_key=? AND digest=? AND job_id=?", installed.ID, key, previousDigest, jobID).Update("digest", snapshot.Digest).Error; err != nil {
+						return err
+					}
+					var live database.Job
+					err := tx.Select("id", "slug").Where("id=? AND user_id=? AND plugin_installation_id=? AND plugin_digest=?", jobID, owner, installed.ID, previousDigest).Take(&live).Error
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						continue
+					}
+					if err != nil {
+						return err
+					}
+					if err := tx.Model(&live).Updates(map[string]any{"plugin_digest": snapshot.Digest, "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}).Error; err != nil {
+						return err
+					}
+					revokedJobs = append(revokedJobs, live.Slug)
+				}
+			}
+			revoked, err := revokeJobs(tx, owner, installed.ID, snapshot.Digest)
 			if err != nil {
 				return err
 			}
-			revokedJobs = revoked
+			revokedJobs = append(revokedJobs, revoked...)
 			mcpChanged = count > 0
 			if err := oauthPlan.apply(publishCtx, tx, owner, installed.ID, "", deleteGrants); err != nil {
 				return err
@@ -394,6 +434,13 @@ func (i *Inventory) InstallSource(ctx context.Context, reviewedOrigin, reviewedD
 			if err := tx.Where("installation_id = ?", installed.ID).Delete(&database.PluginAgentActivation{}).Error; err != nil {
 				return err
 			}
+		}
+		if reviewed != nil && reviewed.Jobs != nil && reviewed.Jobs.choice != nil && !installed.Disabled {
+			slugs, err := i.installReviewedJobs(ctx, tx, owner, installed.ID, snapshot, reviewed.Jobs)
+			if err != nil {
+				return err
+			}
+			revokedJobs = append(revokedJobs, slugs...)
 		}
 		revision := database.PluginRevision{InstallationID: installed.ID, Digest: snapshot.Digest, Files: files, ProviderRequirements: requirements}
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&revision).Error

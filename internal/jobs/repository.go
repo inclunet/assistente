@@ -516,15 +516,15 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	})
 }
 
-// CreateDisabledPluginJobTx writes the reviewed definition and its origin in
+// CreatePluginJobTx writes the reviewed definition and its origin in
 // the caller's inventory transaction. The native repository resolves tools,
 // triggers, tags and job identity exactly as for a locally created job.
-func CreateDisabledPluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, installationID, digest, key string) error {
+func CreatePluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, installationID, digest, key string) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
 	}
-	if job == nil || job.Enabled || installationID == "" || digest == "" || key == "" {
+	if job == nil || installationID == "" || digest == "" || key == "" {
 		return ErrInvalidJobDefinition
 	}
 	if err := Validate(job); err != nil {
@@ -548,7 +548,7 @@ func CreateDisabledPluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, insta
 	if err := repo.createJobTx(ctx, tx, owner, normalizeSlug(job.ID), "", job); err != nil {
 		return err
 	}
-	return tx.Model(&database.Job{}).Where("id=? AND user_id=?", job.DatabaseID, owner).Updates(map[string]any{"plugin_installation_id": installationID, "plugin_digest": digest, "plugin_component_key": key, "plugin_refresh_pending": true}).Error
+	return tx.Model(&database.Job{}).Where("id=? AND user_id=?", job.DatabaseID, owner).Updates(map[string]any{"plugin_installation_id": installationID, "plugin_digest": digest, "plugin_component_key": key, "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}).Error
 }
 
 // CopyManagedJobTx copies the saved definition in the owner's transaction. A retry
@@ -609,7 +609,7 @@ func CopyManagedJobTx(ctx context.Context, tx *gorm.DB, installationID, sourceSl
 		return "", err
 	}
 	return slug, tx.Model(&database.Job{}).Where("id=? AND user_id=?", id, owner).Updates(map[string]any{
-		"plugin_refresh_pending": true,
+		"plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true,
 	}).Error
 }
 
@@ -718,6 +718,7 @@ func (r *DBRepository) SaveJob(ctx context.Context, job *Job) error {
 				row.PluginInstallationID = existing.PluginInstallationID
 				row.PluginDigest = existing.PluginDigest
 				row.PluginRefreshPending = existing.PluginRefreshPending
+				row.PluginRefreshGeneration = existing.PluginRefreshGeneration
 				row.PluginComponentKey = existing.PluginComponentKey
 				if row.Enabled && existing.PluginInstallationID != "" {
 					if err := checkPluginJobRevision(ctx, tx, userID, &existing); err != nil {
@@ -2247,10 +2248,36 @@ func (r *DBRepository) ResolvePackagedTool(ctx context.Context, job *Job, instal
 		return nil, err
 	}
 	var tool database.ToolCatalog
-	if err := r.db.WithContext(ctx).Select("id", "origin").Where("id=?", id).Take(&tool).Error; err != nil {
+	if err := r.db.WithContext(ctx).Select("id", "origin", "mcp_server_id").Where("id=?", id).Take(&tool).Error; err != nil {
 		return nil, err
 	}
 	return &tool, nil
+}
+
+// BoundPackagedTool recupera a identidade já aceita mesmo com o servidor temporariamente offline.
+func (r *DBRepository) BoundPackagedTool(ctx context.Context, job *Job, jobID string) (*database.ToolCatalog, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := scopedJobTool(ctx, r.db, owner, strings.TrimSpace(job.Tool)).
+		Joins("JOIN jobs ON jobs.tool_catalog_id=tool_catalog.id AND jobs.user_id=? AND jobs.id=?", owner, jobID).
+		Where("tool_catalog.mcp_server_id IS NULL OR mcp_servers.user_id=?", owner)
+	if job.ToolOrigin != "" {
+		query = query.Where("tool_catalog.origin=?", job.ToolOrigin)
+	}
+	var tool database.ToolCatalog
+	err = query.Take(&tool).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrInvalidJobDefinition
+	}
+	return &tool, err
+}
+
+func scopedJobTool(ctx context.Context, tx *gorm.DB, userID, name string) *gorm.DB {
+	return tx.WithContext(ctx).Model(&database.ToolCatalog{}).
+		Joins("LEFT JOIN mcp_servers ON mcp_servers.id = tool_catalog.mcp_server_id").
+		Where("tool_catalog.name = ? AND (tool_catalog.user_id IS NULL OR tool_catalog.user_id = ? OR mcp_servers.user_id = ?)", name, userID, userID)
 }
 
 func (r *DBRepository) toolCatalogIDForNameTx(ctx context.Context, tx *gorm.DB, userID string, job *Job, pinnedID string) (string, error) {
@@ -2259,9 +2286,7 @@ func (r *DBRepository) toolCatalogIDForNameTx(ctx context.Context, tx *gorm.DB, 
 		return "", fmt.Errorf("tool é obrigatória")
 	}
 	var row database.ToolCatalog
-	query := tx.WithContext(ctx).Model(&database.ToolCatalog{}).
-		Joins("LEFT JOIN mcp_servers ON mcp_servers.id = tool_catalog.mcp_server_id").
-		Where("tool_catalog.name = ? AND (tool_catalog.user_id IS NULL OR tool_catalog.user_id = ? OR mcp_servers.user_id = ?)", name, userID, userID)
+	query := scopedJobTool(ctx, tx, userID, name)
 	if pinnedID != "" || job.PluginInstallationID != "" || job.ToolOrigin != "" {
 		if job.PluginInstallationID != "" && (job.Enabled || pinnedID == "") {
 			query = query.Where("tool_catalog.availability_status = ?", "available")

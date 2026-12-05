@@ -14,6 +14,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
+	"assistente/internal/pluginpackage"
 	"assistente/internal/profiles"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -44,20 +45,7 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		return "", err
 	}
 	components := DiscoverComponents(snap)
-	var definition *jobs.Job
-	for _, c := range components {
-		if c.Key == key && c.Kind == "job" && c.Reason == "" {
-			definition, err = jobs.ParsePackageDefinition(snap.Files[c.Entry])
-			if err != nil {
-				return "", err
-			}
-			break
-		}
-	}
-	if definition == nil {
-		return "", ErrComponentUnavailable
-	}
-	slug := jobs.NormalizeSlug("plugin-" + strings.TrimPrefix(key, "jobs/") + "-" + uuid.NewString())
+	var result preparedJob
 	publish, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err = database.WithSQLiteAdmittedCommit(publish, i.db, "plugins.job.prepare", func(tx *gorm.DB) error {
@@ -65,138 +53,171 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		if err := tx.Where("id=? AND user_id=? AND digest=? AND disabled=?", id, owner, digest, false).Take(&installed).Error; err != nil {
 			return err
 		}
-		var current database.Job
-		bound := tx.Model(&database.PluginJobBinding{}).Select("job_id").Where("installation_id=? AND digest=? AND component_key=?", id, digest, key)
-		err := tx.Where("user_id=? AND ((plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?) OR id IN (?))", owner, id, digest, key, bound).Take(&current).Error
-		if err == nil {
-			slug = current.Slug
-
-			saved, err := jobs.NewDBRepository(tx).GetJob(ctx, slug)
-			if err != nil {
-				return err
-			}
-			old, _ := saved.Inputs["profile"].(string)
-			if saved.Tool == jobprofilegrant.ToolSubagent && profiles.IsPluginProfile(old) {
-				var available int64
-				if err := tx.Model(&database.PluginProfileActivation{}).
-					Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").
-					Where("p.user_id=? AND p.disabled=? AND (plugin_profile_activations.slug=? OR group_slug=?)", owner, false, old, old).Count(&available).Error; err != nil {
-					return err
-				}
-				if available == 0 {
-					return ErrJobProfileReviewRequired
-				}
-			}
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		job := *definition
-		if job.Tool == jobprofilegrant.ToolSubagent && (job.ToolOrigin == "" || job.ToolOrigin == tools.ToolOriginBuiltin) {
-			// Resolve only a literal reference declared by this package. Expressions
-			// and external profile names retain their native execution semantics.
-			target, _ := job.Inputs["profile"].(string)
-			target = strings.TrimSpace(target)
-			for _, component := range components {
-				if component.Kind != "profile" || component.Key != "profiles/"+target {
-					continue
-				}
-				var profile database.PluginProfileActivation
-				if err := tx.Select("slug").Where("installation_id=? AND digest=? AND component_key=?", id, digest, component.Key).Take(&profile).Error; err != nil {
-					if errors.Is(err, gorm.ErrRecordNotFound) {
-						return fmt.Errorf("%w: PLUGIN_JOB_PROFILE_UNAVAILABLE: %s", err, target)
-					}
-					return err
-				}
-				job.Inputs = maps.Clone(job.Inputs)
-				job.ToolOrigin = tools.ToolOriginBuiltin
-				job.Inputs["profile"] = profile.Slug
-				break
-			}
-		}
-		tool, err := jobs.NewDBRepository(tx).ResolvePackagedTool(ctx, &job, id)
-		if err != nil {
-			return err
-		}
-		job.ToolOrigin = tool.Origin
-		requested, err := jobs.PackageDefinitionDigest(&job)
-		if err != nil {
-			return err
-		}
-		var matches []database.PluginJobBinding
-		if err := tx.Model(&database.PluginJobBinding{}).
-			Joins("JOIN plugin_installations p ON p.id=plugin_job_bindings.installation_id AND p.digest=plugin_job_bindings.digest").
-			Joins("JOIN jobs j ON j.id=plugin_job_bindings.job_id AND j.user_id=p.user_id").
-			Where("p.user_id=? AND p.disabled=? AND component_key=? AND requested_definition=? AND j.tool_catalog_id=?", owner, false, key, requested, tool.ID).
-			Order("plugin_job_bindings.job_id, plugin_job_bindings.installation_id").Find(&matches).Error; err != nil {
-			return err
-		}
-		for _, match := range matches {
-			live, err := jobs.NewDBRepository(tx).GetJobByID(ctx, match.JobID)
-			if err != nil {
-				return err
-			}
-			saved, err := jobs.PackageDefinitionDigest(live)
-			if err != nil || saved != match.SavedDefinition {
-				continue
-			}
-			slug = live.ID
-			return tx.Create(&database.PluginJobBinding{
-				InstallationID: id, Digest: digest, ComponentKey: key, JobID: match.JobID,
-				RequestedDefinition: requested, SavedDefinition: saved,
-			}).Error
-		}
-		// Instalações anteriores aos recibos já mantêm o UUID e a revisão
-		// no próprio job. Só adote uma definição nativa equivalente.
-		var legacy []database.Job
-		if err := tx.Model(&database.Job{}).
-			Joins("JOIN plugin_installations p ON p.id=jobs.plugin_installation_id AND p.digest=jobs.plugin_digest AND p.user_id=jobs.user_id").
-			Where("jobs.user_id=? AND p.disabled=? AND jobs.plugin_component_key=? AND jobs.tool_catalog_id=?", owner, false, key, tool.ID).
-			Where("NOT EXISTS (SELECT 1 FROM plugin_job_bindings b WHERE b.job_id=jobs.id)").
-			Order("jobs.id").Find(&legacy).Error; err != nil {
-			return err
-		}
-		for _, previous := range legacy {
-			live, err := jobs.NewDBRepository(tx).GetJobByID(ctx, previous.ID)
-			if err != nil {
-				return err
-			}
-			got, err := jobs.PackageDefinitionDigest(live)
-			if err != nil || requested != got {
-				continue
-			}
-			bindings := []database.PluginJobBinding{
-				{InstallationID: previous.PluginInstallationID, Digest: previous.PluginDigest, ComponentKey: key, JobID: previous.ID, RequestedDefinition: requested, SavedDefinition: got},
-				{InstallationID: id, Digest: digest, ComponentKey: key, JobID: previous.ID, RequestedDefinition: requested, SavedDefinition: got},
-			}
-			slug = live.ID
-			return tx.Create(&bindings).Error
-		}
-		job.ID = slug
-		job.Enabled = false
-		job.Metadata = jobs.Metadata{CreatedBy: "plugin"}
-		if err := jobs.CreateDisabledPluginJobTx(ctx, tx, &job, id, digest, key); err != nil {
-			return err
-		}
-		persisted, err := jobs.NewDBRepository(tx).GetJobByID(ctx, job.DatabaseID)
-		if err != nil {
-			return err
-		}
-		saved, err := jobs.PackageDefinitionDigest(persisted)
-		if err != nil {
-			return err
-		}
-		return tx.Create(&database.PluginJobBinding{InstallationID: id, Digest: digest, ComponentKey: key,
-			JobID: job.DatabaseID, RequestedDefinition: requested, SavedDefinition: saved}).Error
+		return prepareJobTx(ctx, tx, owner, id, digest, key, snap, components, false, &result)
 	}, admit)
 	if err != nil {
 		return "", err
 	}
-	if err := i.syncPendingJob(ctx, slug, admit); err != nil {
-		return slug, errors.Join(ErrJobSyncPending, err)
+	if err := i.syncPendingJob(ctx, result.slug, admit); err != nil {
+		return result.slug, errors.Join(ErrJobSyncPending, err)
 	}
-	return slug, nil
+	return result.slug, nil
+}
+
+// packagedJobProfile resolves only a literal dependency declared by this package.
+func packagedJobProfile(job *jobs.Job, components []Component) string {
+	if job.Tool != jobprofilegrant.ToolSubagent || (job.ToolOrigin != "" && job.ToolOrigin != tools.ToolOriginBuiltin) {
+		return ""
+	}
+	target, _ := job.Inputs["profile"].(string)
+	key := "profiles/" + strings.TrimSpace(target)
+	for _, c := range components {
+		if c.Kind == "profile" && c.Key == key {
+			return key
+		}
+	}
+	return ""
+}
+
+type preparedJob struct {
+	slug    string
+	created bool
+	enabled bool
+}
+
+// O registro compartilhado conserva suas preferências; a escolha só alcança jobs criados nesta operação.
+func prepareJobTx(ctx context.Context, tx *gorm.DB, owner, id, digest, key string, snap *pluginpackage.LocalSnapshot, components []Component, enable bool, result *preparedJob) error {
+	var definition *jobs.Job
+	for _, c := range components {
+		if c.Key == key && c.Kind == "job" && c.Reason == "" {
+			var err error
+			definition, err = jobs.ParsePackageDefinition(snap.Files[c.Entry])
+			if err != nil {
+				return err
+			}
+			break
+		}
+	}
+	if definition == nil {
+		return ErrComponentUnavailable
+	}
+	var current database.Job
+	bound := tx.Model(&database.PluginJobBinding{}).Select("job_id").Where("installation_id=? AND digest=? AND component_key=?", id, digest, key)
+	err := tx.Where("user_id=? AND ((plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?) OR id IN (?))", owner, id, digest, key, bound).Take(&current).Error
+	if err == nil {
+		result.slug = current.Slug
+
+		saved, err := jobs.NewDBRepository(tx).GetJob(ctx, result.slug)
+		if err != nil {
+			return err
+		}
+		old, _ := saved.Inputs["profile"].(string)
+		if saved.Tool == jobprofilegrant.ToolSubagent && profiles.IsPluginProfile(old) {
+			var available int64
+			if err := tx.Model(&database.PluginProfileActivation{}).
+				Joins("JOIN plugin_installations p ON p.id=plugin_profile_activations.installation_id AND p.digest=plugin_profile_activations.digest").
+				Where("p.user_id=? AND p.disabled=? AND (plugin_profile_activations.slug=? OR group_slug=?)", owner, false, old, old).Count(&available).Error; err != nil {
+				return err
+			}
+			if available == 0 {
+				return ErrJobProfileReviewRequired
+			}
+		}
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	job := *definition
+	if profileKey := packagedJobProfile(&job, components); profileKey != "" {
+		var profile database.PluginProfileActivation
+		if err := tx.Select("slug").Where("installation_id=? AND digest=? AND component_key=?", id, digest, profileKey).Take(&profile).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("%w: %w: PLUGIN_JOB_PROFILE_UNAVAILABLE: %s", ErrJobProfileReviewRequired, err, strings.TrimPrefix(profileKey, "profiles/"))
+			}
+			return err
+		}
+		job.Inputs = maps.Clone(job.Inputs)
+		job.ToolOrigin = tools.ToolOriginBuiltin
+		job.Inputs["profile"] = profile.Slug
+	}
+	tool, err := jobs.NewDBRepository(tx).ResolvePackagedTool(ctx, &job, id)
+	if err != nil {
+		return err
+	}
+	job.ToolOrigin = tool.Origin
+	requested, err := jobs.PackageDefinitionDigest(&job)
+	if err != nil {
+		return err
+	}
+	var matches []database.PluginJobBinding
+	if err := tx.Model(&database.PluginJobBinding{}).
+		Joins("JOIN plugin_installations p ON p.id=plugin_job_bindings.installation_id AND p.digest=plugin_job_bindings.digest").
+		Joins("JOIN jobs j ON j.id=plugin_job_bindings.job_id AND j.user_id=p.user_id").
+		Where("p.user_id=? AND p.disabled=? AND component_key=? AND requested_definition=? AND j.tool_catalog_id=?", owner, false, key, requested, tool.ID).
+		Order("plugin_job_bindings.job_id, plugin_job_bindings.installation_id").Find(&matches).Error; err != nil {
+		return err
+	}
+	for _, match := range matches {
+		live, err := jobs.NewDBRepository(tx).GetJobByID(ctx, match.JobID)
+		if err != nil {
+			return err
+		}
+		saved, err := jobs.PackageDefinitionDigest(live)
+		if err != nil || saved != match.SavedDefinition {
+			continue
+		}
+		result.slug = live.ID
+		return tx.Create(&database.PluginJobBinding{
+			InstallationID: id, Digest: digest, ComponentKey: key, JobID: match.JobID,
+			RequestedDefinition: requested, SavedDefinition: saved,
+		}).Error
+	}
+	// Instalações anteriores aos recibos já mantêm o UUID e a revisão
+	// no próprio job. Só adote uma definição nativa equivalente.
+	var legacy []database.Job
+	if err := tx.Model(&database.Job{}).
+		Joins("JOIN plugin_installations p ON p.id=jobs.plugin_installation_id AND p.digest=jobs.plugin_digest AND p.user_id=jobs.user_id").
+		Where("jobs.user_id=? AND p.disabled=? AND jobs.plugin_component_key=? AND jobs.tool_catalog_id=?", owner, false, key, tool.ID).
+		Where("NOT EXISTS (SELECT 1 FROM plugin_job_bindings b WHERE b.job_id=jobs.id)").
+		Order("jobs.id").Find(&legacy).Error; err != nil {
+		return err
+	}
+	for _, previous := range legacy {
+		live, err := jobs.NewDBRepository(tx).GetJobByID(ctx, previous.ID)
+		if err != nil {
+			return err
+		}
+		got, err := jobs.PackageDefinitionDigest(live)
+		if err != nil || requested != got {
+			continue
+		}
+		bindings := []database.PluginJobBinding{
+			{InstallationID: previous.PluginInstallationID, Digest: previous.PluginDigest, ComponentKey: key, JobID: previous.ID, RequestedDefinition: requested, SavedDefinition: got},
+			{InstallationID: id, Digest: digest, ComponentKey: key, JobID: previous.ID, RequestedDefinition: requested, SavedDefinition: got},
+		}
+		result.slug = live.ID
+		return tx.Create(&bindings).Error
+	}
+	job.ID = jobs.NormalizeSlug("plugin-" + strings.TrimPrefix(key, "jobs/") + "-" + uuid.NewString())
+	job.Enabled = enable
+	job.Metadata = jobs.Metadata{CreatedBy: "plugin"}
+	if err := jobs.CreatePluginJobTx(ctx, tx, &job, id, digest, key); err != nil {
+		return err
+	}
+	result.slug = job.ID
+	result.created = true
+	result.enabled = job.Enabled
+	persisted, err := jobs.NewDBRepository(tx).GetJobByID(ctx, job.DatabaseID)
+	if err != nil {
+		return err
+	}
+	saved, err := jobs.PackageDefinitionDigest(persisted)
+	if err != nil {
+		return err
+	}
+	return tx.Create(&database.PluginJobBinding{InstallationID: id, Digest: digest, ComponentKey: key,
+		JobID: job.DatabaseID, RequestedDefinition: requested, SavedDefinition: saved}).Error
 }
 
 // SetJobContinuation registra a decisão para o vínculo exibido na prévia.
@@ -263,15 +284,15 @@ func (i *Inventory) CopyJob(ctx context.Context, installationID, slug, request, 
 
 // Revoke the exact installed generation while preserving the native job and its history.
 // Re-enabling an installation never revives the previous grant.
-func revokeJobs(tx *gorm.DB, owner, id string) ([]string, error) {
+func revokeJobs(tx *gorm.DB, owner, id string, keepDigest string) ([]string, error) {
 	var slugs []string
-	query := tx.Model(&database.Job{}).Where("user_id=? AND plugin_installation_id=? AND plugin_digest<>''", owner, id)
+	query := tx.Model(&database.Job{}).Where("user_id=? AND plugin_installation_id=? AND plugin_digest<>'' AND plugin_digest<>?", owner, id, keepDigest)
 	if err := query.Session(&gorm.Session{}).Pluck("slug", &slugs).Error; err != nil {
 		return nil, err
 	}
 	// Retira primeiro os vínculos da revisão que perdeu a autorização. Um
 	// consumidor sem aceite próprio pode conservar o job, mas não seu disparo.
-	if err := tx.Where("installation_id=?", id).Delete(&database.PluginJobBinding{}).Error; err != nil {
+	if err := tx.Where("installation_id=? AND digest<>?", id, keepDigest).Delete(&database.PluginJobBinding{}).Error; err != nil {
 		return nil, err
 	}
 	for _, slug := range slugs {
@@ -286,7 +307,7 @@ func revokeJobs(tx *gorm.DB, owner, id string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		updates := map[string]any{"enabled": false, "plugin_digest": "", "plugin_refresh_pending": true}
+		updates := map[string]any{"enabled": false, "plugin_digest": "", "plugin_refresh_generation": gorm.Expr("plugin_refresh_generation + 1"), "plugin_refresh_pending": true}
 		if len(remaining) > 0 {
 			next := remaining[0]
 			updates["plugin_installation_id"] = next.InstallationID
@@ -333,7 +354,7 @@ func (i *Inventory) syncPendingJob(ctx context.Context, slug string, admit comma
 		return err
 	}
 	var job database.Job
-	err = i.db.WithContext(ctx).Select("id", "plugin_digest").Where("user_id=? AND slug=? AND plugin_refresh_pending=?", owner, slug, true).Take(&job).Error
+	err = i.db.WithContext(ctx).Select("id", "plugin_refresh_generation").Where("user_id=? AND slug=? AND plugin_refresh_pending=?", owner, slug, true).Take(&job).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -346,7 +367,7 @@ func (i *Inventory) syncPendingJob(ctx context.Context, slug string, admit comma
 	if err := i.refreshJob(ctx, slug, admit); err != nil {
 		return errors.Join(ErrJobSyncPending, err)
 	}
-	return i.db.WithContext(ctx).Model(&database.Job{}).Where("id=? AND user_id=? AND plugin_digest=?", job.ID, owner, job.PluginDigest).UpdateColumn("plugin_refresh_pending", false).Error
+	return i.db.WithContext(ctx).Model(&database.Job{}).Where("id=? AND user_id=? AND plugin_refresh_generation=?", job.ID, owner, job.PluginRefreshGeneration).UpdateColumn("plugin_refresh_pending", false).Error
 }
 
 func (i *Inventory) refreshRuntime(ctx context.Context, slugs []string, syncMCP bool, admit commandsecurity.Admission) error {

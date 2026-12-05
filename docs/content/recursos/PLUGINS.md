@@ -120,7 +120,7 @@ Se outro plugin já usa o mesmo modelo na conta, os detalhes identificam quem o 
 
 ## Conferir jobs incluídos no pacote
 
-A prévia identifica o nome do job, a ferramenta solicitada e os tipos de acionador. Os jobs em YAML também podem declarar eventos e atalhos. Para definições com webhook, a prévia e o editor preservam o caminho configurado. O agendador atual não oferece um endpoint para dispará-lo. Uma definição inválida ou um acionador incompatível aparece com diagnóstico nos detalhes. Preparar e habilitar um job são ações separadas.
+A prévia identifica o nome do job, a ferramenta solicitada e os tipos de acionador. Os jobs em YAML também podem declarar eventos e atalhos. Para definições com webhook, a prévia e o editor preservam o caminho configurado. O agendador atual não oferece um endpoint para dispará-lo. Uma definição inválida ou um acionador incompatível aparece com diagnóstico nos detalhes. A confirmação de instalação permite preparar as programações e escolher em lote se devem começar habilitadas.
 
 ## Conferir perfis incluídos no pacote
 
@@ -130,7 +130,7 @@ A prévia e os detalhes identificam os perfis de conversa fornecidos pelo plugin
 
 ## Preparar um job no Assistente
 
-Nos detalhes do plugin instalado, confira a ferramenta e os acionadores pedidos pelo job. Escolha **Preparar job** e abra o link para o editor de Jobs. O job começa desativado. Revise as entradas e os horários no editor antes de habilitá-lo. Preparar a mesma definição novamente mantém o mesmo job da conta. O editor oferece um link de volta à instalação de origem. Testar a ferramenta no editor ou repetir uma execução pelo histórico exige que o job e a revisão continuem ativos.
+A prévia mostra a ferramenta e os acionadores de cada job. Escolha **Confirmar e ativar as programações** ou **Confirmar com as programações desativadas**. As duas opções preparam os jobs disponíveis. Se faltar um pipeline, uma ferramenta ou uma autorização de perfil, a página identifica o job que precisa de atenção. Resolva o requisito e use **Preparar job** nos detalhes, ou habilite o job já preparado no editor de Jobs. Revise as entradas e os horários no editor antes de habilitá-lo. Preparar a mesma definição novamente mantém o mesmo job da conta. O editor oferece um link de volta à instalação de origem. Testar a ferramenta no editor ou repetir uma execução pelo histórico exige que o job e a revisão continuem ativos.
 
 Quando dois plugins preparam a mesma definição, os dois abrem o mesmo job. Para manter o agendamento se o plugin de origem sair, abra os detalhes da outra instalação e autorize a continuidade enquanto o job estiver habilitado. Sem essa decisão, remover ou atualizar a origem pausa a programação. As execuções anteriores continuam disponíveis no histórico. Você pode retirar a autorização nos mesmos detalhes.
 
@@ -140,7 +140,7 @@ Se o job delega para um perfil incluído no mesmo plugin, ative esse perfil ante
 
 A prévia informa a frequência de cada acionador e o limite de execuções por hora, inclusive quando vale o padrão do destino. Ao montar o pacote, o builder conserva os identificadores portáveis de jobs e gera uma chave para cada nome incompatível com arquivos do pacote. A chave se mantém ao repetir a mesma seleção. Se outro job selecionado passar a usar essa chave, confira a nova identificação na prévia.
 
-Desativar, atualizar ou remover o plugin interrompe novos disparos da revisão anterior. O Assistente conserva o registro do job e seu histórico. Reativar o plugin exige preparar a definição outra vez. Se a alteração for salva e o agendador ficar indisponível, use a ação de sincronização na página Plugins para repetir a atualização da sessão.
+Ao atualizar, uma programação com a mesma definição, a mesma ferramenta e os vínculos ainda válidos conserva o histórico e o estado habilitado ou desabilitado. A prévia oferece a decisão em lote para as programações novas ou alteradas. Desativar ou remover o plugin interrompe novos disparos da origem conforme as autorizações de continuidade. O Assistente conserva o registro do job e seu histórico. Reativar o plugin exige preparar a definição outra vez. Se a alteração for salva e o agendador ficar indisponível, use a ação de sincronização na página Plugins para repetir a atualização da sessão.
 
 No editor de Jobs, escolha **Criar cópia independente** para preservar a versão salva na mesma conta. A cópia começa desativada, usa um histórico novo e exige suas próprias autorizações. As alterações ainda em edição ficam no job original. A ação continua disponível após a remoção do plugin. Se a confirmação de uma cópia falhar, repetir o pedido na mesma sessão, sem reiniciar o aplicativo, recupera o resultado original. Depois de reiniciar ou trocar de sessão, confira a lista de Jobs antes de solicitar outra cópia. Se você já excluiu essa cópia, ela continua excluída.
 

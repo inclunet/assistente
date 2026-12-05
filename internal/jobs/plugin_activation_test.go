@@ -50,7 +50,7 @@ func TestCatalogTestRevalidatesManagedJob(t *testing.T) {
 	}
 	job := &Job{ID: "plugin-example", Name: "Example", Tool: "test_tool", Triggers: []Trigger{{Type: TriggerManual}}}
 	if err := repo.db.Transaction(func(tx *gorm.DB) error {
-		return CreateDisabledPluginJobTx(owner, tx, job, plugin.ID, plugin.Digest, "jobs/example")
+		return CreatePluginJobTx(owner, tx, job, plugin.ID, plugin.Digest, "jobs/example")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,5 +90,37 @@ func TestCatalogTestRevalidatesManagedJob(t *testing.T) {
 	}
 	if err := repo.SaveJob(owner, observed); !errors.Is(err, ErrPluginJobInactive) {
 		t.Fatalf("editor recriou job excluído: %v", err)
+	}
+}
+
+func TestRefreshPluginJobPreservesInterval(t *testing.T) {
+	repo, owner, _ := setupJobsRepositoryTest(t)
+	job := &Job{ID: "periodic", Name: "Periodic", Tool: "test_tool", Enabled: true, Triggers: []Trigger{{Type: TriggerInterval, Every: "2h"}}}
+	if err := repo.db.Transaction(func(tx *gorm.DB) error {
+		return CreatePluginJobTx(owner, tx, job, "installation", "old", "jobs/periodic")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := mustNewManager(t, ManagerConfig{Repository: repo, ContextProvider: func() context.Context { return owner }})
+	m.started = true
+	m.scheduler.Start()
+	t.Cleanup(m.scheduler.Stop)
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	if err := m.RefreshPluginJob(owner, job.ID, admit); err != nil {
+		t.Fatal(err)
+	}
+	timers := m.scheduler.timers[job.ID]
+	if len(timers) != 1 {
+		t.Fatalf("timers %v", timers)
+	}
+	if err := repo.db.Model(&database.Job{}).Where("id=?", job.DatabaseID).Update("plugin_digest", "next").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RefreshPluginJob(owner, job.ID, admit); err != nil {
+		t.Fatal(err)
+	}
+	current := m.scheduler.timers[job.ID]
+	if len(current) != 1 || current[0] != timers[0] || m.registry.Get(job.ID).PluginDigest != "next" {
+		t.Fatal("o intervalo foi reiniciado ou ficou na revisão anterior")
 	}
 }

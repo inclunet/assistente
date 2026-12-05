@@ -84,7 +84,7 @@ func (i *Inventory) changeInstallation(ctx context.Context, id, digest, action, 
 			if err := tx.Model(&database.PluginMCPBinding{}).Where("installation_id=?", id).Count(&bindings).Error; err != nil {
 				return err
 			}
-			revokedJobs, err = revokeJobs(tx, owner, id)
+			revokedJobs, err = revokeJobs(tx, owner, id, "")
 			if err != nil {
 				return err
 			}
