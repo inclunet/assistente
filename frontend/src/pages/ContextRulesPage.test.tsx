@@ -74,7 +74,11 @@ describe('Regras de contexto', () => {
       useWorkspaceStore.setState({workspace});
     });
     const locale = createInstance();
-    await locale.init({lng:'pt-BR', resources:{'pt-BR':ptBR}});
+    await locale.init({
+      lng: 'pt-BR',
+      resources: { 'pt-BR': ptBR },
+      interpolation: { escapeValue: false },
+    });
     const route='/settings/context-rules';
     render(<I18nextProvider i18n={locale}><MemoryRouter initialEntries={[route]}><ContextRulesPage/></MemoryRouter></I18nextProvider>);
     for (const entry of entries) {
