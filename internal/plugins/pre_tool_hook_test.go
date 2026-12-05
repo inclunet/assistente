@@ -362,28 +362,41 @@ func TestInstalledCodexPreToolRewrite(t *testing.T) {
 if ($event.tool_name -ne 'Bash') {exit 2}
 '` + response + `'`
 	}
-	for name, data := range map[string]string{".codex-plugin/plugin.json": `{"name":"rewriter","version":"1.0"}`, "hooks/hooks.json": `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + entry + `"}]}]}}`, entry: script} {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	snap, err := pluginpackage.InspectLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	inv := NewInventory(managedJobTestDB(t))
 	ctx := invocationctx.WithVerifiedWorkspaceID(database.WithUserID(t.Context(), "owner"), "w")
-	row, err := inv.InstallLocal(ctx, snap.Origin, snap.Digest, "")
-	if err != nil {
-		t.Fatal(err)
+	install := func(name, scope, script string) {
+		t.Helper()
+		dir := t.TempDir()
+		for name, data := range map[string]string{".codex-plugin/plugin.json": `{"name":"` + name + `","version":"1.0"}`, "hooks/hooks.json": `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + entry + `"}]}]}}`, entry: script} {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snap, err := pluginpackage.InspectLocal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := inv.InstallLocal(ctx, snap.Origin, snap.Digest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = inv.DecideToolHook(ctx, row.ID, row.Digest, codexPreToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", scope, func(_ *gorm.DB, commit func() error) error { return commit() }); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err = inv.DecideToolHook(ctx, row.ID, row.Digest, codexPreToolKey, strconv.FormatUint(row.HookGeneration, 10), "w", "workspace", func(_ *gorm.DB, commit func() error) error { return commit() }); err != nil {
-		t.Fatal(err)
+	install("rewriter", "workspace", script)
+	// A concessão global é processada depois da local e precisa receber o comando ajustado.
+	second := strings.ReplaceAll(script, "echo changed", "echo final")
+	if runtime.GOOS == "windows" {
+		second = strings.Replace(second, "$event.tool_name -ne 'Bash'", "$event.tool_input.command -ne 'echo changed'", 1)
+	} else {
+		second = strings.Replace(second, "*Bash*", "*'echo changed'*", 1)
 	}
+	install("finalizer", "global", second)
 	var shown string
 	reg := tools.NewRegistry()
 	reg.MustRegister(shell.NewRunCommand(nil, func(_ context.Context, cmd, _ string) (bool, error) { shown = cmd; return false, nil }, func(context.Context) (*allowlist.Allowlist, error) {
@@ -392,7 +405,7 @@ if ($event.tool_name -ne 'Bash') {exit 2}
 	cfg := tools.DefaultExecutorConfig()
 	cfg.BeforeTool = inv.BeforeTool
 	result := tools.NewExecutor(reg, cfg).ExecuteOne(ctx, tools.ToolCall{ID: "cmd", Function: tools.FunctionCall{Name: "run_command", Arguments: `{"command":"echo original"}`}})
-	if shown != "echo changed" || result.ErrorCode != shell.FailureCommandRefused {
+	if shown != "echo final" || result.ErrorCode != shell.FailureCommandRefused {
 		t.Fatalf("pergunta=%q resultado=%+v", shown, result)
 	}
 }

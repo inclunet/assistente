@@ -160,7 +160,7 @@ func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key,
 			selected = append(selected, hook)
 		}
 	}
-	// Os hooks que só vetam precisam inspecionar os argumentos que chegarão ao shell.
+	// Os hooks Cursor de veto precisam inspecionar os argumentos que chegarão ao shell.
 	sort.SliceStable(selected, func(i, j int) bool {
 		return selected[i].Component == codexPreToolKey && selected[j].Component != codexPreToolKey
 	})

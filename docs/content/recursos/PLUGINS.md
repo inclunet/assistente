@@ -262,3 +262,5 @@ Na primeira atualização de uma loja remota após a mudança do leitor de índi
 ### Comandos ajustados por um plugin Codex
 
 Ao ativar um hook `PreToolUse` de Bash, você permite que seu script examine, vete ou altere o comando. O Assistente reconhece um único handler `command` em `hooks/hooks.json`, com script relativo da revisão instalada. A regra normal do shell decide sobre o comando final. Quando houver uma pergunta, confira esse comando no diálogo. O diretório, o terminal e o prazo pedidos originalmente são preservados.
+
+Com vários hooks Codex, cada um examina o comando recebido do anterior. O Assistente processa primeiro as concessões do workspace, depois as globais, em ordem de identificador dentro de cada escopo. Um veto interrompe a sequência. Os hooks Cursor de veto e a autorização nativa recebem o comando resultante.
