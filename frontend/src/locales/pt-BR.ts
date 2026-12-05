@@ -359,6 +359,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       retryPreview: 'Tentar preparar o pacote novamente',
       builderListPosition: '{{name}} (lista {{position}})',
       nativePackageCategory: '{{category}} (somente no Assistente)',
+      geminiManifests: 'Manifestos incluídos: Agent Plugins, Claude Code e Gemini CLI.',
       sharedManifests: 'Manifestos incluídos: Agent Plugins e Claude Code.',
       standardManifest: 'Manifesto incluído: Agent Plugins.',
       builderReady: 'Prévia disponível. Confira os arquivos antes de salvar.',

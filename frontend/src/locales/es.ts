@@ -358,6 +358,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       retryPreview: 'Volver a preparar el paquete',
       builderListPosition: '{{name}} (lista {{position}})',
       nativePackageCategory: '{{category}} (solo en Assistente)',
+      geminiManifests: 'Manifiestos incluidos: Agent Plugins, Claude Code y Gemini CLI.',
       sharedManifests: 'Manifiestos incluidos: Agent Plugins y Claude Code.',
       standardManifest: 'Manifiesto incluido: Agent Plugins.',
       builderReady: 'Vista previa disponible. Revise los archivos antes de guardar.',

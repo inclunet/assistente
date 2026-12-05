@@ -220,7 +220,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 				t.Fatalf("%s: %+v", filename, got)
 			}
 		}
-		for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {
+		for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode, pluginpackage.GeminiCLI} {
 			view := *combined
 			view.Manifest.Format = format
 			parts := DiscoverComponents(&view)
@@ -487,7 +487,7 @@ func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
 		files[fmt.Sprintf("skills/manual/refs/%d", len(files))] = nil
 	}
 	req := BuilderRequest{Name: "manual", Skills: []string{"manual"}}
-	if err := addClaudeManifest(files, "manual", req, nativeResources{}); err != nil {
+	if err := addSharedManifests(files, "manual", req, nativeResources{}); err != nil {
 		t.Fatal(err)
 	}
 	const overlay = ".claude-plugin/plugin.json"
@@ -496,7 +496,7 @@ func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
 	}
 	delete(files, overlay)
 	files["skills/manual/refs/extra"] = []byte("novo anexo")
-	if err := addClaudeManifest(files, "manual", req, nativeResources{}); err != nil {
+	if err := addSharedManifests(files, "manual", req, nativeResources{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := files[overlay]; ok {
@@ -513,6 +513,7 @@ func TestBuilderCountsEncodedArchiveBeforeOfferingSharedFormat(t *testing.T) {
 	}
 	files[".claude-plugin/plugin.json"] = []byte("{}")
 	files[".mcp.json"] = []byte("{}")
+	files["gemini-extension.json"] = []byte("{}")
 	result, err := builderZIP(files, len(base))
 	if err != nil || !bytes.Equal(result, base) || len(files) != 1 {
 		t.Fatalf("pacote no limite: %d arquivos, %v", len(files), err)

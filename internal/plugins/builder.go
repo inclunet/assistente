@@ -398,7 +398,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		return nil, nil, err
 	}
 	files["plugin.json"] = raw
-	if err := addClaudeManifest(files, packageName, request, extension); err != nil {
+	if err := addSharedManifests(files, packageName, request, extension); err != nil {
 		return nil, nil, err
 	}
 	data, err := builderZIP(files, pluginpackage.MaxPackageBytes)
@@ -535,6 +535,10 @@ func builderZIP(files map[string][]byte, limit int) ([]byte, error) {
 		if len(data) <= limit {
 			return data, nil
 		}
+		if _, ok := files["gemini-extension.json"]; ok {
+			delete(files, "gemini-extension.json")
+			continue
+		}
 		if _, ok := files[".claude-plugin/plugin.json"]; !ok {
 			return nil, errors.New("PLUGIN_BUILDER_SIZE")
 		}
@@ -567,9 +571,9 @@ func encodeBuilderZIP(files map[string][]byte) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-// Claude reads the shared skills and servers. The native extension remains part of
+// Vendor manifests refer to the same skill files and portable servers. The native extension remains part of
 // the root manifest alone; a native-only selection has no Claude entry point.
-func addClaudeManifest(files map[string][]byte, name string, request BuilderRequest, extension nativeResources) error {
+func addSharedManifests(files map[string][]byte, name string, request BuilderRequest, extension nativeResources) error {
 	hasSkill := false
 	for file := range files {
 		if strings.HasPrefix(file, "skills/") && path.Base(file) == "SKILL.md" {
@@ -588,6 +592,7 @@ func addClaudeManifest(files map[string][]byte, name string, request BuilderRequ
 			}
 		}
 	}
+	geminiServers := map[string]map[string]string{}
 	var mcpFile []byte
 	if len(request.MCPServers) > 0 {
 		view := pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.AgentPlugins}, Files: files}
@@ -608,7 +613,9 @@ func addClaudeManifest(files map[string][]byte, name string, request BuilderRequ
 			switch remote.Type {
 			case "streamable-http":
 				remote.Type = "http"
+				geminiServers[key] = map[string]string{"httpUrl": remote.URL}
 			case "sse":
+				geminiServers[key] = map[string]string{"url": remote.URL}
 			default:
 				return nil
 			}
@@ -657,6 +664,23 @@ func addClaudeManifest(files map[string][]byte, name string, request BuilderRequ
 		files[".mcp.json"] = mcpFile
 	}
 	files[".claude-plugin/plugin.json"] = raw
+	if strings.TrimSpace(request.Version) == "" || strings.Contains(name, ".") {
+		return nil
+	}
+	gemini := map[string]any{"name": name, "version": request.Version}
+	if request.Description != "" {
+		gemini["description"] = request.Description
+	}
+	if len(geminiServers) > 0 {
+		gemini["mcpServers"] = geminiServers
+	}
+	manifest, err := json.MarshalIndent(gemini, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(manifest) <= 1<<20 && pluginpackage.FitsSnapshotLimits(count+1, size+int64(len(manifest))) {
+		files["gemini-extension.json"] = manifest
+	}
 	return nil
 }
 

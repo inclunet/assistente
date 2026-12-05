@@ -359,6 +359,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       retryPreview: 'Prepare package again',
       builderListPosition: '{{name}} (list {{position}})',
       nativePackageCategory: '{{category}} (Assistente only)',
+      geminiManifests: 'Included manifests: Agent Plugins, Claude Code and Gemini CLI.',
       sharedManifests: 'Included manifests: Agent Plugins and Claude Code.',
       standardManifest: 'Included manifest: Agent Plugins.',
       builderReady: 'Preview ready. Review the files before saving.',
