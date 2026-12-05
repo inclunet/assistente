@@ -256,7 +256,10 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	}
 	// Delega validação, renaming e resolução de perfil para o ChatInteractor.
 	pctx := req.prepared
-	if pctx == nil {
+	prepare := func() error {
+		if pctx != nil {
+			return nil
+		}
 		var err error
 		pctx, err = uc.chatInteractor.PrepareContext(ctx, chat.PrepareContextRequest{
 			ConversationID: req.ConversationID,
@@ -265,7 +268,10 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 			Params:         req.Params,
 			Source:         messageSource,
 		})
-		if err != nil {
+		return err
+	}
+	if req.DelegatedResult == "" {
+		if err := prepare(); err != nil {
 			return "", err
 		}
 	}
@@ -296,13 +302,12 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// Uma sub-conversa pode ter sido retomada com outro limite de ferramentas.
-		// Sem a política do run de destino, o retorno só pode produzir texto.
-		conv, err := database.GetConversationInfoWithContext(ctx, req.ConversationID)
-		if err != nil {
+		if err := prepare(); err != nil {
 			return "", err
 		}
-		if conv.Kind == database.ConversationKindSubagent {
+		// Uma sub-conversa pode ter sido retomada com outro limite de ferramentas.
+		// Sem a política do run de destino, o retorno só pode produzir texto.
+		if pctx.SubagentConversation {
 			ctx = invocationctx.WithDelegatedTools(ctx, []string{})
 		}
 	}

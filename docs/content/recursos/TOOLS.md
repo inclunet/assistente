@@ -196,7 +196,7 @@ Se o modelo atingir o limite de saída, a execução do subagente termina com st
 
 Ao terminar uma execução em segundo plano, a sub-conversa já pode receber outra tarefa. Se o assistente principal estiver ocupado, o resultado da execução anterior continua consultável pelo `run_id` enquanto aguarda a entrega.
 
-O assistente incorpora o resultado à resposta mais recente da conversa. Se você enviou outra mensagem durante a execução do filho, a resposta anterior fica congelada. O resultado continua vinculado ao pedido que iniciou a tarefa e pode ser consultado pelo identificador da execução.
+O assistente incorpora o resultado à resposta mais recente da conversa. Se você enviou outra mensagem durante a execução do filho, a resposta anterior fica congelada. O resultado continua vinculado ao pedido que iniciou a tarefa e pode ser consultado pelo identificador da execução. Quando o pai também é uma sub-conversa, a continuação automática tem acesso apenas a texto. Um provedor de agente que não aceita restrição de ferramentas mantém o resultado disponível para consulta pelo run.
 
 Quando um subagente falha, a conversa que delegou a tarefa recebe o motivo e pode prosseguir. Por exemplo, se o resultado de uma ferramenta esgotar o contexto disponível, o subagente termina com falha assim que o Assistente detecta o problema.
 

@@ -27,6 +27,7 @@ import (
 	"assistente/internal/speech"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/toolcatalog"
+	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
 )
 
@@ -92,6 +93,11 @@ func newTestUseCase(t *testing.T, profileMgr *profiles.Manager) *usecases.SendMe
 
 func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
 	t.Helper()
+	return newTestUseCaseWithRegistry(t, profileMgr, nil, providerConfigs...)
+}
+
+func newTestUseCaseWithRegistry(t *testing.T, profileMgr *profiles.Manager, registry *tools.Registry, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
+	t.Helper()
 	llmRegistry := llm.NewProviderRegistry()
 	provSvc := providers.NewService(providers.ServiceConfig{
 		Registry: llmRegistry,
@@ -113,10 +119,16 @@ func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, pro
 		Registry: llmRegistry,
 	})
 	streamMgr := chat.NewStreamingManager(nil)
-	agentSvc := agent.NewService(agent.ServiceConfig{Turns: database.NewChatTurnRepository(database.DB()), Timeline: chat.NewDBTimelineReader(database.DB()),
+	serviceConfig := agent.ServiceConfig{Turns: database.NewChatTurnRepository(database.DB()), Timeline: chat.NewDBTimelineReader(database.DB()),
 		Emitter: events.NoopEmitter{},
 		MsgRepo: chat.NewDBMessageStore(),
-	})
+	}
+	if registry != nil {
+		exec := tools.NewExecutor(registry, tools.DefaultExecutorConfig())
+		serviceConfig.ToolExecutor = exec
+		serviceConfig.ToolInvocations = toolinvocations.NewService(toolinvocations.NewDBRepository(database.DB()), exec)
+	}
+	agentSvc := agent.NewService(serviceConfig)
 	interactor := chat.NewInteractor(chat.InteractorConfig{
 		Emitter:     events.NoopEmitter{},
 		Repo:        chat.NewDBMessageStore(),
@@ -126,6 +138,7 @@ func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, pro
 	})
 
 	return usecases.NewSendMessageUseCase(usecases.SendMessageConfig{
+		ToolRegistry:   registry,
 		ChatInteractor: interactor,
 		ProviderSvc:    provSvc,
 		StreamMgr:      streamMgr,
@@ -1123,18 +1136,37 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 }
 
 func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
-	for _, semBase := range []bool{false, true} {
-		t.Run(map[bool]string{false: "resposta existente", true: "falha antes do placeholder"}[semBase], func(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		semBase, nested bool
+	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			setupTestDB(t)
 			ctx := database.WithUserID(t.Context(), "test-user")
 			mgr := setupProfileDir(t)
-			setupProfileWith(t, mgr, minValidProfile("Último turno", "resume-chat"))
+			profile := minValidProfile("Turno", "resume-chat")
+			registry := tools.NewRegistry()
+			registry.MustRegister(&countedAgentTool{name: "read_file"})
+			profile.Chat.EnabledTools = []string{"read_file"}
+			setupProfileWith(t, mgr, profile)
 			const notice = "resultado-filho-458"
 			var received atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var request struct{ Messages []llm.Message }
+				var request struct {
+					Messages []llm.Message
+					Tools    []struct{ Function struct{ Name string } }
+				}
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
+				}
+				hasRead := false
+				for _, tool := range request.Tools {
+					if tool.Function.Name == "read_file" {
+						hasRead = true
+					}
+				}
+				if hasRead == tc.nested || (tc.nested && len(request.Tools) > 0) {
+					t.Errorf("sub-conversa=%t, ferramentas=%+v", tc.nested, request.Tools)
 				}
 				if len(request.Messages) > 0 && request.Messages[len(request.Messages)-1].GetContentAsString() == notice {
 					received.Store(true)
@@ -1143,8 +1175,13 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\" complemento\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 			}))
 			defer server.Close()
-			uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
+			uc := newTestUseCaseWithRegistry(t, mgr, registry, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
 			conv, original := createRetryableUserMessage(t, ctx)
+			if tc.nested {
+				if err := database.DB().Model(&database.Conversation{}).Where("id = ?", conv).Update("kind", "subagent").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
 			repo := database.NewChatTurnRepository(database.DB())
 			finish := func(turn, text string) string {
 				run, err := repo.Begin(ctx, conv, turn, "", database.TurnModeNew)
@@ -1167,7 +1204,7 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "resposta atual complemento"
-			if semBase {
+			if tc.semBase {
 				a, err := repo.Begin(ctx, conv, latest.ID, "", database.TurnModeNew)
 				if err != nil {
 					t.Fatal(err)
@@ -1217,14 +1254,18 @@ func TestEnvioConcorrenteAguardaWriterDaConversa(t *testing.T) {
 	ctx := database.WithUserID(t.Context(), "test-user")
 	mgr := setupProfileDir(t)
 	setupProfileWith(t, mgr, minValidProfile("Posse", "resume-chat"))
-	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "teste", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI})
+	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "teste", BaseURL: "http://127.0.0.1:1/v1", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI})
 	conv, _ := createRetryableUserMessage(t, ctx)
 	other := database.NewChatTurnRepository(database.DB())
 	lock, err := other.AcquireConversationWriter(ctx, conv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.Close()
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	// Simula outra instância usando outro StreamingManager no mesmo arquivo.
 	cancelled, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer stop()
