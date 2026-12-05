@@ -10,6 +10,7 @@ import (
 	"assistente/internal/llmcapabilities"
 	"assistente/internal/logging"
 	mcpmgr "assistente/internal/mcp"
+
 	"assistente/internal/plugins"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
@@ -154,6 +155,7 @@ func NewSendMessageUseCase(cfg SendMessageConfig) *SendMessageUseCase {
 // SendMessageRequest encapsula os parâmetros de entrada do Use Case.
 type SendMessageRequest struct {
 	ClearPluginHistory bool
+	DelegatedRunID     string
 	Ctx                context.Context
 	ConversationID     string
 	RetryMessageID     string
@@ -199,7 +201,11 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	ownsExecution := req.finishExecution == nil
 	if ownsExecution {
 		var err error
-		ctx, _, req.finishExecution, err = uc.streamMgr.Begin(ctx, req.ConversationID, req.Params.SurfaceExecutionID)
+		executionID := req.Params.SurfaceExecutionID
+		if req.DelegatedRunID != "" {
+			executionID = req.DelegatedRunID
+		}
+		ctx, _, req.finishExecution, err = uc.streamMgr.Begin(ctx, req.ConversationID, executionID)
 		if err != nil {
 			return "", err
 		}

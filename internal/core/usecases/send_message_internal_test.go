@@ -10,7 +10,9 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/events"
 	"assistente/internal/llm"
+	"assistente/internal/messaging"
 	"assistente/internal/tools"
+	"strings"
 )
 
 type testTool struct {
@@ -111,5 +113,35 @@ func TestDynamicExpansionDropsOptInOnlyForDynamicProfile(t *testing.T) {
 	explicit := policy.ResolveExpandedToolDefs(nil, nil, names, chat.ProfileToolConfig{EnabledTools: []string{"text_edit"}})
 	if len(explicit) != 1 || explicit[0].Function.Name != "text_edit" {
 		t.Fatalf("explicit enabled_tools should allow opt-in tools, got %#v", explicit)
+	}
+}
+
+func TestAvisoDoNetoAguardaPaiSemReivindicarExecucaoDoPai(t *testing.T) {
+	streams := chat.NewStreamingManager(nil)
+	uc := NewSendMessageUseCase(SendMessageConfig{StreamMgr: streams, Emitter: events.NoopEmitter{}})
+	ctx := messaging.WithResponseRun(database.WithUserID(t.Context(), "user"), "run-pai")
+	_, _, release, err := streams.Begin(ctx, "conversa-pai", "run-pai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	done := make(chan error, 1)
+	go func() {
+		_, err := uc.Execute(SendMessageRequest{Ctx: ctx, ConversationID: "conversa-pai", Source: "subagent", Params: llm.ChatParams{AllowAssistantPrefill: true}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("aviso não aguardou: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "RetryMessage") {
+			t.Fatalf("aviso não chegou ao pipeline: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("aviso não entrou após liberação")
 	}
 }
