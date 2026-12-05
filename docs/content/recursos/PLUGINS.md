@@ -276,3 +276,7 @@ Um pacote composto exclusivamente por regras inclui o manifesto Cursor. Para dis
 Uma regra em `.cursor/rules/` do projeto com `alwaysApply: true` aparece como **Todos os turnos deste projeto**. Ela se aplica inclusive quando você conversa sem mencionar um arquivo. Você pode desativá-la na mesma grade.
 
 Skills do Claude Code com comandos inline também podem trazer documentos `.md`, `.markdown` ou `.txt`. Ao usar a skill, o modelo recebe referências para pedir a leitura desses documentos da revisão instalada quando necessário. A política normal de shell continua valendo para cada comando.
+
+### Compartilhar agentes e hooks instalados
+
+No editor de **Meus plugins**, abra **Agentes e hooks** e selecione os componentes desejados. A grade identifica o plugin de origem. A aba de conteúdo mostra todos os arquivos das revisões selecionadas. Isso inclui arquivos de outros componentes do mesmo plugin. Só os componentes escolhidos são oferecidos para ativação. Confira essa lista antes de salvar o ZIP. Se a instalação de origem mudar de revisão, abra a grade pelo aviso, remova a seleção anterior e escolha a revisão desejada. Quem o instalar pode usar a confirmação da prévia para ativar as definições compatíveis. Os hooks usam o workspace apresentado nessa confirmação. A loja original e as permissões da conta de quem exportou não são necessárias. Os agentes Claude Code compatíveis também são declarados no manifesto Claude quando disponível. Os hooks reempacotados e os agentes dos demais formatos usam o interpretador do Assistente.

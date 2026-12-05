@@ -131,11 +131,16 @@ func (i *Inventory) ResolveAgent(ctx context.Context, generation string) (subage
 	if err != nil {
 		return subagent.RunParams{}, err
 	}
-	raw, exists := snap.Files[strings.TrimPrefix(grant.ComponentKey, declaredAgentKeyPrefix)]
+	snap, key, err := selectedSource(snap, grant.ComponentKey)
+	if err != nil {
+		return subagent.RunParams{}, err
+	}
+	entry := strings.TrimPrefix(key, declaredAgentKeyPrefix)
+	raw, exists := snap.Files[entry]
 	if !exists {
 		return subagent.RunParams{}, ErrComponentUnavailable
 	}
-	run, _, err := readPackageAgent(snap.Manifest.Format, strings.TrimPrefix(grant.ComponentKey, declaredAgentKeyPrefix), raw)
+	run, _, err := readPackageAgent(snap.Manifest.Format, entry, raw)
 	if err != nil {
 		return subagent.RunParams{}, errors.Join(ErrComponentUnavailable, err)
 	}

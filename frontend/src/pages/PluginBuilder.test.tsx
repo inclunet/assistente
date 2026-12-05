@@ -9,11 +9,73 @@ const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['w
 vi.mock('@wailsjs/go/wailsapi/Skills', () => ({GetSelectableSkills: async () => [{slug:'notes',name:'notes',description:'Anotações da reunião'}]}));
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
+const sourceCatalog = vi.hoisted(() => vi.fn());
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderSourceComponents: () => sourceCatalog() ?? ({options:[{slug:"source/revision/agent", name:"Leitor",type:"agent",description:"Minha equipe"},{slug:'source/revision/hook',name:'Verificador',type:'hook'},{slug:'source/revision/invalid',name:'Incompatível',type:'hook',entry:'hooks/validar.json',unavailableReason:'hookConfiguration'}],partial:false}), BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string, path?: string})=>key === 'plugins.hookConfiguration' ? 'Verifique ' + args?.path : key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
+  it('salva a revisão selecionada de um agente instalado', async () => {
+    mock.list.mockResolvedValue([]);
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<PluginBuilder initial={new plugins.BuilderRequest({name:'Equipe'})} saveProject={save}
+      onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.click(screen.getByRole('tab',{name:'plugins.builderSourceComponents'}));
+    expect((await screen.findAllByRole('gridcell',{name:/Verifique hooks\/validar.json/})).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button',{name:'plugins.includeFiltered'}));
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({sourceComponents:['source/revision/agent','source/revision/hook']}));
+  });
+
+  it('distingue agentes homônimos pela origem antes de anunciar a revisão', async () => {
+    mock.list.mockResolvedValue([]);
+    sourceCatalog.mockReturnValueOnce({options:['Loja A','Loja B'].map((origin,index) => ({
+      slug:'id-interno/'+index,name:'Leitor',type:'agent',description:origin+' · revisão',
+    })),partial:false});
+    const user = userEvent.setup();
+    render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.click(screen.getByRole('tab',{name:'plugins.builderSourceComponents'}));
+    for (const origin of ['Loja A','Loja B']) {
+      const cell = await screen.findByRole('gridcell',{name:'plugins.excludedRow Leitor · plugins.builderSourceAgent · '+origin+' · revisão'});
+      expect(cell).toBeVisible();
+    }
+  });
+
+  it('identifica os destinos do agente e do hook no mesmo ZIP', async () => {
+    mock.list.mockResolvedValue([]);
+    const sourceComponents = ['source/revision/agent', 'source/revision/hook'];
+    mock.preview.mockResolvedValueOnce({name:'Equipe',digest:'digest',files:['.claude-plugin/plugin.json'],contents:{},components:[
+      {kind:'agent',slug:sourceComponents[0],entry:'agents/revisor.md',builderClaudeAgent:true},
+      {kind:'hook',slug:sourceComponents[1],entry:'hooks/hooks.json'},
+    ]});
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    const grid = await screen.findByRole('grid',{name:'plugins.components'});
+    await waitFor(() => expect(within(grid).getByText('Leitor').closest('[role="row"]')).toHaveTextContent('plugins.builderSourceComponents'));
+    expect(within(grid).getByText('Leitor').closest('[role="row"]')).not.toHaveTextContent('(Assistente)');
+    expect(within(grid).getByText('Verificador').closest('[role="row"]')).toHaveTextContent('plugins.builderSourceComponents (Assistente)');
+  });
+
+  it.each([false,true])('recarrega a revisão alterada preservando avisos de outras fontes (%s)', async (otherIncomplete) => {
+    if (otherIncomplete) mock.list.mockRejectedValueOnce(new Error('lista indisponível')); else mock.list.mockResolvedValue([]);
+    const option = (revision:string) => ({options:[{slug:'origem/'+revision+'/agents/leitor.md', name:'Leitor '+revision,type:'agent'}],partial:false});
+    sourceCatalog.mockReturnValueOnce({...option('antiga'), partial:true}).mockReturnValueOnce(option('atual'));
+    mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:origem/antiga/agents/leitor.md')).mockResolvedValueOnce({name:'Equipe',digest:'atual',files:['plugin.json'],contents:{},components:[]});
+    const user = userEvent.setup();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:['origem/antiga/agents/leitor.md']})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.builderSourceChanged')).toBeVisible();
+    expect(Boolean(screen.queryByText('plugins.builderSourcesError'))).toBe(otherIncomplete);
+    await user.click(screen.getByRole('button',{name:'plugins.builderSourceComponents'}));
+    expect(screen.getByRole('tab',{name:'plugins.builderSourceComponents'})).toHaveAttribute('aria-selected','true');
+    await user.click(screen.getByRole('gridcell',{name:'origem/antiga/agents/leitor.md'}));
+    await user.click(screen.getByRole('gridcell',{name:'Leitor atual'}));
+    await user.click(screen.getByRole('tab',{name:'plugins.builderContents'}));
+    await waitFor(() => expect(mock.preview).toHaveBeenLastCalledWith(expect.objectContaining({sourceComponents:['origem/atual/agents/leitor.md']})));
+
+  });
+
   it('seleciona as regras locais na grade do projeto', async () => {
     mock.list.mockResolvedValue([]);
     const user = userEvent.setup();

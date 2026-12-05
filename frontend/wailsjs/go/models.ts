@@ -8188,6 +8188,7 @@ export namespace plugincatalog {
 export namespace plugins {
 	
 	export class BuilderOption {
+	    entry?: string;
 	    unavailableReason?: string;
 	    slug: string;
 	    name: string;
@@ -8200,6 +8201,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entry = source["entry"];
 	        this.unavailableReason = source["unavailableReason"];
 	        this.slug = source["slug"];
 	        this.name = source["name"];
@@ -8224,6 +8226,7 @@ export namespace plugins {
 	    }
 	}
 	export class BuilderRequest {
+	    sourceComponents?: string[];
 	    contextRules?: Record<string, string>;
 	    mcpDistributionTokens?: Record<string, string>;
 	    mcpServers?: string[];
@@ -8242,6 +8245,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourceComponents = source["sourceComponents"];
 	        this.contextRules = source["contextRules"];
 	        this.mcpDistributionTokens = source["mcpDistributionTokens"];
 	        this.mcpServers = source["mcpServers"];
@@ -8322,8 +8326,41 @@ export namespace plugins {
 	        this.partial = source["partial"];
 	    }
 	}
+	export class BuilderSourceCatalog {
+	    options: BuilderOption[];
+	    partial: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BuilderSourceCatalog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.options = this.convertValues(source["options"], BuilderOption);
+	        this.partial = source["partial"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class Component {
+	    builderClaudeAgent?: boolean;
 	    sharedJobId?: string;
 	    jobContinuationAuthorized?: boolean;
 	    profileReuseToken?: string;
@@ -8386,6 +8423,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.builderClaudeAgent = source["builderClaudeAgent"];
 	        this.sharedJobId = source["sharedJobId"];
 	        this.jobContinuationAuthorized = source["jobContinuationAuthorized"];
 	        this.profileReuseToken = source["profileReuseToken"];

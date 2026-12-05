@@ -54,6 +54,10 @@ export function BuilderSkillNames() {
   return window['go']['wailsapi']['Plugins']['BuilderSkillNames']();
 }
 
+export function BuilderSourceComponents() {
+  return window['go']['wailsapi']['Plugins']['BuilderSourceComponents']();
+}
+
 export function CancelMCPOAuth(arg1) {
   return window['go']['wailsapi']['Plugins']['CancelMCPOAuth'](arg1);
 }

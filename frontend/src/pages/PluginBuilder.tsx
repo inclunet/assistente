@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BuilderProviders, BuilderMCPServers, ChooseBuilderMCPDistribution,
-  BuilderJobs, BuilderRules,
+  BuilderJobs, BuilderRules, BuilderSourceComponents,
   BuilderProfileNames,
   BuilderSkillNames,
   PreviewBuilder,
@@ -25,7 +25,13 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { descriptionInLabel?: boolean; entry?: string; scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+
+function sourceRows(catalog: plugins.BuilderSourceCatalog): ResourceOption[] {
+  return (catalog.options ?? []).map(item => ({
+    id: item.slug, label: item.name, entry: item.entry, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
+  }));
+}
 
 interface EditorProps {
   forExport?: boolean;
@@ -69,6 +75,8 @@ export default function PluginBuilder({
   const [distributionTokens, setDistributionTokens] = useState<Record<string,string>>({});
   const [focusDistribution, setFocusDistribution] = useState('');
   const distributionButtons = useRef(new Map<string,HTMLButtonElement>());
+  const [sourceOptions, setSourceOptions] = useState<ResourceOption[]>([]);
+  const [sourceSelection, setSourceSelection] = useState<string[]>(initial?.sourceComponents ?? []);
   const [jobOptions, setJobOptions] = useState<ResourceOption[]>([]);
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
   const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
@@ -85,7 +93,9 @@ export default function PluginBuilder({
   );
   const [preview, setPreview] = useState<wailsapi.BuilderPreview | null>(null);
   const [failedResource, setFailedResource] = useState('');
-  const [sourcesIncomplete, setSourcesIncomplete] = useState(false);
+  const [otherSourcesIncomplete, setOtherSourcesIncomplete] = useState(false);
+  const [sourceComponentsIncomplete, setSourceComponentsIncomplete] = useState(false);
+  const sourcesIncomplete = otherSourcesIncomplete || sourceComponentsIncomplete;
   const [status, setStatus] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [loadingSources, setLoadingSources] = useState(true);
@@ -102,8 +112,8 @@ export default function PluginBuilder({
       BuilderProviders(), BuilderMCPServers(),
       Promise.resolve().then(GetSelectableSkills),
       Promise.resolve().then(GetProfiles),
-      BuilderRules(),
-    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails, ruleList]) => {
+      BuilderRules(), BuilderSourceComponents(),
+    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails, ruleList, sourceList]) => {
       if (!mounted.current) return;
       if (items.status === 'fulfilled') setLists(items.value ?? []);
       if (profileList.status === 'fulfilled') {
@@ -112,6 +122,7 @@ export default function PluginBuilder({
           id, label: bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
         })));
       }
+      if (sourceList.status === 'fulfilled') setSourceOptions(sourceRows(sourceList.value));
       if (ruleList.status === 'fulfilled') setRuleOptions((ruleList.value ?? []).map(rule => ({id: rule.slug, label: rule.name, description: rule.description, scope: rule.type})));
       if (names.status === 'fulfilled') {
         const bySlug = new Map((skillDetails.status === 'fulfilled' ? skillDetails.value ?? [] : []).map(item => [item.slug, item]));
@@ -129,7 +140,8 @@ export default function PluginBuilder({
         id: item.slug, label: item.name || item.slug, description: item.type,
       })));
       setLoadingSources(false);
-      setSourcesIncomplete(
+      setSourceComponentsIncomplete(sourceList.status === 'rejected' || sourceList.value.partial);
+      setOtherSourcesIncomplete(
         ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
           providerList.status === 'rejected' || mcpList.status === 'rejected' ||
           jobList.status === 'rejected' ||
@@ -194,6 +206,7 @@ export default function PluginBuilder({
       jobs: jobSelection,
       skills: skillSelection,
       contextRules: ruleNames,
+      sourceComponents: sourceSelection,
       profiles: profileSelection,
       tasklists: Object.values(selected),
     });
@@ -225,7 +238,20 @@ export default function PluginBuilder({
       } else {
         setPreview(null);
         if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
-        else if (message.includes('PLUGIN_BUILDER_RULE_UNAVAILABLE:')) {
+        else if (message.includes('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:')) {
+          try {
+            const catalog = await BuilderSourceComponents();
+            if (!mounted.current) return;
+            setSourceOptions(sourceRows(catalog));
+            setSourceComponentsIncomplete(catalog.partial);
+          } catch {
+            if (!mounted.current) return;
+            setSourceComponentsIncomplete(true);
+          }
+          const ref = sourceSelection.find(value => message.endsWith(':' + value));
+          setFailedResource(sourceOptions.find(option => option.id === ref)?.label || ref?.split('/').slice(2).join('/') || '');
+          setStatus('plugins.builderSourceChanged');
+        } else if (message.includes('PLUGIN_BUILDER_RULE_UNAVAILABLE:')) {
           const id = Object.keys(ruleNames).find(key => message.endsWith(':' + key));
           setFailedResource(id ? ruleNames[id] : '');
           setStatus('plugins.builderRuleUnavailable');
@@ -272,7 +298,7 @@ export default function PluginBuilder({
   };
   const count =
     Object.keys(selected).length +
-    Object.keys(ruleNames).length + skillSelection.length +
+    sourceSelection.length + Object.keys(ruleNames).length + skillSelection.length +
     profileSelection.length +
     mcpSelection.length + providerSelection.length +
     jobSelection.length;
@@ -352,13 +378,16 @@ export default function PluginBuilder({
       update: (ids: string[]) => setRuleNames(Object.fromEntries(ids.map(id =>
         [id, ruleNames[id] ?? ruleOptions.find(option => option.id === id)!.label]))),
     },
+    { tab: 'builderSourceComponents', packagePrefix: 'sources', options: sourceOptions.map(option => ({ ...option, description: [t('plugins.' + (option.scope === 'hook' ? 'builderSourceHook' : 'builderSourceAgent')), option.description].join(' · ') })), selection: sourceSelection, update: setSourceSelection, hint: 'builderSourceHint' },
   ];
   const componentEntries = new Map(preview?.components?.map(component => {
+    if ((component.kind === 'agent' || component.kind === 'hook') && component.slug) return ['sources/' + component.slug, component.entry] as const;
     if (component.kind === 'contextRule' && component.slug) return ['rules/' + component.slug, component.entry] as const;
     const key = component.slug && (component.kind === 'job' || component.kind === 'mcp')
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
   }));
+  const sharedAgents = new Set(preview?.components?.filter(component => component.builderClaudeAgent).map(component => component.slug));
   const cursorManifest = preview?.files?.includes('.cursor-plugin/plugin.json');
   const sharedManifest = preview?.files?.includes('.claude-plugin/plugin.json');
   const nativeCategory = (label: string) => sharedManifest ? t('plugins.nativePackageCategory', { category: label }) : label;
@@ -369,7 +398,7 @@ export default function PluginBuilder({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || (group.tab === 'builderRules' && ruleNames[id]) || id,
-      category: (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+      category: (group.packagePrefix === 'sources' && sharedAgents.has(id)) || (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
         ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));
@@ -598,6 +627,10 @@ export default function PluginBuilder({
         }
       />
       {status && <p>{t(status, { name: failedResource })}</p>}
+      {status === 'plugins.builderSourceChanged' && <Button type="button" onClick={() => {
+        flushSync(() => setTab('builderSourceComponents'));
+        focusPluginPanel();
+      }}>{t('plugins.builderSourceComponents')}</Button>}
       {status === 'plugins.builderNamedSkillError' && <Button type="button" onClick={() => {
         flushSync(() => setTab('builderSkills'));
         focusPluginPanel();
@@ -613,8 +646,15 @@ function identifyResourceOptions(rows: ResourceOption[]) {
     if (labels.has(row.label)) ambiguous.add(row.label);
     labels.add(row.label);
   }
-  return rows.map(row => ambiguous.has(row.label)
-    ? { ...row, label: `${row.label} (${row.id})` } : row);
+  const qualified = rows.map(row => {
+    if (ambiguous.has(row.label) && (row.scope === 'agent' || row.scope === 'hook') && row.description) {
+      return { ...row, label: row.label + ' · ' + row.description, descriptionInLabel: true };
+    }
+    return row;
+  });
+  const counts = new Map<string, number>();
+  for (const row of qualified) counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
+  return qualified.map(row => counts.get(row.label)! > 1 ? { ...row, label: row.label + ' (' + row.id + ')' } : row);
 }
 
 function BuilderResourceGrid({
@@ -638,6 +678,10 @@ function BuilderResourceGrid({
   );
   const selected = new Set(selection);
   const filteredIds = new Set(filtered.map((row) => row.id));
+  const unavailableMessage = (row: ResourceOption) => row.unavailableReason && t(
+    (row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' : 'plugins.builderBlocked.') + row.unavailableReason,
+    { path: row.entry, defaultValue: t('plugins.builderSourceUnavailable') },
+  );
   const eligibleIds = new Set(filtered.filter(row => !row.unavailableReason).map(row => row.id));
   return (
     <fieldset disabled={disabled} {...(disabled ? { inert: '' } : {})}>
@@ -665,11 +709,12 @@ function BuilderResourceGrid({
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
             row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
-              row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · '),
+              !row.descriptionInLabel && (row.scope === 'agent' || row.scope === 'hook') && row.description,
+              unavailableMessage(row)].filter(Boolean).join(' · '),
             row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },
           { key: 'description', label: t('common.description'), format: (_, row) =>
-            [row.description, row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · ') },
+            [row.description, unavailableMessage(row)].filter(Boolean).join(' · ') },
         ]}
         canCheckItem={row => !row.unavailableReason}
         selectedIds={selected}
