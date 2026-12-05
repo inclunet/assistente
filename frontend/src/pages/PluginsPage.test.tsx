@@ -11,9 +11,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), continuation: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installJobs: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), continuation: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installForUse: vi.fn(), installJobs: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderRules: async () => [], BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, SetJobContinuation: mocks.continuation, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithJobs: mocks.installJobs, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderRules: async () => [], BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, SetJobContinuation: mocks.continuation, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedForUse: mocks.installForUse, InstallReviewedWithJobs: mocks.installJobs, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -1651,6 +1651,67 @@ describe('PluginsPage', () => {
       await waitFor(() => expect(mocks.announce).toHaveBeenCalledWith('plugins.hookSaved'));
       expect(screen.queryByText('plugins.hookSaveFailed')).not.toBeInTheDocument();
     } finally { useWorkspaceStore.setState({workspace:old}); }
+  });
+
+  it.each([true, false])('explica o hook Codex e respeita a decisão de uso na prévia (%s)', async use => {
+    const previous = useWorkspaceStore.getState().workspace;
+    onTestFinished(() => useWorkspaceStore.setState({workspace: previous}));
+    useWorkspaceStore.setState({workspace: {id: 'w', name: 'Projeto', activeTabId: '', tabs: []}});
+    mocks.preview.mockResolvedValueOnce({
+      token: 'revisado', name: 'demo', digest: 'sha', hookWorkspace: 'w', files: [],
+      components: [{kind: 'hook', name: 'PreToolUse', key: 'pre', hookScript: 'hooks/check.ps1'}],
+    });
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.choose'}));
+    await user.click(screen.getByRole('button', {name: 'plugins.folderSource'}));
+    const item = (await screen.findByText('hooks/check.ps1')).closest('li')!;
+    expect(within(item).getByText(/plugins.hookConsent.*plugins.hookRewriteConsent/)).toBeVisible();
+    expect(mocks.hook).not.toHaveBeenCalled();
+    act(() => useWorkspaceStore.setState({workspace: {id: 'outro', name: 'Outro', activeTabId: '', tabs: []}}));
+    expect(screen.getByRole('button', {name: 'plugins.installForUse'})).toBeDisabled();
+    act(() => useWorkspaceStore.setState({workspace: {id: 'w', name: 'Projeto', activeTabId: '', tabs: []}}));
+    expect(mocks.installForUse).not.toHaveBeenCalled();
+    mocks.installForUse.mockResolvedValue({pending: {}});
+    await user.click(screen.getByRole('button', {name: use ? 'plugins.installForUse' : 'plugins.onlyInstall'}));
+    if (use) {
+      await waitFor(() => expect(mocks.installForUse).toHaveBeenCalledWith('revisado', [], 'w'));
+      expect(mocks.install).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(mocks.install).toHaveBeenCalledWith('revisado'));
+      expect(mocks.installForUse).not.toHaveBeenCalled();
+    }
+  });
+
+  it('orienta a reabrir a prévia quando o workspace muda durante a confirmação', async () => {
+    const previous = useWorkspaceStore.getState().workspace;
+    onTestFinished(() => useWorkspaceStore.setState({workspace: previous}));
+    useWorkspaceStore.setState({workspace: {id: 'w', name: 'Projeto', activeTabId: '', tabs: []}});
+    mocks.preview.mockResolvedValueOnce({token: 'token', name: 'demo', digest: 'sha', hookWorkspace: 'w', files: [],
+      components: [{kind: 'hook', name: 'PreToolUse', key: 'pre', hookScript: 'pre.ps1'}]});
+    mocks.installForUse.mockRejectedValueOnce(new Error('PLUGIN_HOOK_WORKSPACE_CHANGED'));
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.choose'}));
+    await user.click(screen.getByRole('button', {name: 'plugins.folderSource'}));
+    await user.click(await screen.findByRole('button', {name: 'plugins.installForUse'}));
+    expect(await screen.findByText('plugins.hookWorkspaceChanged')).toBeVisible();
+  });
+
+  it('permite habilitar apenas os jobs de um pacote com hook sem workspace', async () => {
+    const user = userEvent.setup();
+    mocks.preview.mockResolvedValueOnce({token: 'mixed', name: 'demo', digest: 'sha', files: [], jobChoices: ['jobs/a'], components: [
+      {kind: 'job', name: 'agenda', key: 'jobs/a'},
+      {kind: 'hook', name: 'PreToolUse', key: 'pre', hookScript: 'pre.ps1'},
+    ]});
+    mocks.installJobs.mockResolvedValueOnce({pending: {}});
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.choose'}));
+    await user.click(screen.getByRole('button', {name: 'plugins.folderSource'}));
+    expect(await screen.findByRole('button', {name: 'plugins.installForUse'})).toBeDisabled();
+    await user.click(screen.getByRole('button', {name: 'plugins.onlyEnableJobs'}));
+    await waitFor(() => expect(mocks.installJobs).toHaveBeenCalledWith('mixed', [], true));
+    expect(mocks.installForUse).not.toHaveBeenCalled();
   });
 
   it.each(['hookExecutionPending', 'requiredHookUnavailable'])('describes %s in the passive hook preview', async (reason) => {

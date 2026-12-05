@@ -30,6 +30,13 @@ func (r *Repository) RememberPluginHook(ctx context.Context, hook PluginHook, sc
 	if err != nil {
 		return err
 	}
+	return database.WithSQLiteAdmittedCommit(ctx, db, "authorization.plugin_hook", func(tx *gorm.DB) error {
+		return RememberPluginHookInTransaction(tx, owner, hook, scope, workspaceID, effect)
+	}, admit)
+}
+
+// RememberPluginHookInTransaction registra a decisão dentro da transação admitida que publica a instalação.
+func RememberPluginHookInTransaction(tx *gorm.DB, owner string, hook PluginHook, scope Scope, workspaceID, effect string) error {
 	if hook.Origin == "" || hook.Name == "" || hook.InstallationID == "" || hook.Digest == "" || hook.Component == "" || (effect != "allow" && effect != "deny") {
 		return errors.New("decisão de hook inválida")
 	}
@@ -41,19 +48,17 @@ func (r *Repository) RememberPluginHook(ctx context.Context, hook PluginHook, sc
 	if err != nil {
 		return err
 	}
-	return database.WithSQLiteAdmittedCommit(ctx, db, "authorization.plugin_hook", func(tx *gorm.DB) error {
-		var count int64
-		if err := tx.Model(&database.PluginInstallation{}).Where("id = ? AND user_id = ? AND digest = ? AND disabled = ? AND hook_generation = ? AND name = ? AND origin = ?", hook.InstallationID, owner, hook.Digest, false, hook.Generation, hook.Name, hook.Origin).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != 1 {
-			return ErrNotFound
-		}
-		return upsert(tx, &database.AuthorizationRule{
-			UserID: owner, Domain: PluginHookDomain, Operation: "invoke", Scope: string(scope), ScopeKey: workspaceID,
-			Selector: string(selector), SelectorKey: string(selector), SelectorVersion: 1, Effect: effect, Origin: "consent",
-		})
-	}, admit)
+	var count int64
+	if err := tx.Model(&database.PluginInstallation{}).Where("id = ? AND user_id = ? AND digest = ? AND disabled = ? AND hook_generation = ? AND name = ? AND origin = ?", hook.InstallationID, owner, hook.Digest, false, hook.Generation, hook.Name, hook.Origin).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrNotFound
+	}
+	return upsert(tx, &database.AuthorizationRule{
+		UserID: owner, Domain: PluginHookDomain, Operation: "invoke", Scope: string(scope), ScopeKey: workspaceID,
+		Selector: string(selector), SelectorKey: string(selector), SelectorVersion: 1, Effect: effect, Origin: "consent",
+	})
 }
 
 // PluginHookAllowed verifica a decisão vigente para a origem já validada do turno.

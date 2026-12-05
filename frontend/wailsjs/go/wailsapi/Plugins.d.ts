@@ -48,6 +48,8 @@ export function DiscardPreview(arg1:string):Promise<void>;
 
 export function InstallReviewed(arg1:string):Promise<database.PluginInstallation>;
 
+export function InstallReviewedForUse(arg1:string,arg2:Array<string>,arg3:string):Promise<wailsapi.PluginJobInstallResult>;
+
 export function InstallReviewedWithJobs(arg1:string,arg2:Array<string>,arg3:boolean):Promise<wailsapi.PluginJobInstallResult>;
 
 export function InstallReviewedWithProviders(arg1:string,arg2:Array<string>):Promise<database.PluginInstallation>;

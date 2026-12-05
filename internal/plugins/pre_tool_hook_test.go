@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"assistente/internal/allowlist"
+	"assistente/internal/authorization"
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
@@ -427,4 +428,137 @@ if ($event.tool_input.command -eq 'echo final') {exit 2}
 	if veto.ErrorCode != "plugin_hook_blocked" || count.calls.Load() != 0 {
 		t.Fatalf("veto=%+v, despachos=%d", veto, count.calls.Load())
 	}
+}
+
+// A inspeção abaixo nunca executa o script do pacote.
+func TestReviewedInstallationActivatesAgentAndWorkspaceHook(t *testing.T) {
+	dir := t.TempDir()
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	for name, content := range map[string]string{
+		".cursor-plugin/plugin.json": `{"name":"team"}`,
+		"agents/review.md":           "---\nreadonly: true\n---\nReview.",
+		"agents/later.md":            "---\nis_background: true\n---\nLater.",
+		"hooks/hooks.json":           fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./hooks/check%s","failClosed":true}]}}`, ext),
+		"hooks/check" + ext:          "# inert",
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := managedJobTestDB(t)
+	inv := NewInventory(db)
+	ctx := database.WithUserID(t.Context(), "owner")
+	inspect := func() (*pluginpackage.LocalSnapshot, error) { return pluginpackage.InspectLocal(dir) }
+	snap, err := inspect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	workspace := ""
+	reviewed := &InstallationBindings{ActivationWorkspace: &workspace}
+	if _, err = inv.InstallSource(ctx, snap.Origin, snap.Digest, "", reviewed, admit, inspect); err == nil {
+		t.Fatal("hook sem workspace foi aceito")
+	}
+	if rows, err := inv.List(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("instalação parcial: %v %v", rows, err)
+	}
+	workspace = "project"
+	row, err := inv.InstallSource(ctx, snap.Origin, snap.Digest, "", reviewed, admit, inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err := inv.InstalledComponents(ctx, row.ID, row.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := map[string]string{}
+	for _, c := range components {
+		if c.Kind != "agent" {
+			continue
+		}
+		if c.Active {
+			t.Fatalf("agente indisponível foi ativado: %+v", c)
+		}
+		blocked[c.Key] = c.Reason
+	}
+	if len(blocked) != 2 || blocked["agents/review.md"] != "manifestConfiguration" || blocked["agents/later.md"] == "" {
+		t.Fatalf("componentes e diagnósticos da revisão com hooks: %v", blocked)
+	}
+	repo := authorization.NewRepository(func() *gorm.DB { return db })
+	hook := authorization.PluginHook{Origin: row.Origin, Name: row.Name, InstallationID: row.ID, Digest: row.Digest, Generation: row.HookGeneration, Component: cursorPreToolKey}
+	for _, w := range []string{workspace, "other"} {
+		ok, err := repo.PluginHookAllowed(invocationctx.WithVerifiedWorkspaceID(ctx, w), hook)
+		if err != nil || ok != (w == workspace) {
+			t.Fatalf("workspace %q: %v %v", w, ok, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("update"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next, err := inspect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := inv.PreviewProviderDependencies(ctx, row.ID, row.Digest, next, DiscoverComponents(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings.ActivationWorkspace = &workspace
+	bindings.PreviousHookGeneration = row.HookGeneration
+	for _, action := range []string{"disable", "enable"} {
+		if err := inv.ChangeInstallation(ctx, row.ID, row.Digest, action, admit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := inv.InstallSource(ctx, next.Origin, next.Digest, row.Digest, &bindings, admit, inspect); !errors.Is(err, ErrInstallationChanged) {
+		t.Fatalf("aceitou prévia anterior à revogação: %v", err)
+	}
+
+	// A próxima revisão só declara agentes. Uma nova prévia deve permitir o
+	// agente de leitura e manter o agente de segundo plano indisponível.
+	for _, name := range []string{"hooks/hooks.json", "hooks/check" + ext} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err = inspect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := inv.List(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("instalações: %v, %v", rows, err)
+	}
+	current := rows[0]
+	bindings, err = inv.PreviewProviderDependencies(ctx, current.ID, current.Digest, next, DiscoverComponents(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings.PreviousHookGeneration = current.HookGeneration
+	bindings.ActivationWorkspace = &workspace
+	updated, err := inv.InstallSource(ctx, next.Origin, next.Digest, current.Digest, &bindings, admit, inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err = inv.InstalledComponents(ctx, updated.ID, updated.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := map[string]bool{}
+	for _, c := range components {
+		if c.Kind == "agent" {
+			agents[c.Key] = c.Active
+		}
+	}
+	if len(agents) != 2 || !agents["agents/review.md"] || agents["agents/later.md"] {
+		t.Fatal(agents)
+	}
+
 }

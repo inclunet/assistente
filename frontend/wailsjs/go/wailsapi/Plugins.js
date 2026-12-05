@@ -90,6 +90,10 @@ export function InstallReviewed(arg1) {
   return window['go']['wailsapi']['Plugins']['InstallReviewed'](arg1);
 }
 
+export function InstallReviewedForUse(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['Plugins']['InstallReviewedForUse'](arg1, arg2, arg3);
+}
+
 export function InstallReviewedWithJobs(arg1, arg2, arg3) {
   return window['go']['wailsapi']['Plugins']['InstallReviewedWithJobs'](arg1, arg2, arg3);
 }

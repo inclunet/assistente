@@ -36,12 +36,10 @@ func (i *Inventory) SetAgentActive(ctx context.Context, id, digest, key string, 
 		}
 		for _, c := range DiscoverComponents(snap) {
 			if c.Kind == "agent" && c.Key == key && c.Reason == "" {
-				generation, err := uuid.NewV7()
+				grant, err = newAgentGrant(id, digest, c)
 				if err != nil {
 					return err
 				}
-				name := slug.Slugify(strings.TrimSuffix(path.Base(c.Entry), path.Ext(c.Entry)), "agent")
-				grant = database.PluginAgentActivation{Slug: pluginComponentSlug(id, key, name), InstallationID: id, ComponentKey: key, Digest: digest, Generation: generation.String()}
 				break
 			}
 		}
@@ -62,6 +60,15 @@ func (i *Inventory) SetAgentActive(ctx context.Context, id, digest, key string, 
 		}
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&grant).Error
 	}, admit)
+}
+
+func newAgentGrant(id, digest string, c Component) (database.PluginAgentActivation, error) {
+	generation, err := uuid.NewV7()
+	if err != nil {
+		return database.PluginAgentActivation{}, err
+	}
+	name := slug.Slugify(strings.TrimSuffix(path.Base(c.Entry), path.Ext(c.Entry)), "agent")
+	return database.PluginAgentActivation{Slug: pluginComponentSlug(id, c.Key, name), InstallationID: id, ComponentKey: c.Key, Digest: digest, Generation: generation.String()}, nil
 }
 
 func (i *Inventory) agentGrants(ctx context.Context) (*gorm.DB, error) {
