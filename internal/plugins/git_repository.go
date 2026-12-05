@@ -155,6 +155,10 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	request.Depth = packp.DepthCommits(1)
 	response, err := session.UploadPack(ctx, request)
 	if err != nil {
+		// go-git v5 formats the protocol ERR packet with %s, discarding its type.
+		if selection.GitSHA != "" && strings.TrimSpace(err.Error()) == "error decoding upload-pack response: upload-pack: not our ref "+target.String() {
+			return nil, "", errGitSelection
+		}
 		return nil, "", err
 	}
 	defer func() { _ = response.Close() }()
@@ -173,6 +177,9 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 		return nil, "", err
 	}
 	commit, err := object.GetCommit(storage, target)
+	if selection.GitSHA != "" && errors.Is(err, plumbing.ErrObjectNotFound) {
+		return nil, "", errGitSelection
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -203,16 +210,17 @@ func selectedGitCommit(refs *packp.AdvRefs, source plugincatalog.Entry) (plumbin
 		}
 		return plumbing.ZeroHash, errGitFormat
 	}
-	branch := plumbing.NewBranchReferenceName(source.GitRef).String()
-	tag := plumbing.NewTagReferenceName(source.GitRef).String()
-	if hash, ok := refs.References[branch]; ok {
-		return hash, nil
+	names := []string{plumbing.NewBranchReferenceName(source.GitRef).String(), plumbing.NewTagReferenceName(source.GitRef).String()}
+	if strings.HasPrefix(source.GitRef, "refs/heads/") || strings.HasPrefix(source.GitRef, "refs/tags/") {
+		names = []string{source.GitRef}
 	}
-	if hash, ok := refs.Peeled[tag]; ok {
-		return hash, nil
-	}
-	if hash, ok := refs.References[tag]; ok {
-		return hash, nil
+	for _, name := range names {
+		if hash, ok := refs.Peeled[name]; ok {
+			return hash, nil
+		}
+		if hash, ok := refs.References[name]; ok {
+			return hash, nil
+		}
 	}
 	return plumbing.ZeroHash, errGitSelection
 }

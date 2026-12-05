@@ -85,6 +85,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	next, second := gitStoreFixture(t, "2")
 	var changed atomic.Bool
 	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	missingSHA := strings.Repeat("a", 40)
 	var packs atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current, pack := head, first
@@ -99,10 +100,15 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Error(r.Method, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+pkt(next.String()+" refs/heads/next\n")+pkt(next.String()+" refs/tags/release\n")+"0000")
+			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+pkt(next.String()+" refs/heads/next\n")+pkt(next.String()+" refs/heads/refs/releases/v1\n")+pkt(next.String()+" refs/tags/release\n")+pkt(head.String()+" refs/tags/annotated\n")+pkt(next.String()+" refs/tags/annotated^{}\n")+"0000")
 		case "/team/store.git/git-upload-pack", "/team/release#v2.git/git-upload-pack":
 			packs.Add(1)
 			data, err := io.ReadAll(r.Body)
+			if strings.Contains(string(data), "want "+missingSHA) {
+				w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+				_, _ = io.WriteString(w, pkt("ERR upload-pack: not our ref "+missingSHA+"\n"))
+				return
+			}
 			if strings.Contains(string(data), "want "+next.String()) {
 				current, pack = next, second
 			}
@@ -136,7 +142,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 		t.Fatal(snap, err)
 	}
 	t.Run("branch tag and pinned commit use the selected subtree", func(t *testing.T) {
-		for _, source := range []plugincatalog.Entry{{GitRef: "next"}, {GitRef: "release"}, {GitRef: "deleted", GitSHA: next.String()}} {
+		for _, source := range []plugincatalog.Entry{{GitRef: "next"}, {GitRef: "refs/heads/next"}, {GitRef: "refs/releases/v1"}, {GitRef: "release"}, {GitRef: "refs/tags/release"}, {GitRef: "refs/tags/annotated"}, {GitRef: "deleted", GitSHA: next.String()}} {
 			source.GitSubdir = "kit"
 			archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source)
 			if err != nil || rev != gitRevisionPrefix+next.String() {
@@ -150,10 +156,23 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Error("included file outside selected directory")
 			}
 		}
-		for _, source := range []plugincatalog.Entry{{GitRef: "missing"}, {GitSubdir: "missing"}} {
+		for _, source := range []plugincatalog.Entry{{GitRef: "missing"}, {GitSubdir: "missing"}, {GitSHA: missingSHA}} {
 			if _, _, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source); !errors.Is(gitFailure(err), errGitSelection) {
 				t.Error(source, err)
 			}
+		}
+	})
+	t.Run("pinned transport failure remains distinct from an unavailable revision", func(t *testing.T) {
+		failed := RepositoryHTTPClient(nil, "", nil)
+		failed.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodPost {
+				return nil, errors.New("connection interrupted")
+			}
+			return server.Client().Transport.RoundTrip(req)
+		})
+		_, _, err := readGitRepository(t.Context(), failed, server.URL+"/team/store.git", "", plugincatalog.Entry{GitSHA: next.String()})
+		if err == nil || !errors.Is(gitFailure(err), errGitFormat) {
+			t.Fatal(err)
 		}
 	})
 	t.Run("escaped repository path", func(t *testing.T) {
