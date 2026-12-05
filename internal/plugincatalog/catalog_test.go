@@ -283,3 +283,17 @@ func TestCatalogGitSubdirectoryFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalGitSourcesPreservePinnedCommit(t *testing.T) {
+	const pin = "1234567890abcdef1234567890abcdef12345678"
+	for _, format := range []Format{Claude, Copilot} {
+		idx, err := Decode(format, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":{"source":"github","repo":"team/sample","ref":"release","sha":"`+pin+`"}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := idx.Entries[0]
+		if entry.Diagnostic != "" || entry.GitRef != "release" || entry.GitSHA != pin {
+			t.Errorf("%s: %+v", format, entry)
+		}
+	}
+}
