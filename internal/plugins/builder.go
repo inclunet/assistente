@@ -848,6 +848,7 @@ func (i *Inventory) BuilderProfileNames() BuilderResourceCatalog {
 
 // BuilderOption contém apenas os campos públicos de apresentação do seletor.
 type BuilderOption struct {
+	Entry             string `json:"entry,omitempty"`
 	UnavailableReason string `json:"unavailableReason,omitempty"`
 	Slug              string `json:"slug"`
 	Name              string `json:"name"`

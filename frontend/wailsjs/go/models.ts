@@ -8188,6 +8188,7 @@ export namespace plugincatalog {
 export namespace plugins {
 	
 	export class BuilderOption {
+	    entry?: string;
 	    unavailableReason?: string;
 	    slug: string;
 	    name: string;
@@ -8200,6 +8201,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entry = source["entry"];
 	        this.unavailableReason = source["unavailableReason"];
 	        this.slug = source["slug"];
 	        this.name = source["name"];

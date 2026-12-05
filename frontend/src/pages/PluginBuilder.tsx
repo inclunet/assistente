@@ -25,7 +25,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { entry?: string; scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
 interface EditorProps {
   forExport?: boolean;
@@ -115,7 +115,7 @@ export default function PluginBuilder({
         })));
       }
       if (sourceList.status === 'fulfilled') setSourceOptions((sourceList.value.options ?? []).map(item => ({
-        id: item.slug, label: item.name, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
+        id: item.slug, label: item.name, entry: item.entry, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
       })));
       if (ruleList.status === 'fulfilled') setRuleOptions((ruleList.value ?? []).map(rule => ({id: rule.slug, label: rule.name, description: rule.description, scope: rule.type})));
       if (names.status === 'fulfilled') {
@@ -647,6 +647,10 @@ function BuilderResourceGrid({
   );
   const selected = new Set(selection);
   const filteredIds = new Set(filtered.map((row) => row.id));
+  const unavailableMessage = (row: ResourceOption) => row.unavailableReason && t(
+    (row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' : 'plugins.builderBlocked.') + row.unavailableReason,
+    { path: row.entry, defaultValue: t('plugins.builderSourceUnavailable') },
+  );
   const eligibleIds = new Set(filtered.filter(row => !row.unavailableReason).map(row => row.id));
   return (
     <fieldset disabled={disabled} {...(disabled ? { inert: '' } : {})}>
@@ -674,11 +678,11 @@ function BuilderResourceGrid({
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
             row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
-              row.unavailableReason && t(row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' + row.unavailableReason : 'plugins.builderBlocked.' + row.unavailableReason, { defaultValue: t('plugins.builderSourceUnavailable') })].filter(Boolean).join(' · '),
+              unavailableMessage(row)].filter(Boolean).join(' · '),
             row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },
           { key: 'description', label: t('common.description'), format: (_, row) =>
-            [row.description, row.unavailableReason && t(row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' + row.unavailableReason : 'plugins.builderBlocked.' + row.unavailableReason, { defaultValue: t('plugins.builderSourceUnavailable') })].filter(Boolean).join(' · ') },
+            [row.description, unavailableMessage(row)].filter(Boolean).join(' · ') },
         ]}
         canCheckItem={row => !row.unavailableReason}
         selectedIds={selected}

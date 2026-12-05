@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -20,6 +21,9 @@ import (
 )
 
 func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("ASSISTENTE_CI_WINDOWS_HOOKS") != "1" {
+		t.Skip("integração PowerShell reservada ao CI Windows")
+	}
 	db := managedJobTestDB(t)
 	inv := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
 	from := database.WithUserID(t.Context(), "author")
@@ -70,6 +74,11 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	}
 	req := BuilderRequest{Name: "team-kit", Jobs: []string{job.ID}}
 	for _, item := range list.Options {
+		_, tail, _ := strings.Cut(item.Slug, "/")
+		digest, _, _ := strings.Cut(tail, "/")
+		if item.Entry == "" || !strings.Contains(item.Description, digest) {
+			t.Fatalf("revisão sem identificação visível: %+v", item)
+		}
 		if item.Name != "other.md" {
 			req.SourceComponents = append(req.SourceComponents, item.Slug)
 		}

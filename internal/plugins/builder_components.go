@@ -136,7 +136,7 @@ func (i *Inventory) BuilderSourceComponents(ctx context.Context) (*BuilderSource
 		}
 		for _, c := range DiscoverComponents(snap) {
 			if portableSourceKind(c) {
-				catalog.Options = append(catalog.Options, BuilderOption{Slug: row.ID + "/" + row.Digest + "/" + c.Key, Name: c.Name, Type: c.Kind, Description: row.Name + " · " + c.Entry, UnavailableReason: c.Reason})
+				catalog.Options = append(catalog.Options, BuilderOption{Slug: row.ID + "/" + row.Digest + "/" + c.Key, Name: c.Name, Type: c.Kind, Entry: c.Entry, Description: row.Name + " · " + row.Digest + " · " + c.Entry, UnavailableReason: c.Reason})
 			}
 		}
 	}
