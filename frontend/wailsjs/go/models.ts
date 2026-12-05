@@ -10651,7 +10651,22 @@ export namespace wailsapi {
 		    return a;
 		}
 	}
+	export class PluginJobInstallResult {
+	    pending: Record<string, string>;
+	    syncError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PluginJobInstallResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pending = source["pending"];
+	        this.syncError = source["syncError"];
+	    }
+	}
 	export class PluginPreview {
+	    jobChoices?: string[];
 	    previousInstallationId?: string;
 	    providerReplacements?: Record<string, plugins.ProviderReplacementReview>;
 	    description?: string;
@@ -10675,6 +10690,7 @@ export namespace wailsapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.jobChoices = source["jobChoices"];
 	        this.previousInstallationId = source["previousInstallationId"];
 	        this.providerReplacements = this.convertValues(source["providerReplacements"], plugins.ProviderReplacementReview, true);
 	        this.description = source["description"];

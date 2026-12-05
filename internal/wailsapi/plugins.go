@@ -18,6 +18,7 @@ import (
 )
 
 type PluginPreview struct {
+	JobChoices             []string                                     `json:"jobChoices,omitempty"`
 	PreviousInstallationID string                                       `json:"previousInstallationId,omitempty"`
 	ProviderReplacements   map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
 	Description            string                                       `json:"description,omitempty"`
@@ -263,6 +264,10 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
 		return nil, err
 	}
+	p.JobChoices, err = inventory.PreviewInstallationJobs(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, &bindings)
+	if err != nil {
+		return nil, err
+	}
 	for path := range snap.Files {
 		p.Files = append(p.Files, path)
 	}
@@ -308,6 +313,28 @@ func (api *Plugins) InstallReviewed(token string) (database.PluginInstallation, 
 }
 
 func (api *Plugins) InstallReviewedWithProviders(token string, keys []string) (database.PluginInstallation, error) {
+	return api.installReviewed(token, keys, nil, nil)
+}
+
+// PluginJobInstallResult mantém os avisos de preparação mesmo quando o runtime precisa sincronizar.
+type PluginJobInstallResult struct {
+	Pending   map[string]string `json:"pending"`
+	SyncError string            `json:"syncError,omitempty"`
+}
+
+// InstallReviewedWithJobs aplica a decisão da prévia aos jobs novos ou alterados.
+func (api *Plugins) InstallReviewedWithJobs(token string, keys []string, enable bool) (PluginJobInstallResult, error) {
+	pending := map[string]string{}
+	_, err := api.installReviewed(token, keys, &enable, pending)
+	result := PluginJobInstallResult{Pending: pending}
+	if err != nil && (pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending)) {
+		result.SyncError = err.Error()
+		return result, nil
+	}
+	return result, err
+}
+
+func (api *Plugins) installReviewed(token string, keys []string, enable *bool, pending map[string]string) (database.PluginInstallation, error) {
 	session, inventory, _, _, err := api.wired()
 	if err != nil {
 		return database.PluginInstallation{}, err
@@ -340,7 +367,18 @@ func (api *Plugins) InstallReviewedWithProviders(token string, keys []string) (d
 			}
 			selection.bindings.SelectedProviders[key] = review.Token
 		}
+		if enable != nil {
+			if selection.bindings.Jobs == nil || len(p.JobChoices) == 0 {
+				return database.PluginInstallation{}, plugins.ErrInstallationChanged
+			}
+			selection.bindings.Jobs.Choose(*enable)
+		}
 		row, err := inventory.InstallSource(ctx, p.Origin, p.Digest, p.PreviousDigest, &selection.bindings, selection.validate, func() (*pluginpackage.LocalSnapshot, error) { return selection.inspect(ctx) })
+		if enable != nil && (pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending)) {
+			for key, reason := range selection.bindings.Jobs.Pending {
+				pending[key] = reason
+			}
+		}
 		if (pluginChangeCommitted(err) || errors.Is(err, plugins.ErrProviderSyncPending)) && p.PreviousDigest != "" && p.PreviousDigest != p.Digest {
 			api.notifySkillsChanged()
 		}

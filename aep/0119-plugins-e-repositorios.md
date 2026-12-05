@@ -351,3 +351,7 @@ O teste integrado de instalação em `TestGitStoreReadsAdvertisedCommitOverAppli
 Na primeira atualização de uma loja remota após a mudança do leitor de índices, o Assistente relê o conteúdo para descobrir os novos catálogos, mesmo quando o ZIP ou o commit Git é o mesmo. As atualizações seguintes voltam a aproveitar o cache.
 
 A aferição do Builder no Codex usa um MCP stdio sintético. No CI, o cliente instala o ZIP extraído, lê pelo protocolo um recurso relativo à pasta de trabalho e verifica o encerramento do servidor. A aferição de outros destinos e o percurso com NVDA são acompanhados na #1261.
+
+### Decisão de programações na instalação
+
+A confirmação da prévia apresenta uma escolha para preparar os jobs novos ou alterados habilitados ou desabilitados. A criação reutiliza o repositório de Jobs, seus pré-requisitos e as concessões da conta. Uma programação já compartilhada conserva o estado escolhido pela pessoa. A troca de revisão conserva a identidade, o histórico e o estado quando a definição solicitada e salva, a ferramenta e as dependências continuam equivalentes. A remoção e a desativação conservam as regras de continuidade entre instalações. A transação revalida a decisão da prévia. O agendador recebe as mudanças após o commit. `TestReviewedInstallationJobChoiceAndUpdate` verifica instalação, alteração documental e mudança da definição.

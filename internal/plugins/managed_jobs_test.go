@@ -243,10 +243,10 @@ func TestCopyManagedJobAfterRevocation(t *testing.T) {
 	other := database.WithUserID(t.Context(), "bob")
 	source := &jobs.Job{ID: "lembrete", Name: "Lembrete", Tool: "notify",
 		Inputs: map[string]any{"text": "edição local"}, Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}
-	if err := jobs.CreateDisabledPluginJobTx(owner, db, source, "origem", "revisao", "jobs/lembrete"); err != nil {
+	if err := jobs.CreatePluginJobTx(owner, db, source, "origem", "revisao", "jobs/lembrete"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := revokeJobs(db, "ana", "origem"); err != nil {
+	if _, err := revokeJobs(db, "ana", "origem", ""); err != nil {
 		t.Fatal(err)
 	}
 	unavailable := true
@@ -635,4 +635,109 @@ func TestPreparedJobUsesProfileOfItsInstallation(t *testing.T) {
 	}
 	t.Fatal("job ausente do pacote")
 
+}
+
+func TestReviewedInstallationJobChoiceAndUpdate(t *testing.T) {
+	for _, enable := range []bool{false, true} {
+		t.Run(fmt.Sprint(enable), func(t *testing.T) {
+			db := managedJobTestDB(t)
+			ctx := database.WithUserID(t.Context(), "owner")
+			admit := func(_ *gorm.DB, f func() error) error { return f() }
+			inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+			dir := writeManagedJobPackage(t, "{type: interval, every: 2h}")
+			var installed database.PluginInstallation
+			install := func(choice *bool, wantChoices int) {
+				snap, err := pluginpackage.InspectLocal(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bindings := InstallationBindings{}
+				choices, err := inventory.PreviewInstallationJobs(ctx, installed.ID, installed.Digest, snap, &bindings)
+				if err != nil || len(choices) != wantChoices {
+					t.Fatalf("choices %v: %v", choices, err)
+				}
+				if choice != nil {
+					bindings.Jobs.Choose(*choice)
+				}
+				installed, err = inventory.InstallReviewed(ctx, dir, snap.Digest, installed.Digest, &bindings, admit)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			install(&enable, 1)
+			var before database.Job
+			if err := db.Where("user_id=? AND plugin_installation_id=?", "owner", installed.ID).Take(&before).Error; err != nil || before.Enabled != enable {
+				t.Fatal(before, err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("revised documentation"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			install(nil, 0)
+			var kept database.Job
+			if err := db.Where("plugin_installation_id=? AND plugin_digest=?", installed.ID, installed.Digest).Take(&kept).Error; err != nil || kept.ID != before.ID || kept.Enabled != enable {
+				t.Fatal(kept, err)
+			}
+			file := filepath.Join(dir, nativeExtension, "jobs", "review.yaml")
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, append(raw, []byte("description: nova definição\n")...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			paused := false
+			install(&paused, 1)
+			var updated database.Job
+			if err := db.Where("plugin_installation_id=? AND plugin_digest=?", installed.ID, installed.Digest).Take(&updated).Error; err != nil || updated.ID == before.ID || updated.Enabled {
+				t.Fatal(updated, err)
+			}
+			if err := db.First(&kept, "id=?", before.ID).Error; err != nil || kept.Enabled {
+				t.Fatal(kept, err)
+			}
+		})
+	}
+}
+
+func TestReviewedInstallationPartialPreparation(t *testing.T) {
+	db := managedJobTestDB(t)
+	ctx := database.WithUserID(t.Context(), "owner")
+	store := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+	dir := writeManagedJobPackage(t, "{type: manual}")
+	manifest := filepath.Join(dir, "plugin.json")
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(manifest, []byte(strings.Replace(string(raw), `["review"]`, `["review","missing"]`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, nativeExtension, "jobs", "missing.yaml"), []byte("id: missing\ntool: absent\ntriggers: [{type: manual}]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := pluginpackage.InspectLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := InstallationBindings{}
+	choices, err := store.PreviewInstallationJobs(ctx, "", "", snap, &bindings)
+	if err != nil || len(choices) != 2 {
+		t.Fatalf("choices %v: %v", choices, err)
+	}
+	bindings.Jobs.Choose(true)
+	row, err := store.InstallReviewed(ctx, dir, snap.Digest, "", &bindings, func(_ *gorm.DB, commit func() error) error { return commit() })
+	if err != nil || len(bindings.Jobs.Pending) != 1 || bindings.Jobs.Pending["jobs/missing"] != "tool" {
+		t.Fatalf("pending %v: %v", bindings.Jobs.Pending, err)
+	}
+	var records []database.Job
+	if err := db.Where("plugin_installation_id=?", row.ID).Find(&records).Error; err != nil || len(records) != 1 || !records[0].Enabled {
+		t.Fatalf("jobs %v: %v", records, err)
+	}
+	if err := db.Model(&row).Update("disabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	var disabled InstallationBindings
+	choices, err = store.PreviewInstallationJobs(ctx, row.ID, row.Digest, snap, &disabled)
+	if err != nil || len(choices) != 0 || disabled.Jobs != nil {
+		t.Fatalf("disabled choices %v: %v", choices, err)
+	}
 }

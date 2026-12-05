@@ -11,9 +11,9 @@ import { useAuthStore } from '../store/authStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import * as navigation from '../lib/commandLandmarkNavigation';
 
-const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), continuation: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projects: vi.fn(), previewBuilder: vi.fn(), saveBuilder: vi.fn(), saveProject: vi.fn(), hook: vi.fn(), providerRemovalPreview: vi.fn(), uninstallReviewed: vi.fn(), reuseSkill: vi.fn(), reuseProfile: vi.fn(), reuseMcp: vi.fn(), cancelMcpOAuth: vi.fn(), replaceMcpOAuth: vi.fn(), replaceMcpTransport: vi.fn(), reuseProvider: vi.fn(), previewSource: vi.fn(), replacement: vi.fn(), replace: vi.fn(), transferSource: vi.fn(), syncSaved: vi.fn(), registerProvider: vi.fn(), prepareJob: vi.fn(), continuation: vi.fn(), recoverMCPData: vi.fn(), syncJobs: vi.fn().mockResolvedValue(undefined), profile: vi.fn(), createList: vi.fn(), createSharedList: vi.fn(), repos: vi.fn(), catalogPreview: vi.fn(), lifecycle: vi.fn(), sync: vi.fn(), register: vi.fn(), remove: vi.fn(), confirm: vi.fn(), list: vi.fn(), components: vi.fn(), toggle: vi.fn(), agent: vi.fn(), preview: vi.fn(), archive: vi.fn(), addReviewed: vi.fn(), installJobs: vi.fn(), installChosen: vi.fn(), install: vi.fn(), discard: vi.fn(), announce: vi.fn(), announceRequest: vi.fn() }));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists: async () => []}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, SetJobContinuation: mocks.continuation, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ BuilderProjects: mocks.projects, PreviewBuilder: mocks.previewBuilder, SaveBuilder: mocks.saveBuilder, SaveBuilderProject: mocks.saveProject, DecideToolHook: mocks.hook, BuilderMCPServers: async () => [{slug:'registro',name:'Registro'}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs: async () => [], BuilderProfileNames: async () => ({names:[],partial:false}), BuilderSkillNames: async () => ({names:[],partial:false}), CreateListFromTemplate: mocks.createList, CreateListFromReviewedTemplate: mocks.createSharedList, ListRepositories: mocks.repos, PreviewRepositoryEntry: mocks.catalogPreview, ChangeInstallation: mocks.lifecycle, SetJobContinuation: mocks.continuation, PrepareJob: mocks.prepareJob, RecoverMCPData: mocks.recoverMCPData, SyncPendingJobs: mocks.syncJobs, SyncMCP: mocks.sync, ProviderRemovalPreview: mocks.providerRemovalPreview, UninstallReviewed: mocks.uninstallReviewed, ReuseProvider: mocks.reuseProvider, PreviewProviderReplacement: mocks.replacement, ReplaceProvider: mocks.replace, PreviewProviderSource: mocks.previewSource, TransferProviderSource: mocks.transferSource, ReuseMCP: mocks.reuseMcp, PrepareMCPOAuth: async () => crypto.randomUUID(), CancelMCPOAuth: mocks.cancelMcpOAuth, ReplaceMCPOAuth: mocks.replaceMcpOAuth, ReplaceMCPTransport: mocks.replaceMcpTransport, ReuseSkill: mocks.reuseSkill, ReuseProfile: mocks.reuseProfile, SyncSavedProvider: mocks.syncSaved, RegisterProvider: mocks.registerProvider, RegisterMCP: mocks.register, RemoveMCP: mocks.remove, InstalledComponents: mocks.components, SetProfileActive: mocks.profile, SetSkillActive: mocks.toggle, SetAgentActive: mocks.agent, DiscardPreview: mocks.discard, ListInstalled: mocks.list, PreviewLocal: mocks.preview, PreviewLocalZIP: mocks.archive, AddReviewedRepository: mocks.addReviewed, InstallReviewedWithJobs: mocks.installJobs, InstallReviewedWithProviders: mocks.installChosen, InstallReviewed: mocks.install }));
 vi.mock('../lib/commandPagePresentation', async importOriginal => {
   const actual = await importOriginal<typeof import('../lib/commandPagePresentation')>();
   return {...actual, usePagePresentationCommands: (options: Parameters<typeof actual.usePagePresentationCommands>[0]) => ({
@@ -32,11 +32,12 @@ vi.mock('react-i18next', async () => {
   const {default: ptBR} = await import('../locales/pt-BR');
   const i18n = createInstance();
   await i18n.init({lng:'pt-BR', resources:{'pt-BR':ptBR}, interpolation:{escapeValue:false}});
-  const translated = new Set(['plugins.replaceMcpOAuthQuestion','plugins.providerACPConversations', 'plugins.transferProviderQuestion', 'plugins.providerUsedBy', 'plugins.replaceProviderQuestion']);
+  const translated = new Set(['plugins.jobsInstallQuestion','plugins.replaceMcpOAuthQuestion','plugins.providerACPConversations', 'plugins.transferProviderQuestion', 'plugins.providerUsedBy', 'plugins.replaceProviderQuestion']);
   function t(key: string, options?: Record<string, string | number>) {
     if (translated.has(key)) return i18n.t(key, options);
     if (key === 'plugins.providerChangedFields') return key + ' ' + options?.fields;
     if (key === 'plugins.transferProvider') return key + ' ' + options?.slug;
+    if (key.startsWith('plugins.jobNeeds.')) return key + ' ' + options?.name;
     if (key === 'plugins.jobRate') return key + ' ' + options?.limit;
     if (['plugins.registerProvider','plugins.registerServer','plugins.keepServer','plugins.removeServer'].includes(key)) return key + ' ' + options?.name;
     return key;
@@ -340,6 +341,25 @@ describe('PluginsPage', () => {
     expect(screen.getByRole('button',{name:'plugins.newProject'})).toBeDisabled();
     await act(async () => finishReload([{...row, revision:2, selection:{name:'Atualizado'}}]));
     expect(await screen.findByRole('gridcell',{name:'Atualizado'})).toBeVisible();
+  });
+
+  it.each([true, false])('applies one decision to the jobs in the preview (%s)', async enable => {
+    const user = userEvent.setup();
+    mocks.archive.mockResolvedValueOnce({token:'jobs-token', name:'demo', digest:'first', files:[], diagnostics:[],
+      jobChoices:['jobs/a','jobs/b'], components:['a','b','unchanged'].map(key => ({key:'jobs/'+key, kind:'job', name:key}))});
+    mocks.installJobs.mockResolvedValueOnce(enable ? {pending:{'jobs/a':'tool'},syncError:'PLUGIN_JOB_SYNC_PENDING'} : {pending:{}});
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button',{name:'plugins.choose'}));
+    await user.click(await screen.findByRole('button',{name:'plugins.zipSource'}));
+    const action = await screen.findByRole('button',{name:enable ? 'plugins.applyEnableJobs' : 'plugins.applyPausedJobs'});
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/programações novas ou alteradas \(a, b\)/);
+    expect(mocks.installJobs).not.toHaveBeenCalled();
+    await user.click(action);
+    await waitFor(() => expect(mocks.installJobs).toHaveBeenCalledWith('jobs-token',[],enable));
+    if (enable) {
+      expect(await screen.findByText('plugins.jobNeeds.tool a')).toBeVisible();
+      expect(screen.getAllByText('plugins.syncPending').length).toBeGreaterThan(0);
+    }
   });
 
   it('opens a preview from the keyboard and installs only after confirmation', async () => {

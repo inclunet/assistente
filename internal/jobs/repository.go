@@ -516,15 +516,15 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	})
 }
 
-// CreateDisabledPluginJobTx writes the reviewed definition and its origin in
+// CreatePluginJobTx writes the reviewed definition and its origin in
 // the caller's inventory transaction. The native repository resolves tools,
 // triggers, tags and job identity exactly as for a locally created job.
-func CreateDisabledPluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, installationID, digest, key string) error {
+func CreatePluginJobTx(ctx context.Context, tx *gorm.DB, job *Job, installationID, digest, key string) error {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return err
 	}
-	if job == nil || job.Enabled || installationID == "" || digest == "" || key == "" {
+	if job == nil || installationID == "" || digest == "" || key == "" {
 		return ErrInvalidJobDefinition
 	}
 	if err := Validate(job); err != nil {
@@ -2247,7 +2247,7 @@ func (r *DBRepository) ResolvePackagedTool(ctx context.Context, job *Job, instal
 		return nil, err
 	}
 	var tool database.ToolCatalog
-	if err := r.db.WithContext(ctx).Select("id", "origin").Where("id=?", id).Take(&tool).Error; err != nil {
+	if err := r.db.WithContext(ctx).Select("id", "origin", "mcp_server_id").Where("id=?", id).Take(&tool).Error; err != nil {
 		return nil, err
 	}
 	return &tool, nil

@@ -6,7 +6,7 @@ import { useResourceEditRequest } from '../hooks/useResourceEditRequest';
 import { useNavigationStore } from '../store/navigationStore';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, SetJobContinuation, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
+import { AddReviewedRepository, ProviderRemovalPreview, PreviewProviderSource, PreviewProviderReplacement, ReplaceProvider, TransferProviderSource, UninstallReviewed, CreateListFromReviewedTemplate, CreateListFromTemplate, ChangeInstallation, DiscardPreview, InstalledComponents, SyncSavedProvider, InstallReviewed, InstallReviewedWithProviders, InstallReviewedWithJobs, ListInstalled, RecoverMCPData, PreviewLocal, PreviewLocalZIP, RegisterProvider, ReuseProvider, RegisterMCP, PrepareMCPOAuth, CancelMCPOAuth, ReplaceMCPOAuth, ReplaceMCPTransport, ReuseMCP, RemoveMCP, ReuseProfile, ReuseSkill, SetJobContinuation, PrepareJob, SetAgentActive, SetProfileActive, SetSkillActive, SyncMCP, SyncPendingJobs } from '@wailsjs/go/wailsapi/Plugins';
 import type { database, jobs, plugins, wailsapi } from '@wailsjs/go/models';
 import { Button } from '../components/ui/Button';
 import { DataGrid } from '../components/ui/DataGrid';
@@ -324,6 +324,7 @@ function InstalledPlugins({ session }: { session: string }) {
   const [chatGPTSlug, setChatGPTSlug] = useState('');
   const [chatGPTCloseBlocked, setChatGPTCloseBlocked] = useState(false);
   const [details, setDetails] = useState<{ installation: InstallationRow; components: plugins.Component[] } | null>(null);
+  const [jobNotice, setJobNotice] = useState('');
   const [listError, setListError] = useState('');
   const [operationError, setError] = useState<string | {key:string; name:string}>('');
   const pending = usePendingLifecycleSync();
@@ -358,9 +359,9 @@ function InstalledPlugins({ session }: { session: string }) {
   const [busy, setBusy] = useState(true);
   const errorText = typeof error === 'string' ? (error && t(error)) : t(error.key, {name:error.name});
   useEffect(() => {
-    const message = [errorText, providerNotice].filter(Boolean).join(' ');
+    const message = [errorText, providerNotice, jobNotice].filter(Boolean).join(' ');
     if (message) announce(message, 'assertive');
-  }, [errorText, providerNotice, announce]);
+  }, [errorText, providerNotice, jobNotice, announce]);
   const detailsOpener = useRef<HTMLElement | null>(null);
   const listErrorText = listError ? t(listError) : '';
   useEffect(() => {
@@ -884,7 +885,9 @@ function InstalledPlugins({ session }: { session: string }) {
     : preview?.affectedMcpServers?.length ? 'plugins.disconnectUpdate'
     : sameRevision ? 'plugins.current'
     : preview?.previousDigest ? 'plugins.updateNotice' : 'plugins.inactive';
-  const install = async () => {
+  const jobChoices = sameRevision ? [] : preview?.jobChoices ?? [];
+  const jobNames = preview?.components?.filter(component => jobChoices.includes(component.key)).map(component => component.name || component.key);
+  const install = async (enableJobs?: boolean) => {
     if (!preview || busy || sameRevision || editedServers.length > 0) return;
     setError('');
     setBusy(true);
@@ -899,7 +902,18 @@ function InstalledPlugins({ session }: { session: string }) {
     };
     try {
       openToken.current = null;
-      const operation = selectedProviders.length ? InstallReviewedWithProviders(preview.token, selectedProviders) : InstallReviewed(preview.token);
+      setJobNotice('');
+      const operation = enableJobs !== undefined ? InstallReviewedWithJobs(preview.token, selectedProviders, enableJobs).then(result => {
+        if (mounted.current) {
+          const notices = Object.entries(result.pending ?? {}).map(([key, reason]) => {
+            const name = preview.components.find(component => component.key === key)?.name ?? key;
+            return t('plugins.jobNeeds.' + reason, { name });
+          });
+          setJobNotice(notices.join(' '));
+        }
+        if (result.syncError) throw new Error(result.syncError);
+      })
+        : selectedProviders.length ? InstallReviewedWithProviders(preview.token, selectedProviders) : InstallReviewed(preview.token);
       await publish(session, operation.catch(cause => {
         for (const c of replacementOptions) {
           if (installationId && c.slug && selectedProviders.includes(c.key) && String(cause).includes('PLUGIN_PROVIDER_RELOAD[' + c.slug + ']')) {
@@ -970,6 +984,7 @@ function InstalledPlugins({ session }: { session: string }) {
       <TabPanel value="builder">{section === 'builder' && <PluginProjects session={session} />}</TabPanel>
     </Tabs>
     {!preview && !details && error && <p>{errorText}</p>}
+    {!preview && !details && jobNotice && <p>{jobNotice}</p>}
     {!preview && !details && providerNotice && <p>{providerNotice}</p>}
     {listErrorText && <p>{listErrorText}</p>}
     {details && <Modal isOpen title={details.installation.name} onClose={() => { if (oauthRequest) cancelOAuthLogin(); else setDetails(null); }} allowClose={!busy || !!oauthRequest} readingMode>
@@ -1119,17 +1134,18 @@ function InstalledPlugins({ session }: { session: string }) {
         finally { if (mounted.current) { restoreFocus.current = true; setPreview(null); setBusy(false); } }
       }} />}
     {preview && !preview.repository && <DecisionDialog isOpen title={t('plugins.preview', { name: preview.name })}
-      description={preview.previousDigest && !sameRevision ? t(previewDescription) + ' ' + t('plugins.preserveJobNotice') : t(previewDescription)} allowClose={!busy} size="lg"
+      description={[!(jobChoices.length && previewDescription === 'plugins.inactive') && t(previewDescription), preview.previousDigest && !sameRevision && t('plugins.preserveJobNotice'), jobChoices.length > 0 && t('plugins.jobsInstallQuestion', { names: jobNames?.join(', ') })].filter(Boolean).join(' ')} allowClose={!busy} size="lg"
       body={replacementOptions.length ? <div>{replacementOptions.map(c =>
         <Button key={c.key} disabled={busy || editedServers.length > 0} onClick={() => void chooseReplacement(c.key)}>
           {t(selectedProviders.includes(c.key) ? 'plugins.undoProviderChoice' : 'plugins.reviewProviderChoice',{name:c.name, slug:c.slug})}
         </Button>
       )}</div> : undefined}
       actions={[
-        { id: 'install', label: t(preview.previousDigest ? 'plugins.update' : 'plugins.install'), primary: true, polarity: 'affirmative', disabled: busy || sameRevision || editedServers.length > 0 },
+        { id: 'install', label: t(jobChoices.length ? 'plugins.applyEnableJobs' : preview.previousDigest ? 'plugins.update' : 'plugins.install'), primary: true, polarity: 'affirmative', disabled: busy || sameRevision || editedServers.length > 0 },
+        ...(jobChoices.length ? [{ id:'install-paused', label:t('plugins.applyPausedJobs'), disabled:busy || sameRevision || editedServers.length > 0 }] : []),
         { id: 'cancel', label: t('common.cancel'), disabled: busy },
       ]}
-      onAction={id => { if (id === 'install') void install(); else void discard(); }}
+      onAction={id => { if (id === 'install') void install(jobChoices.length ? true : undefined); else if (id === 'install-paused') void install(false); else void discard(); }}
       onCancel={() => void discard()}
       readingRegions={[{ id: 'package', label: t('plugins.preview', { name: preview.name }), content: <>
       {error && <p>{errorText}</p>}

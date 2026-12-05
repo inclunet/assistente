@@ -50,7 +50,7 @@ func TestCatalogTestRevalidatesManagedJob(t *testing.T) {
 	}
 	job := &Job{ID: "plugin-example", Name: "Example", Tool: "test_tool", Triggers: []Trigger{{Type: TriggerManual}}}
 	if err := repo.db.Transaction(func(tx *gorm.DB) error {
-		return CreateDisabledPluginJobTx(owner, tx, job, plugin.ID, plugin.Digest, "jobs/example")
+		return CreatePluginJobTx(owner, tx, job, plugin.ID, plugin.Digest, "jobs/example")
 	}); err != nil {
 		t.Fatal(err)
 	}
