@@ -197,6 +197,7 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	return archive, revision, err
 }
 
+var errGitTreeDepth = errors.New("git server restricts tree filter to depth zero")
 var errGitTreeFilter = errors.New("git server declined tree filter")
 var errUnadvertisedTree = errors.New("git server declined subtree request")
 
@@ -209,6 +210,10 @@ type gitObjectFetch struct {
 // Um servidor pode anunciar filtros e aceitar apenas alguns tipos.
 func (f *gitObjectFetch) commitPack(ctx context.Context, want plumbing.Hash, depth int, filter packp.Filter) (packp.Filter, error) {
 	err := f.pack(ctx, want, depth, filter)
+	if errors.Is(err, errGitTreeDepth) {
+		filter = packp.FilterTreeDepth(0)
+		err = f.pack(ctx, want, depth, filter)
+	}
 	if errors.Is(err, errGitTreeFilter) {
 		return "", f.pack(ctx, want, depth, "")
 	}
@@ -234,7 +239,10 @@ func (f *gitObjectFetch) pack(ctx context.Context, want plumbing.Hash, depth int
 	if err != nil {
 		// go-git v5 formats the protocol ERR packet without wrapping its type.
 		message := strings.TrimSpace(strings.TrimPrefix(err.Error(), "error decoding upload-pack response: "))
-		if filter != "" && (message == "filter 'tree' not supported" || message == "tree filter allows max depth 0, but got 1") {
+		if filter == packp.FilterTreeDepth(1) && message == "tree filter allows max depth 0, but got 1" {
+			return errGitTreeDepth
+		}
+		if filter != "" && message == "filter 'tree' not supported" {
 			return errGitTreeFilter
 		}
 		if message == "upload-pack: not our ref "+want.String() {

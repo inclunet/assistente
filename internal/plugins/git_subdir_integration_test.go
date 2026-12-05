@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"assistente/internal/plugincatalog"
@@ -73,19 +75,23 @@ func TestGitSubdirTransferFromLargeRepository(t *testing.T) {
 	pin := run("rev-parse", "HEAD")
 	write("2")
 	tip := run("rev-parse", "HEAD")
+	run("tag", "-a", "release", "-m", "release", tip)
+	tagObject := run("rev-parse", "refs/tags/release")
 	for _, tc := range []struct {
-		name, sha, version, deniedObject, config string
+		name, sha, version, deniedObject, config, ref string
 	}{
 		{name: "subpasta", sha: tip, version: "2"},
 		{name: "pin anterior à ponta", sha: pin, version: "1", deniedObject: pin},
+		{name: "pin anterior à tag anotada", sha: pin, version: "1", deniedObject: pin, ref: "release"},
 		{name: "pin ausente", sha: strings.Repeat("a", 40), deniedObject: strings.Repeat("a", 40)},
 		{name: "servidor recusa filtros de árvore", sha: small, version: "0", config: "uploadpackfilter.tree.allow=false"},
-		{name: "servidor limita profundidade do filtro", sha: small, version: "0", config: "uploadpackfilter.tree.maxDepth=0"},
+		{name: "servidor limita profundidade do filtro", sha: tip, version: "2", config: "uploadpackfilter.tree.maxDepth=0"},
 		{name: "servidor recusa árvore intermediária", sha: small, version: "0", deniedObject: intermediate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			seen := memory.NewStorage()
 			var mu sync.Mutex
+			var requestedTag atomic.Bool
 			pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				args := []string{"upload-pack", "--stateless-rpc"}
@@ -107,6 +113,9 @@ func TestGitSubdirTransferFromLargeRepository(t *testing.T) {
 					_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000")
 				} else {
 					w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+					if bytes.Contains(request, []byte("want "+tagObject)) {
+						requestedTag.Store(true)
+					}
 					if tc.deniedObject != "" && bytes.Contains(request, []byte("want "+tc.deniedObject)) {
 						_, _ = io.WriteString(w, pkt("ERR upload-pack: not our ref "+tc.deniedObject+"\n"))
 						return
@@ -141,15 +150,27 @@ func TestGitSubdirTransferFromLargeRepository(t *testing.T) {
 			defer srv.Close()
 			client := RepositoryHTTPClient(nil, "", nil)
 			client.GetBaseClient().Transport = srv.Client().Transport
-			archive, rev, err := readGitRepository(context.Background(), client, srv.URL+"/repo.git", "", plugincatalog.Entry{GitSubdir: "packages/sample", GitSHA: tc.sha, GitRef: "main"})
+			ref := tc.ref
+			if ref == "" {
+				ref = "main"
+			}
+			archive, rev, err := readGitRepository(context.Background(), client, srv.URL+"/repo.git", "", plugincatalog.Entry{GitSubdir: "packages/sample", GitSHA: tc.sha, GitRef: ref})
 			if tc.version == "" {
 				if gitFailure(err) != errGitSelection || archive != nil {
 					t.Fatalf("pin ausente: %v", err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if err := seen.HasEncodedObject(plumbing.NewHash(tip)); err != nil {
+					t.Fatalf("a ponta da referência não foi recebida após a recusa do SHA: %v", err)
 				}
 				return
 			}
 			if err != nil || rev != gitRevisionPrefix+tc.sha {
 				t.Fatalf("revisão %s: %v", rev, err)
+			}
+			if tc.ref == "release" && !requestedTag.Load() {
+				t.Fatal("não buscou o objeto anunciado da tag anotada")
 			}
 			snap, err := archive.Package(srv.URL, ".")
 			if err != nil || snap.Manifest.Version != tc.version {
@@ -163,8 +184,8 @@ func TestGitSubdirTransferFromLargeRepository(t *testing.T) {
 					t.Errorf("objeto necessário ausente %s: %v", spec, err)
 				}
 			}
-			if seen.HasEncodedObject(plumbing.NewHash(run("rev-parse", "HEAD:unrelated.bin"))) == nil {
-				t.Error("recebeu o arquivo externo de 32 MiB")
+			if err := seen.HasEncodedObject(plumbing.NewHash(run("rev-parse", "HEAD:unrelated.bin"))); !errors.Is(err, plumbing.ErrObjectNotFound) {
+				t.Fatalf("esperada ausência do arquivo externo de 32 MiB, obtido: %v", err)
 			}
 		})
 	}
