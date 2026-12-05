@@ -183,7 +183,7 @@ if ($evt.hook_event_name -ne 'postToolUse' -or ($evt.tool_output | ConvertFrom-J
 if ($evt.tool_input.command -eq 'wait-expiry') {Start-Sleep -Seconds 30}
 if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else { '{}' }`
 	}
-	for name, data := range map[string]string{".cursor-plugin/plugin.json": `{"name":"observer","version":"1"}`, "hooks/check" + ext: script, "hooks/hooks.json": fmt.Sprintf(`{"version":1,"hooks":{"postToolUse":[{"matcher":"Shell","command":"./hooks/check%s"}]}}`, ext)} {
+	for name, data := range map[string]string{".cursor-plugin/plugin.json": `{"name":"observer","version":"1"}`, "hooks/check" + ext: script, "hooks/hooks.json": fmt.Sprintf(`{"version":1,"hooks":{"postToolUse":[{"type":"command","matcher":"^Shell$","command":"./hooks/check%s"}]}}`, ext)} {
 		target := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			t.Fatal(err)
@@ -314,4 +314,31 @@ if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else
 	}
 	revoke = true
 	verify(ctx, "bad-response", false)
+}
+
+func TestCursorCommandHookMatcherAndType(t *testing.T) {
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	for _, tc := range []struct {
+		typeFields, matcher string
+		want                bool
+	}{
+		{`"type":"command",`, "^Shell$", true}, {`"type":"command",`, "Shell", true},
+		{`"type":"prompt","Type":"command",`, "Shell", false},
+		{`"Type":"command","type":"prompt",`, "Shell", false},
+		{`"type":"prompt","type":"command",`, "Shell", false},
+		{`"type":null,`, "Shell", false}, {`"type":"prompt",`, "Shell", false}, {`"type":"command",`, "Shell|Read", false}, {`"type":"command",`, "", false},
+	} {
+		file := "hooks/check" + ext
+		snap := &pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Cursor}, Files: map[string][]byte{
+			file:               []byte("fixture"),
+			"hooks/hooks.json": []byte(fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{%s"matcher":%q,"command":"./%s","failClosed":true}]}}`, tc.typeFields, tc.matcher, file)),
+		}}
+		script, ok := toolHookScript(snap, cursorPreToolKey)
+		if ok != tc.want || ok && script != file {
+			t.Errorf("type=%q matcher=%q: %q %v", tc.typeFields, tc.matcher, script, ok)
+		}
+	}
 }
