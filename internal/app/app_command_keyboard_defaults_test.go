@@ -34,7 +34,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 			keyboardLayer = layer
 		}
 	}
-	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 78 {
+	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 82 {
 		t.Fatalf("defaults de teclado = %+v", keyboardLayer)
 	}
 	want := []struct {
@@ -108,6 +108,10 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 		{"builtin.keyboard.ctrl-n.allowlists.create.open", "keyboard.local:Control+KeyN", "allowlists.create.open"},
 		{"builtin.keyboard.f2.workspaces.rename.open", "keyboard.local:F2", "workspaces.rename.open"},
 		{"builtin.keyboard.delete.workspaces.delete.open", "keyboard.local:Delete", "workspaces.delete.open"},
+		{"builtin.keyboard.ctrl-tab.settings.tab.next", "keyboard.local:Control+Tab", "settings.tab.next"},
+		{"builtin.keyboard.ctrl-shift-tab.settings.tab.previous", "keyboard.local:Control+Shift+Tab", "settings.tab.previous"},
+		{"builtin.keyboard.ctrl-page-down.settings.tab.next", "keyboard.local:Control+PageDown", "settings.tab.next"},
+		{"builtin.keyboard.ctrl-page-up.settings.tab.previous", "keyboard.local:Control+PageUp", "settings.tab.previous"},
 		{"builtin.keyboard.ctrl-tab.plugins.tab.next", "keyboard.local:Control+Tab", "plugins.tab.next"},
 		{"builtin.keyboard.ctrl-shift-tab.plugins.tab.previous", "keyboard.local:Control+Shift+Tab", "plugins.tab.previous"},
 		{"builtin.keyboard.ctrl-page-down.plugins.tab.next", "keyboard.local:Control+PageDown", "plugins.tab.next"},

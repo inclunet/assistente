@@ -1491,7 +1491,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "providers": {
@@ -1502,7 +1502,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "toolbar": {
@@ -1513,7 +1513,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             }
           },
@@ -1525,7 +1525,7 @@
                 "Control"
               ]
             },
-            "commandId": "workspace.tab.next",
+            "commandId": "settings.tab.next",
             "handler": "local_ui"
           }
         },
@@ -1922,7 +1922,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "providers": {
@@ -1933,7 +1933,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "toolbar": {
@@ -1944,7 +1944,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             }
           },
@@ -1956,7 +1956,7 @@
                 "Control"
               ]
             },
-            "commandId": "workspace.tab.previous",
+            "commandId": "settings.tab.previous",
             "handler": "local_ui"
           }
         },
@@ -2377,7 +2377,7 @@
                   "Shift"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "providers": {
@@ -2389,7 +2389,7 @@
                   "Shift"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "toolbar": {
@@ -2401,7 +2401,7 @@
                   "Shift"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             }
           },
@@ -2414,7 +2414,7 @@
                 "Shift"
               ]
             },
-            "commandId": "workspace.tab.previous",
+            "commandId": "settings.tab.previous",
             "handler": "local_ui"
           }
         },
@@ -2823,7 +2823,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "providers": {
@@ -2834,7 +2834,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "toolbar": {
@@ -2845,7 +2845,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             }
           },
@@ -2857,7 +2857,7 @@
                 "Control"
               ]
             },
-            "commandId": "workspace.tab.next",
+            "commandId": "settings.tab.next",
             "handler": "local_ui"
           }
         },
@@ -3091,6 +3091,8 @@
     "providers.api.create.open",
     "providers.chatgpt.create.open",
     "providers.create.open",
+    "settings.tab.next",
+    "settings.tab.previous",
     "tasklist.task.create.open",
     "tasklists.create.open",
     "tasklists.edit.open",

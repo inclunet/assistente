@@ -13,7 +13,7 @@ func TestCommandLandmarkLocalPresentationAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.registry.List()) != 163 || len(view.LocalPaletteCommands) != 74 || commandProductRegistryVersion != "product-v49-plugin-details" {
+	if len(p.registry.List()) != 165 || len(view.LocalPaletteCommands) != 76 || commandProductRegistryVersion != "product-v50-settings-tabs" {
 		t.Fatal("catalog counts/version")
 	}
 	for _, tc := range []struct {
@@ -56,7 +56,7 @@ func TestCommandLandmarkLocalPresentationAndDefaults(t *testing.T) {
 		if layer.ID != commandKeyboardLayerID {
 			continue
 		}
-		if len(layer.Defaults) != 78 {
+		if len(layer.Defaults) != 82 {
 			t.Fatalf("defaults=%d", len(layer.Defaults))
 		}
 		for _, entry := range layer.Defaults {

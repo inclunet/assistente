@@ -2,7 +2,7 @@ AEP-0116 (15/11/2026): sincronização na toolbar e decisão acessível para con
 
 AEP-0118: índice no banco, criação/importação em pasta explícita e gestão
 acessível da lista entregues nos PRs #1090/#1091; CI completo aprovado. **Done**.
-AEP-0103: F2/Delete da lista usam catálogo v46 e modal proprietário; **In Progress**.
+AEP-0103: navegação entre guias de Configurações via mapa contextual; F2/Delete da lista usam catálogo v46 e modal proprietário; **In Progress**.
 
 
 AEP-0116 (14/11/2026): cadeia recolhida ao fim do streaming sem interromper leitura ou foco; indicador decorativo oculto de leitores de tela. Testes em `ChatMessage.test.tsx`; validação real com NVDA pendente. Status **Done** mantido.
