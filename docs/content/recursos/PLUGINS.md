@@ -270,3 +270,5 @@ Com vários hooks Codex, cada um examina o comando recebido do anterior. O Assis
 Em **Meus plugins**, abra o projeto e escolha **Regras de contexto**. A grade apresenta as regras pessoais e as criadas no projeto atual, com seus padrões de arquivo. Selecione as regras desejadas e abra a guia de conteúdo para conferir o arquivo `.mdc` ou remover a seleção. Na conta de destino, ative a regra em **Configurações → Regras de contexto**.
 
 Um pacote composto exclusivamente por regras inclui o manifesto Cursor. Para distribuir regras junto com outros tipos de recurso, use a variante Assistente do pacote.
+
+Uma regra em `.cursor/rules/` do projeto com `alwaysApply: true` aparece como **Todos os turnos deste projeto**. Ela se aplica inclusive quando você conversa sem mencionar um arquivo. Você pode desativá-la na mesma grade.

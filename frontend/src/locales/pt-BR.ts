@@ -1133,6 +1133,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
     },
 
     contextRules: {
+      allProjectTurns: 'Todos os turnos deste projeto',
       partial: 'Algumas fontes de regras estão indisponíveis.',
       title: 'Regras de contexto',
       rule: 'regra de contexto',
@@ -2549,7 +2550,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         workspace: 'Workspace',
       },
       contextProviderDescriptions: {
-        file_rules: 'Instruções para os arquivos do projeto envolvidos no turno.',
+        file_rules: 'Instruções permanentes do projeto e regras para os arquivos envolvidos no turno.',
         memory: 'Fatos salvos sobre usuário, projeto e conversa que podem entrar automaticamente no prompt.',
         tasklist: 'Listas de tarefas vinculadas à conversa atual quando o suporte a tasklists está ativo.',
         workspace: 'Workspace atual, abas, superfície ativa e estado do editor neste turno.',

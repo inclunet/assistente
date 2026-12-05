@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"assistente/internal/commandsecurity"
+	"assistente/internal/contextprovider"
 	"assistente/internal/database"
 	"assistente/internal/sqlite"
+	"assistente/internal/tools/invocationctx"
 	"gorm.io/gorm"
 )
 
@@ -93,6 +95,25 @@ func TestCatalogKeepsAccountScopeAndIndependentSources(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("regra do projeto ausente")
+			}
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".cursor", "rules", "all.mdc"), []byte("---\nalwaysApply: true\n---\nProjeto inteiro"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{Catalog: c}
+	for _, active := range []bool{false, true} {
+		if err := c.SetActive(alice, dir, "file:all.mdc", "", active, admit); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			ctx     context.Context
+			enabled bool
+		}{{alice, active}, {bob, true}} {
+			blocks, err := p.Build(invocationctx.WithWorkspace(tc.ctx, dir), contextprovider.BuildRequest{})
+			if err != nil || (len(blocks) == 1) != tc.enabled || len(blocks) > 1 {
+				t.Fatalf("ativação %v: %+v %v", tc.enabled, blocks, err)
 			}
 		}
 	}

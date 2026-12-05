@@ -57,7 +57,7 @@ func ProjectRules(ctx context.Context, project *os.Root) ([]Rule, error) {
 					logging.Warnf(ctx, "context.rules", "Regra do projeto indisponível %q: %v", name, err)
 					continue
 				}
-				rule, err := ParseCursor(name, raw)
+				rule, err := parseCursor(name, raw, true)
 				if errors.Is(err, ErrUnsupported) {
 					continue
 				}
