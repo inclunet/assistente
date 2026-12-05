@@ -46,6 +46,10 @@ export function BuilderProviders() {
   return window['go']['wailsapi']['Plugins']['BuilderProviders']();
 }
 
+export function BuilderRules() {
+  return window['go']['wailsapi']['Plugins']['BuilderRules']();
+}
+
 export function BuilderSkillNames() {
   return window['go']['wailsapi']['Plugins']['BuilderSkillNames']();
 }

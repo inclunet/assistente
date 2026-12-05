@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"assistente/internal/contextrules"
 	"assistente/internal/database"
 	"assistente/internal/jobprofilegrant"
 	"assistente/internal/jobs"
@@ -34,6 +35,7 @@ type BuilderTaskList struct {
 }
 
 type BuilderRequest struct {
+	ContextRules          map[string]string `json:"contextRules,omitempty"`
 	MCPDistributionTokens map[string]string `json:"mcpDistributionTokens,omitempty"`
 	MCPServers            []string          `json:"mcpServers,omitempty"`
 	Description           string            `json:"description,omitempty"`
@@ -94,6 +96,58 @@ func (i *Inventory) BuilderSkillNames() BuilderResourceCatalog {
 	return catalog
 }
 
+func (i *Inventory) WithBuilderProjectDirectory(directory func() string) *Inventory {
+	copy := *i
+	copy.builderProjectDirectory = directory
+	return &copy
+}
+
+func builderRuleFiles(selection map[string]string) map[string]string {
+	names := make(map[string]int, len(selection))
+	for _, name := range selection {
+		names[slug.Slugify(name, "")]++
+	}
+	var tokens []string
+	owners := make(map[string]string, len(selection))
+	for id, name := range selection {
+		token := slug.Slugify(name, "")
+		if names[token] != 1 || !validBuilderSkill(token) {
+			token = "rule:" + id
+		}
+		tokens = append(tokens, token)
+		owners[token] = id
+	}
+	files := make(map[string]string, len(selection))
+	for token, key := range builderResourceKeys(tokens, "rule") {
+		files[owners[token]] = "rules/" + key + ".mdc"
+	}
+	return files
+}
+
+func (i *Inventory) authorRules(tx *gorm.DB, owner string) *gorm.DB {
+	project := ""
+	if i.builderProjectDirectory != nil {
+		project = i.builderProjectDirectory()
+	}
+	return tx.Model(&database.ContextRule{}).Where("user_id=? AND (origin=? OR (origin=? AND source=? AND source<>?))", owner, contextrules.Personal, contextrules.Project, project, "")
+}
+
+func (i *Inventory) BuilderRules(ctx context.Context) ([]BuilderOption, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rules []database.ContextRule
+	if err := i.authorRules(i.db.WithContext(ctx), owner).Select("id", "name", "patterns", "origin").Order("name, origin, id").Find(&rules).Error; err != nil {
+		return nil, err
+	}
+	options := make([]BuilderOption, 0, len(rules))
+	for _, r := range rules {
+		options = append(options, BuilderOption{Slug: r.ID, Name: r.Name, Description: strings.Join(r.Patterns, ", "), Type: r.Origin})
+	}
+	return options, nil
+}
+
 func validBuilderSkill(key string) bool {
 	return portableSkillName.MatchString(key) && len(key) <= 64 && !reservedDevice(key)
 }
@@ -133,6 +187,9 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 	for slug, key := range builderResourceKeys(request.MCPServers, "server") {
 		sourceSlugs["mcp/"+key] = slug
 	}
+	for id, file := range builderRuleFiles(request.ContextRules) {
+		sourceSlugs[file] = id
+	}
 	components := DiscoverComponents(snapshot)
 	for index, component := range components {
 		if slug, ok := sourceSlugs[component.Key]; ok {
@@ -147,10 +204,11 @@ func (i *Inventory) BuildPackage(ctx context.Context, request BuilderRequest) ([
 }
 
 func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request BuilderRequest, sources map[string]MCPDistribution) ([]byte, *pluginpackage.LocalSnapshot, error) {
-	if _, err := database.RequireUserID(ctx); err != nil {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
 		return nil, nil, err
 	}
-	count := len(request.MCPServers) + len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
+	count := len(request.ContextRules) + len(request.MCPServers) + len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
 	packageName := request.Name
 	if !pluginpackage.ValidManifestName(packageName) {
 		packageName = slug.Slugify(packageName, "")
@@ -221,7 +279,26 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		}
 		files["mcp.json"] = raw
 	}
-	err := i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = i.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if len(request.ContextRules) > 0 {
+			scope := i.authorRules(tx, owner).Session(&gorm.Session{})
+			for id, file := range builderRuleFiles(request.ContextRules) {
+				var rule database.ContextRule
+				if err := scope.Where("id=?", id).Take(&rule).Error; err != nil {
+					return fmt.Errorf("PLUGIN_BUILDER_RULE_UNAVAILABLE:%s", id)
+				}
+				raw, err := contextrules.MarshalCursor(rule)
+				if err != nil {
+					return fmt.Errorf("PLUGIN_BUILDER_RULE_UNAVAILABLE:%s", id)
+				}
+				files[file] = raw
+				extension.ContextRules = append(extension.ContextRules, strings.TrimSuffix(path.Base(file), ".mdc"))
+				total += len(raw)
+				if total > 31<<20 {
+					return errors.New("PLUGIN_BUILDER_SIZE")
+				}
+			}
+		}
 		for _, key := range extension.Profiles {
 			file := path.Join(nativeExtension, "profiles", key+".json")
 			p, err := readPackageProfile(files[file])
@@ -382,9 +459,10 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	if err != nil {
 		return nil, nil, err
 	}
+	sort.Strings(extension.ContextRules)
 	sort.Strings(extension.TaskLists)
 	manifest := map[string]any{"$schema": pluginpackage.ManifestSchema, "name": packageName}
-	if len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs)+len(extension.MCPOAuth) > 0 {
+	if len(extension.ContextRules)+len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs)+len(extension.MCPOAuth) > 0 {
 		manifest["extensions"] = map[string]nativeResources{nativeExtension: extension}
 	}
 	if request.Description != "" {
@@ -398,6 +476,23 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		return nil, nil, err
 	}
 	files["plugin.json"] = raw
+	// Cursor also discovers conventional MCP and skill files. Emit an overlay
+	// only when that entire projection is representable by this manifest.
+	onlyRules := len(request.ContextRules) == count
+	if onlyRules {
+		metadata := map[string]string{"name": packageName}
+		if request.Description != "" {
+			metadata["description"] = request.Description
+		}
+		if request.Version != "" {
+			metadata["version"] = request.Version
+		}
+		cursor, err := json.MarshalIndent(metadata, "", "  ")
+		if err != nil {
+			return nil, nil, err
+		}
+		files[".cursor-plugin/plugin.json"] = cursor
+	}
 	if err := addSharedManifests(files, packageName, request, extension); err != nil {
 		return nil, nil, err
 	}
@@ -432,7 +527,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		if (c.Kind == "skill" && c.Reason != "") || c.Kind == "invalidSkill" {
 			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", strings.TrimPrefix(c.Key, "skills/"))
 		}
-		if c.Reason != "" || (c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider" && c.Kind != "mcp") {
+		if c.Reason != "" || (c.Kind != "contextRule" && c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider" && c.Kind != "mcp") {
 			return nil, nil, ErrComponentUnavailable
 		}
 	}

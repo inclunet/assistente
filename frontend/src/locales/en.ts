@@ -348,6 +348,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
 
       builderProfiles: 'Conversation profiles',
       builderProfileFields: 'The package includes the name, description, temperature, top-p and token limit. The installed profile uses the default provider with tools and skills disabled.',
+      builderRuleUnavailable: 'Rule {{name}} is unavailable. Remove it from the selection to continue.',
+      builderRules: 'Context rules',
       builderSkills: 'Instruction skills to include in the package',
       builderLists: 'Lists to export as templates',
       templateKey: 'Template identifier for {{name}}',

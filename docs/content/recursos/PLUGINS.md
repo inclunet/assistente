@@ -264,3 +264,9 @@ Na primeira atualização de uma loja remota após a mudança do leitor de índi
 Ao ativar um hook `PreToolUse` de Bash, você permite que seu script examine, vete ou altere o comando. O Assistente reconhece um único handler `command` em `hooks/hooks.json`, com script relativo da revisão instalada. A regra normal do shell decide sobre o comando final. Quando houver uma pergunta, confira esse comando no diálogo. O diretório, o terminal e o prazo pedidos originalmente são preservados.
 
 Com vários hooks Codex, cada um examina o comando recebido do anterior. O Assistente processa primeiro as concessões do workspace, depois as globais, em ordem de identificador dentro de cada escopo. Um veto interrompe a sequência. Os hooks Cursor de veto e a autorização nativa recebem o comando resultante.
+
+### Incluir uma regra de contexto
+
+Em **Meus plugins**, abra o projeto e escolha **Regras de contexto**. A grade apresenta as regras pessoais e as criadas no projeto atual, com seus padrões de arquivo. Selecione as regras desejadas e abra a guia de conteúdo para conferir o arquivo `.mdc` ou remover a seleção. Na conta de destino, ative a regra em **Configurações → Regras de contexto**.
+
+Um pacote composto exclusivamente por regras inclui o manifesto Cursor. Para distribuir regras junto com outros tipos de recurso, use a variante Assistente do pacote.

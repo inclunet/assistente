@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BuilderProviders, BuilderMCPServers, ChooseBuilderMCPDistribution,
-  BuilderJobs,
+  BuilderJobs, BuilderRules,
   BuilderProfileNames,
   BuilderSkillNames,
   PreviewBuilder,
@@ -25,7 +25,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
 interface EditorProps {
   forExport?: boolean;
@@ -73,6 +73,8 @@ export default function PluginBuilder({
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
   const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
   const [profileSelection, setProfileSelection] = useState<string[]>(initial?.profiles ?? []);
+  const [ruleOptions, setRuleOptions] = useState<ResourceOption[]>([]);
+  const [ruleNames, setRuleNames] = useState<Record<string,string>>(initial?.contextRules ?? {});
   const [skillOptions, setSkillOptions] = useState<ResourceOption[]>([]);
   const [skillSelection, setSkillSelection] = useState<string[]>(initial?.skills ?? []);
   const [name, setName] = useState(initial?.name ?? '');
@@ -100,7 +102,8 @@ export default function PluginBuilder({
       BuilderProviders(), BuilderMCPServers(),
       Promise.resolve().then(GetSelectableSkills),
       Promise.resolve().then(GetProfiles),
-    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails]) => {
+      BuilderRules(),
+    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails, ruleList]) => {
       if (!mounted.current) return;
       if (items.status === 'fulfilled') setLists(items.value ?? []);
       if (profileList.status === 'fulfilled') {
@@ -109,6 +112,7 @@ export default function PluginBuilder({
           id, label: bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
         })));
       }
+      if (ruleList.status === 'fulfilled') setRuleOptions((ruleList.value ?? []).map(rule => ({id: rule.slug, label: rule.name, description: rule.description, scope: rule.type})));
       if (names.status === 'fulfilled') {
         const bySlug = new Map((skillDetails.status === 'fulfilled' ? skillDetails.value ?? [] : []).map(item => [item.slug, item]));
         setSkillOptions((names.value.names ?? []).map(id => ({
@@ -126,7 +130,7 @@ export default function PluginBuilder({
       })));
       setLoadingSources(false);
       setSourcesIncomplete(
-        skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
+        ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
           providerList.status === 'rejected' || mcpList.status === 'rejected' ||
           jobList.status === 'rejected' ||
           profileList.status === 'rejected' ||
@@ -189,6 +193,7 @@ export default function PluginBuilder({
       mcpDistributionTokens: action === 'save' ? undefined : distributionTokens,
       jobs: jobSelection,
       skills: skillSelection,
+      contextRules: ruleNames,
       profiles: profileSelection,
       tasklists: Object.values(selected),
     });
@@ -220,7 +225,11 @@ export default function PluginBuilder({
       } else {
         setPreview(null);
         if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
-        else if (message.includes('PLUGIN_BUILDER_NAME')) setStatus('plugins.invalidPackageName');
+        else if (message.includes('PLUGIN_BUILDER_RULE_UNAVAILABLE:')) {
+          const id = Object.keys(ruleNames).find(key => message.endsWith(':' + key));
+          setFailedResource(id ? ruleNames[id] : '');
+          setStatus('plugins.builderRuleUnavailable');
+        } else if (message.includes('PLUGIN_BUILDER_NAME')) setStatus('plugins.invalidPackageName');
         else if (message.includes('PLUGIN_BUILDER_DISTRIBUTION:')) {
           setFocusDistribution(mcpSelection.find(id => message.endsWith(':' + id)) ?? '');
           setTab(current => current === 'contents' ? 'builderMCP' : current);
@@ -263,7 +272,7 @@ export default function PluginBuilder({
   };
   const count =
     Object.keys(selected).length +
-    skillSelection.length +
+    Object.keys(ruleNames).length + skillSelection.length +
     profileSelection.length +
     mcpSelection.length + providerSelection.length +
     jobSelection.length;
@@ -310,6 +319,12 @@ export default function PluginBuilder({
       : list.title,
   }));
   const groups = [
+    {
+      tab: 'builderRules', packagePrefix: 'rules', options: ruleOptions.map(rule => ({...rule, description: [t('contextRules.'+rule.scope),rule.description].filter(Boolean).join(' · ')})),
+      selection: Object.keys(ruleNames),
+      update: (ids: string[]) => setRuleNames(Object.fromEntries(ids.map(id =>
+        [id, ruleNames[id] ?? ruleOptions.find(option => option.id === id)!.label]))),
+    },
     { tab: 'builderMCP', packagePrefix: 'mcp', options: mcpOptions.map(option => option.requiresAuthentication ? { ...option, description: [option.description, t('plugins.destinationSignIn')].filter(Boolean).join(' · ') } : option), selection: mcpSelection, update: setMCPSelection, hint: 'builderMCPHint' },
     {
       tab: 'builderProviders', packagePrefix: 'providers',
@@ -339,6 +354,7 @@ export default function PluginBuilder({
     },
   ];
   const componentEntries = new Map(preview?.components?.map(component => {
+    if (component.kind === 'contextRule' && component.slug) return ['rules/' + component.slug, component.entry] as const;
     const key = component.slug && (component.kind === 'job' || component.kind === 'mcp')
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
@@ -351,8 +367,8 @@ export default function PluginBuilder({
       return group.selection.map(id => ({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
-      name: names.get(id) || id,
-      category: group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+      name: names.get(id) || (group.tab === 'builderRules' && ruleNames[id]) || id,
+      category: (group.packagePrefix === 'rules' && preview?.files?.includes('.cursor-plugin/plugin.json')) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
         ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));
@@ -437,7 +453,7 @@ export default function PluginBuilder({
             <BuilderResourceGrid
               label={t('plugins.' + group.tab)}
               disabled={busy}
-              rows={[...group.options, ...group.selection.filter(id => !group.options.some(option => option.id === id)).map(id => ({ id, label: id }))]}
+              rows={[...group.options, ...group.selection.filter(id => !group.options.some(option => option.id === id)).map(id => ({ id, label: (group.tab === 'builderRules' && ruleNames[id]) || id }))]}
               selection={group.selection}
               onChange={(ids) => {
                 invalidate();

@@ -41,7 +41,7 @@ func AttachPluginDialogs(api *Plugins, archive func(ports.OpenFileOptions) (stri
 func logBuilderFailure(ctx context.Context, operation string, err error) {
 	code, _, _ := strings.Cut(err.Error(), ":")
 	switch code {
-	case "PLUGIN_BUILDER_NAME", "PLUGIN_BUILDER_SELECTION", "PLUGIN_BUILDER_KEY", "PLUGIN_BUILDER_SIZE",
+	case "PLUGIN_BUILDER_RULE_UNAVAILABLE", "PLUGIN_BUILDER_NAME", "PLUGIN_BUILDER_SELECTION", "PLUGIN_BUILDER_KEY", "PLUGIN_BUILDER_SIZE",
 		"PLUGIN_BUILDER_JOB_UNAVAILABLE", "PLUGIN_BUILDER_SKILL_UNAVAILABLE", "PLUGIN_BUILDER_PROFILE_UNAVAILABLE",
 		"PLUGIN_BUILDER_PROVIDER_UNAVAILABLE", "PLUGIN_BUILDER_MCP_UNAVAILABLE", "PLUGIN_BUILDER_DESTINATION":
 	default:
@@ -151,6 +151,10 @@ func (api *Plugins) builderCatalog(list func(*plugins.Inventory) plugins.Builder
 	}
 	return &catalog, nil
 }
+func (api *Plugins) BuilderRules() ([]plugins.BuilderOption, error) {
+	return api.builderOptions((*plugins.Inventory).BuilderRules)
+}
+
 func (api *Plugins) BuilderJobs() ([]plugins.BuilderOption, error) {
 	return api.builderOptions((*plugins.Inventory).BuilderJobs)
 }

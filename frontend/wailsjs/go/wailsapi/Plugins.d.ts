@@ -26,6 +26,8 @@ export function BuilderProjects(arg1:string):Promise<Array<plugins.BuilderProjec
 
 export function BuilderProviders():Promise<Array<plugins.BuilderOption>>;
 
+export function BuilderRules():Promise<Array<plugins.BuilderOption>>;
+
 export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
 
 export function CancelMCPOAuth(arg1:string):Promise<void>;

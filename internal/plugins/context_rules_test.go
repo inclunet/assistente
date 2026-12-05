@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -112,5 +113,118 @@ func TestContextRuleActivationFollowsInstalledRevision(t *testing.T) {
 				t.Fatal("ativação obsoleta aceita")
 			}
 		})
+	}
+}
+
+func TestBuilderRuleReachesDestinationTurn(t *testing.T) {
+	db := managedJobTestDB(t)
+	dir := t.TempDir()
+	inventory := NewInventory(db).WithBuilderProjectDirectory(func() string { return dir })
+	catalog := contextrules.Catalog{DB: func() *gorm.DB { return db }, PluginRules: inventory.ContextRules}
+	author := database.WithUserID(t.Context(), "author")
+	reader := database.WithUserID(t.Context(), "reader")
+	rule := database.ContextRule{UserID: "author", Origin: contextrules.Project, Source: dir, Name: "Arquivos Markdown", Patterns: []string{"**/*.md"}, Instructions: "Use a documentação local."}
+	if err := db.Create(&rule).Error; err != nil {
+		t.Fatal(err)
+	}
+	options, err := inventory.BuilderRules(author)
+	if err != nil || len(options) != 1 || options[0].Slug != rule.ID || options[0].Type != contextrules.Project {
+		t.Fatalf("catálogo do autor: %+v %v", options, err)
+	}
+	other, err := inventory.BuilderRules(reader)
+	if err != nil || len(other) != 0 {
+		t.Fatalf("catálogo de outra conta: %+v %v", other, err)
+	}
+	req := BuilderRequest{Name: "equipe", ContextRules: map[string]string{rule.ID: rule.Name}}
+	if _, _, err := inventory.BuildPackage(reader, req); err == nil {
+		t.Fatal("outra conta exportou a regra")
+	}
+	if _, _, err := inventory.WithBuilderProjectDirectory(func() string { return "" }).BuildPackage(author, req); err == nil {
+		t.Fatal("regra fora do projeto exportada")
+	}
+	second := rule
+	second.ID = ""
+	second.Source = t.TempDir()
+	if err := db.Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	alternating := inventory.WithBuilderProjectDirectory(func() string {
+		calls++
+		if calls == 1 {
+			return dir
+		}
+		return second.Source
+	})
+	both := BuilderRequest{Name: "equipe", ContextRules: map[string]string{rule.ID: rule.Name, second.ID: second.Name}}
+	if _, _, err := alternating.BuildPackage(author, both); err == nil || calls != 1 {
+		t.Fatalf("seleção de dois projetos: chamadas=%d erro=%v", calls, err)
+	}
+	raw, snap, err := inventory.BuildPackage(author, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const entry = "rules/arquivos-markdown.mdc"
+	mdc := snap.Files[entry]
+	if len(mdc) == 0 || bytes.Contains(mdc, []byte(rule.ID)) || bytes.Contains(mdc, []byte(dir)) || len(snap.Files[".cursor-plugin/plugin.json"]) == 0 {
+		t.Fatal("definição portátil inesperada")
+	}
+	mixed := req
+	mixed.Skills = []string{"notes"}
+	skills := inventory.WithBuilderSkillFiles(func([]string, int) (map[string][]byte, error) {
+		return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Summarize\n---\nRead a note.")}, nil
+	})
+	mixedZIP, ms, err := skills.BuildPackage(author, mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ms.Files[".cursor-plugin/plugin.json"] != nil || !bytes.Equal(ms.Files[entry], mdc) {
+		t.Fatal("projeção mista inesperada")
+	}
+	for _, tc := range []struct {
+		name   string
+		data   []byte
+		digest string
+	}{
+		{"regra", raw, snap.Digest}, {"misto", mixedZIP, ms.Digest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := database.WithUserID(t.Context(), "destino-"+tc.name)
+			archive, err := pluginpackage.OpenArchive(tc.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+			row, err := inventory.InstallSource(reader, "equipe", tc.digest, "", nil, admit, func() (*pluginpackage.LocalSnapshot, error) { return archive.Package("equipe", ".") })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.SetActive(reader, "", contextrules.PluginRuleID(row.ID, entry, row.HookGeneration), row.Digest, true, admit); err != nil {
+				t.Fatal(err)
+			}
+			provider := contextrules.Provider{Catalog: catalog}
+			for file, want := range map[string]int{"guia.md": 1, "guia.ts": 0} {
+				blocks, err := provider.Build(reader, contextprovider.BuildRequest{AttachmentNames: []string{file}})
+				if err != nil || len(blocks) != want {
+					t.Fatalf("%s: blocos=%+v erro=%v", file, blocks, err)
+				}
+			}
+		})
+	}
+}
+
+func TestBuilderRuleFilesDistinguishHomonyms(t *testing.T) {
+	names := map[string]string{"a": "Documentação", "b": "Documentação", "c": "CON", "d": "文", "e": "Segurança"}
+	got := builderRuleFiles(names)
+	seen := map[string]bool{}
+	for id := range names {
+		file := got[id]
+		if file == "" || seen[file] || builderRuleFiles(names)[id] != file {
+			t.Fatalf("arquivos instáveis ou duplicados: %+v", got)
+		}
+		seen[file] = true
+	}
+	if got["e"] != "rules/seguranca.mdc" {
+		t.Fatal(got)
 	}
 }
