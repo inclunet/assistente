@@ -364,12 +364,14 @@ func TestRemoteStoreDefaultPortPersistsAcrossOperations(t *testing.T) {
 }
 
 type repositoryNetworkDecision struct {
+	dest  httpclient.BlockedDestination
 	allow bool
 	calls int
 }
 
 func (decision *repositoryNetworkDecision) Authorize(_ context.Context, dest httpclient.BlockedDestination) ([]net.IP, bool, error) {
 	decision.calls++
+	decision.dest = dest
 	return dest.IPs, decision.allow, nil
 }
 

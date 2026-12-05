@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"assistente/internal/credentials"
+	"assistente/internal/plugincatalog"
 	"assistente/internal/pluginpackage"
 	httpclient "assistente/internal/tools/http"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -36,9 +37,20 @@ var errGitFormat = errors.New("PLUGIN_REPOSITORY_GIT")
 
 // Keep all Git HTTP calls on the application's session-bound credential and
 // network policy. Limit both discovery and pack responses before decoding.
-type gitHTTPTransport struct{ client *httpclient.Client }
+type gitHTTPTransport struct {
+	client            *httpclient.Client
+	explicitAuthority string
+	discoveredPath    string
+}
 
-func (t gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// go-git omits HTTPS port 443 when rendering its endpoint. Restore the
+	// selected authority before the application resolves network consent.
+	if t.explicitAuthority != "" && req.URL.Scheme == "https" && req.URL.Port() == "" && strings.EqualFold(req.URL.Host+":443", t.explicitAuthority) {
+		req = req.Clone(req.Context())
+		req.URL.Host = t.explicitAuthority
+		req.Host = t.explicitAuthority
+	}
 	res, err := t.client.Do(req.Context(), req)
 	if err != nil {
 		return nil, err
@@ -64,6 +76,11 @@ func (t gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if int64(len(data)) > limit {
 		return nil, pluginpackage.ErrTooLarge
+	}
+	if req.Method == http.MethodGet && res.Request != nil {
+		if selected, ok := strings.CutSuffix(res.Request.URL.EscapedPath(), "/info/refs"); ok {
+			t.discoveredPath = selected
+		}
 	}
 	res.Body = io.NopCloser(bytes.NewReader(data))
 	return res, nil
@@ -93,7 +110,17 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if err != nil {
 		return nil, "", errGitFormat
 	}
-	gitClient := githttp.NewClientWithOptions(&http.Client{Transport: gitHTTPTransport{client}}, &githttp.ClientOptions{RedirectPolicy: githttp.NoFollowRedirects})
+	u, err := plugincatalog.GitURL(origin)
+	if err != nil {
+		return nil, "", err
+	}
+	// go-git renders Endpoint.Path literally, also after discovery redirects.
+	endpoint.Path = u.EscapedPath()
+	gitTransport := &gitHTTPTransport{client: client}
+	if endpoint.Port == 443 {
+		gitTransport.explicitAuthority = plugincatalog.AddressHost(u, false)
+	}
+	gitClient := githttp.NewClientWithOptions(&http.Client{Transport: gitTransport}, &githttp.ClientOptions{RedirectPolicy: githttp.NoFollowRedirects})
 	session, err := gitClient.NewUploadPackSession(endpoint, nil)
 	if err != nil {
 		return nil, "", err
@@ -102,6 +129,9 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	refs, err := session.AdvertisedReferencesContext(ctx)
 	if err != nil {
 		return nil, "", err
+	}
+	if gitTransport.discoveredPath != "" {
+		endpoint.Path = gitTransport.discoveredPath
 	}
 	if refs.Head == nil || !refs.Capabilities.Supports(capability.Shallow) {
 		return nil, "", errGitFormat
