@@ -71,7 +71,7 @@ func (c Catalog) projectBlocks(ctx context.Context, directory string, names []st
 		root, openErr = os.OpenRoot(directory)
 	}
 	if root != nil {
-		defer root.Close()
+		defer func() { _ = root.Close() }()
 	} else {
 		names = nil
 	}

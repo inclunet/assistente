@@ -70,4 +70,31 @@ func TestCatalogKeepsAccountScopeAndIndependentSources(t *testing.T) {
 	if len(items) != 1 || items[0].ID != id {
 		t.Fatalf("MDC indisponível ocultou regra pessoal: %+v", items)
 	}
+	if err := os.WriteFile(filepath.Join(dir, ".cursor", "rules", "native.mdc"), []byte("---\nglobs: '**/*.md'\n---\nProjeto"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []bool{false, true} {
+		if err := c.SetActive(alice, dir, "file:native.mdc", "", state, admit); err != nil {
+			t.Fatal(err)
+		}
+		for _, subject := range []struct {
+			ctx          context.Context
+			wantDisabled bool
+		}{{alice, !state}, {bob, false}} {
+			list, _ := c.List(subject.ctx, dir)
+			var found bool
+			for _, item := range list {
+				if item.ID == "file:native.mdc" {
+					found = true
+					if item.Disabled != subject.wantDisabled {
+						t.Fatalf("regra de projeto: %+v", item)
+					}
+				}
+			}
+			if !found {
+				t.Fatal("regra do projeto ausente")
+			}
+		}
+	}
+
 }

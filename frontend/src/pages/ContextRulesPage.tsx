@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { database } from '@wailsjs/go/models';
@@ -36,16 +36,28 @@ const rowId = (r: Row) => r.id;
 export default function ContextRulesPage() {
   const session = useAuthStore((s) => s.user?.sessionId);
   const workspace = useWorkspaceStore((s) => s.workspace?.id);
-  return session ? <RuleManager key={JSON.stringify([session, workspace])} /> : null;
+  return session ? (
+    <RuleManager key={JSON.stringify([session, workspace])} session={session} workspace={workspace} />
+  ) : null;
 }
 
-function RuleManager() {
+function RuleManager({ session, workspace }: { session: string; workspace?: string }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [query, setQuery] = useSearchParams();
   const filter = query.get('plugin');
   const root = useRef<HTMLDivElement>(null);
   const project = useRef('');
+  const lifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+  const ownsView = () =>
+    !!root.current?.isConnected &&
+    useAuthStore.getState().user?.sessionId === session &&
+    useWorkspaceStore.getState().workspace?.id === workspace;
   const { handleGridReady } = useGridFocus();
   useGridPageLandmarks({ pageClass: 'context-rules-page' });
   const [focused, setFocused] = useState<Row | null>(null);
@@ -72,9 +84,12 @@ function RuleManager() {
   const crud = useEditableList<Row>(
     {
       loadItems: async () => {
+        if (!ownsView()) return [];
         const list = await ListContextRules();
+        if (!ownsView()) return [];
         project.current = list.project;
         setPartial(list.partial);
+        if (list.partial) announce(t('contextRules.partial'));
         return (list.rules ?? []).map((r) => ({
           ...r,
           patternText: (r.patterns ?? []).join('\n'),
@@ -86,9 +101,13 @@ function RuleManager() {
         return row.name;
       },
       updateItem: (_, row) => save(row),
-      deleteItem: (id) => DeleteContextRule(project.current, String(id)),
+      deleteItem: (id) => {
+        if (!ownsView()) throw new Error(t('common.cancel'));
+        return DeleteContextRule(project.current, String(id));
+      },
     },
     {
+      getOperationSignal: () => lifetime.current!.signal,
       entityName: t('contextRules.rule'),
       createDefault: () => ({
         ...database.ContextRule.createFrom({
@@ -125,21 +144,25 @@ function RuleManager() {
   const toggle = async (row: Row) => {
     if (
       !(await confirm({
+        signal: lifetime.current?.signal,
         title: activeLabel(row),
         message: t('contextRules.changeState', {
           name: [row.name, row.sourceLabel].filter(Boolean).join(' · '),
         }),
         confirmText: activeLabel(row),
+        cancelText: t('contextRules.cancel'),
       }))
     )
       return;
+    if (!ownsView()) return;
     setBusy(true);
     try {
       await SetContextRuleActive(row.project, row.id, row.digest ?? '', row.disabled);
+      if (!ownsView()) return;
       await reload.current();
-      announce(t('contextRules.changed'));
+      if (ownsView()) announce(t('contextRules.changed'));
     } catch (error) {
-      toast(String(error), 'error');
+      if (ownsView()) toast(String(error), 'error');
     } finally {
       setBusy(false);
     }
@@ -226,7 +249,7 @@ function RuleManager() {
           },
         ]}
       />
-      {partial && <p role="status">{t('contextRules.partial')}</p>}
+      {partial && <p>{t('contextRules.partial')}</p>}
       {filter && <Button onClick={() => setQuery({})}>{t('contextRules.showAll')}</Button>}
       <DataGrid
         items={rows}

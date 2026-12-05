@@ -45,6 +45,7 @@ export interface EditableListMessages<T extends EditableItem = EditableItem> {
 }
 
 export interface EditableListOptions<T extends EditableItem> {
+  getOperationSignal?: () => AbortSignal;
   /**
    * Nome da entidade para mensagens padrão
    */
@@ -130,11 +131,14 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
   // --- Lista ---
 
   const loadItems = useCallback(async () => {
+    const signal = options.getOperationSignal?.();
+    if (signal?.aborted) return;
     setLoading(true);
     try {
       const list = await operations.loadItems();
-      setItems(list);
+      if (!signal?.aborted) setItems(list);
     } catch (error) {
+      if (signal?.aborted) return;
       logger.error(`Erro ao carregar ${options.entityName}:`, error);
       addToast(
         messages.loadError || t('editableList.loadError', { name: options.entityName }),
@@ -143,7 +147,7 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
     } finally {
       setLoading(false);
     }
-  }, [operations, options.entityName, messages.loadError, addToast, t]);
+  }, [operations, options.getOperationSignal, options.entityName, messages.loadError, addToast, t]);
 
   // --- Editor ---
 
@@ -156,24 +160,28 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
   }, [options, announce, t]);
 
   const openEdit = useCallback(async (item: T) => {
+    const signal = options.getOperationSignal?.();
+    if (signal?.aborted) return;
     try {
       // Se há função para carregar item completo, usa ela
       const fullItem = operations.loadItem
         ? await operations.loadItem(item.id)
         : item;
 
+      if (signal?.aborted) return;
       setEditingItem(fullItem);
       setEditingId(item.id);
       setIsNew(false);
       announce(t('a11y.announce.editorOpened', { name: getName(item) }));
     } catch (error) {
+      if (signal?.aborted) return;
       logger.error(`Erro ao carregar ${options.entityName}:`, error);
       addToast(
         messages.loadError || t('editableList.loadError', { name: options.entityName }),
         'error'
       );
     }
-  }, [operations, options.entityName, messages.loadError, addToast, announce, t]);
+  }, [operations, options.getOperationSignal, options.entityName, messages.loadError, addToast, announce, t]);
 
   const closeEditor = useCallback(() => {
     setEditingItem(null);
@@ -190,7 +198,8 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
   }, []);
 
   const save = useCallback(async () => {
-    if (!editingItem) return;
+    const signal = options.getOperationSignal?.();
+    if (!editingItem || signal?.aborted) return;
 
     // Validação
     if (options.validate) {
@@ -213,6 +222,7 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
     try {
       if (isNew) {
         const newId = await operations.createItem!(editingItem as unknown as TCreate);
+        if (signal?.aborted) return;
         addToast(
           messages.createSuccess || t('editableList.createSuccess', { name: options.entityName }),
           'success',
@@ -225,6 +235,7 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
         setEditingId(newId);
       } else if (editingId !== null) {
         await operations.updateItem!(editingId, editingItem as unknown as TUpdate);
+        if (signal?.aborted) return;
         addToast(
           messages.updateSuccess || t('editableList.updateSuccess', { name: options.entityName }),
           'success',
@@ -236,9 +247,11 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
       }
 
       await loadItems();
+      if (signal?.aborted) return;
       closeEditor();
       options.onSuccess?.();
     } catch (error: unknown) {
+      if (signal?.aborted) return;
       logger.error(`Erro ao salvar ${options.entityName}:`, error);
       const errorMessage = isNew
         ? messages.createError || t('editableList.createError', { name: options.entityName })
@@ -267,6 +280,8 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
       return;
     }
 
+    const signal = options.getOperationSignal?.();
+    if (signal?.aborted) return;
     // Verifica se pode deletar
     if (options.canDelete) {
       const canDelete = await Promise.resolve(options.canDelete(item));
@@ -291,6 +306,7 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
               defaultValue: `Tem certeza que deseja excluir "${getName(item)}"?`,
             });
       const ok = await confirm({
+        signal,
         title: t('editableList.deleteConfirmTitle', {
           name: options.entityName,
           defaultValue: `Excluir ${options.entityName}`,
@@ -304,7 +320,9 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
     }
 
     try {
+      if (signal?.aborted) return;
       await operations.deleteItem(item.id);
+      if (signal?.aborted) return;
       addToast(
         messages.deleteSuccess || t('editableList.deleteSuccess', { name: options.entityName }),
         'success',
@@ -320,8 +338,9 @@ export function useEditableList<T extends EditableItem, TCreate = T, TUpdate = T
       }
 
       await loadItems();
-      options.onDeleteSuccess?.();
+      if (!signal?.aborted) options.onDeleteSuccess?.();
     } catch (error: unknown) {
+      if (signal?.aborted) return;
       logger.error(`Erro ao excluir ${options.entityName}:`, error);
       addToast(
         getErrorMessage(error) || messages.deleteError || t('editableList.deleteError', { name: options.entityName }),

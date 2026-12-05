@@ -65,7 +65,7 @@ func (i *Inventory) ContextRules(ctx context.Context) ([]contextrules.Rule, erro
 			r.Source = row.ID
 			r.SourceLabel = row.Name + " (" + row.Origin + ")"
 			r.Origin = contextrules.Plugin
-			r.ID = "plugin:" + row.ID + ":" + c.Entry
+			r.ID = contextrules.PluginRuleID(row.ID, c.Entry, row.HookGeneration)
 			r.Digest = row.Digest
 			rules = append(rules, r)
 		}

@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
@@ -8,6 +8,8 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
 import { createLocalCommandKeyboard, type LocalCommandKeyboardMap } from '../lib/commandLocalKeyboard';
 import wire from '../lib/__fixtures__/commandKeyboardMap.json';
+import { useConfirmStore } from '../store/confirmStore';
+import { SetContextRuleActive } from '@wailsjs/go/wailsapi/Settings';
 import ContextRulesPage from './ContextRulesPage';
 
 const list = vi.hoisted(() => vi.fn());
@@ -91,6 +93,34 @@ describe('Regras de contexto', () => {
     await user.keyboard('{Control>}n{/Control}');
     expect(await screen.findByRole('dialog')).toBeVisible();
     expect(capturePagePresentationTarget(() => pathname, 'context_rules.create.open')).toBeUndefined();
+  });
+  it.each(['desmontagem', 'outra sessão'])('descarta confirmação pendente após %s', async (reason) => {
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    useWorkspaceStore.setState({ workspace: { id: 'ws', name: 'Workspace', activeTabId: 't', tabs: [] } });
+    onTestFinished(() => {
+      useConfirmStore.getState().cancel();
+      focus.mockRestore();
+      useWorkspaceStore.setState({ workspace });
+    });
+    const pathname = '/settings/context-rules';
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[pathname + '?plugin=a']}>
+        <ContextRulesPage />
+      </MemoryRouter>
+    );
+    const cell = await screen.findByRole('gridcell', { name: /rules\/ui.mdc/ });
+    await userEvent.setup().click(cell);
+    const command = 'context_rules.state.open';
+    act(() => {
+      expect(capturePagePresentationTarget(() => pathname, command)?.open(command)).toBe(true);
+    });
+    expect(useConfirmStore.getState().active).toBeTruthy();
+    if (reason === 'desmontagem') unmount();
+    else act(() => useAuthStore.setState({ user: { userId: 'other', sessionId: 'next', role: 'user' } }));
+    expect(useConfirmStore.getState().active).toBeNull();
+    await act(async () => useConfirmStore.getState().confirm());
+    expect(SetContextRuleActive).not.toHaveBeenCalled();
   });
   it('filtra a origem, expõe seu nome na grade e lê a definição externa sem editá-la', async () => {
     const user = userEvent.setup();

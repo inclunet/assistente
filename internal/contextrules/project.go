@@ -24,7 +24,7 @@ func ProjectRules(ctx context.Context, project *os.Root) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rules.Close()
+	defer func() { _ = rules.Close() }()
 	var found []Rule
 	remaining := 512
 	var visit func(string) error

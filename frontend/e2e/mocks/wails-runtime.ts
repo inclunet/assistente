@@ -106,6 +106,7 @@ export function buildWailsMockScript(): string {
     // This admits only local_ui commands; route/focus/context guards remain
     // responsible for deciding whether a presentation is available now.
     localPaletteCommands: [
+      'context_rules.create.open', 'context_rules.edit.open', 'context_rules.state.open', 'context_rules.delete.open',
       'workspaces.rename.open', 'workspaces.delete.open',
       'settings.tab.next', 'settings.tab.previous', 'plugins.tab.next', 'plugins.tab.previous', 'plugins.details.preview', 'plugins.details.cancel',
       'allowlists.create.open', 'command_settings.create.open',
@@ -164,6 +165,7 @@ export function buildWailsMockScript(): string {
       'navigation.tasklists.open',
       'navigation.jobs.open',
       'navigation.profiles.open',
+      'navigation.context_rules.open',
       'navigation.settings.open',
       'navigation.palette.open',
       'navigation.data.export.open',

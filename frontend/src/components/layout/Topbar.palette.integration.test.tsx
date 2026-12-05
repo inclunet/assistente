@@ -106,6 +106,7 @@ const catalog = [
   ['navigation.tasklists.open', 'Listas'],
   ['navigation.jobs.open', 'Jobs'],
   ['navigation.profiles.open', 'Perfis'],
+  ['navigation.context_rules.open', 'Regras de contexto'],
   ['navigation.settings.open', 'Configurações'],
   ['navigation.data.export.open', 'Exportar dados'],
   ['navigation.data.import.open', 'Importar dados'],
@@ -1989,7 +1990,7 @@ describe('Topbar palette — integração real do Combobox compartilhado', () =>
       await user.type(search, label);
       await user.keyboard('{ArrowDown}{Enter}');
 
-      await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(route));
+      await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(...(route === '/settings/context-rules' ? [route, { state: { focusSettingsContent: true } }] : [route])));
       expect(report).toHaveBeenCalledWith(commandID, expect.any(String), 'accepted', expect.any(Number), 'local_ui', 'palette');
       expect(beginUICommand).not.toHaveBeenCalled();
       expect(state.beginLocalCommandUIKey).not.toHaveBeenCalled();

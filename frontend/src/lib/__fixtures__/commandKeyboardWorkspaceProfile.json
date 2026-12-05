@@ -323,6 +323,7 @@
       },
       "bySurface": {
         "allowlists": null,
+        "context-rules": null,
         "providers": null,
         "toolbar": null,
         "workspaces": null
@@ -337,12 +338,16 @@
           },
           "bySurface": {
             "allowlists": null,
+            "context-rules": null,
             "providers": null,
             "toolbar": null,
             "workspaces": null
           },
           "sequenceFallbacks": {
             "allowlists": {
+              "": true
+            },
+            "context-rules": {
               "": true
             },
             "providers": {
@@ -360,6 +365,9 @@
       },
       "sequenceFallbacks": {
         "allowlists": {
+          "": true
+        },
+        "context-rules": {
           "": true
         },
         "providers": {

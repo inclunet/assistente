@@ -1517,7 +1517,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "providers": {
@@ -1959,7 +1959,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "providers": {
@@ -2426,7 +2426,7 @@
                   "Shift"
                 ]
               },
-              "commandId": "workspace.tab.previous",
+              "commandId": "settings.tab.previous",
               "handler": "local_ui"
             },
             "providers": {
@@ -2883,7 +2883,7 @@
                   "Control"
                 ]
               },
-              "commandId": "workspace.tab.next",
+              "commandId": "settings.tab.next",
               "handler": "local_ui"
             },
             "providers": {

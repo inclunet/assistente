@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"assistente/internal/commandsecurity"
@@ -108,7 +109,7 @@ func (c Catalog) List(ctx context.Context, directory string) ([]Rule, error) {
 			items, catalogErr := c.rules(ctx, directory, nil, true)
 			return items, errors.Join(err, catalogErr)
 		}
-		defer root.Close()
+		defer func() { _ = root.Close() }()
 	}
 	return c.rules(ctx, directory, root, true)
 }
@@ -163,6 +164,11 @@ func (c Catalog) Delete(ctx context.Context, directory, id string, admit command
 	})
 }
 
+// PluginRuleID ties a displayed decision to its installation lifecycle, including disable and re-enable.
+func PluginRuleID(installationID, entry string, generation uint64) string {
+	return "plugin:" + installationID + ":" + strconv.FormatUint(generation, 10) + ":" + entry
+}
+
 func (c Catalog) SetActive(ctx context.Context, directory, id, digest string, active bool, admit commandsecurity.Admission) error {
 	if !strings.HasPrefix(id, "file:") && !strings.HasPrefix(id, "plugin:") {
 		return c.change(ctx, admit, func(tx *gorm.DB, owner string) error {
@@ -186,6 +192,9 @@ func (c Catalog) SetActive(ctx context.Context, directory, id, digest string, ac
 				var row database.PluginInstallation
 				if err := tx.Where("user_id=? AND id=? AND digest=? AND disabled=?", owner, r.Source, digest, false).Take(&row).Error; err != nil {
 					return err
+				}
+				if id != PluginRuleID(row.ID, r.Name, row.HookGeneration) {
+					return gorm.ErrRecordNotFound
 				}
 			}
 			filter := tx.Where("user_id=? AND origin=? AND source=? AND name=?", owner, r.Origin, r.Source, r.Name)
