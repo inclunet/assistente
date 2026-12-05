@@ -113,7 +113,7 @@ const (
 type ExecutorConfig struct {
 	// BeforeTool avalia hooks anteriores no workspace verificado. Um erro impede o despacho.
 	// O adaptador revalida as concessões e observa o contexto durante a execução.
-	BeforeTool func(context.Context, ToolCall) error
+	BeforeTool func(context.Context, ToolCall) (string, error)
 	AfterTool  func(context.Context, ToolCall, ToolResult, int64) error
 
 	// ExpectedToolGeneration, quando diferente de zero, fixa a identidade da
@@ -279,7 +279,21 @@ func (e *Executor) executeSingle(ctx context.Context, call ToolCall) (execution 
 	toolCtx, cancel := context.WithTimeout(ctx, e.config.ToolTimeout)
 	defer cancel()
 	if before := e.config.BeforeTool; before != nil && invocationctx.VerifiedWorkspaceID(ctx) != "" {
-		err := awaitToolHook(toolCtx, func() error { return before(toolCtx, call) })
+		// Somente uma resposta concluída pode alterar os argumentos do despacho.
+		var updated string
+		err := awaitToolHook(toolCtx, func() error {
+			var err error
+			updated, err = before(toolCtx, call)
+			return err
+		})
+		if err == nil && updated != "" {
+			args = json.RawMessage(updated)
+			if !json.Valid(args) {
+				err = errors.New("argumentos inválidos após o hook")
+			} else {
+				call.Function.Arguments = updated
+			}
+		}
 		if err == nil {
 			err = ValidateExecutionContextToolAccess(toolCtx, toolName)
 		}

@@ -7,7 +7,10 @@ import (
 	"io/fs"
 	"strings"
 
+	"assistente/internal/commandjson"
 	"assistente/internal/pluginpackage"
+	"assistente/internal/tools"
+	"github.com/tidwall/sjson"
 )
 
 // Describe only the selected OpenAI configuration. Installation cannot start handlers.
@@ -96,4 +99,96 @@ func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
 		result = append(result, parts...)
 	}
 	return result
+}
+
+// Só ativa o evento convencional cujo único handler pode ser executado pelo runner nativo.
+func codexPreToolScript(snap *pluginpackage.LocalSnapshot) (string, bool) {
+	if snap.Manifest.Format != pluginpackage.Codex || snap.Manifest.HookDeclaration != nil || len(snap.Manifest.Unmapped) != 0 {
+		return "", false
+	}
+	raw := snap.Files["hooks/hooks.json"]
+	if len(raw) > 64<<10 {
+		return "", false
+	}
+	if _, err := commandjson.Canonicalize(raw); err != nil {
+		return "", false
+	}
+	var doc map[string]json.RawMessage
+	var events map[string]json.RawMessage
+	var groups []map[string]json.RawMessage
+	var handlers []map[string]string
+	if json.Unmarshal(raw, &doc) != nil || len(doc) != 1 ||
+		json.Unmarshal(doc["hooks"], &events) != nil || len(events) != 1 ||
+		json.Unmarshal(events["PreToolUse"], &groups) != nil || len(groups) != 1 || len(groups[0]) != 2 ||
+		(string(groups[0]["matcher"]) != `"Bash"` && string(groups[0]["matcher"]) != `"^Bash$"`) ||
+		json.Unmarshal(groups[0]["hooks"], &handlers) != nil || len(handlers) != 1 ||
+		len(handlers[0]) != 2 || handlers[0]["type"] != "command" {
+		return "", false
+	}
+	return handlers[0]["command"], true
+}
+
+func applyCodexPreToolOutput(call *tools.ToolCall, raw []byte) error {
+	raw = bytes.TrimSpace(raw)
+	// Texto informativo em stdout não altera a decisão de PreToolUse.
+	if len(raw) == 0 || (raw[0] != '{' && raw[0] != '[') {
+		return nil
+	}
+	if _, err := commandjson.Canonicalize(raw); err != nil {
+		return errHookOutput
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(raw, &envelope) != nil || envelope == nil {
+		return errHookOutput
+	}
+	if len(envelope) == 0 {
+		return nil
+	}
+	var response map[string]json.RawMessage
+	if len(envelope) != 1 || json.Unmarshal(envelope["hookSpecificOutput"], &response) != nil || string(response["hookEventName"]) != `"PreToolUse"` {
+		return errHookOutput
+	}
+	switch string(response["permissionDecision"]) {
+	case `"deny"`:
+		return errHookVeto
+	case `"allow"`:
+	default:
+		return errHookOutput
+	}
+	for key := range response {
+		switch key {
+		case "hookEventName", "permissionDecision", "permissionDecisionReason", "updatedInput":
+		default:
+			return errHookOutput
+		}
+	}
+	update, ok := response["updatedInput"]
+	if !ok {
+		return nil
+	}
+	var fields map[string]string
+	if json.Unmarshal(update, &fields) != nil || len(fields) != 1 || strings.TrimSpace(fields["command"]) == "" {
+		return errHookOutput
+	}
+	original := []byte(call.Function.Arguments)
+	if _, err := commandjson.Canonicalize(original); err != nil {
+		return errHookOutput
+	}
+	var args map[string]json.RawMessage
+	if json.Unmarshal(original, &args) != nil || args == nil {
+		return errHookOutput
+	}
+	for key := range args {
+		if strings.EqualFold(key, "command") && key != "command" {
+			return errHookOutput
+		}
+	}
+	// O decoder nativo aceita aliases cuja precedência depende da ordem.
+	// Substitua apenas o valor selecionado, mantendo todos os demais bytes.
+	encoded, err := sjson.Set(call.Function.Arguments, "command", fields["command"])
+	if err != nil {
+		return err
+	}
+	call.Function.Arguments = encoded
+	return nil
 }

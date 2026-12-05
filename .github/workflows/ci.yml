@@ -748,7 +748,7 @@ jobs:
         shell: pwsh
         run: |
           $env:ASSISTENTE_CI_WINDOWS_HOOKS = '1'
-          go test -v ./internal/plugins -run '^TestInstalled(HookDispatch|PostToolHook)$' -count=1
+          go test -v ./internal/plugins -run '^TestInstalled(HookDispatch|PostToolHook|CodexPreToolRewrite)$' -count=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v ./internal/core/usecases -run '^TestDelegatedHookAndAutonomousJob$' -count=1
       - name: Testar registro isolado e comando interno

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ import (
 
 const cursorPreToolKey = "hooks/hooks.json#preToolUse"
 
+const codexPreToolKey = "hooks/hooks.json#PreToolUse"
+
 const cursorPostToolKey = "hooks/hooks.json#postToolUse"
 
 var errHookVeto = errors.New("veto do hook")
@@ -37,6 +40,13 @@ var hookPath = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 // O primeiro adaptador aceita um script relativo da revisão para a ferramenta Shell.
 // Campos adicionais podem alterar o filtro, prazo ou permissões e exigem outro adaptador.
 func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, bool) {
+	if key == codexPreToolKey {
+		command, ok := codexPreToolScript(snapshot)
+		if !ok {
+			return "", false
+		}
+		return packageHookEntry(snapshot, command)
+	}
 	if key != cursorPreToolKey && key != cursorPostToolKey {
 		return "", false
 	}
@@ -85,6 +95,10 @@ func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, 
 		return "", false
 	}
 	command, _ := handler["command"].(string)
+	return packageHookEntry(snapshot, command)
+}
+
+func packageHookEntry(snapshot *pluginpackage.LocalSnapshot, command string) (string, bool) {
 	entry, ok := strings.CutPrefix(command, "./")
 	if !ok || !fs.ValidPath(entry) || !hookPath.MatchString(entry) {
 		return "", false
@@ -104,17 +118,24 @@ func strictHookJSON(raw []byte, target any) bool {
 }
 
 // BeforeTool revalida cada decisão depois de carregar a revisão e antes de iniciar o script.
-func (i *Inventory) BeforeTool(ctx context.Context, call tools.ToolCall) error {
-	return i.runToolHooks(ctx, call, cursorPreToolKey, "", 0)
+func (i *Inventory) BeforeTool(ctx context.Context, call tools.ToolCall) (string, error) {
+	original := call.Function.Arguments
+	if err := i.runToolHooks(ctx, &call, cursorPreToolKey, "", 0); err != nil {
+		return "", err
+	}
+	if call.Function.Arguments == original {
+		return "", nil
+	}
+	return call.Function.Arguments, nil
 }
 func (i *Inventory) AfterTool(ctx context.Context, call tools.ToolCall, result tools.ToolResult, duration int64) error {
 	code, known := result.Metadata["exitCode"].(int)
 	if !known || code != 0 || ctx.Err() != nil {
 		return nil
 	}
-	return i.runToolHooks(ctx, call, cursorPostToolKey, result.Content, duration)
+	return i.runToolHooks(ctx, &call, cursorPostToolKey, result.Content, duration)
 }
-func (i *Inventory) runToolHooks(ctx context.Context, call tools.ToolCall, key, output string, duration int64) error {
+func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key, output string, duration int64) error {
 	workspace := invocationctx.VerifiedWorkspaceID(ctx)
 	if workspace == "" || call.Function.Name != "run_command" {
 		return nil
@@ -125,16 +146,34 @@ func (i *Inventory) runToolHooks(ctx context.Context, call tools.ToolCall, key, 
 		return err
 	}
 	var failures error
+	var selected []authorization.PluginHook
 	seen := map[string]bool{}
 	for _, row := range rows {
 		if row.Effect != "allow" || seen[row.SelectorKey] {
 			continue
 		}
 		seen[row.SelectorKey] = true
+		var hook authorization.PluginHook
+		if err := json.Unmarshal([]byte(row.Selector), &hook); err != nil {
+			if key == cursorPreToolKey {
+				return err
+			}
+			failures = errors.Join(failures, err)
+			continue
+		}
+		if hook.Component == key || (key == cursorPreToolKey && hook.Component == codexPreToolKey) {
+			selected = append(selected, hook)
+		}
+	}
+	// Os hooks Cursor de veto precisam inspecionar os argumentos que chegarão ao shell.
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].Component == codexPreToolKey && selected[j].Component != codexPreToolKey
+	})
+	for _, hook := range selected {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(failures, err)
 		}
-		if err := i.runHookSelector(ctx, call, row.Selector, key, rules, output, duration); err != nil {
+		if err := i.runHookSelector(ctx, call, hook, rules, output, duration); err != nil {
 			if key == cursorPreToolKey || ctx.Err() != nil {
 				return err
 			}
@@ -144,14 +183,7 @@ func (i *Inventory) runToolHooks(ctx context.Context, call tools.ToolCall, key, 
 	return failures
 }
 
-func (i *Inventory) runHookSelector(ctx context.Context, call tools.ToolCall, selector, key string, rules *authorization.Repository, output string, duration int64) error {
-	var hook authorization.PluginHook
-	if err := json.Unmarshal([]byte(selector), &hook); err != nil {
-		return err
-	}
-	if hook.Component != key {
-		return nil
-	}
+func (i *Inventory) runHookSelector(ctx context.Context, call *tools.ToolCall, hook authorization.PluginHook, rules *authorization.Repository, output string, duration int64) error {
 	ok, err := rules.PluginHookAllowed(ctx, hook)
 	if err != nil || !ok {
 		return err
@@ -180,7 +212,7 @@ func hookFailureReason(err error) string {
 	}
 }
 
-func (i *Inventory) runGrantedHook(ctx context.Context, call tools.ToolCall, hook authorization.PluginHook, rules *authorization.Repository, output string, duration int64) error {
+func (i *Inventory) runGrantedHook(ctx context.Context, call *tools.ToolCall, hook authorization.PluginHook, rules *authorization.Repository, output string, duration int64) error {
 	if _, protected := invocationctx.LookupShellCommandMetadata(ctx); protected {
 		return ErrComponentUnavailable
 	}
@@ -193,6 +225,9 @@ func (i *Inventory) runGrantedHook(ctx context.Context, call tools.ToolCall, hoo
 		return ErrComponentUnavailable
 	}
 	event := map[string]any{"hook_event_name": strings.TrimPrefix(hook.Component, "hooks/hooks.json#"), "tool_name": "Shell", "tool_input": json.RawMessage(call.Function.Arguments), "tool_use_id": call.ID}
+	if hook.Component == codexPreToolKey {
+		event["tool_name"] = "Bash"
+	}
 	if hook.Component == cursorPostToolKey {
 		payload, err := json.Marshal(map[string]string{"content": output})
 		if err != nil {
@@ -205,10 +240,10 @@ func (i *Inventory) runGrantedHook(ctx context.Context, call tools.ToolCall, hoo
 	if err != nil {
 		return err
 	}
-	return runToolScript(ctx, snap, entry, hook.Component, input, func() (bool, error) { return rules.PluginHookAllowed(ctx, hook) })
+	return runToolScript(ctx, snap, entry, hook.Component, input, call, func() (bool, error) { return rules.PluginHookAllowed(ctx, hook) })
 }
 
-func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry, key string, input []byte, allowed func() (bool, error)) (err error) {
+func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry, key string, input []byte, call *tools.ToolCall, allowed func() (bool, error)) (err error) {
 	dir, err := snap.Materialize(ctx, "plugin-hooks", "")
 	if err != nil {
 		return err
@@ -221,7 +256,11 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 		return err
 	}
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "CURSOR_PLUGIN_ROOT="+dir)
+	if key == codexPreToolKey {
+		cmd.Env = append(cmd.Environ(), "PLUGIN_ROOT="+dir)
+	} else {
+		cmd.Env = append(cmd.Environ(), "CURSOR_PLUGIN_ROOT="+dir)
+	}
 	cmd.Stdin = bytes.NewReader(input)
 	var stdout hookOutput
 	cmd.Stdout = &stdout
@@ -235,10 +274,16 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 			return timeout.Err()
 		}
 		var exit *exec.ExitError
-		if key == cursorPreToolKey && errors.As(err, &exit) && exit.ExitCode() == 2 {
+		if key != cursorPostToolKey && errors.As(err, &exit) && exit.ExitCode() == 2 {
 			return errHookVeto
 		}
 		return fmt.Errorf("hook terminou com falha: %w", err)
+	}
+	if key == codexPreToolKey {
+		if stdout.overflow {
+			return errHookOutput
+		}
+		return applyCodexPreToolOutput(call, stdout.buffer.Bytes())
 	}
 	if key == cursorPostToolKey {
 		raw := bytes.TrimSpace(stdout.buffer.Bytes())
