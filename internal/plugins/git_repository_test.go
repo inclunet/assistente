@@ -7,7 +7,10 @@ import (
 	"assistente/internal/sqlite"
 	httpclient "assistente/internal/tools/http"
 	"bytes"
+	"compress/zlib"
 	"context"
+	"crypto/sha1"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"gorm.io/gorm"
@@ -186,6 +189,38 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 		_, _, err := readGitRepository(t.Context(), failed, server.URL+"/team/store.git", "", plugincatalog.Entry{GitSHA: next.String()})
 		if err == nil || !errors.Is(gitFailure(err), errGitFormat) {
 			t.Fatal(err)
+		}
+	})
+	t.Run("fallback shares the transfer budget and keeps transport errors distinct", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			length int64
+			want   string
+		}{
+			{"oversized after refusal", gitPackedLimit, "PLUGIN_REPOSITORY_TOO_LARGE"},
+			{"connection interrupted", 0, errGitFormat.Error()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls int
+				client := RepositoryHTTPClient(nil, "", nil)
+				client.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Method != http.MethodPost {
+						return server.Client().Transport.RoundTrip(req)
+					}
+					calls++
+					if calls == 1 {
+						return server.Client().Transport.RoundTrip(req)
+					}
+					if tc.length == 0 {
+						return nil, errors.New("connection interrupted")
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), ContentLength: tc.length, Request: req}, nil
+				})
+				archive, _, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", plugincatalog.Entry{GitSHA: missingSHA, GitRef: "main"})
+				if err == nil || gitFailure(err).Error() != tc.want || calls != 2 || archive != nil {
+					t.Fatalf("calls=%d, err=%v", calls, err)
+				}
+			})
 		}
 	})
 	t.Run("escaped repository path", func(t *testing.T) {
@@ -447,7 +482,7 @@ func TestGitStoreRejectsOtherContainersBeforeDecoding(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkGitPack(context.Background(), data.Bytes()); err == nil {
+	if err := new(gitObjectBudget).checkPack(context.Background(), data.Bytes()); err == nil {
 		t.Fatal("accepted non-pack")
 	}
 }
@@ -513,5 +548,74 @@ func TestGitPortReachesNetworkConsent(t *testing.T) {
 		if err == nil || decision.calls != 1 || decision.dest.Port != tc.port || decision.dest.PortExplicit != tc.explicit {
 			t.Fatalf("suffix %q: decision %+v, error %v", tc.suffix, decision, err)
 		}
+	}
+}
+
+func TestGitObjectBudgetAcrossPacks(t *testing.T) {
+	// Dois packs pequenos e válidos. Simula-se o saldo de respostas anteriores
+	// para exercer o limite de produção sem alocar 128 MiB por caso.
+	pack := func(withDelta bool) []byte {
+		t.Helper()
+		var data bytes.Buffer
+		data.WriteString("PACK")
+		count := uint32(1)
+		if withDelta {
+			count++
+		}
+		for _, n := range []uint32{2, count} {
+			if err := binary.Write(&data, binary.BigEndian, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		objectData := func(kind plumbing.ObjectType, base []byte, raw []byte) {
+			t.Helper()
+			data.WriteByte(byte(kind)<<4 | byte(len(raw)))
+			data.Write(base)
+			z := zlib.NewWriter(&data)
+			if _, err := z.Write(raw); err != nil {
+				t.Fatal(err)
+			}
+			if err := z.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		base := []byte("hello")
+		objectData(plumbing.BlobObject, nil, base)
+		if withDelta {
+			id := plumbing.ComputeHash(plumbing.BlobObject, base)
+			// Copia os cinco bytes da base e acrescenta '!'.
+			objectData(plumbing.REFDeltaObject, id[:], []byte{5, 6, 0x90, 5, 1, '!'})
+		}
+		sum := sha1.Sum(data.Bytes())
+		data.Write(sum[:])
+		return data.Bytes()
+	}
+	first, second := pack(false), pack(true)
+	storage := memory.NewStorage()
+	if err := packfile.UpdateObjectStorage(storage, bytes.NewReader(second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.HasEncodedObject(plumbing.ComputeHash(plumbing.BlobObject, []byte("hello!"))); err != nil {
+		t.Fatal(err)
+	}
+	// 3 objetos; 5 + (5 + 6 instruções + 6 reconstruídos) = 22 bytes.
+	for _, tc := range []struct {
+		name             string
+		remainingObjects uint32
+		remainingBytes   int64
+		excess           bool
+	}{
+		{"limite exato", 3, 22, false}, {"um objeto a mais", 2, 22, true}, {"um byte reconstruído a mais", 3, 21, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budget := gitObjectBudget{entries: gitEntryLimit - tc.remainingObjects, expanded: gitTreeLimit - tc.remainingBytes}
+			if err := budget.checkPack(t.Context(), first); err != nil {
+				t.Fatal(err)
+			}
+			err := budget.checkPack(t.Context(), second)
+			if (tc.excess && !errors.Is(err, pluginpackage.ErrTooLarge)) || (!tc.excess && err != nil) {
+				t.Fatalf("excesso esperado=%v: %v", tc.excess, err)
+			}
+		})
 	}
 }
