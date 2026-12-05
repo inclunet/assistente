@@ -1333,6 +1333,40 @@ func (d *blockingDelivery) Deliver(_ context.Context, _ ParentNotice) error {
 	return nil
 }
 
+// O pai pode estar aguardando Run antes de aceitar o aviso do filho.
+func TestFalhaInicialEmBackgroundDevolveControleAntesDaEntrega(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	delivery := &blockingDelivery{entered: make(chan struct{}), release: make(chan struct{})}
+	mgr := NewManager(ManagerConfig{
+		Repo: repo, Notifier: notifier, Delivery: delivery,
+		Send: func(context.Context, SendParams) (string, error) { return "", errors.New("falha no envio") },
+	})
+	done := make(chan error, 1)
+	go func() {
+		res, err := mgr.Run(ctx, RunParams{Prompt: "teste", Background: true, ParentConversationID: "parent-conv"})
+		if err == nil && res.Status != StatusFailed {
+			err = fmt.Errorf("estado recebido: %s", res.Status)
+		}
+		done <- err
+	}()
+	defer close(delivery.release)
+	select {
+	case <-delivery.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("aviso ausente")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("pai preso aguardando o proprio aviso")
+	}
+}
+
 // TestReleaseSlotBeforeDeliverBackground garante que, num run em background, a
 // vaga de concorrência do usuário é liberada IMEDIATAMENTE após o estado terminal
 // e ANTES de deliver() (que pode bloquear): com o deliver travado, um novo
