@@ -26,13 +26,14 @@ const nativeVersion = 1
 const nativeExtension = "br.com.inclunet.assistente"
 
 type nativeResources struct {
-	ContextRules []string                               `json:"contextRules,omitempty"`
-	MCPOAuth     map[string]portability.MCPServerExport `json:"mcpOAuth,omitempty"`
-	Providers    []string                               `json:"providers,omitempty"`
-	Version      int                                    `json:"version"`
-	Jobs         []string                               `json:"jobs,omitempty"`
-	Profiles     []string                               `json:"profiles,omitempty"`
-	TaskLists    []string                               `json:"tasklists,omitempty"`
+	SourceComponents []string                               `json:"sourceComponents,omitempty"`
+	ContextRules     []string                               `json:"contextRules,omitempty"`
+	MCPOAuth         map[string]portability.MCPServerExport `json:"mcpOAuth,omitempty"`
+	Providers        []string                               `json:"providers,omitempty"`
+	Version          int                                    `json:"version"`
+	Jobs             []string                               `json:"jobs,omitempty"`
+	Profiles         []string                               `json:"profiles,omitempty"`
+	TaskLists        []string                               `json:"tasklists,omitempty"`
 }
 
 func readNativeResources(raw json.RawMessage) (nativeResources, bool) {
@@ -40,7 +41,7 @@ func readNativeResources(raw json.RawMessage) (nativeResources, bool) {
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&def)
-	return def, err == nil && def.Version == nativeVersion && len(def.ContextRules)+len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs)+len(def.MCPOAuth) <= 2048
+	return def, err == nil && def.Version == nativeVersion && len(def.SourceComponents)+len(def.ContextRules)+len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs)+len(def.MCPOAuth) <= 2048
 }
 
 func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {

@@ -30,6 +30,8 @@ export function BuilderRules():Promise<Array<plugins.BuilderOption>>;
 
 export function BuilderSkillNames():Promise<plugins.BuilderResourceCatalog>;
 
+export function BuilderSourceComponents():Promise<plugins.BuilderSourceCatalog>;
+
 export function CancelMCPOAuth(arg1:string):Promise<void>;
 
 export function ChangeInstallation(arg1:string,arg2:string,arg3:string):Promise<void>;

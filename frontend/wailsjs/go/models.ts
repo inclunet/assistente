@@ -8224,6 +8224,7 @@ export namespace plugins {
 	    }
 	}
 	export class BuilderRequest {
+	    sourceComponents?: string[];
 	    contextRules?: Record<string, string>;
 	    mcpDistributionTokens?: Record<string, string>;
 	    mcpServers?: string[];
@@ -8242,6 +8243,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourceComponents = source["sourceComponents"];
 	        this.contextRules = source["contextRules"];
 	        this.mcpDistributionTokens = source["mcpDistributionTokens"];
 	        this.mcpServers = source["mcpServers"];
@@ -8321,6 +8323,38 @@ export namespace plugins {
 	        this.names = source["names"];
 	        this.partial = source["partial"];
 	    }
+	}
+	export class BuilderSourceCatalog {
+	    options: BuilderOption[];
+	    partial: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BuilderSourceCatalog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.options = this.convertValues(source["options"], BuilderOption);
+	        this.partial = source["partial"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	
 	export class Component {

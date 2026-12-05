@@ -35,6 +35,7 @@ type BuilderTaskList struct {
 }
 
 type BuilderRequest struct {
+	SourceComponents      []string          `json:"sourceComponents,omitempty"`
 	ContextRules          map[string]string `json:"contextRules,omitempty"`
 	MCPDistributionTokens map[string]string `json:"mcpDistributionTokens,omitempty"`
 	MCPServers            []string          `json:"mcpServers,omitempty"`
@@ -190,6 +191,15 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 	for id, file := range builderRuleFiles(request.ContextRules) {
 		sourceSlugs[file] = id
 	}
+	for _, ref := range request.SourceComponents {
+		_, key, _ := strings.Cut(ref, "/")
+		digest, entry, _ := strings.Cut(key, "/")
+		if strings.HasPrefix(entry, sourcePrefix) {
+			sourceSlugs[entry] = ref
+		} else {
+			sourceSlugs[sourcePrefix+digest+"/"+entry] = ref
+		}
+	}
 	components := DiscoverComponents(snapshot)
 	for index, component := range components {
 		if slug, ok := sourceSlugs[component.Key]; ok {
@@ -208,7 +218,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	if err != nil {
 		return nil, nil, err
 	}
-	count := len(request.ContextRules) + len(request.MCPServers) + len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
+	count := len(request.SourceComponents) + len(request.ContextRules) + len(request.MCPServers) + len(request.Providers) + len(request.TaskLists) + len(request.Skills) + len(request.Profiles) + len(request.Jobs)
 	packageName := request.Name
 	if !pluginpackage.ValidManifestName(packageName) {
 		packageName = slug.Slugify(packageName, "")
@@ -222,6 +232,9 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	files := map[string][]byte{}
 	extension := nativeResources{Version: nativeVersion}
 	total := 0
+	if err := i.includeSourceComponents(ctx, request.SourceComponents, files, &extension, &total); err != nil {
+		return nil, nil, err
+	}
 	var profileFiles profiles.PortableDefinitions
 	if len(request.Profiles) > 0 && i.profileDefinitions != nil {
 		profileFiles, _ = i.profileDefinitions()
@@ -465,7 +478,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 	sort.Strings(extension.ContextRules)
 	sort.Strings(extension.TaskLists)
 	manifest := map[string]any{"$schema": pluginpackage.ManifestSchema, "name": packageName}
-	if len(extension.ContextRules)+len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs)+len(extension.MCPOAuth) > 0 {
+	if len(extension.SourceComponents)+len(extension.ContextRules)+len(extension.Providers)+len(extension.TaskLists)+len(extension.Profiles)+len(extension.Jobs)+len(extension.MCPOAuth) > 0 {
 		manifest["extensions"] = map[string]nativeResources{nativeExtension: extension}
 	}
 	if request.Description != "" {
@@ -530,7 +543,7 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		if (c.Kind == "skill" && c.Reason != "") || c.Kind == "invalidSkill" {
 			return nil, nil, fmt.Errorf("PLUGIN_BUILDER_SKILL_UNAVAILABLE:%s", strings.TrimPrefix(c.Key, "skills/"))
 		}
-		if c.Reason != "" || (c.Kind != "contextRule" && c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider" && c.Kind != "mcp") {
+		if c.Reason != "" || (c.Kind != "agent" && c.Kind != "hook" && c.Kind != "contextRule" && c.Kind != "tasklistTemplate" && c.Kind != "skill" && c.Kind != "profile" && c.Kind != "job" && c.Kind != "provider" && c.Kind != "mcp") {
 			return nil, nil, ErrComponentUnavailable
 		}
 	}
@@ -679,7 +692,23 @@ func addSharedManifests(files map[string][]byte, name string, request BuilderReq
 			break
 		}
 	}
-	if !hasSkill && len(request.MCPServers) == 0 || len(extension.MCPOAuth) != 0 {
+	var claudeAgents []string
+	for _, ref := range extension.SourceComponents {
+		digest, key, _ := strings.Cut(ref, "/")
+		if !strings.HasSuffix(key, ".md") {
+			continue
+		}
+		root := sourcePrefix + digest + "/"
+		if _, ok := files[root+".claude-plugin/plugin.json"]; !ok {
+			continue
+		}
+		// Só a definição escolhida aparece no manifesto externo.
+		entry := strings.TrimPrefix(key, declaredAgentKeyPrefix)
+		if _, ok := files[root+entry]; ok {
+			claudeAgents = append(claudeAgents, "./"+root+entry)
+		}
+	}
+	if !hasSkill && len(request.MCPServers) == 0 && len(claudeAgents) == 0 || len(extension.MCPOAuth) != 0 {
 		return nil
 	}
 	for _, format := range []string{pluginpackage.AgentPlugins, pluginpackage.ClaudeCode} {
@@ -729,7 +758,10 @@ func addSharedManifests(files map[string][]byte, name string, request BuilderReq
 		}
 		mcpFile = raw
 	}
-	meta := map[string]string{"name": name}
+	meta := map[string]any{"name": name}
+	if len(claudeAgents) > 0 {
+		meta["agents"] = claudeAgents
+	}
 	if request.Description != "" {
 		meta["description"] = request.Description
 	}
@@ -762,7 +794,7 @@ func addSharedManifests(files map[string][]byte, name string, request BuilderReq
 		files[".mcp.json"] = mcpFile
 	}
 	files[".claude-plugin/plugin.json"] = raw
-	if strings.TrimSpace(request.Version) == "" || strings.Contains(name, ".") {
+	if !hasSkill && len(request.MCPServers) == 0 || strings.TrimSpace(request.Version) == "" || strings.Contains(name, ".") {
 		return nil
 	}
 	gemini := map[string]any{"name": name, "version": request.Version}

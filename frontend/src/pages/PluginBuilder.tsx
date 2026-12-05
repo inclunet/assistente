@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BuilderProviders, BuilderMCPServers, ChooseBuilderMCPDistribution,
-  BuilderJobs, BuilderRules,
+  BuilderJobs, BuilderRules, BuilderSourceComponents,
   BuilderProfileNames,
   BuilderSkillNames,
   PreviewBuilder,
@@ -69,6 +69,8 @@ export default function PluginBuilder({
   const [distributionTokens, setDistributionTokens] = useState<Record<string,string>>({});
   const [focusDistribution, setFocusDistribution] = useState('');
   const distributionButtons = useRef(new Map<string,HTMLButtonElement>());
+  const [sourceOptions, setSourceOptions] = useState<ResourceOption[]>([]);
+  const [sourceSelection, setSourceSelection] = useState<string[]>(initial?.sourceComponents ?? []);
   const [jobOptions, setJobOptions] = useState<ResourceOption[]>([]);
   const [jobSelection, setJobSelection] = useState<string[]>(initial?.jobs ?? []);
   const [profileOptions, setProfileOptions] = useState<ResourceOption[]>([]);
@@ -102,8 +104,8 @@ export default function PluginBuilder({
       BuilderProviders(), BuilderMCPServers(),
       Promise.resolve().then(GetSelectableSkills),
       Promise.resolve().then(GetProfiles),
-      BuilderRules(),
-    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails, ruleList]) => {
+      BuilderRules(), BuilderSourceComponents(),
+    ]).then(([items, names, profileList, jobList, providerList, mcpList, skillDetails, profileDetails, ruleList, sourceList]) => {
       if (!mounted.current) return;
       if (items.status === 'fulfilled') setLists(items.value ?? []);
       if (profileList.status === 'fulfilled') {
@@ -112,6 +114,9 @@ export default function PluginBuilder({
           id, label: bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
         })));
       }
+      if (sourceList.status === 'fulfilled') setSourceOptions((sourceList.value.options ?? []).map(item => ({
+        id: item.slug, label: item.name, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
+      })));
       if (ruleList.status === 'fulfilled') setRuleOptions((ruleList.value ?? []).map(rule => ({id: rule.slug, label: rule.name, description: rule.description, scope: rule.type})));
       if (names.status === 'fulfilled') {
         const bySlug = new Map((skillDetails.status === 'fulfilled' ? skillDetails.value ?? [] : []).map(item => [item.slug, item]));
@@ -130,7 +135,7 @@ export default function PluginBuilder({
       })));
       setLoadingSources(false);
       setSourcesIncomplete(
-        ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
+        sourceList.status === 'rejected' || sourceList.value.partial || ruleList.status === 'rejected' || skillDetails.status === 'rejected' || profileDetails.status === 'rejected' ||
           providerList.status === 'rejected' || mcpList.status === 'rejected' ||
           jobList.status === 'rejected' ||
           profileList.status === 'rejected' ||
@@ -194,6 +199,7 @@ export default function PluginBuilder({
       jobs: jobSelection,
       skills: skillSelection,
       contextRules: ruleNames,
+      sourceComponents: sourceSelection,
       profiles: profileSelection,
       tasklists: Object.values(selected),
     });
@@ -272,7 +278,7 @@ export default function PluginBuilder({
   };
   const count =
     Object.keys(selected).length +
-    Object.keys(ruleNames).length + skillSelection.length +
+    sourceSelection.length + Object.keys(ruleNames).length + skillSelection.length +
     profileSelection.length +
     mcpSelection.length + providerSelection.length +
     jobSelection.length;
@@ -352,8 +358,10 @@ export default function PluginBuilder({
       update: (ids: string[]) => setRuleNames(Object.fromEntries(ids.map(id =>
         [id, ruleNames[id] ?? ruleOptions.find(option => option.id === id)!.label]))),
     },
+    { tab: 'builderSourceComponents', packagePrefix: 'sources', options: sourceOptions.map(option => ({ ...option, description: [t('plugins.' + (option.scope === 'hook' ? 'builderSourceHook' : 'builderSourceAgent')), option.description].join(' · ') })), selection: sourceSelection, update: setSourceSelection, hint: 'builderSourceHint' },
   ];
   const componentEntries = new Map(preview?.components?.map(component => {
+    if ((component.kind === 'agent' || component.kind === 'hook') && component.slug) return ['sources/' + component.slug, component.entry] as const;
     if (component.kind === 'contextRule' && component.slug) return ['rules/' + component.slug, component.entry] as const;
     const key = component.slug && (component.kind === 'job' || component.kind === 'mcp')
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
@@ -665,11 +673,11 @@ function BuilderResourceGrid({
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
             row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
-              row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · '),
+              row.unavailableReason && t(row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' + row.unavailableReason : 'plugins.builderBlocked.' + row.unavailableReason, { defaultValue: t('plugins.builderSourceUnavailable') })].filter(Boolean).join(' · '),
             row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },
           { key: 'description', label: t('common.description'), format: (_, row) =>
-            [row.description, row.unavailableReason && t('plugins.builderBlocked.' + row.unavailableReason)].filter(Boolean).join(' · ') },
+            [row.description, row.unavailableReason && t(row.scope === 'agent' || row.scope === 'hook' ? 'plugins.' + row.unavailableReason : 'plugins.builderBlocked.' + row.unavailableReason, { defaultValue: t('plugins.builderSourceUnavailable') })].filter(Boolean).join(' · ') },
         ]}
         canCheckItem={row => !row.unavailableReason}
         selectedIds={selected}

@@ -151,6 +151,22 @@ func (api *Plugins) builderCatalog(list func(*plugins.Inventory) plugins.Builder
 	}
 	return &catalog, nil
 }
+func (api *Plugins) BuilderSourceComponents() (*plugins.BuilderSourceCatalog, error) {
+	var catalog *plugins.BuilderSourceCatalog
+	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
+		var err error
+		catalog, err = i.BuilderSourceComponents(ctx)
+		if err != nil {
+			return err
+		}
+		return admit.Check()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return catalog, nil
+}
+
 func (api *Plugins) BuilderRules() ([]plugins.BuilderOption, error) {
 	return api.builderOptions((*plugins.Inventory).BuilderRules)
 }

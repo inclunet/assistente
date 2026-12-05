@@ -161,13 +161,14 @@ func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key,
 			failures = errors.Join(failures, err)
 			continue
 		}
-		if hook.Component == key || (key == cursorPreToolKey && hook.Component == codexPreToolKey) {
+		event := sourceEvent(hook.Component)
+		if event == key || (key == cursorPreToolKey && event == codexPreToolKey) {
 			selected = append(selected, hook)
 		}
 	}
 	// Os hooks Cursor de veto precisam inspecionar os argumentos que chegarão ao shell.
 	sort.SliceStable(selected, func(i, j int) bool {
-		return selected[i].Component == codexPreToolKey && selected[j].Component != codexPreToolKey
+		return sourceEvent(selected[i].Component) == codexPreToolKey && sourceEvent(selected[j].Component) != codexPreToolKey
 	})
 	for _, hook := range selected {
 		if err := ctx.Err(); err != nil {
@@ -220,15 +221,19 @@ func (i *Inventory) runGrantedHook(ctx context.Context, call *tools.ToolCall, ho
 	if err != nil {
 		return err
 	}
-	entry, ok := toolHookScript(snap, hook.Component)
+	snap, key, err := selectedSource(snap, hook.Component)
+	if err != nil {
+		return err
+	}
+	entry, ok := toolHookScript(snap, key)
 	if !ok {
 		return ErrComponentUnavailable
 	}
-	event := map[string]any{"hook_event_name": strings.TrimPrefix(hook.Component, "hooks/hooks.json#"), "tool_name": "Shell", "tool_input": json.RawMessage(call.Function.Arguments), "tool_use_id": call.ID}
-	if hook.Component == codexPreToolKey {
+	event := map[string]any{"hook_event_name": strings.TrimPrefix(key, "hooks/hooks.json#"), "tool_name": "Shell", "tool_input": json.RawMessage(call.Function.Arguments), "tool_use_id": call.ID}
+	if key == codexPreToolKey {
 		event["tool_name"] = "Bash"
 	}
-	if hook.Component == cursorPostToolKey {
+	if key == cursorPostToolKey {
 		payload, err := json.Marshal(map[string]string{"content": output})
 		if err != nil {
 			return err
@@ -240,7 +245,7 @@ func (i *Inventory) runGrantedHook(ctx context.Context, call *tools.ToolCall, ho
 	if err != nil {
 		return err
 	}
-	return runToolScript(ctx, snap, entry, hook.Component, input, call, func() (bool, error) { return rules.PluginHookAllowed(ctx, hook) })
+	return runToolScript(ctx, snap, entry, key, input, call, func() (bool, error) { return rules.PluginHookAllowed(ctx, hook) })
 }
 
 func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry, key string, input []byte, call *tools.ToolCall, allowed func() (bool, error)) (err error) {

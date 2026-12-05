@@ -27,7 +27,14 @@ func (i *Inventory) DecideToolHook(ctx context.Context, id, digest, key, generat
 	if err != nil {
 		return err
 	}
-	if _, ok := toolHookScript(snapshot, key); !ok {
+	eligible := false
+	for _, c := range DiscoverComponents(snapshot) {
+		if c.Key == key && c.Kind == "hook" && c.Reason == "" && c.HookScript != "" {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
 		return ErrComponentUnavailable
 	}
 	scope := authorization.ScopeWorkspace

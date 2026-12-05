@@ -1,0 +1,158 @@
+package plugins
+
+import (
+	"assistente/internal/commandsecurity"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"runtime"
+	"strings"
+	"testing"
+
+	"assistente/internal/database"
+	"assistente/internal/jobs"
+	"assistente/internal/pluginpackage"
+	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
+	"gorm.io/gorm"
+)
+
+func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
+	db := managedJobTestDB(t)
+	inv := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+	from := database.WithUserID(t.Context(), "author")
+	to := database.WithUserID(t.Context(), "recipient")
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	install := func(name string, files map[string][]byte) {
+		t.Helper()
+		data, err := encodeBuilderZIP(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive, err := pluginpackage.OpenArchive(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func() (*pluginpackage.LocalSnapshot, error) { return archive.Package(name, ".") }
+		snap, err := read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = inv.InstallSource(from, name, snap.Digest, "", nil, admit, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("team-agent", map[string][]byte{
+		".claude-plugin/plugin.json": []byte(`{"name":"team-agent"}`),
+		"agents/reviewer.md":         []byte("---\nname: reviewer\ndescription: Check work\ntools: Read\n---\nCheck the result."),
+		"agents/other.md":            []byte("---\nname: other\ndescription: Other work\n---\nOther agent."),
+	})
+	ext := ".sh"
+	script := "read -r result < settings/rule.txt || exit 1\n[ \"$result\" = 'stop' ] || exit 1\nexit 2\n"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+		script = "if ((Get-Content settings/rule.txt) -ne 'stop') {exit 1}; exit 2"
+	}
+	install("team-hook", map[string][]byte{
+		".cursor-plugin/plugin.json": []byte(`{"name":"team-hook"}`),
+		"hooks/hooks.json":           []byte(fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./hooks/check%s","failClosed":true}]}}`, ext)),
+		"hooks/check" + ext:          []byte(script), "settings/rule.txt": []byte("stop\n"),
+	})
+	job := &jobs.Job{ID: "reminder", Name: "Reminder", Tool: "notify", Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}
+	if err := jobs.NewDBRepository(db).SaveJob(from, job); err != nil {
+		t.Fatal(err)
+	}
+	list, err := inv.BuilderSourceComponents(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := BuilderRequest{Name: "team-kit", Jobs: []string{job.ID}}
+	for _, item := range list.Options {
+		if item.Name != "other.md" {
+			req.SourceComponents = append(req.SourceComponents, item.Slug)
+		}
+	}
+	if len(req.SourceComponents) != 2 {
+		t.Fatalf("opções: %+v", list)
+	}
+	if _, _, err := inv.BuildPackage(to, req); err == nil {
+		t.Fatal("seleção aceita em outra conta")
+	}
+	data, preview, err := inv.BuildPackage(from, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var external struct {
+		Agents []string `json:"agents"`
+	}
+	if err := json.Unmarshal(preview.Files[".claude-plugin/plugin.json"], &external); err != nil || len(external.Agents) != 1 || !strings.HasSuffix(external.Agents[0], "/agents/reviewer.md") {
+		t.Fatalf("manifesto Claude: %+v, %v", external, err)
+	}
+	blocked := *preview
+	blocked.Manifest.Extensions = maps.Clone(preview.Manifest.Extensions)
+	blocked.Manifest.Extensions["com.openai"] = json.RawMessage(`{"hooks":42}`)
+	for _, c := range DiscoverComponents(&blocked) {
+		if portableSourceKind(c) && (c.Reason == "" || c.HookScript != "") {
+			t.Fatalf("requisito do recipiente ignorado: %+v", c)
+		}
+	}
+	archive, err := pluginpackage.OpenArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() (*pluginpackage.LocalSnapshot, error) { return archive.Package("team-kit", ".") }
+	workspace := "review"
+	bindings := InstallationBindings{ActivationWorkspace: &workspace}
+	choices, err := inv.PreviewInstallationJobs(to, "", "", preview, &bindings)
+	if err != nil || len(choices) != 1 {
+		t.Fatalf("programações elegíveis: %+v, %v", choices, err)
+	}
+	bindings.Jobs.Choose(true)
+	row, err := inv.InstallSource(to, "team-kit", preview.Digest, "", &bindings, admit, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err := inv.InstalledComponents(to, row.ID, row.Digest)
+	if err != nil || len(components) != 3 {
+		t.Fatalf("componentes: %+v, erro: %v", components, err)
+	}
+	foundAgent, foundJob := false, false
+	for _, c := range components {
+		if c.Kind == "job" && c.Tool == "notify" {
+			live, err := jobs.NewDBRepository(db).GetJob(to, c.Slug)
+			if err != nil || !live.Enabled {
+				t.Fatalf("programação: %+v, %v", live, err)
+			}
+			foundJob = true
+		}
+		if c.Kind != "agent" {
+			continue
+		}
+		_, params, err := inv.ResolveAgentSlug(to, c.Slug)
+		if err != nil || params.AgentInstructions != "Check the result." {
+			t.Fatalf("delegação: %+v, %v", params, err)
+		}
+		foundAgent = true
+	}
+	if !foundAgent || !foundJob {
+		t.Fatalf("componentes: %+v", components)
+	}
+	call := tools.ToolCall{ID: "call", Function: tools.FunctionCall{Name: "run_command", Arguments: `{"command":"example"}`}}
+	if _, err := inv.BeforeTool(invocationctx.WithVerifiedWorkspaceID(to, workspace), call); !errors.Is(err, errHookVeto) {
+		t.Fatalf("veto do hook que leu o apoio: %v", err)
+	}
+	if _, err := inv.BeforeTool(invocationctx.WithVerifiedWorkspaceID(to, "other"), call); err != nil {
+		t.Fatalf("hook fora do workspace: %v", err)
+	}
+	// Uma instalação removida durante a leitura não deve apagar as opções saudáveis.
+	if err := db.Where("installation_id = ?", strings.Split(req.SourceComponents[0], "/")[0]).Delete(&database.PluginRevision{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	partial, err := inv.BuilderSourceComponents(from)
+	if err != nil || !partial.Partial || len(partial.Options) == 0 {
+		t.Fatalf("catálogo parcial: %+v, %v", partial, err)
+	}
+
+}

@@ -81,6 +81,10 @@ type Component struct {
 // DiscoverComponents identifies components using the files retained in the revision.
 // Empty directories have no entries in a snapshot and cannot be distinguished from absent paths.
 func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
+	return discoverComponents(snapshot, true)
+}
+
+func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bool) []Component {
 	components := nativeComponents(snapshot)
 	claude := snapshot.Manifest.Format == pluginpackage.ClaudeCode
 	var requiresManifestSupport, customSkills, customMCP bool
@@ -287,10 +291,14 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			}
 		}
 	}
+	if includeSources {
+		components = append(components, sourceComponents(snapshot)...)
+	}
 	if requiresManifestSupport {
 		for n := range components {
 			if components[n].Reason == "" {
 				components[n].Reason = "manifestConfiguration"
+				components[n].HookScript = ""
 			}
 		}
 	}
