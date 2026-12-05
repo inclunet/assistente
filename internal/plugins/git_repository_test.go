@@ -61,7 +61,18 @@ func gitStoreFixture(t *testing.T, version string) (plumbing.Hash, []byte) {
 	if err := child.Encode(childObj); err != nil {
 		t.Fatal(err)
 	}
-	tree := object.Tree{Entries: []object.TreeEntry{{Name: "kit", Mode: filemode.Dir, Hash: store(childObj)}, {Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
+	childHash := store(childObj)
+	asset := new(plumbing.MemoryObject)
+	asset.SetType(plumbing.BlobObject)
+	if _, err := asset.Write([]byte("alternate")); err != nil {
+		t.Fatal(err)
+	}
+	alternateTree := object.Tree{Entries: []object.TreeEntry{{Name: "origin.txt", Mode: filemode.Regular, Hash: store(asset)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
+	alternateObj := new(plumbing.MemoryObject)
+	if err := alternateTree.Encode(alternateObj); err != nil {
+		t.Fatal(err)
+	}
+	tree := object.Tree{Entries: []object.TreeEntry{{Name: "alternate", Mode: filemode.Dir, Hash: store(alternateObj)}, {Name: "kit", Mode: filemode.Dir, Hash: childHash}, {Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
 	treeObj := new(plumbing.MemoryObject)
 	if err := tree.Encode(treeObj); err != nil {
 		t.Fatal(err)
@@ -111,6 +122,8 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			}
 			if strings.Contains(string(data), "want "+next.String()) {
 				current, pack = next, second
+			} else if strings.Contains(string(data), "want "+head.String()) {
+				current, pack = head, first
 			}
 			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+current.String()) || !strings.Contains(string(data), "deepen 1") {
 				t.Error(r.Method, string(data), err)
@@ -330,6 +343,65 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Fatalf("request lost selected authority: %v", requests)
 			}
 		}
+		t.Run("persisted subdirectories keep their origin and pinned snapshot across a HEAD change", func(t *testing.T) {
+			pinnedStore := t.TempDir()
+			for file, entry := range map[string]string{
+				".claude-plugin/marketplace.json": `{"source":"git-subdir","url":"team/store","path":"kit","ref":"main","sha":"` + head.String() + `"}`,
+				"marketplace.json":                `{"source":"url","url":"https://github.com/team/store.git","path":"alternate","sha":"` + head.String() + `"}`,
+			} {
+				filepathName := filepath.Join(pinnedStore, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(filepathName), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepathName, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":`+entry+`}]}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := inventory.SaveRepository(ctx, pinnedStore, "", "", admit); err != nil {
+				t.Fatal(err)
+			}
+			all, err := inventory.Repositories(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var storeID, storeRevision string
+			for _, r := range all {
+				if r.Origin == pinnedStore {
+					storeID, storeRevision = r.ID, r.Revision
+				}
+			}
+			if storeID == "" {
+				t.Fatal("missing persisted store")
+			}
+			wantInstalled := map[string]string{}
+			for format, subdir := range map[plugincatalog.Format]string{plugincatalog.Claude: "kit", plugincatalog.Copilot: "alternate"} {
+				changed.Store(false)
+				read := func() (*pluginpackage.LocalSnapshot, error) {
+					return inventory.InspectRepositoryEntry(ctx, storeID, storeRevision, format, "sample")
+				}
+				before, err := read()
+				if err != nil {
+					t.Fatal(err)
+				}
+				asset, present := before.Files["origin.txt"]
+				if present != (subdir == "alternate") || (present && string(asset) != "alternate") {
+					t.Fatalf("unexpected asset for %s: %q", subdir, asset)
+				}
+				changed.Store(true)
+				wantOrigin := "https://github.com/team/store.git#" + subdir
+				inst, err := inventory.InstallSource(ctx, before.Origin, before.Digest, "", nil, admit, read)
+				if err != nil || inst.Origin != wantOrigin || before.Manifest.Version != "1" || inst.Digest != before.Digest {
+					t.Fatal(inst, err)
+				}
+				wantInstalled[wantOrigin] = before.Digest
+			}
+			for origin, digest := range wantInstalled {
+				var saved database.PluginInstallation
+				if err := db.Where("origin = ? AND name = ?", origin, "sample").Take(&saved).Error; err != nil || saved.Digest != digest {
+					t.Fatal(saved, err)
+				}
+			}
+		})
 	})
 	t.Run("refresh after catalog upgrade", func(t *testing.T) {
 		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "git.db")), &gorm.Config{})
