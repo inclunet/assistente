@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,6 +86,8 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			current, pack = next, second
 		}
 		switch r.URL.Path {
+		case "/team/moved.git/info/refs":
+			http.Redirect(w, r, "/team/release%23v2.git/info/refs?service=git-upload-pack", http.StatusFound)
 		case "/team/store.git/info/refs", "/team/release#v2.git/info/refs":
 			if r.Method != "GET" || r.URL.Query().Get("service") != "git-upload-pack" {
 				t.Error(r.Method, r.URL)
@@ -127,6 +130,30 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git", "")
 		if err != nil || archive == nil || rev != revision {
 			t.Fatal(rev, err)
+		}
+	})
+	t.Run("redirect discovery preserves escaped path and explicit port", func(t *testing.T) {
+		target, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var requests []string
+		redirected := RepositoryHTTPClient(nil, "", nil)
+		redirected.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests = append(requests, req.Method+" "+req.URL.Host+req.URL.EscapedPath())
+			clone := req.Clone(req.Context())
+			clone.URL.Host = target.Host
+			clone.Host = target.Host
+			res, err := server.Client().Transport.RoundTrip(clone)
+			if res != nil {
+				res.Request = req
+			}
+			return res, err
+		})
+		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "")
+		want := []string{"GET store.example:443/team/moved.git/info/refs", "GET store.example:443/team/release%23v2.git/info/refs", "POST store.example:443/team/release%23v2.git/git-upload-pack"}
+		if err != nil || !slices.Equal(requests, want) {
+			t.Fatal(requests, err)
 		}
 	})
 	t.Run("external package reads anonymously", func(t *testing.T) {
