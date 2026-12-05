@@ -111,19 +111,12 @@ func reviewJobContinuity(ctx context.Context, tx *gorm.DB, owner, id, digest str
 				}
 			}
 		}
-		tool, err := repo.ResolvePackagedTool(ctx, def, id)
+		tool, err := repo.BoundPackagedTool(ctx, def, b.JobID)
 		if errors.Is(err, jobs.ErrInvalidJobDefinition) {
 			continue
 		}
 		if err != nil {
 			return nil, err
-		}
-		var row database.Job
-		if err := tx.Select("id", "tool_catalog_id").Where("id=? AND user_id=?", b.JobID, owner).Take(&row).Error; err != nil {
-			return nil, err
-		}
-		if row.ToolCatalogID != tool.ID {
-			continue
 		}
 		if tool.MCPServerID != nil {
 			removed := false
@@ -209,11 +202,9 @@ func (i *Inventory) installReviewedJobs(ctx context.Context, tx *gorm.DB, owner,
 		case err != nil:
 			return nil, err
 		default:
-			if result.created {
-				slugs = append(slugs, result.slug)
-				if *review.choice && !result.enabled {
-					review.Pending[c.Key] = "authorization"
-				}
+			slugs = append(slugs, result.slug)
+			if result.created && *review.choice && !result.enabled {
+				review.Pending[c.Key] = "authorization"
 			}
 		}
 	}

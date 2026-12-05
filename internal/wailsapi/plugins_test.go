@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -428,7 +429,7 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 }
 
 func TestSkillCatalogNotifiedWhenOnlyJobSyncFails(t *testing.T) {
-	for _, action := range []string{"update", "disable", "uninstall"} {
+	for _, action := range []string{"update", "disable", "uninstall", "install-jobs"} {
 		t.Run(action, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"$schema":"`+pluginpackage.ManifestSchema+`","name":"local"}`), 0600); err != nil {
@@ -453,6 +454,47 @@ func TestSkillCatalogNotifiedWhenOnlyJobSyncFails(t *testing.T) {
 			AttachPlugins(api, stubSession{ctx: userctx.WithSessionID(ctx, "session")}, inventory, func() (string, error) { return dir, nil }, func(context.Context) (commandsecurity.Admission, error) {
 				return func(_ *gorm.DB, commit func() error) error { return commit() }, nil
 			}, func() { notifications++ })
+			if action == "install-jobs" {
+				if err := db.AutoMigrate(&database.ToolCatalog{}, &database.JobPipeline{}, &database.JobTrigger{}, &database.TagAssignment{}, &database.Tag{}, &database.JobProfileGrant{}); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Create(&database.ToolCatalog{Name: "notify", Origin: "builtin", AvailabilityStatus: "available"}).Error; err != nil {
+					t.Fatal(err)
+				}
+				jobDir := filepath.Join(dir, "br.com.inclunet.assistente", "jobs")
+				if err := os.MkdirAll(jobDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for name, tool := range map[string]string{"ready": "notify", "waiting": "missing"} {
+					if err := os.WriteFile(filepath.Join(jobDir, name+".yaml"), []byte("id: "+name+"\ntool: "+tool+"\ntriggers: [{type: manual}]\n"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				manifest := `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"local","extensions":{"br.com.inclunet.assistente":{"version":1,"jobs":["ready","waiting"]}}}`
+				// A segunda instalação reutiliza o mesmo job com sincronização ainda pendente.
+				for _, name := range []string{"first", "second"} {
+					if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(strings.Replace(manifest, `"name":"local"`, `"name":"`+name+`"`, 1)), 0600); err != nil {
+						t.Fatal(err)
+					}
+					preview, err := api.PreviewLocal()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := api.InstallReviewedWithJobs("expired", nil, true); err == nil {
+						t.Fatal("prévia inválida aceita")
+					}
+					res, err := api.InstallReviewedWithJobs(preview.Token, nil, true)
+					if err != nil || res.Pending["jobs/waiting"] != "tool" || !strings.Contains(res.SyncError, plugins.ErrJobSyncPending.Error()) {
+						t.Fatalf("resposta %+v: %v", res, err)
+					}
+				}
+				var count int64
+				if err := db.Model(&database.Job{}).Count(&count).Error; err != nil || count != 1 {
+					t.Fatalf("jobs persistidos %d: %v", count, err)
+				}
+
+				return
+			}
 			preview, err := api.PreviewLocal()
 			if err != nil {
 				t.Fatal(err)

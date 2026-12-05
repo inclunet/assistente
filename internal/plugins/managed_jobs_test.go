@@ -678,7 +678,13 @@ func TestReviewedInstallationJobChoiceAndUpdate(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("revised documentation"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if err := db.Model(&database.ToolCatalog{}).Where("name=?", "notify").Update("availability_status", "unavailable").Error; err != nil {
+				t.Fatal(err)
+			}
 			install(nil, 0)
+			if err := db.Model(&database.ToolCatalog{}).Where("name=?", "notify").Update("availability_status", "available").Error; err != nil {
+				t.Fatal(err)
+			}
 			var kept database.Job
 			if err := db.Where("plugin_installation_id=? AND plugin_digest=?", installed.ID, installed.Digest).Take(&kept).Error; err != nil || kept.ID != before.ID || kept.Enabled != enable {
 				t.Fatal(kept, err)

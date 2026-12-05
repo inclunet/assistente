@@ -2253,15 +2253,39 @@ func (r *DBRepository) ResolvePackagedTool(ctx context.Context, job *Job, instal
 	return &tool, nil
 }
 
+// BoundPackagedTool recupera a identidade já aceita mesmo com o servidor temporariamente offline.
+func (r *DBRepository) BoundPackagedTool(ctx context.Context, job *Job, jobID string) (*database.ToolCatalog, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query := scopedJobTool(ctx, r.db, owner, strings.TrimSpace(job.Tool)).
+		Joins("JOIN jobs ON jobs.tool_catalog_id=tool_catalog.id AND jobs.user_id=? AND jobs.id=?", owner, jobID).
+		Where("tool_catalog.mcp_server_id IS NULL OR mcp_servers.user_id=?", owner)
+	if job.ToolOrigin != "" {
+		query = query.Where("tool_catalog.origin=?", job.ToolOrigin)
+	}
+	var tool database.ToolCatalog
+	err = query.Take(&tool).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrInvalidJobDefinition
+	}
+	return &tool, err
+}
+
+func scopedJobTool(ctx context.Context, tx *gorm.DB, userID, name string) *gorm.DB {
+	return tx.WithContext(ctx).Model(&database.ToolCatalog{}).
+		Joins("LEFT JOIN mcp_servers ON mcp_servers.id = tool_catalog.mcp_server_id").
+		Where("tool_catalog.name = ? AND (tool_catalog.user_id IS NULL OR tool_catalog.user_id = ? OR mcp_servers.user_id = ?)", name, userID, userID)
+}
+
 func (r *DBRepository) toolCatalogIDForNameTx(ctx context.Context, tx *gorm.DB, userID string, job *Job, pinnedID string) (string, error) {
 	name := strings.TrimSpace(job.Tool)
 	if name == "" {
 		return "", fmt.Errorf("tool é obrigatória")
 	}
 	var row database.ToolCatalog
-	query := tx.WithContext(ctx).Model(&database.ToolCatalog{}).
-		Joins("LEFT JOIN mcp_servers ON mcp_servers.id = tool_catalog.mcp_server_id").
-		Where("tool_catalog.name = ? AND (tool_catalog.user_id IS NULL OR tool_catalog.user_id = ? OR mcp_servers.user_id = ?)", name, userID, userID)
+	query := scopedJobTool(ctx, tx, userID, name)
 	if pinnedID != "" || job.PluginInstallationID != "" || job.ToolOrigin != "" {
 		if job.PluginInstallationID != "" && (job.Enabled || pinnedID == "") {
 			query = query.Where("tool_catalog.availability_status = ?", "available")
