@@ -702,6 +702,7 @@ function BuilderResourceGrid({
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
             row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
+              (row.scope === 'agent' || row.scope === 'hook') && row.description,
               unavailableMessage(row)].filter(Boolean).join(' · '),
             row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },

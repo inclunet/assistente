@@ -77,7 +77,7 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	for _, item := range list.Options {
 		_, tail, _ := strings.Cut(item.Slug, "/")
 		digest, _, _ := strings.Cut(tail, "/")
-		if item.Entry == "" || !strings.Contains(item.Description, digest) {
+		if item.Entry == "" || !strings.Contains(item.Description, digest) || !strings.Contains(item.Description, "team-"+item.Type+" · team-"+item.Type) {
 			t.Fatalf("revisão sem identificação visível: %+v", item)
 		}
 		if item.Name != "other.md" {
