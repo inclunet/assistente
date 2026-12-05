@@ -89,7 +89,7 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if err := db.Model(&blocked).Update("args", fmt.Sprintf("[%q,%q,%q,%q]", "--mode=prod", "--root="+dist, "--require="+filepath.Join(dist, "server.js"), `.\server.js`)).Error; err != nil {
 		t.Fatal(err)
 	}
-	localZIP, localSnap, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
+	_, localSnap, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,17 +102,33 @@ func TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount(t *testing.T) {
 	if components := DiscoverComponents(localSnap); len(components) != 1 || components[0].Reason != "" {
 		t.Fatalf("prévia local: %+v", components)
 	}
-	if output := os.Getenv("ASSISTENTE_BUILDER_STDIO_ZIP"); output != "" {
-		if err := os.WriteFile(output, localZIP, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+
 	if err := os.WriteFile(filepath.Join(dist, "server.js"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	_, updated, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
 	if err != nil || updated.Digest == localSnap.Digest {
 		t.Fatal("prévia antiga reutilizada", err)
+	}
+	if output := os.Getenv("ASSISTENTE_BUILDER_STDIO_ZIP"); output != "" {
+		// O cliente da aferição lê o arquivo "prod" relativo ao cwd do pacote.
+		fixture, err := os.ReadFile("testdata/builder-resource.cjs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dist, "server.js"), fixture, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&blocked).Updates(map[string]any{"command": "node", "args": `["./server.js"]`}).Error; err != nil {
+			t.Fatal(err)
+		}
+		localZIP, _, err := store.BuildPackageWithDistributions(ctx, localRequest, map[string]MCPDistribution{"local": source})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(output, localZIP, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, dir := range []string{dist, t.TempDir()} {
 		if err := db.Model(&blocked).Update("args", fmt.Sprintf("[%q]", "-I"+filepath.Join(dir, "lib"))).Error; err != nil {

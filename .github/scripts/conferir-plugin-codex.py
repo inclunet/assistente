@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import time
 
 
 def enviar(processo, mensagem):
@@ -55,8 +56,50 @@ def main():
                 descobertas = [skill["name"] for skill in plugin["skills"]]
                 if descobertas != skills or plugin["mcpServers"] != servidores:
                     raise RuntimeError(f"{nome}: skills={descobertas}, servidores={plugin['mcpServers']}")
+            solicitar(processo, 4, "plugin/install", {
+                "marketplacePath": str(indice), "pluginName": "local-kit",
+            })
+            thread = solicitar(processo, 5, "thread/start", {"cwd": str(pasta)})
+            contexto = {"threadId": thread["thread"]["id"]}
+            uri = "fixture://builder/asset"
+            prazo = time.monotonic() + 20
+            numero = 6
+            while True:
+                inventario = solicitar(processo, numero, "mcpServerStatus/list", contexto)
+                servidores = [s["name"] for s in inventario["data"]
+                              if any(r["uri"] == uri for r in s["resources"])]
+                numero += 1
+                if servidores or time.monotonic() >= prazo:
+                    break
+                time.sleep(0.25)
+            if len(servidores) != 1:
+                estados = [(s["name"], s["runtimeStatus"]) for s in inventario["data"]]
+                raise RuntimeError(f"Esperado um servidor com {uri}, estados: {estados}")
+            recurso = solicitar(processo, numero, "mcpServer/resource/read", {
+                **contexto, "server": servidores[0], "uri": uri,
+            })
+            conteudo, = recurso["contents"]
+            resultado = json.loads(conteudo["text"])
+            if conteudo["uri"] != uri or resultado["asset"] != "asset":
+                raise RuntimeError(f"Conteúdo incorreto: {conteudo}")
+            pid = resultado["pid"]
+            if not isinstance(pid, int) or pid <= 1 or not Path(f"/proc/{pid}").exists():
+                raise RuntimeError("O servidor não informou um processo ativo")
         finally:
-            processo.kill()
+            processo.stdin.close()
+            try:
+                status = processo.wait(timeout=10)
+                if status:
+                    raise RuntimeError(f"Codex encerrou com código {status}")
+            except subprocess.TimeoutExpired:
+                processo.kill()
+                processo.wait()
+                raise
+    for _ in range(50):
+        if not Path(f"/proc/{pid}").exists():
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"O processo MCP {pid} permaneceu após o encerramento do Codex")
 
 
 if __name__ == "__main__":
