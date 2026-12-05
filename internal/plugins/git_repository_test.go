@@ -378,3 +378,19 @@ func TestRemoteCatalogPrefixUsesActualGitRoot(t *testing.T) {
 		t.Fatal(prefix)
 	}
 }
+
+func TestGitPortReachesNetworkConsent(t *testing.T) {
+	for _, tc := range []struct {
+		suffix, port string
+		explicit     bool
+	}{
+		{"", "443", false}, {":443", "443", true}, {":8443", "8443", true},
+	} {
+		decision := new(repositoryNetworkDecision)
+		client := RepositoryHTTPClient(nil, "", decision)
+		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "")
+		if err == nil || decision.calls != 1 || decision.dest.Port != tc.port || decision.dest.PortExplicit != tc.explicit {
+			t.Fatalf("suffix %q: decision %+v, error %v", tc.suffix, decision, err)
+		}
+	}
+}
