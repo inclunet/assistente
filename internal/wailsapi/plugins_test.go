@@ -6,9 +6,11 @@ import (
 	"assistente/internal/plugincatalog"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -607,5 +609,149 @@ func TestLocalCatalogSurvivesFailedRefreshAndRemoval(t *testing.T) {
 	rows, err := api.ListInstalled()
 	if err != nil || len(rows) != 1 || rows[0].ID != row.ID {
 		t.Fatal(rows, err)
+	}
+}
+
+type pluginWorkspaceSession struct {
+	stubSession
+	workspace string
+}
+
+func (s *pluginWorkspaceSession) ActiveWorkspaceID() string { return s.workspace }
+
+func TestInstallReviewedForUse(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "install.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := db.AutoMigrate(&database.PluginInstallation{}, &database.PluginRevision{}, &database.PluginAgentActivation{},
+		&database.AuthorizationRule{}, &database.PluginProviderBinding{}, &database.PluginJobBinding{}, &database.Job{},
+		&database.ToolCatalog{}, &database.JobPipeline{}, &database.JobTrigger{}, &database.JobProfileGrant{},
+		&database.Tag{}, &database.TagAssignment{}, &database.LLMProvider{}, &database.PluginMCPData{}, &database.PluginMCPBinding{},
+		&database.MCPServer{}, &database.PluginProfileActivation{}, &database.PluginTemplateBinding{}, &database.PluginSkillActivation{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := userctx.WithSessionID(database.WithUserID(t.Context(), "owner"), "s")
+	session := &pluginWorkspaceSession{stubSession: stubSession{ctx: ctx}, workspace: "a"}
+	api := NewPlugins()
+	var refreshed []string
+	inv := plugins.NewInventory(db).WithJobRefresh(func(_ context.Context, slug string, _ commandsecurity.Admission) error {
+		refreshed = append(refreshed, slug)
+		return nil
+	})
+	admit := commandsecurity.Admission(func(_ *gorm.DB, commit func() error) error { return commit() })
+	AttachPlugins(api, session, inv, func() (string, error) { return dir, nil }, func(context.Context) (commandsecurity.Admission, error) { return admit, nil }, nil)
+	count := func(model any, want int64) {
+		t.Helper()
+		var got int64
+		if err := db.Model(model).Count(&got).Error; err != nil || got != want {
+			t.Fatalf("%T: got %d want %d: %v", model, got, want, err)
+		}
+	}
+	write(".cursor-plugin/plugin.json", `{"name":"hooks"}`)
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	write("hooks/check"+ext, "# inert")
+	write("hooks/hooks.json", `{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./hooks/check`+ext+`","failClosed":true}]}}`)
+	for _, tc := range []struct {
+		tokenInvalid      bool
+		active, requested string
+	}{
+		{true, "a", "a"}, {false, "a", ""}, {false, "b", "a"}, {false, "b", "b"},
+	} {
+		session.workspace = "a"
+		preview, err := api.PreviewLocal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview.HookWorkspace != "a" {
+			t.Fatal(preview)
+		}
+		token := preview.Token
+		if tc.tokenInvalid {
+			token = "invalid"
+		}
+		session.workspace = tc.active
+		if _, err := api.InstallReviewedForUse(token, nil, tc.requested); err == nil {
+			t.Fatalf("aceitou %+v", tc)
+		}
+		count(&database.PluginInstallation{}, 0)
+		count(&database.AuthorizationRule{}, 0)
+		count(&database.PluginAgentActivation{}, 0)
+	}
+	session.workspace = "a"
+	preview, err := api.PreviewLocal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.InstallReviewedForUse(preview.Token, nil, "a"); err != nil {
+		t.Fatal(err)
+	}
+	count(&database.AuthorizationRule{}, 1)
+	if _, err := api.InstallReviewedForUse(preview.Token, nil, "a"); err == nil {
+		t.Fatal("token reutilizado")
+	}
+	dir = t.TempDir()
+	write(".claude-plugin/plugin.json", `{"name":"agents"}`)
+	write("agents/review.md", "---\nname: reviewer\ndescription: Read\ntools: Read\n---\nReview.")
+	session.workspace = ""
+	preview, err = api.PreviewLocal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.InstallReviewedForUse(preview.Token, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	count(&database.PluginAgentActivation{}, 1)
+
+	// O contrato da API recebe a revisão interpretada. Os leitores atuais de
+	// agentes externos não produzem a extensão nativa de jobs no mesmo manifesto.
+	// Exercitamos essa combinação na fronteira do leitor, sem falsificar a decisão,
+	// o token, o inventário, a preparação do job ou a publicação.
+	write(".claude-plugin/plugin.json", `{"name":"team"}`)
+	write("br.com.inclunet.assistente/jobs/report.yaml", "id: report\ntool: notify\ntriggers: [{type: manual}]\n")
+	if err := db.Create(&database.ToolCatalog{Name: "notify", Origin: "builtin", AvailabilityStatus: "available"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	inspect := func(context.Context) (*pluginpackage.LocalSnapshot, error) {
+		snap, err := pluginpackage.InspectLocal(dir)
+		if err == nil {
+			snap.Manifest.Extensions = map[string]json.RawMessage{"br.com.inclunet.assistente": json.RawMessage(`{"version":1,"jobs":["report"]}`)}
+		}
+		return snap, err
+	}
+	mixed, err := api.preparePreview(ctx, inv, "owner", api.beginPreview(), admit, inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mixed.JobChoices) != 1 || mixed.JobChoices[0] != "jobs/report" {
+		t.Fatal(mixed.JobChoices)
+	}
+	result, err := api.InstallReviewedForUse(mixed.Token, nil, "")
+	if err != nil || result.SyncError != "" || len(result.Pending) != 0 {
+		t.Fatal(result, err)
+	}
+	count(&database.PluginAgentActivation{}, 2)
+	var job database.Job
+	if err := db.Where("user_id=? AND plugin_digest=? AND plugin_component_key=?", "owner", mixed.Digest, "jobs/report").Take(&job).Error; err != nil || !job.Enabled || job.PluginRefreshPending || len(refreshed) != 1 || refreshed[0] != job.Slug {
+		t.Fatalf("job %+v, atualizações %v: %v", job, refreshed, err)
 	}
 }
