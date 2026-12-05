@@ -1335,35 +1335,50 @@ func (d *blockingDelivery) Deliver(_ context.Context, _ ParentNotice) error {
 
 // O pai pode estar aguardando Run antes de aceitar o aviso do filho.
 func TestFalhaInicialEmBackgroundDevolveControleAntesDaEntrega(t *testing.T) {
-	repo, ctx := setupManagerTest(t)
-	notifier := messaging.NewResponseNotifier()
-	t.Cleanup(notifier.Stop)
-	delivery := &blockingDelivery{entered: make(chan struct{}), release: make(chan struct{})}
-	mgr := NewManager(ManagerConfig{
-		Repo: repo, Notifier: notifier, Delivery: delivery,
-		Send: func(context.Context, SendParams) (string, error) { return "", errors.New("falha no envio") },
-	})
-	done := make(chan error, 1)
-	go func() {
-		res, err := mgr.Run(ctx, RunParams{Prompt: "teste", Background: true, ParentConversationID: "parent-conv"})
-		if err == nil && res.Status != StatusFailed {
-			err = fmt.Errorf("estado recebido: %s", res.Status)
-		}
-		done <- err
-	}()
-	defer close(delivery.release)
-	select {
-	case <-delivery.entered:
-	case <-time.After(3 * time.Second):
-		t.Fatal("aviso ausente")
-	}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("pai preso aguardando o proprio aviso")
+	for _, etapa := range []string{"envio", "persistencia"} {
+		t.Run(etapa, func(t *testing.T) {
+			realRepo, ctx := setupManagerTest(t)
+			var repo Repository = realRepo
+			if etapa == "persistencia" {
+				repo = &runningUpdateFailRepo{Repository: realRepo, failOnStatus: database.SubAgentRunStatusRunning}
+			}
+			var enviado bool
+			notifier := messaging.NewResponseNotifier()
+			t.Cleanup(notifier.Stop)
+			delivery := &blockingDelivery{entered: make(chan struct{}), release: make(chan struct{})}
+			mgr := NewManager(ManagerConfig{
+				Repo: repo, Notifier: notifier, Delivery: delivery,
+				Send: func(context.Context, SendParams) (string, error) {
+					enviado = true
+					return "", errors.New("falha no envio")
+				},
+			})
+			done := make(chan error, 1)
+			go func() {
+				res, err := mgr.Run(ctx, RunParams{Prompt: "teste", Background: true, ParentConversationID: "parent-conv"})
+				if err == nil && res.Status != StatusFailed {
+					err = fmt.Errorf("estado recebido: %s", res.Status)
+				}
+				if err == nil && enviado != (etapa == "envio") {
+					err = fmt.Errorf("Send chamado=%t durante %s", enviado, etapa)
+				}
+				done <- err
+			}()
+			defer close(delivery.release)
+			select {
+			case <-delivery.entered:
+			case <-time.After(3 * time.Second):
+				t.Fatal("aviso ausente")
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("pai preso aguardando o proprio aviso")
+			}
+		})
 	}
 }
 
