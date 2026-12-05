@@ -194,6 +194,8 @@ anuncia e o que o agente pode executar permanecem coerentes.
 
 Se o modelo atingir o limite de saída, a execução do subagente termina com status `failed` e motivo `output_limit`. O resumo contém o texto parcial disponível e o ID da mensagem permite consultá-la na sub-conversa. A execução também indica falha quando o limite é atingido antes do primeiro texto visível.
 
+Ao terminar uma execução em segundo plano, a sub-conversa já pode receber outra tarefa. Se o assistente principal estiver ocupado, o resultado da execução anterior continua consultável pelo `run_id` enquanto aguarda a entrega.
+
 Quando um subagente falha, a conversa que delegou a tarefa recebe o motivo e pode prosseguir. Por exemplo, se o resultado de uma ferramenta esgotar o contexto disponível, o subagente termina com falha assim que o Assistente detecta o problema.
 
 Ao delegar, o campo opcional `tools` limita as ferramentas do subagente naquela execução. Omitir o campo herda o acesso do perfil. Usar `[]` permite apenas responder. Por exemplo, `["read_file"]` permite leitura se o perfil já a autoriza. A restrição também vale em segundo plano e se mantém nas delegações feitas durante o run. Um provedor de agente que controla suas próprias ferramentas não aceita essa restrição.

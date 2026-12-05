@@ -74,7 +74,7 @@ func TestPrepareConversationDeletionRejectsActiveRunWithoutCancelling(t *testing
 		t.Fatal("preparação não deve cancelar run antes do commit")
 	default:
 	}
-	mgr.unregisterActive("run")
+	mgr.releaseRunConversation("run", false)
 
 	release, err := mgr.PrepareConversationDeletion(ctx, []string{"parent"})
 	if err != nil {
@@ -426,7 +426,58 @@ func TestManagerFinishDoesNotRetainIntegralResponseInBackground(t *testing.T) {
 	}
 }
 
-func TestFinalizeMantemReservaAteEntregaTerminal(t *testing.T) {
+func TestCancelamentoBloqueadoPreservaReservaDepoisDoTimeout(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	delivery := &recordingDelivery{ch: make(chan ParentNotice, 1)}
+	mgr := NewManager(ManagerConfig{Repo: repo, Notifier: notifier, Delivery: delivery, Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil }, CancelStream: func(string) { close(entered); <-release }})
+	handle, err := mgr.Run(ctx, RunParams{Prompt: "x", ParentConversationID: "parent", Background: true, Timeout: 300 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = mgr.Cancel(ctx, handle.ConversationID, handle.RunID) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelamento não começou")
+	}
+	// O timeout já persistiu o desfecho decidido por Cancel, mas o cancelamento
+	// por conversa ainda não saiu. Um sucessor nesse intervalo seria cancelado.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		res, err := mgr.Status(ctx, "", handle.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Status == StatusCancelled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timeout não finalizou o run")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := mgr.reserveConversation(handle.ConversationID, "parent", "user-a"); err == nil {
+		t.Fatal("conversa liberada com cancelamento em andamento")
+	}
+	unblock()
+	select {
+	case <-delivery.ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal("resultado não entregue")
+	}
+	if err := mgr.reserveConversation(handle.ConversationID, "parent", "user-a"); err != nil {
+		t.Fatal(err)
+	}
+	mgr.releaseConversation(handle.ConversationID)
+}
+
+func TestEntregaTerminalPreservaReservaDaExecucaoSeguinte(t *testing.T) {
 	repo, ctx := setupManagerTest(t)
 	mgr := NewManager(ManagerConfig{Repo: repo})
 	run := &database.SubAgentRun{
@@ -450,13 +501,15 @@ func TestFinalizeMantemReservaAteEntregaTerminal(t *testing.T) {
 
 	result := RunResult{ConversationID: run.ChildConversationID, RunID: run.ID}
 	mgr.finalize(ctx, run, &result, outcome{status: StatusSucceeded}, true)
-	if _, reserved := mgr.activeConvs[run.ChildConversationID]; !reserved {
-		t.Fatal("finalize removeu reserva antes da entrega terminal")
+	if err := mgr.reserveConversation(run.ChildConversationID, "novo-pai", run.UserID); err != nil {
+		t.Fatalf("reserva após desfecho: %v", err)
 	}
-
 	mgr.deliverAndUnregister(ctx, run)
-	if _, reserved := mgr.activeConvs[run.ChildConversationID]; reserved {
-		t.Fatal("reserva permaneceu após entrega terminal")
+	if reserva, ok := mgr.activeConvs[run.ChildConversationID]; !ok || reserva.parentConversationID != "novo-pai" {
+		t.Fatal("a entrega do run anterior removeu a reserva do novo run")
+	}
+	if mgr.lookupActive(run.ID) != nil {
+		t.Fatal("entrega terminal ainda registrada")
 	}
 }
 
@@ -1244,7 +1297,8 @@ func TestReleaseSlotBeforeDeliverBackground(t *testing.T) {
 		},
 	})
 
-	if _, err := mgr.Run(ctx, RunParams{Prompt: "bg", Background: true, ParentConversationID: "p"}); err != nil {
+	handle, err := mgr.Run(ctx, RunParams{Prompt: "bg", Background: true, ParentConversationID: "p"})
+	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1255,6 +1309,20 @@ func TestReleaseSlotBeforeDeliverBackground(t *testing.T) {
 		t.Fatal("deliver não foi chamado a tempo")
 	}
 
+	// Uma nova execução síncrona deve conseguir usar a mesma sub-conversa
+	// enquanto o pai ainda não recebeu o primeiro resultado.
+	next, err := mgr.Run(ctx, RunParams{Prompt: "continue", ConversationID: handle.ConversationID, ParentConversationID: "p", Timeout: time.Second})
+	if err != nil || next.Status != StatusSucceeded || next.RunID == handle.RunID {
+		t.Fatalf("segunda execução=%+v erro=%v", next, err)
+	}
+	for _, id := range []string{"p", handle.ConversationID} {
+		if release, err := mgr.PrepareConversationDeletion(ctx, []string{id}); err == nil {
+			release(false)
+			t.Fatalf("exclusão admitida durante a entrega de %s", id)
+		} else if !errors.Is(err, ErrConversationActive) {
+			t.Fatal(err)
+		}
+	}
 	// Com deliver BLOQUEADO, a vaga já deve estar livre: o release acontece antes
 	// do deliver. Um novo acquireSlot precisa ser possível imediatamente.
 	if err := mgr.acquireSlot("user-a"); err != nil {

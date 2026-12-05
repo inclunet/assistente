@@ -1,6 +1,6 @@
 # AEP-0068 — Sub-agentes em segundo plano (tool de sub-conversas)
 
-Status: Done — Fases 1–5 e retorno raw entregues com cobertura backend/frontend
+Status: In Progress — entrega dos resultados no turno mais recente
 Data: 2026-06-02
 Autor: Inclunet + Cursor Agent
 
@@ -204,12 +204,21 @@ Ao concluir, o resultado é entregue como **conteúdo do assistente** na convers
 pai e o **loop do pai é re-disparado (auto-wake)** para reagir, com proveniência
 propagada:
 
-- Se a **última interação do pai for do assistente** (pai ocioso desde que pediu o
-  sub-agente) → **continua/prepend** a resposta do assistente (mesmo turno).
-- Se o **usuário interagiu depois** → entra como **nova mensagem do assistente**.
+- O último turno da conversa-pai recebe os resultados disponíveis. Uma nova
+  mensagem do usuário congela a resposta anterior. O vínculo do resultado com
+  o turno que delegou o trabalho permanece registrado pelo backend.
+- Os resultados são dados delegados. O pai os considera com as instruções mais
+  recentes do usuário. O histórico exibe a resposta no turno de destino.
+- A sub-conversa fica livre para novo trabalho ao terminar o run, mesmo se o
+  pai estiver ocupado. A exclusão do pai ou do filho aguarda o fim da entrega.
 - Guardas: **fila serializada por conversa-pai** (evita corrida no `StreamingManager`)
   e **idempotência por `run_id`** (sem aviso duplicado em retry/recovery).
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
+
+**Andamento.** A liberação da sub-conversa é coberta por
+`TestReleaseSlotBeforeDeliverBackground`. A entrega atual ainda abre um turno
+de origem `subagent`. Faltam o agrupamento, a admissão no último turno e a
+recuperação idempotente da entrega após reinício.
 
 ### Profundidade e segurança
 
@@ -248,7 +257,7 @@ propagada:
   (Manager+Repository); tool `subagent` mínima (cria conversa nova + `background:false`
   + `profile`); detecção de conclusão por callback in-process.
 - **Fase 2 — Background + aviso**: goroutine `WithoutCancel`; `background:true` com
-  handle imediato; aviso pelo lado do assistente (continua vs nova mensagem) +
+  handle imediato; aviso pelo lado do assistente (no último turno) +
   auto-wake + proveniência; fila serializada por conversa-pai + idempotência;
   `prompt` omitido = status; `cancel`.
 - **Fase 3 — Reuso/continuidade**: `conversation_id` (resume) preservando contexto;
