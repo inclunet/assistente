@@ -300,7 +300,7 @@ func TestRedirectedZIPDoesNotReuseAnotherResourcesValidator(t *testing.T) {
 		return client
 	}, nil)
 	cache := repositoryValidators{etag: `"v1"`, root: "old"}
-	snap, digest, err := inventory.download(database.WithUserID(context.Background(), "owner"), server.URL+"/latest", "", false, &cache)
+	snap, digest, err := inventory.download(database.WithUserID(context.Background(), "owner"), server.URL+"/latest", "", false, &cache, plugincatalog.Entry{})
 	if err != nil || snap == nil || digest == "old" || cache.etag != "" {
 		t.Fatal(digest, cache, err)
 	}

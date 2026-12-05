@@ -55,7 +55,13 @@ func gitStoreFixture(t *testing.T, version string) (plumbing.Hash, []byte) {
 	if _, err := index.Write([]byte(`{"name":"store","owner":{"name":"team"},"plugins":[]}`)); err != nil {
 		t.Fatal(err)
 	}
-	tree := object.Tree{Entries: []object.TreeEntry{{Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: store(blob)}}}
+	manifest := store(blob)
+	child := object.Tree{Entries: []object.TreeEntry{{Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
+	childObj := new(plumbing.MemoryObject)
+	if err := child.Encode(childObj); err != nil {
+		t.Fatal(err)
+	}
+	tree := object.Tree{Entries: []object.TreeEntry{{Name: "kit", Mode: filemode.Dir, Hash: store(childObj)}, {Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
 	treeObj := new(plumbing.MemoryObject)
 	if err := tree.Encode(treeObj); err != nil {
 		t.Fatal(err)
@@ -93,10 +99,13 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Error(r.Method, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+"0000")
+			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+pkt(next.String()+" refs/heads/next\n")+pkt(next.String()+" refs/tags/release\n")+"0000")
 		case "/team/store.git/git-upload-pack", "/team/release#v2.git/git-upload-pack":
 			packs.Add(1)
 			data, err := io.ReadAll(r.Body)
+			if strings.Contains(string(data), "want "+next.String()) {
+				current, pack = next, second
+			}
 			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+current.String()) || !strings.Contains(string(data), "deepen 1") {
 				t.Error(r.Method, string(data), err)
 			}
@@ -111,14 +120,14 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	defer server.Close()
 	client := RepositoryHTTPClient(nil, "", nil)
 	client.GetBaseClient().Transport = server.Client().Transport
-	archive, revision, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", "")
+	archive, revision, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", "", plugincatalog.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if revision != gitRevisionPrefix+head.String() {
 		t.Fatal(revision)
 	}
-	unchanged, hash, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", revision)
+	unchanged, hash, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", revision, plugincatalog.Entry{})
 	if err != nil || unchanged != nil || hash != revision || packs.Load() != 1 {
 		t.Fatal(hash, err, packs.Load())
 	}
@@ -126,8 +135,29 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("branch tag and pinned commit use the selected subtree", func(t *testing.T) {
+		for _, source := range []plugincatalog.Entry{{GitRef: "next"}, {GitRef: "release"}, {GitRef: "deleted", GitSHA: next.String()}} {
+			source.GitSubdir = "kit"
+			archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source)
+			if err != nil || rev != gitRevisionPrefix+next.String() {
+				t.Fatal(rev, err)
+			}
+			snap, err := archive.Package(server.URL, ".")
+			if err != nil || snap.Manifest.Version != "2" {
+				t.Fatal(snap, err)
+			}
+			if _, err := archive.Read("marketplace.json", 1024); err == nil {
+				t.Error("included file outside selected directory")
+			}
+		}
+		for _, source := range []plugincatalog.Entry{{GitRef: "missing"}, {GitSubdir: "missing"}} {
+			if _, _, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source); !errors.Is(gitFailure(err), errGitSelection) {
+				t.Error(source, err)
+			}
+		}
+	})
 	t.Run("escaped repository path", func(t *testing.T) {
-		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "")
+		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "", plugincatalog.Entry{})
 		if err != nil || archive == nil || rev != revision {
 			t.Fatal(rev, err)
 		}
@@ -150,7 +180,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			}
 			return res, err
 		})
-		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "")
+		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "", plugincatalog.Entry{})
 		want := []string{"GET store.example:443/team/moved.git/info/refs", "GET store.example:443/team/release%23v2.git/info/refs", "POST store.example:443/team/release%23v2.git/git-upload-pack"}
 		if err != nil || !slices.Equal(requests, want) {
 			t.Fatal(requests, err)
@@ -352,7 +382,7 @@ func TestGitStoreClassifiesHTTPAuthenticationFailure(t *testing.T) {
 		client.GetBaseClient().Transport = server.Client().Transport
 		return client
 	}, nil)
-	_, _, err := i.download(database.WithUserID(context.Background(), "owner"), server.URL, "", true, &repositoryValidators{})
+	_, _, err := i.download(database.WithUserID(context.Background(), "owner"), server.URL, "", true, &repositoryValidators{}, plugincatalog.Entry{})
 	if err == nil || err.Error() != "PLUGIN_REPOSITORY_CREDENTIAL" {
 		t.Fatal(err)
 	}
@@ -388,7 +418,7 @@ func TestGitPortReachesNetworkConsent(t *testing.T) {
 	} {
 		decision := new(repositoryNetworkDecision)
 		client := RepositoryHTTPClient(nil, "", decision)
-		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "")
+		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "", plugincatalog.Entry{})
 		if err == nil || decision.calls != 1 || decision.dest.Port != tc.port || decision.dest.PortExplicit != tc.explicit {
 			t.Fatalf("suffix %q: decision %+v, error %v", tc.suffix, decision, err)
 		}

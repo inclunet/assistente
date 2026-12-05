@@ -41,7 +41,7 @@ function catalogRows(repositories: plugins.Repository[]) {
     for (const index of repo.indices) {
       for (const entry of index.entries) {
         // Only a resolved package path identifies the same source across indices.
-        const id = JSON.stringify([repo.id, entry.name, entry.path ?? null, entry.path ? null : index.format]);
+        const id = JSON.stringify([repo.id, entry.name, entry.path ?? null, entry.gitSha || null, entry.gitSha ? null : entry.gitRef || null, entry.path ? null : index.format]);
         const variant = { ...entry, format: index.format, store: index.name };
         const group = groups.get(id);
         if (group) group.push(variant);
