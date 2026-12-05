@@ -51,6 +51,7 @@ function componentLabel(kind: string) {
     case 'agent': return 'plugins.agent';
     case 'lsp': return 'plugins.languageServer';
     case 'hostRequirement': return 'plugins.hostRequirement';
+    case 'contextRule': return 'contextRules.rule';
     case 'skill': return 'plugins.skill';
     case 'mcp': return 'plugins.mcp';
     case 'tasklistTemplate': return 'plugins.tasklistTemplate';
@@ -177,7 +178,7 @@ function componentRequirement(component: plugins.Component) {
   if (component.kind === 'mcp' && component.transport === 'stdio' && component.reason === 'transport') return 'plugins.packagedStdioRequired';
   if (component.reason === 'configuration') return 'plugins.mcpConfigRequired';
   if ((component.kind === 'agent' || component.kind === 'mcp' || component.kind === 'profile' || component.kind === 'job' || component.kind === 'provider' || component.kind === 'tasklistTemplate') && !component.reason) return undefined;
-  return component.kind === 'skill' ? undefined : 'plugins.unavailable';
+  return component.kind === 'skill' || component.kind === 'contextRule' ? undefined : 'plugins.unavailable';
 }
 
 function AgentDefinition({component}: {component: plugins.Component}) {
@@ -1018,6 +1019,7 @@ function InstalledPlugins({ session }: { session: string }) {
       {visibleProviders.map(p => <Button key={p.providerId} disabled={busy} onClick={event => void synchronizeSavedProvider(p, event.currentTarget)}>
         {t('plugins.syncProvider', {name:p.label})}
       </Button>)}
+      {details.components.some(c => c.kind === 'contextRule' && !c.reason) && <Link state={{focusSettingsContent:true}} onClick={() => setDetails(null)} to={'/settings/context-rules?plugin='+encodeURIComponent(details.installation.id)}>{t('contextRules.viewPlugin')}</Link>}
       <h2 ref={componentsHeading} tabIndex={-1}>{t('plugins.components')}</h2>
       {details.components.length === 0 ? <p>{t('plugins.noComponents')}</p> : <ul>{details.components.map(component => <li key={component.key}>
         <strong>{component.name}</strong> · {t(componentLabel(component.kind))}{component.hookScript && <code>{component.hookScript}</code>}<ComponentConsumers component={component} /><ProviderChangedFields component={component} /><MCPConflictDetails component={component} /><AgentDefinition component={component} /><JobRequirements component={component} />

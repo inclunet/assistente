@@ -29,6 +29,8 @@ type Tool interface {
 type ToolResult struct {
 	// Conserva a política da execução se o contexto do modelo precisar criar uma janela depois.
 	storePolicy *resultStorePolicy
+	// ReadFilePath identifica o arquivo efetivamente lido pela ferramenta nativa durante este turno.
+	ReadFilePath string `json:"-"`
 	// SizeGuidance descreve somente parâmetros aceitos pela operação que produziu o resultado.
 	SizeGuidance string `json:"-"`
 

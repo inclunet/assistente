@@ -53,6 +53,24 @@ describe('confirmStore', () => {
     restoreGlobals = null;
   });
 
+  it('cancela apenas o pedido do proprietário, mesmo quando enfileirado', async () => {
+    const {requestConfirm, useConfirmStore} = await import('./confirmStore');
+    const first = new AbortController();
+    const queued = new AbortController();
+    const a = requestConfirm({title: 'A', message: 'a', signal: first.signal});
+    const b = requestConfirm({title: 'B', message: 'b', signal: queued.signal});
+    const c = requestConfirm({title: 'C', message: 'c'});
+    queued.abort();
+    expect(await b).toBe(false);
+    expect(useConfirmStore.getState().active?.title).toBe('A');
+    first.abort();
+    expect(await a).toBe(false);
+    expect(useConfirmStore.getState().active?.title).toBe('C');
+    useConfirmStore.getState().confirm();
+    expect(await c).toBe(true);
+    expect(await requestConfirm({title:'D', message:'d', signal:first.signal})).toBe(false);
+  });
+
   it('resolve true quando confirmado', async () => {
     vi.resetModules();
     const mod = await import('./confirmStore');

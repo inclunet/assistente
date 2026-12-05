@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"assistente/internal/contextprovider"
+	"assistente/internal/contextrules"
 	"assistente/internal/logging"
+	"assistente/internal/prompt"
 	"context"
 	"errors"
 	"sort"
@@ -491,6 +494,21 @@ func (r *agenticLoopRunner) executeToolIteration(ctx context.Context, result Age
 		return ctx, true
 	}
 
+	if turn := contextrules.FromTurn(ctx); turn != nil && iteration+1 < r.maxIterations {
+		var files []string
+		for _, result := range execResults {
+			if result.Error == nil && !result.Result.IsError && result.Result.ReadFilePath != "" {
+				files = append(files, result.Result.ReadFilePath)
+			}
+		}
+		blocks, err := turn.FilesRead(ctx, files)
+		if err != nil {
+			logging.Warnf(ctx, "agent.context", "Falha ao consultar regras dos arquivos lidos: %v", err)
+		}
+		if len(blocks) > 0 {
+			r.messages = prompt.AddTurnContext(r.messages, contextprovider.RenderBlocks(blocks))
+		}
+	}
 	if iteration+1 < r.maxIterations && !r.prepareToolContext(ctx, iteration, execResults, toolContents) {
 		if ctx.Err() != nil {
 			r.svc.emitAgenticContextDone(ctx, r.conversationID, r.turnID, r.assistantMessageID, r.surfaceOrigin, iteration, r.totalToolCallCount, r.toolsUsedSet)

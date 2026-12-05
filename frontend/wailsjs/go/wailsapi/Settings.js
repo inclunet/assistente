@@ -18,6 +18,10 @@ export function ClearAllSkills() {
   return window['go']['wailsapi']['Settings']['ClearAllSkills']();
 }
 
+export function DeleteContextRule(arg1, arg2) {
+  return window['go']['wailsapi']['Settings']['DeleteContextRule'](arg1, arg2);
+}
+
 export function GetLogSettings() {
   return window['go']['wailsapi']['Settings']['GetLogSettings']();
 }
@@ -26,12 +30,24 @@ export function GetNativeTTSProviders() {
   return window['go']['wailsapi']['Settings']['GetNativeTTSProviders']();
 }
 
+export function ListContextRules() {
+  return window['go']['wailsapi']['Settings']['ListContextRules']();
+}
+
 export function ResetConfig() {
   return window['go']['wailsapi']['Settings']['ResetConfig']();
 }
 
+export function SaveContextRule(arg1, arg2) {
+  return window['go']['wailsapi']['Settings']['SaveContextRule'](arg1, arg2);
+}
+
 export function SaveLogSettings(arg1) {
   return window['go']['wailsapi']['Settings']['SaveLogSettings'](arg1);
+}
+
+export function SetContextRuleActive(arg1, arg2, arg3, arg4) {
+  return window['go']['wailsapi']['Settings']['SetContextRuleActive'](arg1, arg2, arg3, arg4);
 }
 
 export function TestConnection() {

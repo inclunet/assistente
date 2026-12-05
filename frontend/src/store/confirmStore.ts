@@ -6,6 +6,7 @@ import { isModalOpen, isTopmostModal } from '../lib/modalRegistry';
 export type ConfirmVariant = 'danger' | 'warning' | 'info';
 
 export interface ConfirmOptions {
+  signal?: AbortSignal;
   title: string;
   message: string;
   readingRegions?: readonly DecisionReadingRegion[];
@@ -106,6 +107,7 @@ export const useConfirmStore = create<ConfirmUIState>(() => ({
 }));
 
 export function requestConfirm(options: ConfirmOptions): Promise<boolean> {
+  if (options.signal?.aborted) return Promise.resolve(false);
   const request: ConfirmRequest = {
     id: nextId(),
     title: options.title,
@@ -119,7 +121,25 @@ export function requestConfirm(options: ConfirmOptions): Promise<boolean> {
   const restoreFocusTo = options.restoreFocusTo ?? (document.activeElement as HTMLElement | null);
 
   return new Promise<boolean>((resolve) => {
-    queue.push({ request, resolve, restoreFocusTo });
+    const signal = options.signal;
+    const internal = {request, restoreFocusTo, resolve: (answer: boolean) => {
+      signal?.removeEventListener('abort', abort);
+      resolve(answer);
+    }};
+    function abort() {
+      if (activeInternal === internal) {
+        activeInternal = null;
+        useConfirmStore.setState({active: null});
+      } else {
+        const index = queue.indexOf(internal);
+        if (index < 0) return;
+        queue.splice(index, 1);
+      }
+      internal.resolve(false);
+      showNext();
+    }
+    signal?.addEventListener('abort', abort, {once: true});
+    queue.push(internal);
     showNext();
   });
 }

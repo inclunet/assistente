@@ -30,6 +30,7 @@ const ids = [
 ] as const satisfies readonly PagePresentationCommandID[];
 const palettePreferencesKey = 'assistente.command-palette.v1.user-a.workspace-a';
 const shortcuts: Record<PagePresentationCommandID, string> = {
+ 'context_rules.create.open': 'Ctrl+N', 'context_rules.edit.open': '', 'context_rules.state.open': '', 'context_rules.delete.open': '',
  'workspaces.rename.open': 'F2',
  'workspaces.delete.open': 'Delete',
   'allowlists.create.open': 'Ctrl+N',
@@ -87,6 +88,7 @@ vi.mock('react-router-dom', async importOriginal => ({
 }));
 vi.mock('../../pages/ProvidersPage', () => ({ default: () => <button>Provedores</button> }));
 vi.mock('../../pages/McpPage', () => ({ default: () => <button>Servidores MCP</button> }));
+vi.mock('../../pages/ContextRulesPage', () => ({ default: () => null }));
 vi.mock('../../pages/SkillsPage', () => ({ default: () => null }));
 vi.mock('../../pages/ChannelsPage', () => ({ default: () => null }));
 vi.mock('../../pages/ContactsPage', () => ({ default: () => null }));

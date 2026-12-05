@@ -13,7 +13,7 @@ const (
 	// recebido ou derivado de um cliente.
 	commandProductWorkspaceListID = "workspace.list"
 	commandProductShortcutsShowID = "help.shortcuts.show"
-	commandProductRegistryVersion = "product-v50-settings-tabs"
+	commandProductRegistryVersion = "product-v51-context-rules"
 )
 
 // CommandWorkspaceMetadata é deliberadamente menor que workspace.WorkspaceInfo:

@@ -107,7 +107,7 @@ vi.mock('../../lib/commandLocalKeyboardWails', () => ({
         'workspace.tab.seventh', 'workspace.tab.eighth', 'workspace.tab.ninth', 'workspace.tab.go_to',
         'navigation.workspace.open', 'navigation.history.open', 'navigation.memories.open',
         'navigation.tasklists.open', 'navigation.jobs.open', 'navigation.profiles.open',
-        'navigation.settings.open', 'navigation.help.open', 'navigation.about.open',
+        'navigation.context_rules.open', 'navigation.settings.open', 'navigation.help.open', 'navigation.about.open',
         'navigation.data.export.open', 'navigation.data.import.open', 'navigation.palette.open',
         'navigation.menu.open', 'help.shortcuts.show', 'workspace.panel.focus',
         'chat.model.open', 'chat.history.open', 'chat.profile.open',
@@ -1421,13 +1421,13 @@ describe('Topbar', () => {
       screen.getByRole('button', { name: 'commandPalette.title' }).focus();
       const first = new KeyboardEvent('keydown', { key, code, altKey: true, bubbles: true, cancelable: true });
       await act(async () => { window.dispatchEvent(first); });
-      await waitFor(() => expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(route));
+      await waitFor(() => expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(...(route === '/settings/context-rules' ? [route, {state: {focusSettingsContent: true}}] : [route])));
       expect(first.defaultPrevented).toBe(true);
 
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey: true, repeat: true, bubbles: true, cancelable: true }));
       });
-      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(route);
+      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(...(route === '/settings/context-rules' ? [route, {state: {focusSettingsContent: true}}] : [route]));
       expect(keyboardState.beginUI).not.toHaveBeenCalled();
       expect(executionState.port.beginUICommand).not.toHaveBeenCalled();
       expect(keyboardState.dispatch).not.toHaveBeenCalled();
@@ -1729,7 +1729,7 @@ describe('Topbar', () => {
           commandId: commandID, generation: 'g1', userId: 'user-a', sessionId: 'session-a', workspaceId: 'workspace-a',
         });
       });
-      await waitFor(() => expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(route));
+      await waitFor(() => expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(...(route === '/settings/context-rules' ? [route, {state: {focusSettingsContent: true}}] : [route])));
       expect(keyboardState.beginUI).not.toHaveBeenCalled();
       expect(executionState.port.beginUICommand).not.toHaveBeenCalled();
       expect(executionState.port.takeUICommand).not.toHaveBeenCalled();

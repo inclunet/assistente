@@ -44,6 +44,7 @@ type LinkedTask struct {
 }
 
 type BuildRequest struct {
+	AttachmentNames     []string
 	ConversationID      string
 	WorkspaceID         string
 	ProjectID           string

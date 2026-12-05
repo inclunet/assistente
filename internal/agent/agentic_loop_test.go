@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"assistente/internal/allowlist"
+	"assistente/internal/contextprovider"
+	"assistente/internal/contextrules"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
 	"assistente/internal/events"
@@ -16,6 +20,7 @@ import (
 	"assistente/internal/terminal"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
+	"assistente/internal/tools/filesystem"
 	"assistente/internal/tools/invocationctx"
 	"assistente/internal/tools/shell"
 )
@@ -611,6 +616,7 @@ func TestAgenticLoopBlocksCompatibilityRetryAfterEarlierIterationOutput(t *testi
 
 // multiIterToolStreamer emite tool_calls em toolIters iterações e depois conclui.
 type multiIterToolStreamer struct {
+	function     llm.FunctionCall
 	toolIters    int
 	beforeStream func(llm.ChatParams)
 	calls        int
@@ -624,7 +630,11 @@ func (s *multiIterToolStreamer) StreamChat(_ context.Context, messages []llm.Mes
 	s.lastMessages = messages
 	if s.calls < s.toolIters {
 		id := fmt.Sprintf("call-%d", s.calls)
-		handler.OnToolCalls([]llm.ToolCall{{ID: id, Type: "function", Function: llm.FunctionCall{Name: "ok_tool", Arguments: `{}`}}}, "", llm.Usage{}, "m")
+		function := s.function
+		if function.Name == "" {
+			function = llm.FunctionCall{Name: "ok_tool", Arguments: `{}`}
+		}
+		handler.OnToolCalls([]llm.ToolCall{{ID: id, Type: "function", Function: function}}, "", llm.Usage{}, "m")
 		s.calls++
 		return
 	}
@@ -1235,4 +1245,37 @@ func TestToolContextGainChangesDeliveredResult(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadFileAppliesMatchingRulesToNextModelRequest(t *testing.T) {
+	dir := t.TempDir()
+	rules := filepath.Join(dir, ".cursor", "rules")
+	if err := os.MkdirAll(rules, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rules, "docs.mdc"), []byte("---\nglobs: '**/*.md'\n---\nREGRA_DA_LEITURA"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "guia.md"), []byte("conteúdo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := invocationctx.WithWorkspace(t.Context(), dir)
+	ctx = contextrules.WithTurn(ctx, (contextrules.Provider{}).NewTurn(ctx, contextprovider.BuildRequest{}, nil))
+	reg := tools.NewRegistry()
+	reg.MustRegister(filesystem.NewReadFile(dir))
+	r := newSeamRunner(newTestAgentService(ServiceConfig{Emitter: &captureEmitter{}, MsgRepo: &toolMsgRepo{conversationID: "c1"},
+		ToolExecutor: tools.NewExecutor(reg, tools.DefaultExecutorConfig()), ToolInvocations: newAgentTestToolInvocations(reg)}), "c1", "t1")
+	r.assistantMessageID = "a1"
+	r.maxIterations = 2
+	r.messages = []llm.Message{{Role: "user", Content: "Consulte o guia", TurnContextTarget: true}}
+	stream := &multiIterToolStreamer{toolIters: 1, function: llm.FunctionCall{Name: "read_file", Arguments: `{"path":"guia.md"}`}}
+	r.activeStreamer = stream
+	r.newHandler = func(string, int) IterationHandler { return &testIterationHandler{} }
+	r.run(ctx)
+	for _, m := range stream.lastMessages {
+		if content, ok := m.Content.(string); stream.calls == 2 && m.Role == "user" && ok && strings.Contains(content, "REGRA_DA_LEITURA") {
+			return
+		}
+	}
+	t.Fatalf("regra ausente na chamada seguinte: chamadas=%d mensagens=%+v", stream.calls, stream.lastMessages)
 }

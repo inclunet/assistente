@@ -9,6 +9,7 @@ export const COMMAND_NAVIGATION_ROUTES = {
   'navigation.tasklists.open': '/tasklists',
   'navigation.jobs.open': '/jobs',
   'navigation.profiles.open': '/profiles',
+  'navigation.context_rules.open': '/settings/context-rules',
   'navigation.settings.open': '/settings',
   'navigation.data.export.open': '/settings/data?action=export',
   'navigation.data.import.open': '/settings/data?action=import',
@@ -30,7 +31,8 @@ export function createCommandNavigationHandlers(
     Object.entries(COMMAND_NAVIGATION_ROUTES).map(([commandID, path]) => [
       commandID,
       () => {
-        navigate(path);
+        if (commandID === 'navigation.context_rules.open') navigate(path, {state:{focusSettingsContent:true}});
+        else navigate(path);
         return undefined;
       },
     ]),

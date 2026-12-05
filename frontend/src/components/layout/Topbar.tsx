@@ -157,6 +157,7 @@ const ROUTE_IDS: Record<string, string> = {
 // Some standalone pages already had a route-specific local-shortcut surface;
 // keep that dimension alongside app.page rather than replacing it with route.
 function keyboardSurfaceForPage(page: AppPage, pathname: string): string {
+  if (page === 'settings' && pathname === '/settings/context-rules') return 'context-rules';
   if (page === 'settings' && isProviderSettingsPath(pathname)) return 'providers';
   if (page === 'profiles' || page === 'tasklists' || page === 'history') return page;
   return 'toolbar';
@@ -243,7 +244,7 @@ export function Topbar() {
   const workspace = useWorkspaceStore(s => s.workspace);
   const shortcutsHelpOpen = useShortcutsHelpStore((s) => s.isOpen);
   const shortcutSurface = pathname === '/' ? workspace?.tabs.find(tab => tab.id === workspace.activeTabId)?.type
-    : isProviderSettingsPath(pathname) ? 'providers' : pathname === '/tasklists' ? 'tasklists' : pathname === '/profiles' ? 'profiles' : pathname === '/history' ? 'history' : 'toolbar';
+    : pathname === '/settings/context-rules' ? 'context-rules' : isProviderSettingsPath(pathname) ? 'providers' : pathname === '/tasklists' ? 'tasklists' : pathname === '/profiles' ? 'profiles' : pathname === '/history' ? 'history' : 'toolbar';
   const shortcutHint = useCommandShortcutHints(shortcutSurface, resolveAppPage(pathname) ?? undefined);
   const shortcutHintRef = useRef(shortcutHint);
   shortcutHintRef.current = shortcutHint;

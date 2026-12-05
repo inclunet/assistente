@@ -14,7 +14,7 @@ func TestExternalUIAuthorizationMatchesTopbarNavigationContract(t *testing.T) {
 	want := []string{
 		"navigation.workspace.open", "navigation.history.open", "navigation.memories.open",
 		"navigation.tasklists.open", "navigation.jobs.open", "navigation.profiles.open",
-		"navigation.settings.open", "navigation.data.export.open", "navigation.data.import.open",
+		"navigation.context_rules.open", "navigation.settings.open", "navigation.data.export.open", "navigation.data.import.open",
 		"navigation.help.open", "navigation.about.open",
 		commandWorkspaceTabNextID, commandWorkspaceTabPreviousID, commandWorkspaceTabFirstID,
 		commandWorkspaceTabSecondID, commandWorkspaceTabThirdID, commandWorkspaceTabFourthID,

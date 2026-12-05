@@ -17,7 +17,7 @@ vi.mock('../hooks/useAnnouncer', () => ({
 }));
 
 vi.mock('react-router-dom', () => ({
-  useLocation: () => ({pathname: '/settings/' + (mockTab ?? 'providers')}),
+  useLocation: () => ({key: 'settings', state: null, pathname: '/settings/' + (mockTab ?? 'providers')}),
   useParams: () => ({ tab: mockTab }),
   useNavigate: () => mockNavigate,
 }));
@@ -29,6 +29,7 @@ vi.mock('react-i18next', () => ({
         'settingsPage.tabListLabel': 'Configurações',
         'settingsPage.tabs.providers': 'Provedores LLM',
         'settingsPage.tabs.mcp': 'MCP',
+        'settingsPage.tabs.context-rules': 'Regras de contexto',
         'settingsPage.tabs.skills': 'Skills',
         'settingsPage.tabs.channels': 'Canais',
         'settingsPage.tabs.contacts': 'Contatos',
@@ -46,6 +47,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('./ProvidersPage', () => ({ default: () => <button data-testid="providers-default">ProvidersPage</button> }));
 vi.mock('./McpPage', () => ({ default: () => <button data-testid="mcp-default">McpPage</button> }));
 vi.mock('./SkillsPage', () => ({ default: () => <button data-testid="skills-default">SkillsPage</button> }));
+vi.mock('./ContextRulesPage', () => ({default: () => <div role="grid" aria-label="Regras de contexto" data-testid="rules-manager" tabIndex={0} />}));
 vi.mock('./ChannelsPage', () => ({ default: () => <button data-testid="channels-default">ChannelsPage</button> }));
 vi.mock('./ContactsPage', () => ({ default: () => <button data-testid="contacts-default">ContactsPage</button> }));
 vi.mock('./CredentialsPage', () => ({ default: () => <button data-testid="credentials-default">CredentialsPage</button> }));
@@ -74,6 +76,7 @@ describe('SettingsPage', () => {
 
     expect(screen.getByText('MCP')).toBeInTheDocument();
     expect(screen.getByText('Skills')).toBeInTheDocument();
+    expect(screen.getByText('Regras de contexto')).toBeInTheDocument();
     expect(screen.getByText('Canais')).toBeInTheDocument();
     expect(screen.getByText('Contatos')).toBeInTheDocument();
     expect(screen.getByText('Cred Manager')).toBeInTheDocument();
@@ -82,6 +85,16 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Dados')).toBeInTheDocument();
     expect(screen.getByText('Restaurar Padrões')).toBeInTheDocument();
     expect(screen.getByText('Logs')).toBeInTheDocument();
+  });
+
+  it('carrega o gerenciador de regras apenas ao entrar na guia', async () => {
+    mockTab = 'providers';
+    const {rerender} = render(<SettingsPage />);
+    await screen.findByTestId('providers-default');
+    expect(screen.queryByTestId('rules-manager')).not.toBeInTheDocument();
+    mockTab = 'context-rules';
+    rerender(<SettingsPage />);
+    expect(await screen.findByRole('grid', {name: 'Regras de contexto'})).toBeVisible();
   });
 
   it('usa providers como tab padrão quando nenhuma tab é especificada', () => {
@@ -122,14 +135,14 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
 
     const tabs = screen.getAllByRole('tab');
-    expect(tabs).toHaveLength(12);
+    expect(tabs).toHaveLength(13);
   });
 
   it('renderiza todos os 12 tabpanels', () => {
     render(<SettingsPage />);
 
     const panels = screen.getAllByRole('tabpanel', { hidden: true });
-    expect(panels).toHaveLength(12);
+    expect(panels).toHaveLength(13);
   });
 
   it('renderiza o conteúdo do ProvidersPage no panel correspondente', async () => {
@@ -211,7 +224,7 @@ describe('SettingsPage', () => {
       const container = screen.getByRole('tablist').closest('.settings-page')!;
       fireEvent.keyDown(container, { key: 'PageDown', code: 'PageDown', ctrlKey: true });
 
-      expect(mockNavigate).toHaveBeenCalledWith('/settings/channels', { replace: true });
+      expect(mockNavigate).toHaveBeenCalledWith('/settings/context-rules', { replace: true });
     });
 
     it('Ctrl+PageUp navega para a aba anterior', () => {

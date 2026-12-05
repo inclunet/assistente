@@ -41,11 +41,13 @@ Ativar uma skill compatível cobre a leitura sob demanda de arquivos da sua pró
 
 ### Regras nativas por arquivo
 
-O Assistente aplica as instruções por caminho no contexto da conversa. A importação do Cursor fornece padrões e instruções a esse mecanismo compartilhado. A primeira entrega dispensa uma tela própria de cadastro e edição.
+O Assistente aplica as instruções por caminho no contexto da conversa. A importação do Cursor fornece padrões e instruções a esse mecanismo compartilhado. Configurações → Regras de contexto reúne as regras pessoais, de projeto e fornecidas por plugins em uma grade. A pessoa pode consultar a origem, o escopo, os padrões e o estado de cada regra. Ao abrir um projeto, as regras por arquivo em `.cursor/rules/` ficam disponíveis automaticamente. Cada regra só contribui ao turno quando houver um arquivo correspondente. O perfil controla a participação do provedor pela configuração existente. A paleta e os detalhes de um plugin abrem o mesmo gerenciador. A navegação, o foco e os comandos seguem a guia Skills.
 
 Uma regra com padrão de caminho acompanha o arquivo do workspace envolvido no turno, inclusive com o editor fechado. Anexar ou referenciar um arquivo identificado pelo Assistente, ou abri-lo durante a tarefa por uma ferramenta autorizada, torna suas regras correspondentes aplicáveis ao trabalho com ele. A simples existência de arquivos correspondentes no projeto não ativa a regra. A correspondência não concede permissão para ler ou alterar um arquivo.
 
-A implementação deve cobrir o anexo ou referência antes da primeira resposta e a descoberta de um arquivo pelo agente durante o turno. O aceite exige observar as instruções entregues ao modelo nesses dois momentos, inclusive sem aba de editor, e verificar um arquivo fora do padrão e uma conversa sem arquivo. A integração com o contexto do turno permanece pendente.
+Quando o anexo comum traz apenas o nome, somente padrões de nome ou de nome em qualquer pasta se aplicam. O Assistente não tenta identificar o anexo pela presença de um homônimo no workspace.
+
+A implementação deve cobrir o anexo ou referência antes da primeira resposta e a descoberta de um arquivo pelo agente durante o turno. O aceite exige observar as instruções entregues ao modelo nesses dois momentos, inclusive sem aba de editor, e verificar um arquivo fora do padrão e uma conversa sem arquivo. A preparação do prompt considera os nomes dos anexos comuns; uma leitura pelo agente pode acrescentar regras à chamada seguinte. Os testes `TestModelMessagesFollowFileOrigin` e `TestReadFileAppliesMatchingRulesToNextModelRequest` cobrem a preparação do anexo e a leitura pelo executor até a próxima chamada ao modelo. O aceite manual da tela com NVDA permanece pendente.
 
 ### Aceite por plataforma e sentido da distribuição
 

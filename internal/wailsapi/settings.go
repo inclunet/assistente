@@ -15,6 +15,7 @@ type Settings struct {
 	session Session
 	ctrl    *controllers.SettingsController
 	logs    *logging.Manager
+	rules   *contextRuleAccess
 }
 
 // AttachLogManager associa o destino de logs ao bind sem exportar outro método Wails.

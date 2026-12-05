@@ -180,6 +180,9 @@ func (t *ReadFile) read(ctx context.Context, args json.RawMessage) (tools.ToolRe
 	}
 
 	if res, handled := readTextSliceStreaming(ctx, fullPath, a.Path, info.Size(), a.Offset, a.Limit, mode, a.Raw); handled {
+		if !res.IsError {
+			res.ReadFilePath = fullPath
+		}
 		return res, nil
 	}
 
@@ -221,7 +224,11 @@ func (t *ReadFile) read(ctx context.Context, args json.RawMessage) (tools.ToolRe
 		}
 		return tools.ToolResult{Content: documentReadError(err), IsError: true}, nil
 	}
-	return finishFileRead(ctx, a, data, extracted, origin), nil
+	result := finishFileRead(ctx, a, data, extracted, origin)
+	if !result.IsError {
+		result.ReadFilePath = fullPath
+	}
+	return result, nil
 }
 
 func finishFileRead(ctx context.Context, a readFileArgs, data []byte, extracted *docextract.Result, origin docextract.LoadOrigin) tools.ToolResult {

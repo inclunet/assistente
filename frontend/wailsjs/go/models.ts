@@ -5355,6 +5355,58 @@ export namespace database {
 	        this.reclaimedBytes = source["reclaimedBytes"];
 	    }
 	}
+	export class ContextRule {
+	    id: string;
+	    // Go type: time
+	    createdAt: any;
+	    // Go type: time
+	    updatedAt: any;
+	    sourceLabel?: string;
+	    origin: string;
+	    source: string;
+	    name: string;
+	    patterns: string[];
+	    instructions: string;
+	    disabled: boolean;
+	    digest?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	        this.sourceLabel = source["sourceLabel"];
+	        this.origin = source["origin"];
+	        this.source = source["source"];
+	        this.name = source["name"];
+	        this.patterns = source["patterns"];
+	        this.instructions = source["instructions"];
+	        this.disabled = source["disabled"];
+	        this.digest = source["digest"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Conversation {
 	    id: string;
 	    // Go type: time
@@ -10541,6 +10593,40 @@ export namespace wailsapi {
 	        this.digest = source["digest"];
 	        this.files = source["files"];
 	        this.components = this.convertValues(source["components"], plugins.Component);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ContextRuleList {
+	    partial: boolean;
+	    project: string;
+	    rules: database.ContextRule[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextRuleList(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.partial = source["partial"];
+	        this.project = source["project"];
+	        this.rules = this.convertValues(source["rules"], database.ContextRule);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -13,6 +13,7 @@ import './SettingsPage.css';
 const ProvidersPage = lazy(() => import('./ProvidersPage'));
 const McpPage = lazy(() => import('./McpPage'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
+const ContextRulesPage = lazy(() => import('./ContextRulesPage'));
 const ChannelsPage = lazy(() => import('./ChannelsPage'));
 const ContactsPage = lazy(() => import('./ContactsPage'));
 const CredentialsPage = lazy(() => import('./CredentialsPage'));
@@ -27,6 +28,7 @@ const SETTINGS_TABS = [
   { id: 'providers',        component: ProvidersPage },
   { id: 'mcp',              component: McpPage },
   { id: 'skills',           component: SkillsPage },
+  { id: 'context-rules', component: ContextRulesPage },
   { id: 'channels',         component: ChannelsPage },
   { id: 'contacts',         component: ContactsPage },
   { id: 'credentials',      component: CredentialsPage },
@@ -55,6 +57,7 @@ function resolveTab(param: string | undefined): SettingsTabId {
 export default function SettingsPage() {
   const { tab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingShortcutFocusRef = useRef<SettingsTabId | null>(null);
@@ -230,17 +233,20 @@ export default function SettingsPage() {
   );
 
   useLayoutEffect(() => {
+    if (location.state?.focusSettingsContent === true) {
+      focusSettingsContentWhenReady(activeTab);
+      return;
+    }
     if (!pendingShortcutFocusRef.current) return;
     if (pendingShortcutFocusRef.current !== activeTab) return;
     clearPendingShortcutFocus();
 
     focusSettingsContentWhenReady(activeTab);
-  }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady]);
+  }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady, location.key, location.state]);
 
-  const { pathname } = useLocation();
   usePagePresentationCommands({
     root: containerRef,
-    pathname,
+    pathname: location.pathname,
     allowedCommands: SETTINGS_TAB_COMMAND_IDS,
     readTarget: () => activeTab,
     isCurrent: () => true,
@@ -293,7 +299,7 @@ export default function SettingsPage() {
                     </div>
                   }
                 >
-                  <Component />
+                  {(id !== 'context-rules' || id === activeTab) && <Component />}
                 </Suspense>
               </ParentLandmarkProvider>
             </ActivePanelContext.Provider>

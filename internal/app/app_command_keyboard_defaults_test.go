@@ -34,7 +34,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 			keyboardLayer = layer
 		}
 	}
-	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 82 {
+	if keyboardLayer.ID != commandKeyboardLayerID || !keyboardLayer.Active || len(keyboardLayer.Defaults) != 83 {
 		t.Fatalf("defaults de teclado = %+v", keyboardLayer)
 	}
 	want := []struct {
@@ -104,6 +104,7 @@ func TestCommandKeyboardDefaultsProjectStableApplicationLayer(t *testing.T) {
 		{"builtin.keyboard.ctrl-n.profiles.create.open", "keyboard.local:Control+KeyN", "profiles.create.open"},
 		{"builtin.keyboard.ctrl-n.command-settings.create.open", "keyboard.local:Control+KeyN", "command_settings.create.open"},
 		{"builtin.keyboard.ctrl-n.history.workspace.open", "keyboard.local:Control+KeyN", "navigation.workspace.open"},
+		{"builtin.keyboard.ctrl-n.context_rules.create.open", "keyboard.local:Control+KeyN", "context_rules.create.open"},
 		{"builtin.keyboard.ctrl-n.providers.create.open", "keyboard.local:Control+KeyN", "providers.create.open"},
 		{"builtin.keyboard.ctrl-n.allowlists.create.open", "keyboard.local:Control+KeyN", "allowlists.create.open"},
 		{"builtin.keyboard.f2.workspaces.rename.open", "keyboard.local:F2", "workspaces.rename.open"},

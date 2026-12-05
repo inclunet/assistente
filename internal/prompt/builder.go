@@ -278,7 +278,33 @@ func splitRenderedContextBlocks(blocks []contextprovider.Block) ([]renderedConte
 	return system, turn
 }
 
+// AddTurnContext acrescenta contexto durante o turno sem recodificar o pedido nem os blocos já preparados.
+func AddTurnContext(messages []llm.Message, turnContext []string) []llm.Message {
+	return withTurnContext(messages, turnContext, prependPreparedContext)
+}
+
+func prependPreparedContext(message *llm.Message, block string) bool {
+	if !message.TurnContextPrepared {
+		return injectTurnContextIntoUserMessage(message, block)
+	}
+	switch content := message.Content.(type) {
+	case string:
+		message.Content = block + "\n\n" + content
+	case []llm.ContentPart:
+		message.Content = append([]llm.ContentPart{{Type: "text", Text: block + "\n\n"}}, content...)
+	case []interface{}:
+		message.Content = append([]interface{}{map[string]interface{}{"type": "text", "text": block + "\n\n"}}, content...)
+	default:
+		return false
+	}
+	return true
+}
+
 func injectTurnContext(messages []llm.Message, turnContext []string) []llm.Message {
+	return withTurnContext(messages, turnContext, injectTurnContextIntoUserMessage)
+}
+
+func withTurnContext(messages []llm.Message, turnContext []string, apply func(*llm.Message, string) bool) []llm.Message {
 	turnBlock := buildTurnContextBlock(turnContext)
 	if turnBlock == "" {
 		return messages
@@ -286,7 +312,7 @@ func injectTurnContext(messages []llm.Message, turnContext []string) []llm.Messa
 	out := append([]llm.Message(nil), messages...)
 	for i := range out {
 		if out[i].Role == "user" && out[i].TurnContextTarget {
-			injectTurnContextIntoUserMessage(&out[i], turnBlock)
+			out[i].TurnContextPrepared = apply(&out[i], turnBlock)
 			return out
 		}
 	}
@@ -294,7 +320,7 @@ func injectTurnContext(messages []llm.Message, turnContext []string) []llm.Messa
 		if out[i].Role != "user" {
 			continue
 		}
-		injectTurnContextIntoUserMessage(&out[i], turnBlock)
+		out[i].TurnContextPrepared = apply(&out[i], turnBlock)
 		return out
 	}
 	return out

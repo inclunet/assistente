@@ -285,7 +285,7 @@ const PROFILE_SURFACE_TYPES = new Set([...WORKSPACE_SURFACE_TYPES, 'workspaces']
 function appPageAllowsSurfaceType(page: import('./commandAppPage').AppPage, surfaceType: string): boolean {
   if (surfaceType === 'workspaces') return true;
   switch (page) {
-    case 'settings': return surfaceType === 'toolbar' || surfaceType === 'providers';
+    case 'settings': return surfaceType === 'toolbar' || surfaceType === 'providers' || surfaceType === 'context-rules';
     case 'plugins': return surfaceType === 'toolbar' || surfaceType === 'plugin-details';
     case 'profiles': return surfaceType === 'profiles';
     case 'tasklists': return surfaceType === 'tasklists';
@@ -335,7 +335,7 @@ function validateContextualEntry(raw: unknown, allowProfiles: boolean, workspace
   if (allowProfiles && raw.byProfile !== undefined) {
     if (!isRecord(raw.byProfile) || Object.keys(raw.byProfile).length === 0 ||
         Object.keys(bySurface).some((surface) => !PROFILE_SURFACE_TYPES.has(surface) &&
-          !(allowRoutePageSurfaces && ['toolbar', 'profiles', 'tasklists', 'history', 'providers', 'allowlists', 'workspaces', 'plugin-details'].includes(surface)))) return null;
+          !(allowRoutePageSurfaces && ['toolbar', 'profiles', 'tasklists', 'history', 'providers', 'context-rules', 'allowlists', 'workspaces', 'plugin-details'].includes(surface)))) return null;
   }
   if (raw.bySurfaceId !== undefined) {
     if (!isRecord(raw.bySurfaceId)) return null;
