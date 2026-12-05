@@ -226,6 +226,24 @@ func TestManagerRecebeFalhaDeContextoDoTurno(t *testing.T) {
 	}
 }
 
+func TestOutputLimitPreservaResultadoConsultavel(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	mgr := NewManager(ManagerConfig{Repo: repo, Notifier: notifier, Send: func(sendCtx context.Context, p SendParams) (string, error) {
+		notifier.NotifySavedContext(sendCtx, p.ConversationID, "parcial", "msg", "output_limit")
+		return p.ConversationID, nil
+	}})
+	res, err := mgr.Run(ctx, RunParams{ParentConversationID: "parent-conv", Prompt: "x", Timeout: time.Second})
+	if err != nil || res.Status != StatusFailed || res.Error != "output_limit" || res.ResultSummary != "parcial" || res.AssistantMessageID != "msg" {
+		t.Fatalf("run=%+v erro=%v", res, err)
+	}
+	got, err := mgr.Status(ctx, "", res.RunID)
+	if err != nil || got.Status != res.Status || got.Error != res.Error || got.AssistantMessageID != res.AssistantMessageID || got.ResultSummary != res.ResultSummary {
+		t.Fatalf("status=%+v erro=%v", got, err)
+	}
+}
+
 func TestFalhaDeAdmissaoPreservaErroSincrono(t *testing.T) {
 	repo, ctx := setupManagerTest(t)
 	notifier := messaging.NewResponseNotifier()
