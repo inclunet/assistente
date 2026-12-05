@@ -692,6 +692,8 @@ func TestInstallReviewedForUse(t *testing.T) {
 		session.workspace = tc.active
 		if _, err := api.InstallReviewedForUse(token, nil, tc.requested); err == nil {
 			t.Fatalf("aceitou %+v", tc)
+		} else if !tc.tokenInvalid && !errors.Is(err, errHookWorkspaceChanged) {
+			t.Fatalf("workspace rejeitado sem instrução de recuperar a prévia: %v", err)
 		}
 		count(&database.PluginInstallation{}, 0)
 		count(&database.AuthorizationRule{}, 0)

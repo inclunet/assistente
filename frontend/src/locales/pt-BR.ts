@@ -512,6 +512,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       onlyInstall: 'Só instalar',
       useAgents: 'Agentes disponíveis para delegação nesta conta: {{names}}.',
       useHooks: 'Hooks a autorizar no workspace {{name}}: {{names}}. Os detalhes descrevem o que cada script pode fazer.',
+      hookWorkspaceChanged: 'O workspace da confirmação mudou. Reabra a prévia do plugin no workspace desejado.',
       useNeedsWorkspace: 'Para autorizar hooks, abra a prévia novamente no workspace desejado. Você também pode instalar agora.',
       onlyEnableJobs: 'Ativar só as programações',
       applyEnableJobs: 'Confirmar e ativar as programações',

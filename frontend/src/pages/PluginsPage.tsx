@@ -221,6 +221,7 @@ function JobRequirements({component}: {component: plugins.Component}) {
 
 function installationError(cause: unknown, fallback = 'plugins.installError') {
   const message = String(cause);
+  if (message.includes('PLUGIN_HOOK_WORKSPACE_CHANGED')) return 'plugins.hookWorkspaceChanged';
   if (message.includes('PLUGIN_MCP_DATA_CANCELED')) return 'plugins.dataRemovalCanceled';
   if (message.includes('PLUGIN_MCP_REVIEW_CHANGED')) return 'plugins.mcpReviewChanged';
   if (message.includes('PLUGIN_JOB_PROFILE_REVIEW_REQUIRED')) return 'plugins.jobProfileReviewRequired';

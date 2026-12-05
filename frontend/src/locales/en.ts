@@ -512,6 +512,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       onlyInstall: 'Install only',
       useAgents: 'Agents available to delegate to in this account: {{names}}.',
       useHooks: 'Hooks to authorize in workspace {{name}}: {{names}}. The details describe what each script can do.',
+      hookWorkspaceChanged: 'The confirmation workspace changed. Reopen the plugin preview in the workspace you want to use.',
       useNeedsWorkspace: 'To authorize hooks, reopen the preview in the desired workspace. You can also install now.',
       onlyEnableJobs: 'Enable schedules only',
       applyEnableJobs: 'Confirm and enable schedules',

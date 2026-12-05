@@ -17,6 +17,8 @@ import (
 	"github.com/google/uuid"
 )
 
+var errHookWorkspaceChanged = errors.New("PLUGIN_HOOK_WORKSPACE_CHANGED: reabra a prévia no workspace desejado")
+
 type PluginPreview struct {
 	PreviousDisabled       bool                                         `json:"previousDisabled,omitempty"`
 	HookWorkspace          string                                       `json:"hookWorkspace,omitempty"`
@@ -402,7 +404,7 @@ func (api *Plugins) installReviewed(token string, keys []string, enable *bool, p
 				if component.Kind == "hook" && component.HookScript != "" {
 					source, ok := session.(interface{ ActiveWorkspaceID() string })
 					if !ok || *workspace == "" || p.HookWorkspace != *workspace || source.ActiveWorkspaceID() != *workspace {
-						return database.PluginInstallation{}, database.ErrUserScopeRequired
+						return database.PluginInstallation{}, errHookWorkspaceChanged
 					}
 					offered = true
 				}

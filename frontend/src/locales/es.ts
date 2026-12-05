@@ -511,6 +511,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       onlyInstall: 'Solo instalar',
       useAgents: 'Agentes disponibles para delegación en esta cuenta: {{names}}.',
       useHooks: 'Hooks que se autorizarán en el espacio {{name}}: {{names}}. Los detalles describen lo que puede hacer cada script.',
+      hookWorkspaceChanged: 'El espacio de trabajo de la confirmación cambió. Vuelve a abrir la vista previa del plugin en el espacio deseado.',
       useNeedsWorkspace: 'Para autorizar hooks, vuelve a abrir la vista previa en el espacio de trabajo deseado. También puedes instalar ahora.',
       onlyEnableJobs: 'Activar solo las programaciones',
       applyEnableJobs: 'Confirmar y activar las programaciones',

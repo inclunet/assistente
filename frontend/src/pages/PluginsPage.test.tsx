@@ -1683,6 +1683,21 @@ describe('PluginsPage', () => {
     }
   });
 
+  it('orienta a reabrir a prévia quando o workspace muda durante a confirmação', async () => {
+    const previous = useWorkspaceStore.getState().workspace;
+    onTestFinished(() => useWorkspaceStore.setState({workspace: previous}));
+    useWorkspaceStore.setState({workspace: {id: 'w', name: 'Projeto', activeTabId: '', tabs: []}});
+    mocks.preview.mockResolvedValueOnce({token: 'token', name: 'demo', digest: 'sha', hookWorkspace: 'w', files: [],
+      components: [{kind: 'hook', name: 'PreToolUse', key: 'pre', hookScript: 'pre.ps1'}]});
+    mocks.installForUse.mockRejectedValueOnce(new Error('PLUGIN_HOOK_WORKSPACE_CHANGED'));
+    const user = userEvent.setup();
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('button', {name: 'plugins.choose'}));
+    await user.click(screen.getByRole('button', {name: 'plugins.folderSource'}));
+    await user.click(await screen.findByRole('button', {name: 'plugins.installForUse'}));
+    expect(await screen.findByText('plugins.hookWorkspaceChanged')).toBeVisible();
+  });
+
   it('permite habilitar apenas os jobs de um pacote com hook sem workspace', async () => {
     const user = userEvent.setup();
     mocks.preview.mockResolvedValueOnce({token: 'mixed', name: 'demo', digest: 'sha', files: [], jobChoices: ['jobs/a'], components: [
