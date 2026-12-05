@@ -210,7 +210,7 @@ propagada:
 - Os resultados são dados delegados. O pai os considera com as instruções mais
   recentes do usuário. O histórico exibe a resposta no turno de destino.
 - A sub-conversa fica livre para novo trabalho ao terminar o run, mesmo se o
-  pai estiver ocupado. A exclusão do pai ou do filho aguarda o fim da entrega.
+  pai estiver ocupado. Durante a entrega, excluir o pai ou o filho retorna `ErrConversationActive`. Depois da entrega, o usuário pode tentar novamente.
 - Guardas: **fila serializada por conversa-pai** (evita corrida no `StreamingManager`)
   e **idempotência por `run_id`** (sem aviso duplicado em retry/recovery).
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
