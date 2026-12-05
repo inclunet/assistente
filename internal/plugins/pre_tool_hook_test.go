@@ -478,14 +478,18 @@ func TestReviewedInstallationActivatesAgentAndWorkspaceHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agents := map[string]bool{}
+	blocked := map[string]string{}
 	for _, c := range components {
-		if c.Kind == "agent" {
-			agents[c.Key] = c.Active
+		if c.Kind != "agent" {
+			continue
 		}
+		if c.Active {
+			t.Fatalf("agente indisponível foi ativado: %+v", c)
+		}
+		blocked[c.Key] = c.Reason
 	}
-	if len(agents) != 2 || !agents["agents/review.md"] || agents["agents/later.md"] {
-		t.Fatal(agents)
+	if len(blocked) != 2 || blocked["agents/review.md"] != "manifestConfiguration" || blocked["agents/later.md"] == "" {
+		t.Fatalf("componentes e diagnósticos da revisão com hooks: %v", blocked)
 	}
 	repo := authorization.NewRepository(func() *gorm.DB { return db })
 	hook := authorization.PluginHook{Origin: row.Origin, Name: row.Name, InstallationID: row.ID, Digest: row.Digest, Generation: row.HookGeneration, Component: cursorPreToolKey}
@@ -515,6 +519,46 @@ func TestReviewedInstallationActivatesAgentAndWorkspaceHook(t *testing.T) {
 	}
 	if _, err := inv.InstallSource(ctx, next.Origin, next.Digest, row.Digest, &bindings, admit, inspect); !errors.Is(err, ErrInstallationChanged) {
 		t.Fatalf("aceitou prévia anterior à revogação: %v", err)
+	}
+
+	// A próxima revisão só declara agentes. Uma nova prévia deve permitir o
+	// agente de leitura e manter o agente de segundo plano indisponível.
+	for _, name := range []string{"hooks/hooks.json", "hooks/check" + ext} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err = inspect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := inv.List(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("instalações: %v, %v", rows, err)
+	}
+	current := rows[0]
+	bindings, err = inv.PreviewProviderDependencies(ctx, current.ID, current.Digest, next, DiscoverComponents(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings.PreviousHookGeneration = current.HookGeneration
+	bindings.ActivationWorkspace = &workspace
+	updated, err := inv.InstallSource(ctx, next.Origin, next.Digest, current.Digest, &bindings, admit, inspect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err = inv.InstalledComponents(ctx, updated.ID, updated.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := map[string]bool{}
+	for _, c := range components {
+		if c.Kind == "agent" {
+			agents[c.Key] = c.Active
+		}
+	}
+	if len(agents) != 2 || !agents["agents/review.md"] || agents["agents/later.md"] {
+		t.Fatal(agents)
 	}
 
 }
