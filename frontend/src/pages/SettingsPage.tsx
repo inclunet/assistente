@@ -7,6 +7,7 @@ import { ParentLandmarkProvider } from '../hooks/useLandmarkNavigation';
 import { announce } from '../hooks/useAnnouncer';
 import { ActivePanelContext } from '../hooks/useActivePanelShortcut';
 import { canonicalSettingsRoute } from '../lib/settingsRoutes';
+import { SETTINGS_TAB_COMMAND_IDS, usePagePresentationCommands } from '../lib/commandPagePresentation';
 import './SettingsPage.css';
 
 const ProvidersPage = lazy(() => import('./ProvidersPage'));
@@ -243,39 +244,24 @@ export default function SettingsPage() {
     focusSettingsContentWhenReady(activeTab);
   }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady, location.key, location.state]);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey) return;
-
-      let direction: 1 | -1 | null = null;
-      if (e.key === 'Tab' && !e.shiftKey) direction = 1;
-      else if (e.key === 'Tab' && e.shiftKey) direction = -1;
-      else if (e.key === 'PageDown') direction = 1;
-      else if (e.key === 'PageUp') direction = -1;
-      if (direction === null) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const currentIndex = SETTINGS_TABS.findIndex((s) => s.id === activeTab);
-      let nextIndex = currentIndex + direction;
-      if (nextIndex >= SETTINGS_TABS.length) nextIndex = 0;
-      if (nextIndex < 0) nextIndex = SETTINGS_TABS.length - 1;
-
-      const nextTabId = SETTINGS_TABS[nextIndex].id;
-      setPendingShortcutFocus(nextTabId);
-      navigate(`/settings/${nextTabId}`, { replace: true });
-
-      const label = t(`settingsPage.tabs.${nextTabId}`, nextTabId);
-      announce(label);
-    };
-
-    el.addEventListener('keydown', handleKeyDown);
-    return () => el.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, navigate, setPendingShortcutFocus, t]);
+  const { pathname } = useLocation();
+  usePagePresentationCommands({
+    root: containerRef,
+    pathname,
+    allowedCommands: SETTINGS_TAB_COMMAND_IDS,
+    readTarget: () => activeTab,
+    isCurrent: () => true,
+    canOpen: () => true,
+    open(command) {
+      const direction = command === 'settings.tab.next' ? 1 : -1;
+      const index = SETTINGS_TABS.findIndex(item => item.id === activeTab);
+      const next = SETTINGS_TABS[(index + direction + SETTINGS_TABS.length) % SETTINGS_TABS.length].id;
+      setPendingShortcutFocus(next);
+      navigate('/settings/' + next, { replace: true });
+      announce(t('settingsPage.tabs.' + next, next));
+      return true;
+    },
+  });
 
   return (
     <div ref={containerRef} className="settings-page" data-tab-scope>

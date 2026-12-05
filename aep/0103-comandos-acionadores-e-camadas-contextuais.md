@@ -5788,3 +5788,7 @@ Evidências: `internal/app/app_command_keyboard_defaults_test.go`,
 `frontend/src/components/layout/Topbar.palette.integration.test.tsx` e
 `frontend/src/components/pickers/Combobox.test.tsx`. A validação auditiva final
 com NVDA permanece manual; testes DOM não simulam o sintetizador do NVDA.
+
+### Navegação entre guias de Configurações
+
+Os comandos de apresentação `settings.tab.next` e `settings.tab.previous` usam o mapa contextual da página. A navegação é circular e anuncia a guia antes de encaminhar o foco para o conteúdo carregado. As setas continuam navegando na lista de guias. A cobertura de integração está em SettingsPage.test.tsx e o contrato do mapa em TestCommandFrontendKeyboardWireContract.

@@ -1,5 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { createLocalCommandKeyboard, type LocalCommandKeyboardMap } from '../lib/commandLocalKeyboard';
+import { registerOpenModal, unregisterOpenModal } from '../lib/modalRegistry';
+import keyboardMap from '../lib/__fixtures__/commandKeyboardMap.json';
+import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
+import { useAuthStore } from '../store/authStore';
+import { useWorkspaceStore } from '../store/workspaceStore';
 import userEvent from '@testing-library/user-event';
 
 let mockTab: string | undefined;
@@ -11,6 +17,7 @@ vi.mock('../hooks/useAnnouncer', () => ({
 }));
 
 vi.mock('react-router-dom', () => ({
+  useLocation: () => ({pathname: '/settings/' + (mockTab ?? 'providers')}),
   useParams: () => ({ tab: mockTab }),
   useNavigate: () => mockNavigate,
   useLocation: () => ({key: 'settings',state:null}),
@@ -155,12 +162,38 @@ describe('SettingsPage', () => {
   });
 
   describe('Ctrl+Tab / Ctrl+PageDown navigation', () => {
+    beforeEach(async () => {
+      const auth = useAuthStore.getState();
+      const workspace = useWorkspaceStore.getState().workspace;
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      useAuthStore.setState({isAuthenticated: true, user: {userId: 'owner', sessionId: 'session', role: 'admin'}});
+      useWorkspaceStore.setState({workspace: {id: 'ws', name: 'Workspace', activeTabId: 't', tabs: []}});
+      const keyboard = createLocalCommandKeyboard({
+        target: window,
+        loadMap: async () => structuredClone(keyboardMap) as unknown as LocalCommandKeyboardMap,
+        blocked: () => false,
+        readContext: () => ({surfaceId: 'toolbar', surfaceType: 'toolbar', appPage: 'settings', isCurrent: () => true}),
+        onDown: async ({ commandId }) => {
+          const target = capturePagePresentationTarget(() => '/settings/' + (mockTab ?? 'providers'), commandId);
+          target?.open(commandId);
+        },
+        onUp: async () => {}, reset: async () => {},
+      });
+      onTestFinished(() => {
+        keyboard.dispose();
+        focus.mockRestore();
+        useAuthStore.setState(auth, true);
+        useWorkspaceStore.setState({workspace});
+      });
+      await keyboard.refresh();
+    });
+
     it('Ctrl+Tab navega para a próxima aba', () => {
       mockTab = 'providers';
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'Tab', ctrlKey: true });
+      fireEvent.keyDown(container, { key: 'Tab', code: 'Tab', ctrlKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/mcp', { replace: true });
     });
@@ -170,7 +203,7 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'Tab', ctrlKey: true, shiftKey: true });
+      fireEvent.keyDown(container, { key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/providers', { replace: true });
     });
@@ -180,7 +213,7 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'PageDown', ctrlKey: true });
+      fireEvent.keyDown(container, { key: 'PageDown', code: 'PageDown', ctrlKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/channels', { replace: true });
     });
@@ -190,7 +223,7 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'PageUp', ctrlKey: true });
+      fireEvent.keyDown(container, { key: 'PageUp', code: 'PageUp', ctrlKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/mcp', { replace: true });
     });
@@ -200,7 +233,7 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'Tab', ctrlKey: true });
+      fireEvent.keyDown(container, { key: 'Tab', code: 'Tab', ctrlKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/providers', { replace: true });
     });
@@ -210,7 +243,7 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'Tab', ctrlKey: true, shiftKey: true });
+      fireEvent.keyDown(container, { key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true });
 
       expect(mockNavigate).toHaveBeenCalledWith('/settings/logs', { replace: true });
     });
@@ -220,16 +253,16 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
 
       const container = screen.getByRole('tablist').closest('.settings-page')!;
-      fireEvent.keyDown(container, { key: 'Tab', ctrlKey: true });
+      fireEvent.keyDown(container, { key: 'Tab', code: 'Tab', ctrlKey: true });
 
       expect(mockAnnounce).toHaveBeenCalledWith('MCP');
     });
 
     it.each([
-      ['Ctrl+Tab', { key: 'Tab', ctrlKey: true }, 'mcp', 'mcp-default'],
-      ['Ctrl+Shift+Tab', { key: 'Tab', ctrlKey: true, shiftKey: true }, 'logs', 'logs-default'],
-      ['Ctrl+PageDown', { key: 'PageDown', ctrlKey: true }, 'mcp', 'mcp-default'],
-      ['Ctrl+PageUp', { key: 'PageUp', ctrlKey: true }, 'logs', 'logs-default'],
+      ['Ctrl+Tab', { key: 'Tab', code: 'Tab', ctrlKey: true }, 'mcp', 'mcp-default'],
+      ['Ctrl+Shift+Tab', { key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true }, 'logs', 'logs-default'],
+      ['Ctrl+PageDown', { key: 'PageDown', code: 'PageDown', ctrlKey: true }, 'mcp', 'mcp-default'],
+      ['Ctrl+PageUp', { key: 'PageUp', code: 'PageUp', ctrlKey: true }, 'logs', 'logs-default'],
     ])('%s restaura foco para o conteúdo', async (_label, init, nextTab, defaultTarget) => {
       mockTab = 'providers';
       const { rerender } = render(<SettingsPage />);
@@ -243,6 +276,17 @@ describe('SettingsPage', () => {
       await waitFor(() => {
         expect(screen.getByTestId(defaultTarget)).toHaveFocus();
       });
+    });
+
+    it('preserva a guia enquanto um diálogo está aberto', () => {
+      render(<SettingsPage />);
+      registerOpenModal('settings-test-dialog');
+      try {
+        fireEvent.keyDown(screen.getByRole('tablist', { hidden: true }), { key: 'Tab', code: 'Tab', ctrlKey: true });
+        expect(mockNavigate).not.toHaveBeenCalled();
+      } finally {
+        unregisterOpenModal('settings-test-dialog');
+      }
     });
 
     it('setas mantêm foco na lista de abas', () => {

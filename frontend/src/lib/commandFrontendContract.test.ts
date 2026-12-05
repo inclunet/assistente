@@ -34,7 +34,11 @@ it('instala o mapa Go completo, preserva paleta e despacha Ctrl+Tab, Alt+M e Ctr
     expect(parseLocalPaletteConditions(installed.localPaletteConditions ?? [])).not.toBeNull();
     expect(parseLocalPaletteConditions(installed.contextualPaletteConditions ?? [])).not.toBeNull();
     press('Tab', { ctrlKey: true });
+    expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'settings.tab.next' }));
+    context.appPage = 'workspace';
+    press('Tab', { ctrlKey: true });
     expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'workspace.tab.next' }));
+    context.appPage = 'settings';
     press('KeyM', { altKey: true });
     expect(onDown).toHaveBeenLastCalledWith(expect.objectContaining({ commandId: 'navigation.menu.open' }));
     press('KeyN', { ctrlKey: true });
