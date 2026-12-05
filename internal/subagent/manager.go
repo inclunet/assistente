@@ -95,7 +95,10 @@ type activeRun struct {
 	cancelCh        chan struct{}
 	cancelOnce      sync.Once
 	terminalOutcome outcome
+	runID           string
 	cancelClaimed   bool
+	sendAdmitted    bool
+	cancelSend      context.CancelFunc
 }
 
 type conversationReservation struct {
@@ -121,7 +124,7 @@ type Manager struct {
 	notifier            *messaging.ResponseNotifier
 	send                SendFunc
 	delivery            ParentDelivery
-	cancelStrm          func(conversationID string)
+	cancelStrm          func(conversationID, runID string)
 	emit                func(event string, data any)
 	now                 func() time.Time
 	maxChainDepth       int
@@ -163,7 +166,7 @@ type ManagerConfig struct {
 	Delivery ParentDelivery
 	// CancelStream cancela o streaming LLM de uma conversa (barge-in). Usado
 	// para interromper um sub-agente em background. Pode ser nil em testes.
-	CancelStream func(conversationID string)
+	CancelStream func(conversationID, runID string)
 	// EmitEvent publica eventos de run ao frontend (Wails EventsEmit). Pode ser
 	// nil (testes/contextos headless); então os eventos são apenas omitidos.
 	EmitEvent func(event string, data any)
@@ -438,43 +441,6 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 			complete(outcome{status: status, errMsg: reason, summary: partialResponse, assistantMessageID: assistantMessageID})
 		},
 	})
-	ar := &activeRun{
-		childConversationID:  childConvID,
-		parentConversationID: p.ParentConversationID,
-		userID:               userID,
-		title:                childTitle,
-		cancelCh:             make(chan struct{}),
-	}
-	m.registerActive(run.ID, ar)
-
-	// 4. Marca running e dispara o envio pelo pipeline oficial.
-	//    Persiste a transição num ctx desacoplado de cancelamento (como em
-	//    finish): o estado não pode ficar preso em queued enquanto o loop roda.
-	//    Se nem isso persistir, aborta ANTES de enviar para não deixar trabalho
-	//    órfão e reporta a falha (não descarta o erro silenciosamente).
-	startedAt := m.nowFn()
-	run.Status = database.SubAgentRunStatusRunning
-	run.StartedAt = &startedAt
-	result.Status = run.Status
-	if err := m.repo.Update(context.WithoutCancel(ctx), run); err != nil {
-		m.notifier.Cancel(childConvID)
-		logging.Errorf(ctx, "subagent.manager", "[Subagent] erro ao marcar run %s (conversa %s) como running: %v", run.ID, childConvID, err)
-		o := outcome{status: database.SubAgentRunStatusFailed, errMsg: fmt.Sprintf("erro ao persistir estado running: %v", err)}
-		finished := m.finalize(ctx, run, &result, o, p.Background)
-		// Libera a vaga IMEDIATAMENTE após o estado terminal e ANTES de deliver():
-		// o deliver (auto-wake ao pai) pode bloquear (lock por conversa-pai / IO de
-		// DB) e não deve segurar o teto de concorrência com o run já finalizado.
-		m.releaseSlot(userID)
-		if p.Background {
-			m.deliverAndUnregister(ctx, run)
-		}
-		return finished, nil
-	}
-	// Evento de início SÓ depois de persistir running: a UI lista pelo banco e
-	// anunciaria "Na fila" se o started saísse ainda com status queued. A partir
-	// daqui todo caminho terminal passa por finalize (par EventRunFinished).
-	m.emitRun(EventRunStarted, run, childTitle)
-
 	// Anexa o run.ID à cadeia de proveniência ANTES do envio: o run.ID só existe
 	// após o Create, então o backstop acima checa a cadeia que chega; ao enviar,
 	// a cadeia precisa CRESCER com este run para que qualquer sub-agente/job
@@ -503,7 +469,48 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		sendBase = context.WithoutCancel(sendBase)
 	}
 	sendCtx, cancelSend := context.WithCancel(sendBase)
+	ar := &activeRun{
+		runID:                run.ID,
+		cancelSend:           cancelSend,
+		childConversationID:  childConvID,
+		parentConversationID: p.ParentConversationID,
+		userID:               userID,
+		title:                childTitle,
+		cancelCh:             make(chan struct{}),
+	}
+	m.registerActive(run.ID, ar)
+
+	// 4. Marca running e dispara o envio pelo pipeline oficial.
+	//    Persiste a transição num ctx desacoplado de cancelamento (como em
+	//    finish): o estado não pode ficar preso em queued enquanto o loop roda.
+	//    Se nem isso persistir, aborta ANTES de enviar para não deixar trabalho
+	//    órfão e reporta a falha (não descarta o erro silenciosamente).
+	startedAt := m.nowFn()
+	run.Status = database.SubAgentRunStatusRunning
+	run.StartedAt = &startedAt
+	result.Status = run.Status
+	if err := m.repo.Update(context.WithoutCancel(ctx), run); err != nil {
+		cancelSend()
+		m.notifier.CancelTrace(childConvID, run.ID)
+		logging.Errorf(ctx, "subagent.manager", "[Subagent] erro ao marcar run %s (conversa %s) como running: %v", run.ID, childConvID, err)
+		o := outcome{status: database.SubAgentRunStatusFailed, errMsg: fmt.Sprintf("erro ao persistir estado running: %v", err)}
+		finished := m.finalize(ctx, run, &result, o, p.Background)
+		// Libera a vaga IMEDIATAMENTE após o estado terminal e ANTES de deliver():
+		// o deliver (auto-wake ao pai) pode bloquear (lock por conversa-pai / IO de
+		// DB) e não deve segurar o teto de concorrência com o run já finalizado.
+		m.releaseSlot(userID)
+		if p.Background {
+			m.deliverAndUnregister(ctx, run)
+		}
+		return finished, nil
+	}
+	// Evento de início SÓ depois de persistir running: a UI lista pelo banco e
+	// anunciaria "Na fila" se o started saísse ainda com status queued. A partir
+	// daqui todo caminho terminal passa por finalize (par EventRunFinished).
+	m.emitRun(EventRunStarted, run, childTitle)
+
 	if _, err := m.send(sendCtx, SendParams{
+		RunID:              run.ID,
 		ClearPluginHistory: p.Clear && p.agentGeneration != "",
 		ConversationID:     childConvID,
 		Prompt:             p.Prompt,
@@ -513,7 +520,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		Source:             Source,
 	}); err != nil {
 		cancelSend()
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, run.ID)
 		// Um cancel/timeout do ctx (usuário cancela a tool, deadline do executor)
 		// pode se manifestar como erro de send. Classificamos pelo estado do
 		// ctx/erro para não reportar cancelled/timed_out como failed (telemetria).
@@ -530,6 +537,9 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		}
 		return finished, nil
 	}
+	m.mu.Lock()
+	ar.sendAdmitted = true
+	m.mu.Unlock()
 	admitted = true
 	close(admissionDone)
 
@@ -763,19 +773,19 @@ func (m *Manager) wait(ctx context.Context, childConvID string, done chan outcom
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		return outcome{status: database.SubAgentRunStatusCancelled, errMsg: "cancelado"}
 	case <-timer.C:
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		return outcome{status: database.SubAgentRunStatusTimedOut, errMsg: "tempo limite excedido aguardando o sub-agente"}
 	case <-ctx.Done():
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		// Distingue timed_out (deadline do executor) de cancelled (cancelamento
 		// explícito), em vez de tratar todo ctx.Done() como cancelled.
 		status, errMsg := classifyCtxErr(ctx.Err())
@@ -920,8 +930,12 @@ func (m *Manager) Cancel(ctx context.Context, conversationID, runID string) (Can
 	// o terminal pelo ponto central finalize (claimOutcome → finish →
 	// unregisterActive).
 	defer ar.cancel()
-	if m.cancelStrm != nil {
-		m.cancelStrm(run.ChildConversationID)
+	m.mu.Lock()
+	admitted := ar.sendAdmitted
+	m.mu.Unlock()
+	ar.cancelSend()
+	if admitted && m.cancelStrm != nil {
+		m.cancelStrm(run.ChildConversationID, run.ID)
 	}
 	m.notifier.CancelTrace(run.ChildConversationID, run.ID)
 

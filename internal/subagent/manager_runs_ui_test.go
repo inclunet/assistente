@@ -56,7 +56,7 @@ func TestManagerConcurrencyLimitGlobal(t *testing.T) {
 		Delivery:             &recordingDelivery{},
 		MaxConcurrentPerUser: 4,
 		MaxConcurrentGlobal:  1,
-		CancelStream:         func(string) {},
+		CancelStream:         func(string, string) {},
 		// Nunca notifica → o run em background segura a vaga.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
@@ -137,7 +137,7 @@ func TestManagerListRunsOrdersActiveFirst(t *testing.T) {
 		Delivery:             &recordingDelivery{},
 		MaxConcurrentPerUser: 3,
 		MaxConcurrentGlobal:  5,
-		CancelStream:         func(string) {},
+		CancelStream:         func(string, string) {},
 		Send:                 func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
 
@@ -295,7 +295,7 @@ func TestManagerRejectedRunEmitsNoEvents(t *testing.T) {
 		Delivery:            &recordingDelivery{},
 		EmitEvent:           emitter.emit,
 		MaxConcurrentGlobal: 1,
-		CancelStream:        func(string) {},
+		CancelStream:        func(string, string) {},
 		Send:                func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
 

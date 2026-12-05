@@ -426,6 +426,64 @@ func TestManagerFinishDoesNotRetainIntegralResponseInBackground(t *testing.T) {
 	}
 }
 
+func TestCancelamentoDuranteAdmissaoInterrompeSomenteOSucessor(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	notifier := messaging.NewResponseNotifier()
+	t.Cleanup(notifier.Stop)
+	entered := make(chan string, 1)
+	finished := make(chan RunResult, 1)
+	streamCancelled := make(chan struct{}, 1)
+	mgr := NewManager(ManagerConfig{Repo: repo, Notifier: notifier, CancelStream: func(string, string) { streamCancelled <- struct{}{} }, Send: func(call context.Context, p SendParams) (string, error) {
+		if p.Prompt == "primeiro" {
+			notifier.NotifyContext(call, p.ConversationID, "ok", "m")
+			return p.ConversationID, nil
+		}
+		entered <- p.ConversationID
+		<-call.Done()
+		return "", call.Err()
+	}})
+	first, err := mgr.Run(ctx, RunParams{ParentConversationID: "parent", Prompt: "primeiro"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	safety, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	go func() {
+		res, _ := mgr.Run(safety, RunParams{ConversationID: first.ConversationID, ParentConversationID: "parent", Prompt: "sucessor"})
+		finished <- res
+	}()
+	select {
+	case <-entered:
+	case <-safety.Done():
+		t.Fatal("sucessor não chegou à admissão")
+	}
+	other := make(chan string, 1)
+	notifier.Register(first.ConversationID, messaging.ResponseCallback{TraceID: "outro", Callback: func(text, id string) { other <- text }})
+	res, err := mgr.Cancel(ctx, first.ConversationID, "")
+	if err != nil || !res.Cancelled {
+		t.Fatalf("cancel=%+v err=%v", res, err)
+	}
+	select {
+	case got := <-finished:
+		if got.Status != StatusCancelled || got.RunID != res.RunID {
+			t.Fatalf("run=%+v", got)
+		}
+	case <-safety.Done():
+		t.Fatal("envio não recebeu cancelamento")
+	}
+	notifier.Notify(first.ConversationID, "preservado", "msg")
+	select {
+	case <-other:
+	case <-safety.Done():
+		t.Fatal("cancelamento apagou callback alheio")
+	}
+	select {
+	case <-streamCancelled:
+		t.Fatal("cancelou o worker anterior da conversa")
+	default:
+	}
+}
+
 func TestCancelamentoBloqueadoPreservaReservaDepoisDoTimeout(t *testing.T) {
 	repo, ctx := setupManagerTest(t)
 	notifier := messaging.NewResponseNotifier()
@@ -435,7 +493,7 @@ func TestCancelamentoBloqueadoPreservaReservaDepoisDoTimeout(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	delivery := &recordingDelivery{ch: make(chan ParentNotice, 1)}
-	mgr := NewManager(ManagerConfig{Repo: repo, Notifier: notifier, Delivery: delivery, Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil }, CancelStream: func(string) { close(entered); <-release }})
+	mgr := NewManager(ManagerConfig{Repo: repo, Notifier: notifier, Delivery: delivery, Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil }, CancelStream: func(string, string) { close(entered); <-release }})
 	handle, err := mgr.Run(ctx, RunParams{Prompt: "x", ParentConversationID: "parent", Background: true, Timeout: 300 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -919,7 +977,7 @@ func TestManagerCancelActiveBackgroundRun(t *testing.T) {
 		Repo:         repo,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(conversationID string) { cancelledConv = conversationID },
+		CancelStream: func(conversationID, runID string) { cancelledConv = conversationID + "/" + runID },
 		// Nunca notifica → run fica ativo até cancelar.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
@@ -935,7 +993,7 @@ func TestManagerCancelActiveBackgroundRun(t *testing.T) {
 	if !cr.Cancelled {
 		t.Fatalf("esperava cancelled=true para run ativo; veio %#v", cr)
 	}
-	if cancelledConv != res.ConversationID {
+	if cancelledConv != res.ConversationID+"/"+res.RunID {
 		t.Fatalf("CancelStream não chamado com a sub-conversa; veio %q", cancelledConv)
 	}
 
@@ -1227,7 +1285,7 @@ func TestManagerConcurrencyLimitPerUser(t *testing.T) {
 		Notifier:             notifier,
 		Delivery:             &recordingDelivery{},
 		MaxConcurrentPerUser: 1,
-		CancelStream:         func(string) {},
+		CancelStream:         func(string, string) {},
 		// Nunca notifica → o primeiro run em background ocupa a vaga.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
@@ -1290,7 +1348,7 @@ func TestReleaseSlotBeforeDeliverBackground(t *testing.T) {
 		Notifier:             notifier,
 		Delivery:             delivery,
 		MaxConcurrentPerUser: 1,
-		CancelStream:         func(string) {},
+		CancelStream:         func(string, string) {},
 		Send: func(_ context.Context, p SendParams) (string, error) {
 			go notifier.Notify(p.ConversationID, "ok", "m1")
 			return p.ConversationID, nil
@@ -1863,7 +1921,7 @@ func TestManagerCancelAfterCompletionIsNoOp(t *testing.T) {
 		Repo:         repo,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		// Não notifica automaticamente: controlamos a conclusão no teste.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
@@ -1955,7 +2013,7 @@ func TestManagerCancelDuringCompletionWindowReturnsTerminal(t *testing.T) {
 		Repo:         blocking,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		Send:         func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
 
@@ -2019,7 +2077,7 @@ func TestManagerCancelDuringSendErrorWindowReturnsTerminal(t *testing.T) {
 		Repo:         blocking,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		// Send falha com erro comum (não derivado do ctx) → desfecho failed.
 		Send: func(_ context.Context, p SendParams) (string, error) {
 			convCh <- p.ConversationID
@@ -2087,7 +2145,7 @@ func TestManagerCancelDuringBackgroundTimeoutWindowReturnsTerminal(t *testing.T)
 		Repo:         blocking,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		// Não notifica: o run expira por timeout.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})
@@ -2145,7 +2203,7 @@ func TestManagerCancelDuringSyncTimeoutWindowReturnsTerminal(t *testing.T) {
 		Repo:         blocking,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		Send: func(_ context.Context, p SendParams) (string, error) {
 			convCh <- p.ConversationID
 			return p.ConversationID, nil
@@ -2204,7 +2262,7 @@ func TestManagerSecondCancelAfterEffectiveCancelIsNoOp(t *testing.T) {
 		Repo:         blocking,
 		Notifier:     notifier,
 		Delivery:     &recordingDelivery{},
-		CancelStream: func(string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
+		CancelStream: func(string, string) { mu.Lock(); cancelStreamCalls++; mu.Unlock() },
 		// Não notifica e timeout longo: o run fica GENUINAMENTE ativo até o Cancel.
 		Send: func(_ context.Context, p SendParams) (string, error) { return p.ConversationID, nil },
 	})

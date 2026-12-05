@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"assistente/internal/messaging"
 	"assistente/internal/subagent"
 )
 
@@ -21,7 +22,7 @@ func (d *subagentParentDelivery) Deliver(ctx context.Context, n subagent.ParentN
 		return fmt.Errorf("subagent delivery indisponível")
 	}
 	content := buildSubagentNotice(n)
-	_, err := d.app.chatCtrl.DeliverSubagentResult(ctx, n.ParentConversationID, content)
+	_, err := d.app.chatCtrl.DeliverSubagentResult(messaging.WithResponseRun(ctx, ""), n.ParentConversationID, content)
 	return err
 }
 

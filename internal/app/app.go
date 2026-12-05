@@ -1238,10 +1238,10 @@ func (a *App) StartupWithAdapters(ctx context.Context, emitter events.Emitter, w
 		Repo:     subagent.NewDBRepository(database.DB()),
 		Notifier: a.responseNotifier,
 		Send: func(ctx context.Context, p subagent.SendParams) (string, error) {
-			return a.chatCtrl.SendForSubagent(ctx, p.ConversationID, p.Prompt, p.Media, p.ProfileSlug, p.Model, p.ClearPluginHistory)
+			return a.chatCtrl.SendForSubagent(ctx, p.RunID, p.ConversationID, p.Prompt, p.Media, p.ProfileSlug, p.Model, p.ClearPluginHistory)
 		},
 		Delivery:     &subagentParentDelivery{app: a},
-		CancelStream: a.streamMgr.Cancel,
+		CancelStream: a.streamMgr.CancelExecution,
 		EmitEvent: func(event string, data any) {
 			a.emitter.Emit(event, data)
 		},
