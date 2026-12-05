@@ -47,7 +47,7 @@ Uma regra com padrão de caminho acompanha o arquivo do workspace envolvido no t
 
 Quando o anexo comum traz apenas o nome, somente padrões de nome ou de nome em qualquer pasta se aplicam. O Assistente não tenta identificar o anexo pela presença de um homônimo no workspace.
 
-A implementação deve cobrir o anexo ou referência antes da primeira resposta e a descoberta de um arquivo pelo agente durante o turno. O aceite exige observar as instruções entregues ao modelo nesses dois momentos, inclusive sem aba de editor, e verificar um arquivo fora do padrão e uma conversa sem arquivo. A preparação do prompt considera os nomes dos anexos comuns; uma leitura pelo agente pode acrescentar regras à chamada seguinte. O teste `TestModelMessagesFollowFileOrigin` verifica os blocos dessas duas etapas. A validação integrada do envio pelo aplicativo permanece pendente.
+A implementação deve cobrir o anexo ou referência antes da primeira resposta e a descoberta de um arquivo pelo agente durante o turno. O aceite exige observar as instruções entregues ao modelo nesses dois momentos, inclusive sem aba de editor, e verificar um arquivo fora do padrão e uma conversa sem arquivo. A preparação do prompt considera os nomes dos anexos comuns; uma leitura pelo agente pode acrescentar regras à chamada seguinte. Os testes `TestModelMessagesFollowFileOrigin` e `TestReadFileAppliesMatchingRulesToNextModelRequest` cobrem a preparação do anexo e a leitura pelo executor até a próxima chamada ao modelo. O aceite manual da tela com NVDA permanece pendente.
 
 ### Aceite por plataforma e sentido da distribuição
 

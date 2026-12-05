@@ -10,9 +10,8 @@ import (
 	"testing"
 
 	"assistente/internal/allowlist"
-	"assistente/internal/contextrules"
 	"assistente/internal/contextprovider"
-	"assistente/internal/tools/filesystem"
+	"assistente/internal/contextrules"
 	"assistente/internal/core/ports"
 	"assistente/internal/database"
 	"assistente/internal/events"
@@ -21,6 +20,7 @@ import (
 	"assistente/internal/terminal"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
+	"assistente/internal/tools/filesystem"
 	"assistente/internal/tools/invocationctx"
 	"assistente/internal/tools/shell"
 )
@@ -616,7 +616,7 @@ func TestAgenticLoopBlocksCompatibilityRetryAfterEarlierIterationOutput(t *testi
 
 // multiIterToolStreamer emite tool_calls em toolIters iterações e depois conclui.
 type multiIterToolStreamer struct {
-	function llm.FunctionCall
+	function     llm.FunctionCall
 	toolIters    int
 	beforeStream func(llm.ChatParams)
 	calls        int
@@ -1250,9 +1250,15 @@ func TestToolContextGainChangesDeliveredResult(t *testing.T) {
 func TestReadFileAppliesMatchingRulesToNextModelRequest(t *testing.T) {
 	dir := t.TempDir()
 	rules := filepath.Join(dir, ".cursor", "rules")
-	if err := os.MkdirAll(rules, 0700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(rules, "docs.mdc"), []byte("---\nglobs: '**/*.md'\n---\nREGRA_DA_LEITURA"), 0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(dir, "guia.md"), []byte("conteúdo"), 0600); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(rules, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rules, "docs.mdc"), []byte("---\nglobs: '**/*.md'\n---\nREGRA_DA_LEITURA"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "guia.md"), []byte("conteúdo"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	ctx := invocationctx.WithWorkspace(t.Context(), dir)
 	ctx = contextrules.WithTurn(ctx, (contextrules.Provider{}).NewTurn(ctx, contextprovider.BuildRequest{}, nil))
 	reg := tools.NewRegistry()
@@ -1267,7 +1273,9 @@ func TestReadFileAppliesMatchingRulesToNextModelRequest(t *testing.T) {
 	r.newHandler = func(string, int) IterationHandler { return &testIterationHandler{} }
 	r.run(ctx)
 	for _, m := range stream.lastMessages {
-		if content, ok := m.Content.(string); stream.calls == 2 && m.Role == "user" && ok && strings.Contains(content, "REGRA_DA_LEITURA") { return }
+		if content, ok := m.Content.(string); stream.calls == 2 && m.Role == "user" && ok && strings.Contains(content, "REGRA_DA_LEITURA") {
+			return
+		}
 	}
 	t.Fatalf("regra ausente na chamada seguinte: chamadas=%d mensagens=%+v", stream.calls, stream.lastMessages)
 }

@@ -76,6 +76,7 @@ func (c Catalog) projectBlocks(ctx context.Context, directory string, names []st
 		names = nil
 	}
 	var files []string
+	seen := make(map[string]bool)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -90,6 +91,10 @@ func (c Catalog) projectBlocks(ctx context.Context, directory string, names []st
 		if name == "." || !filepath.IsLocal(name) || !fs.ValidPath(filepath.ToSlash(name)) {
 			continue
 		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		if info, err := root.Stat(name); err == nil && info.Mode().IsRegular() {
 			files = append(files, filepath.ToSlash(name))
 		}

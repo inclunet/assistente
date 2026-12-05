@@ -299,7 +299,7 @@ export default function SettingsPage() {
                     </div>
                   }
                 >
-                  <Component />
+                  {(id !== 'context-rules' || id === activeTab) && <Component />}
                 </Suspense>
               </ParentLandmarkProvider>
             </ActivePanelContext.Provider>

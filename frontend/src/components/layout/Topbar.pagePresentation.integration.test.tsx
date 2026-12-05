@@ -88,6 +88,7 @@ vi.mock('react-router-dom', async importOriginal => ({
 }));
 vi.mock('../../pages/ProvidersPage', () => ({ default: () => <button>Provedores</button> }));
 vi.mock('../../pages/McpPage', () => ({ default: () => <button>Servidores MCP</button> }));
+vi.mock('../../pages/ContextRulesPage', () => ({ default: () => null }));
 vi.mock('../../pages/SkillsPage', () => ({ default: () => null }));
 vi.mock('../../pages/ChannelsPage', () => ({ default: () => null }));
 vi.mock('../../pages/ContactsPage', () => ({ default: () => null }));

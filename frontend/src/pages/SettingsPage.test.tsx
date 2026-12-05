@@ -47,7 +47,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('./ProvidersPage', () => ({ default: () => <button data-testid="providers-default">ProvidersPage</button> }));
 vi.mock('./McpPage', () => ({ default: () => <button data-testid="mcp-default">McpPage</button> }));
 vi.mock('./SkillsPage', () => ({ default: () => <button data-testid="skills-default">SkillsPage</button> }));
-vi.mock('./ContextRulesPage', () => ({default: () => <div role="grid" aria-label="Regras de contexto" tabIndex={0} />}));
+vi.mock('./ContextRulesPage', () => ({default: () => <div role="grid" aria-label="Regras de contexto" data-testid="rules-manager" tabIndex={0} />}));
 vi.mock('./ChannelsPage', () => ({ default: () => <button data-testid="channels-default">ChannelsPage</button> }));
 vi.mock('./ContactsPage', () => ({ default: () => <button data-testid="contacts-default">ContactsPage</button> }));
 vi.mock('./CredentialsPage', () => ({ default: () => <button data-testid="credentials-default">CredentialsPage</button> }));
@@ -85,6 +85,16 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Dados')).toBeInTheDocument();
     expect(screen.getByText('Restaurar Padrões')).toBeInTheDocument();
     expect(screen.getByText('Logs')).toBeInTheDocument();
+  });
+
+  it('carrega o gerenciador de regras apenas ao entrar na guia', async () => {
+    mockTab = 'providers';
+    const {rerender} = render(<SettingsPage />);
+    await screen.findByTestId('providers-default');
+    expect(screen.queryByTestId('rules-manager')).not.toBeInTheDocument();
+    mockTab = 'context-rules';
+    rerender(<SettingsPage />);
+    expect(await screen.findByRole('grid', {name: 'Regras de contexto'})).toBeVisible();
   });
 
   it('usa providers como tab padrão quando nenhuma tab é especificada', () => {
