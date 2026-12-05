@@ -1,5 +1,8 @@
 import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import ptBR from '../locales/pt-BR';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { database } from '@wailsjs/go/models';
@@ -63,6 +66,37 @@ describe('Regras de contexto', () => {
     ] });
     render(<MemoryRouter initialEntries={['/settings/context-rules']}><ContextRulesPage /></MemoryRouter>);
     expect(await screen.findByRole('gridcell', {name: i18n.t('contextRules.allProjectTurns')})).toBeVisible();
+  });
+
+  it('distingue regras homônimas do mesmo pacote pela entrada', async () => {
+    const entries = ['rules/a.mdc','rules/b.mdc'];
+    list.mockResolvedValue({project:'',partial:false,rules:entries.map(entry=>database.ContextRule.createFrom({
+      id:'plugin:a:'+entry,source:'a',origin:'plugin',name:entry,displayName:'Revisão',patterns:['**/*.md'],
+      instructions:'Revisar '+entry,disabled:true,
+    }))});
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    useWorkspaceStore.setState({workspace:{id:'ws',name:'Workspace',activeTabId:'t',tabs:[]}});
+    onTestFinished(() => {
+      useConfirmStore.getState().cancel();
+      vi.mocked(SetContextRuleActive).mockClear();
+      focus.mockRestore();
+      useWorkspaceStore.setState({workspace});
+    });
+    const locale = createInstance();
+    await locale.init({lng:'pt-BR', resources:{'pt-BR':ptBR}});
+    const route='/settings/context-rules';
+    render(<I18nextProvider i18n={locale}><MemoryRouter initialEntries={[route]}><ContextRulesPage/></MemoryRouter></I18nextProvider>);
+    for (const entry of entries) {
+      const name = 'Revisão ('+entry+')';
+      const cell = await screen.findByRole('gridcell',{name});
+      await userEvent.setup().click(cell);
+      const command = 'context_rules.state.open';
+      act(() => {expect(capturePagePresentationTarget(() => route,command)?.open(command)).toBe(true);});
+      expect(useConfirmStore.getState().active?.message).toContain(name);
+      await act(async () => useConfirmStore.getState().confirm());
+      expect(SetContextRuleActive).toHaveBeenLastCalledWith('', 'plugin:a:'+entry, '',true);
+    }
   });
 
   it('abre a criação pelo mapa de comandos e recusa uma segunda abertura sobre o formulário', async () => {
