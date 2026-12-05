@@ -116,6 +116,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 	}
 	var hasSkillFiles, hasExecutables bool
 	supplemental := map[string]bool{}
+	nonDocumentSupport := map[string]bool{}
 	if _, ok := snapshot.Files["skills"]; ok {
 		components = append(components, Component{Key: "skills", Kind: "invalidSkill", Entry: "skills", Name: "skills"})
 	}
@@ -204,6 +205,11 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 		}
 		if len(parts) >= 3 && parts[0] == "skills" && (len(parts) != 3 || parts[2] != "SKILL.md") {
 			supplemental[parts[1]] = true
+			switch strings.ToLower(path.Ext(entry)) {
+			case ".md", ".markdown", ".txt":
+			default:
+				nonDocumentSupport[parts[1]] = true
+			}
 		}
 	}
 	for entry := range snapshot.Manifest.AgentFiles {
@@ -245,7 +251,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			component.Reason = "shellCommands"
 		} else if supplemental[name] && requirement == "frontmatter" {
 			component.Reason = "supportingFilesFrontmatter"
-		} else if (supplemental[name] || claude && hasExecutables) && requestsShell {
+		} else if (nonDocumentSupport[name] || hasExecutables) && requestsShell {
 			component.Reason = "supportingFiles"
 		} else {
 			component.Reason = requirement

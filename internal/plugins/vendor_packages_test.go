@@ -214,6 +214,7 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 			write("skills/restricted/SKILL.md", "---\nname: restricted\ndescription: Restricted skill\nunsupported-option: true\n---\nRead")
 			body := "Read the notes."
 			if format == "claude" {
+				write("skills/note/docs/reference.md", "Referência da revisão.")
 				body = "Context: !`echo first` and !`echo second`."
 			}
 			write("skills/note/SKILL.md", "---\n"+nameField+"description: Read a note\n---\n"+body)
@@ -271,6 +272,12 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 				t.Fatal(active, err)
 			}
 			refused := errors.New("denied by command policy")
+			if format == "claude" {
+				ref, err := store.ReadSelectedSkillFile(owner, active[0].PackageFileSelector, "docs/reference.md")
+				if err != nil || string(ref) != "Referência da revisão." {
+					t.Fatalf("referência: %q %v", ref, err)
+				}
+			}
 			var calls []string
 			run := func(reject bool) (string, error) {
 				ctx := skills.WithCommandTurn(owner, func(_ context.Context, s *skills.Skill, cmd string) (string, error) {
@@ -301,6 +308,12 @@ func TestVendorPackagesUseRetainedFormatAndCommandRunner(t *testing.T) {
 			result, err := run(false)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if format == "claude" {
+				paths := active[0].PackageFilePaths()
+				if len(paths) != 1 || !strings.Contains(result, paths[0]) {
+					t.Fatalf("referência ausente no conteúdo da invocação: %q, esperado %v", result, paths)
+				}
 			}
 			if format == "claude" && (strings.Join(calls, ",") != "echo first,echo second" || strings.Count(result, "result !`other`") != 2) {
 				t.Fatal(calls, result)
@@ -417,9 +430,15 @@ func TestSupportingFilesPreserveClaudeShellNotice(t *testing.T) {
 		"skills/note/reference.md": []byte("material"),
 	}}
 	got := DiscoverComponents(snap)
+	if len(got) != 1 || got[0].Reason != "" || !got[0].RequestsShell {
+		t.Fatal(got)
+	}
+	snap.Files["skills/note/helper.sh"] = []byte("unused")
+	got = DiscoverComponents(snap)
 	if len(got) != 1 || got[0].Reason != "supportingFiles" || !got[0].RequestsShell {
 		t.Fatal(got)
 	}
+
 }
 
 func TestClaudeAgentFilesAppearInPreviewWithoutActivation(t *testing.T) {
