@@ -184,8 +184,8 @@ func externalGitRoot(format Format, kind string, raw json.RawMessage) (string, b
 		}
 		return "https://github.com/" + owner + "/" + repo + ".git", true
 	case "url":
-		u, err := RemoteURL(fields["url"])
-		if err != nil || u.Path == "/" {
+		u, err := GitURL(fields["url"])
+		if err != nil {
 			return "", false
 		}
 		u.Host = AddressHost(u, false)
@@ -200,7 +200,7 @@ func (e Entry) PackageIdentity() string {
 	if e.SourceKind != "github" && e.SourceKind != "url" {
 		return e.Path
 	}
-	u, err := RemoteURL(e.Path)
+	u, err := GitURL(e.Path)
 	if err != nil {
 		return e.Path
 	}
