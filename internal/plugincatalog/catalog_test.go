@@ -244,6 +244,14 @@ func TestExternalIdentityPreservesRequestAuthority(t *testing.T) {
 			t.Fatalf("%s: identity %s, transfer %s", raw, got, entry.Path)
 		}
 	}
+	for _, tc := range []struct{ url, want string }{
+		{"https://example.org/Team/Sample.git/", "https://example.org/Team/Sample.git"},
+		{"https://example.org/Team/Sample%2F/", "https://example.org/Team/Sample%2F"},
+	} {
+		if got := (Entry{SourceKind: "url", Path: tc.url}).PackageIdentity(); got != tc.want {
+			t.Errorf("identity %s = %s", tc.url, got)
+		}
+	}
 	entry := Entry{SourceKind: "url", Path: "https://example.org:8443/Team/Sample"}
 	if got := entry.PackageIdentity(); got != entry.Path {
 		t.Fatal(got)

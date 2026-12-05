@@ -14,8 +14,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,7 +32,8 @@ import (
 	"github.com/go-git/go-git/v5/storage/memory"
 )
 
-func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
+func gitStoreFixture(t *testing.T, version string) (plumbing.Hash, []byte) {
+	t.Helper()
 	storage := memory.NewStorage()
 	var hashes []plumbing.Hash
 	store := func(o *plumbing.MemoryObject) plumbing.Hash {
@@ -44,7 +47,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	}
 	blob := new(plumbing.MemoryObject)
 	blob.SetType(plumbing.BlobObject)
-	if _, err := blob.Write([]byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`)); err != nil {
+	if _, err := blob.Write([]byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample","version":"` + version + `"}`)); err != nil {
 		t.Fatal(err)
 	}
 	index := new(plumbing.MemoryObject)
@@ -68,25 +71,38 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if _, err := packfile.NewEncoder(&pack, storage, false).Encode(hashes, 0); err != nil {
 		t.Fatal(err)
 	}
+	return head, pack.Bytes()
+}
+
+func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
+	head, first := gitStoreFixture(t, "1")
+	next, second := gitStoreFixture(t, "2")
+	var changed atomic.Bool
 	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
 	var packs atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current, pack := head, first
+		if changed.Load() {
+			current, pack = next, second
+		}
 		switch r.URL.Path {
-		case "/team/store.git/info/refs":
+		case "/team/moved.git/info/refs":
+			http.Redirect(w, r, "/team/release%23v2.git/info/refs?service=git-upload-pack", http.StatusFound)
+		case "/team/store.git/info/refs", "/team/release#v2.git/info/refs":
 			if r.Method != "GET" || r.URL.Query().Get("service") != "git-upload-pack" {
 				t.Error(r.Method, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(head.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(head.String()+" refs/heads/main\n")+"0000")
-		case "/team/store.git/git-upload-pack":
+			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+"0000")
+		case "/team/store.git/git-upload-pack", "/team/release#v2.git/git-upload-pack":
 			packs.Add(1)
 			data, err := io.ReadAll(r.Body)
-			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+head.String()) || !strings.Contains(string(data), "deepen 1") {
+			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+current.String()) || !strings.Contains(string(data), "deepen 1") {
 				t.Error(r.Method, string(data), err)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
-			_, _ = io.WriteString(w, pkt("shallow "+head.String()+"\n")+"0000"+pkt("NAK\n"))
-			_, _ = w.Write(pack.Bytes())
+			_, _ = io.WriteString(w, pkt("shallow "+current.String()+"\n")+"0000"+pkt("NAK\n"))
+			_, _ = w.Write(pack)
 		default:
 			t.Error(r.URL)
 			http.NotFound(w, r)
@@ -110,6 +126,36 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("escaped repository path", func(t *testing.T) {
+		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "")
+		if err != nil || archive == nil || rev != revision {
+			t.Fatal(rev, err)
+		}
+	})
+	t.Run("redirect discovery preserves escaped path and explicit port", func(t *testing.T) {
+		target, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var requests []string
+		redirected := RepositoryHTTPClient(nil, "", nil)
+		redirected.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests = append(requests, req.Method+" "+req.URL.Host+req.URL.EscapedPath())
+			clone := req.Clone(req.Context())
+			clone.URL.Host = target.Host
+			clone.Host = target.Host
+			res, err := server.Client().Transport.RoundTrip(clone)
+			if res != nil {
+				res.Request = req
+			}
+			return res, err
+		})
+		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "")
+		want := []string{"GET store.example:443/team/moved.git/info/refs", "GET store.example:443/team/release%23v2.git/info/refs", "POST store.example:443/team/release%23v2.git/git-upload-pack"}
+		if err != nil || !slices.Equal(requests, want) {
+			t.Fatal(requests, err)
+		}
+	})
 	t.Run("external package reads anonymously", func(t *testing.T) {
 		inventory := NewInventory(nil).WithRemoteClient(func(ref string) *httpclient.Client {
 			if ref != "" {
@@ -149,6 +195,90 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			entry.Path = private.URL + "/private.git"
 			if _, err := privateInventory.repositoryPackage(ctx, row, entry); err == nil || err.Error() != "PLUGIN_EXTERNAL_PRIVATE" {
 				t.Fatalf("status %d: %v", status, err)
+			}
+		}
+	})
+	t.Run("install reviewed external revision", func(t *testing.T) {
+		ctx := database.WithUserID(t.Context(), "owner")
+		db := managedJobTestDB(t)
+		if err := db.AutoMigrate(&database.PluginRepository{}); err != nil {
+			t.Fatal(err)
+		}
+		target, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var requests []string
+		inventory := NewInventory(db).WithRemoteClient(func(ref string) *httpclient.Client {
+			if ref != "" {
+				t.Fatalf("unexpected credential %q", ref)
+			}
+			c := RepositoryHTTPClient(nil, "", nil)
+			c.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests = append(requests, req.URL.Host)
+				clone := req.Clone(req.Context())
+				clone.URL.Host = target.Host
+				clone.Host = target.Host
+				res, err := server.Client().Transport.RoundTrip(clone)
+				if res != nil {
+					res.Request = req
+				}
+				return res, err
+			})
+			return c
+		}, nil)
+		dir := t.TempDir()
+		for location, src := range map[string]string{".claude-plugin/marketplace.json": `{"source":"github","repo":"team/store"}`, "marketplace.json": `{"source":"url","url":"https://github.com:443/team/store.git"}`} {
+			file := filepath.Join(dir, filepath.FromSlash(location))
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			doc := `{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":` + src + `}]}`
+			if err := os.WriteFile(file, []byte(doc), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		admit := commandsecurity.Admission(func(_ *gorm.DB, f func() error) error { return f() })
+		if err := inventory.SaveRepository(ctx, dir, "", "", admit); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := inventory.Repositories(ctx)
+		if err != nil || len(rows) != 1 || len(rows[0].Indices) != 2 {
+			t.Fatal(rows, err)
+		}
+		row := rows[0]
+		for _, index := range row.Indices {
+			if len(index.Entries) != 1 || index.Entries[0].Path != "https://github.com/team/store.git" {
+				t.Fatal(index)
+			}
+		}
+		inspect := func() (*pluginpackage.LocalSnapshot, error) {
+			return inventory.InspectRepositoryEntry(ctx, row.ID, row.Revision, plugincatalog.Copilot, "sample")
+		}
+		preview, err := inspect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed.Store(true)
+		t.Cleanup(func() { changed.Store(false) })
+		if _, err := inventory.InstallSource(ctx, preview.Origin, preview.Digest, "", nil, admit, inspect); !errors.Is(err, ErrPackageChanged) {
+			t.Fatalf("changed source: %v", err)
+		}
+		var count int64
+		if err := db.Model(&database.PluginInstallation{}).Count(&count).Error; err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+		changed.Store(false)
+		installed, err := inventory.InstallSource(ctx, preview.Origin, preview.Digest, "", nil, admit, inspect)
+		if err != nil || installed.Digest != preview.Digest || installed.Origin != "https://github.com/team/store.git" {
+			t.Fatal(installed, err)
+		}
+		if len(requests) < 6 {
+			t.Fatal(requests)
+		}
+		for _, host := range requests {
+			if host != "github.com:443" {
+				t.Fatalf("request lost selected authority: %v", requests)
 			}
 		}
 	})
@@ -246,5 +376,21 @@ func TestRemoteCatalogPrefixUsesActualGitRoot(t *testing.T) {
 	}
 	if prefix := remoteCatalogPrefix(archive, "digest"); prefix != "release/" {
 		t.Fatal(prefix)
+	}
+}
+
+func TestGitPortReachesNetworkConsent(t *testing.T) {
+	for _, tc := range []struct {
+		suffix, port string
+		explicit     bool
+	}{
+		{"", "443", false}, {":443", "443", true}, {":8443", "8443", true},
+	} {
+		decision := new(repositoryNetworkDecision)
+		client := RepositoryHTTPClient(nil, "", decision)
+		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "")
+		if err == nil || decision.calls != 1 || decision.dest.Port != tc.port || decision.dest.PortExplicit != tc.explicit {
+			t.Fatalf("suffix %q: decision %+v, error %v", tc.suffix, decision, err)
+		}
 	}
 }
