@@ -428,13 +428,13 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		Callback: func(response, assistantMessageID string) {
 			complete(outcome{status: StatusSucceeded, summary: response, assistantMessageID: assistantMessageID})
 		},
-		OnFailure: func(reason string) {
+		OnFailure: func(reason, partialResponse, assistantMessageID string) {
 			status := StatusFailed
 			switch reason {
 			case StatusCancelled, StatusTimedOut:
 				status = reason
 			}
-			complete(outcome{status: status, errMsg: reason})
+			complete(outcome{status: status, errMsg: reason, summary: partialResponse, assistantMessageID: assistantMessageID})
 		},
 	})
 	ar := &activeRun{
