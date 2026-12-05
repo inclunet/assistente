@@ -480,6 +480,29 @@ func TestBuilderOffersPortableSkillNames(t *testing.T) {
 	}
 }
 
+func TestBuilderGeminiMCPTransport(t *testing.T) {
+	const endpoint = "https://example.org/mcp"
+	for transport, field := range map[string]string{"streamable-http": "httpUrl", "sse": "url"} {
+		t.Run(transport, func(t *testing.T) {
+			raw := fmt.Sprintf(`{"$schema":%q,"mcpServers":{"aux":{"type":%q,"url":%q}}}`, mcpPackageSchema, transport, endpoint)
+			files := map[string][]byte{"mcp.json": []byte(raw)}
+			request := BuilderRequest{Name: "manual", Version: "1.0.0", MCPServers: []string{"aux"}}
+			if err := addSharedManifests(files, request.Name, request, nativeResources{}); err != nil {
+				t.Fatal(err)
+			}
+			var manifest struct {
+				Servers map[string]map[string]string `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(files["gemini-extension.json"], &manifest); err != nil {
+				t.Fatal(err)
+			}
+			if server := manifest.Servers["aux"]; len(server) != 1 || server[field] != endpoint {
+				t.Fatalf("servidor Gemini = %v, esperado apenas %s=%s", server, field, endpoint)
+			}
+		})
+	}
+}
+
 func TestBuilderPreservesPackageAtEntryLimit(t *testing.T) {
 	files := map[string][]byte{"plugin.json": []byte("{}"), "skills/manual/SKILL.md": []byte("---\nname: manual\ndescription: Guia\n---\nConsulte os anexos.")}
 	// Four directories including .claude-plugin, one vendor manifest and one more attachment.
