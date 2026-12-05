@@ -31,6 +31,7 @@ const gitRevisionPrefix = "git:"
 const gitPackedLimit = 32 << 20
 const gitTreeLimit = 128 << 20
 const gitEntryLimit = 16384
+const gitRefLookupDepth = 16
 
 var errRepositoryCredential = errors.New("PLUGIN_REPOSITORY_CREDENTIAL")
 var errGitSelection = errors.New("PLUGIN_REPOSITORY_GIT_SELECTION")
@@ -39,9 +40,10 @@ var errGitFormat = errors.New("PLUGIN_REPOSITORY_GIT")
 // Keep all Git HTTP calls on the application's session-bound credential and
 // network policy. Limit both discovery and pack responses before decoding.
 type gitHTTPTransport struct {
-	client            *httpclient.Client
-	explicitAuthority string
-	discoveredPath    string
+	client             *httpclient.Client
+	explicitAuthority  string
+	discoveredPath     string
+	remainingPackBytes int64
 }
 
 func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -64,7 +66,7 @@ func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if res.StatusCode != http.StatusOK {
 		return nil, errGitFormat
 	}
-	limit := int64(gitPackedLimit)
+	limit := t.remainingPackBytes
 	if req.Method == http.MethodGet {
 		limit = 2 << 20
 	}
@@ -77,6 +79,9 @@ func (t *gitHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	if int64(len(data)) > limit {
 		return nil, pluginpackage.ErrTooLarge
+	}
+	if req.Method == http.MethodPost {
+		t.remainingPackBytes -= int64(len(data))
 	}
 	if req.Method == http.MethodGet && res.Request != nil {
 		if selected, ok := strings.CutSuffix(res.Request.URL.EscapedPath(), "/info/refs"); ok {
@@ -119,7 +124,7 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	}
 	// go-git renders Endpoint.Path literally, also after discovery redirects.
 	endpoint.Path = u.EscapedPath()
-	gitTransport := &gitHTTPTransport{client: client}
+	gitTransport := &gitHTTPTransport{client: client, remainingPackBytes: gitPackedLimit}
 	if endpoint.Port == 443 {
 		gitTransport.explicitAuthority = plugincatalog.AddressHost(u, false)
 	}
@@ -147,37 +152,28 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if revision == known {
 		return nil, revision, nil
 	}
-	request := packp.NewUploadPackRequest()
-	if err := request.Capabilities.Set(capability.Shallow); err != nil {
-		return nil, "", err
+	fetch := gitObjectFetch{session: session, storage: memory.NewStorage()}
+	var filter packp.Filter
+	if selection.GitSubdir != "" && refs.Capabilities.Supports(capability.Filter) {
+		filter = packp.FilterTreeDepth(1)
 	}
-	request.Wants = []plumbing.Hash{target}
-	request.Depth = packp.DepthCommits(1)
-	response, err := session.UploadPack(ctx, request)
-	if err != nil {
-		// go-git v5 formats the protocol ERR packet with %s, discarding its type.
-		if selection.GitSHA != "" && strings.TrimSpace(err.Error()) == "error decoding upload-pack response: upload-pack: not our ref "+target.String() {
+	want, depth := target, 1
+	filter, err = fetch.commitPack(ctx, want, depth, filter)
+	if errors.Is(err, errGitSelection) && selection.GitSHA != "" && selection.GitRef != "" {
+		// No protocolo v1 o want de uma ref é seu ID anunciado. Um host
+		// restritivo pode aceitar a ponta da branch ou o objeto da tag.
+		ref, refErr := advertisedGitRef(refs, selection.GitRef, false)
+		if refErr != nil || ref == target {
 			return nil, "", errGitSelection
 		}
-		return nil, "", err
+		want, depth = ref, gitRefLookupDepth
+		filter, err = fetch.commitPack(ctx, want, depth, filter)
 	}
-	defer func() { _ = response.Close() }()
-	data, err := io.ReadAll(io.LimitReader(response, gitPackedLimit+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) > gitPackedLimit {
-		return nil, "", pluginpackage.ErrTooLarge
-	}
-	if err := checkGitPack(ctx, data); err != nil {
-		return nil, "", err
-	}
-	storage := memory.NewStorage()
-	if err := packfile.UpdateObjectStorage(storage, bytes.NewReader(data)); err != nil {
-		return nil, "", err
-	}
-	commit, err := object.GetCommit(storage, target)
-	if selection.GitSHA != "" && errors.Is(err, plumbing.ErrObjectNotFound) {
+	commit, err := object.GetCommit(fetch.storage, target)
+	if errors.Is(err, plumbing.ErrObjectNotFound) && selection.GitSHA != "" {
 		return nil, "", errGitSelection
 	}
 	if err != nil {
@@ -185,18 +181,111 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	}
 	root := commit.TreeHash
 	if selection.GitSubdir != "" {
-		tree, err := commit.Tree()
+		root, err = fetch.subtree(ctx, root, selection.GitSubdir, filter != "")
+		if errors.Is(err, errUnadvertisedTree) {
+			// O servidor aceita filtros, mas exige que o want seja anunciado.
+			// Reutilize o mesmo alvo e o saldo dos limites da operação.
+			if err = fetch.pack(ctx, want, depth, ""); err == nil {
+				root, err = fetch.subtree(ctx, commit.TreeHash, selection.GitSubdir, false)
+			}
+		}
 		if err != nil {
 			return nil, "", err
 		}
-		sub, err := tree.Tree(selection.GitSubdir)
-		if err != nil {
-			return nil, "", errGitSelection
-		}
-		root = sub.Hash
 	}
-	archive, err := gitTreeArchive(ctx, storage, root)
+	archive, err := gitTreeArchive(ctx, fetch.storage, root)
 	return archive, revision, err
+}
+
+var errGitTreeFilter = errors.New("git server declined tree filter")
+var errUnadvertisedTree = errors.New("git server declined subtree request")
+
+type gitObjectFetch struct {
+	session transport.UploadPackSession
+	storage *memory.Storage
+	budget  gitObjectBudget
+}
+
+// Um servidor pode anunciar filtros e aceitar apenas alguns tipos.
+func (f *gitObjectFetch) commitPack(ctx context.Context, want plumbing.Hash, depth int, filter packp.Filter) (packp.Filter, error) {
+	err := f.pack(ctx, want, depth, filter)
+	if errors.Is(err, errGitTreeFilter) {
+		return "", f.pack(ctx, want, depth, "")
+	}
+	return filter, err
+}
+
+func (f *gitObjectFetch) pack(ctx context.Context, want plumbing.Hash, depth int, filter packp.Filter) error {
+	request := packp.NewUploadPackRequest()
+	if depth > 0 {
+		if err := request.Capabilities.Set(capability.Shallow); err != nil {
+			return err
+		}
+		request.Depth = packp.DepthCommits(depth)
+	}
+	if filter != "" {
+		if err := request.Capabilities.Set(capability.Filter); err != nil {
+			return err
+		}
+		request.Filter = filter
+	}
+	request.Wants = []plumbing.Hash{want}
+	response, err := f.session.UploadPack(ctx, request)
+	if err != nil {
+		// go-git v5 formats the protocol ERR packet without wrapping its type.
+		message := strings.TrimSpace(strings.TrimPrefix(err.Error(), "error decoding upload-pack response: "))
+		if filter != "" && (message == "filter 'tree' not supported" || message == "tree filter allows max depth 0, but got 1") {
+			return errGitTreeFilter
+		}
+		if message == "upload-pack: not our ref "+want.String() {
+			return errGitSelection
+		}
+		return err
+	}
+	defer func() { _ = response.Close() }()
+	data, err := io.ReadAll(io.LimitReader(response, gitPackedLimit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > gitPackedLimit {
+		return pluginpackage.ErrTooLarge
+	}
+	if err = f.budget.checkPack(ctx, data); err != nil {
+		return err
+	}
+	return packfile.UpdateObjectStorage(f.storage, bytes.NewReader(data))
+}
+
+func (f *gitObjectFetch) subtree(ctx context.Context, root plumbing.Hash, dir string, filtered bool) (plumbing.Hash, error) {
+	for _, name := range strings.Split(dir, "/") {
+		tree, err := object.GetTree(f.storage, root)
+		if filtered && errors.Is(err, plumbing.ErrObjectNotFound) {
+			if err = f.pack(ctx, root, 0, packp.FilterTreeDepth(0)); err != nil {
+				if errors.Is(err, errGitSelection) || errors.Is(err, errGitTreeFilter) {
+					return plumbing.ZeroHash, errUnadvertisedTree
+				}
+				return plumbing.ZeroHash, err
+			}
+			tree, err = object.GetTree(f.storage, root)
+		}
+		if err != nil {
+			return plumbing.ZeroHash, err
+		}
+		entry, err := tree.FindEntry(name)
+		if err != nil || entry.Mode != filemode.Dir {
+			return plumbing.ZeroHash, errGitSelection
+		}
+		root = entry.Hash
+	}
+	if filtered {
+		if err := f.pack(ctx, root, 0, ""); err != nil {
+			if errors.Is(err, errGitSelection) {
+				return plumbing.ZeroHash, errUnadvertisedTree
+			}
+			return plumbing.ZeroHash, err
+		}
+	}
+	return root, nil
 }
 
 // An explicit pin wins even if the publisher later moves or deletes the named ref.
@@ -210,12 +299,16 @@ func selectedGitCommit(refs *packp.AdvRefs, source plugincatalog.Entry) (plumbin
 		}
 		return plumbing.ZeroHash, errGitFormat
 	}
-	names := []string{plumbing.NewBranchReferenceName(source.GitRef).String(), plumbing.NewTagReferenceName(source.GitRef).String()}
-	if strings.HasPrefix(source.GitRef, "refs/heads/") || strings.HasPrefix(source.GitRef, "refs/tags/") {
-		names = []string{source.GitRef}
+	return advertisedGitRef(refs, source.GitRef, true)
+}
+
+func advertisedGitRef(refs *packp.AdvRefs, ref string, peel bool) (plumbing.Hash, error) {
+	names := []string{plumbing.NewBranchReferenceName(ref).String(), plumbing.NewTagReferenceName(ref).String()}
+	if strings.HasPrefix(ref, "refs/heads/") || strings.HasPrefix(ref, "refs/tags/") {
+		names = []string{ref}
 	}
 	for _, name := range names {
-		if hash, ok := refs.Peeled[name]; ok {
+		if hash, ok := refs.Peeled[name]; peel && ok {
 			return hash, nil
 		}
 		if hash, ok := refs.References[name]; ok {
@@ -227,17 +320,23 @@ func selectedGitCommit(refs *packp.AdvRefs, source plugincatalog.Entry) (plumbin
 
 // A delta's pack header bounds its instructions, not the resulting blob.
 // Budget both passes before letting the decoder allocate reconstructed objects.
-func checkGitPack(ctx context.Context, data []byte) error {
+type gitObjectBudget struct {
+	entries  uint32
+	expanded int64
+}
+
+func (b *gitObjectBudget) checkPack(ctx context.Context, data []byte) error {
 	scanner := packfile.NewScanner(bytes.NewReader(data))
 	defer func() { _ = scanner.Close() }()
 	_, count, err := scanner.Header()
 	if err != nil {
 		return err
 	}
-	if count > gitEntryLimit {
+	if count > gitEntryLimit-b.entries {
 		return pluginpackage.ErrTooLarge
 	}
-	var total int64
+	b.entries += count
+	total := b.expanded
 	for range count {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -276,6 +375,7 @@ func checkGitPack(ctx context.Context, data []byte) error {
 			total += int64(size)
 		}
 	}
+	b.expanded = total
 	_, err = scanner.Checksum()
 	return err
 }

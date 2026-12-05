@@ -188,6 +188,38 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("fallback shares the transfer budget and keeps transport errors distinct", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			length int64
+			want   string
+		}{
+			{"oversized after refusal", gitPackedLimit, "PLUGIN_REPOSITORY_TOO_LARGE"},
+			{"connection interrupted", 0, errGitFormat.Error()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls int
+				client := RepositoryHTTPClient(nil, "", nil)
+				client.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Method != http.MethodPost {
+						return server.Client().Transport.RoundTrip(req)
+					}
+					calls++
+					if calls == 1 {
+						return server.Client().Transport.RoundTrip(req)
+					}
+					if tc.length == 0 {
+						return nil, errors.New("connection interrupted")
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), ContentLength: tc.length, Request: req}, nil
+				})
+				archive, _, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", plugincatalog.Entry{GitSHA: missingSHA, GitRef: "main"})
+				if err == nil || gitFailure(err).Error() != tc.want || calls != 2 || archive != nil {
+					t.Fatalf("calls=%d, err=%v", calls, err)
+				}
+			})
+		}
+	})
 	t.Run("escaped repository path", func(t *testing.T) {
 		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "", plugincatalog.Entry{})
 		if err != nil || archive == nil || rev != revision {
@@ -447,7 +479,7 @@ func TestGitStoreRejectsOtherContainersBeforeDecoding(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkGitPack(context.Background(), data.Bytes()); err == nil {
+	if err := new(gitObjectBudget).checkPack(context.Background(), data.Bytes()); err == nil {
 		t.Fatal("accepted non-pack")
 	}
 }
