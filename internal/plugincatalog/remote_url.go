@@ -69,7 +69,11 @@ func GitURL(raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.RawPath = strings.TrimRight(u.EscapedPath(), "/")
-	u.Path, err = url.PathUnescape(u.RawPath)
+	escaped := strings.TrimRight(u.EscapedPath(), "/")
+	u.Path, err = url.PathUnescape(escaped)
+	u.RawPath = ""
+	if u.EscapedPath() != escaped {
+		u.RawPath = escaped
+	}
 	return u, err
 }
