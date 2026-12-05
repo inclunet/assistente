@@ -123,7 +123,7 @@ func TestDelegatedHookAndAutonomousJob(t *testing.T) {
 	agentSvc := agent.NewService(agent.ServiceConfig{ResponseNotifier: notifier, Emitter: emitter, MsgRepo: messages, Turns: database.NewChatTurnRepository(db), Timeline: chat.NewDBTimelineReader(db), ToolExecutor: executor, ToolInvocations: ledger})
 	controller := controllers.NewChatController(controllers.ChatControllerConfig{Emitter: emitter, StreamMgr: chat.NewStreamingManager(nil), ChatInteractor: interactor, ToolRegistry: registry, ProviderSvc: service, AgentSvc: agentSvc})
 	manager := subagent.NewManager(subagent.ManagerConfig{Repo: subagent.NewDBRepository(db), Notifier: notifier, Send: func(ctx context.Context, p subagent.SendParams) (string, error) {
-		return controller.SendForSubagent(ctx, p.ConversationID, p.Prompt, p.Media, p.ProfileSlug, p.Model, p.ClearPluginHistory)
+		return controller.SendForSubagent(ctx, p.RunID, p.ConversationID, p.Prompt, p.Media, p.ProfileSlug, p.Model, p.ClearPluginHistory)
 	}})
 	parent, err := database.CreateConversationWithContext(parentCtx, "Principal", "")
 	if err != nil {

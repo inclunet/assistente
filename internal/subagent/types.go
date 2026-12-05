@@ -58,6 +58,7 @@ const callbackTTLMargin = 2 * time.Minute
 // SendParams descreve um envio ao pipeline oficial de mensagens. O adapter de
 // wiring traduz para usecases.SendMessageRequest (sem duplicar o pipeline).
 type SendParams struct {
+	RunID              string
 	ClearPluginHistory bool
 	ConversationID     string
 	Prompt             string

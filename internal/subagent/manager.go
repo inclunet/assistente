@@ -95,6 +95,10 @@ type activeRun struct {
 	cancelCh        chan struct{}
 	cancelOnce      sync.Once
 	terminalOutcome outcome
+	runID           string
+	cancelClaimed   bool
+	sendAdmitted    bool
+	cancelSend      context.CancelFunc
 }
 
 type conversationReservation struct {
@@ -120,7 +124,7 @@ type Manager struct {
 	notifier            *messaging.ResponseNotifier
 	send                SendFunc
 	delivery            ParentDelivery
-	cancelStrm          func(conversationID string)
+	cancelStrm          func(conversationID, runID string)
 	emit                func(event string, data any)
 	now                 func() time.Time
 	maxChainDepth       int
@@ -162,7 +166,7 @@ type ManagerConfig struct {
 	Delivery ParentDelivery
 	// CancelStream cancela o streaming LLM de uma conversa (barge-in). Usado
 	// para interromper um sub-agente em background. Pode ser nil em testes.
-	CancelStream func(conversationID string)
+	CancelStream func(conversationID, runID string)
 	// EmitEvent publica eventos de run ao frontend (Wails EventsEmit). Pode ser
 	// nil (testes/contextos headless); então os eventos são apenas omitidos.
 	EmitEvent func(event string, data any)
@@ -315,7 +319,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 	// (isNew) é NÃO-destrutiva e já ocorreu em resolveChildConversation, ANTES da
 	// reserva. A reserva protege o que é destrutivo/concorrente: o registro do run
 	// (Create) e o clear (reset de histórico/resumo). É liberada quando o run
-	// deixa de estar ativo (unregisterActive) ou nos caminhos de falha aqui.
+	// termina a execução ou nos caminhos de falha aqui.
 	if err := m.reserveConversation(childConvID, p.ParentConversationID, userID); err != nil {
 		m.deletionGate.RUnlock()
 		m.releaseSlot(userID)
@@ -437,43 +441,6 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 			complete(outcome{status: status, errMsg: reason, summary: partialResponse, assistantMessageID: assistantMessageID})
 		},
 	})
-	ar := &activeRun{
-		childConversationID:  childConvID,
-		parentConversationID: p.ParentConversationID,
-		userID:               userID,
-		title:                childTitle,
-		cancelCh:             make(chan struct{}),
-	}
-	m.registerActive(run.ID, ar)
-
-	// 4. Marca running e dispara o envio pelo pipeline oficial.
-	//    Persiste a transição num ctx desacoplado de cancelamento (como em
-	//    finish): o estado não pode ficar preso em queued enquanto o loop roda.
-	//    Se nem isso persistir, aborta ANTES de enviar para não deixar trabalho
-	//    órfão e reporta a falha (não descarta o erro silenciosamente).
-	startedAt := m.nowFn()
-	run.Status = database.SubAgentRunStatusRunning
-	run.StartedAt = &startedAt
-	result.Status = run.Status
-	if err := m.repo.Update(context.WithoutCancel(ctx), run); err != nil {
-		m.notifier.Cancel(childConvID)
-		logging.Errorf(ctx, "subagent.manager", "[Subagent] erro ao marcar run %s (conversa %s) como running: %v", run.ID, childConvID, err)
-		o := outcome{status: database.SubAgentRunStatusFailed, errMsg: fmt.Sprintf("erro ao persistir estado running: %v", err)}
-		finished := m.finalize(ctx, run, &result, o, p.Background)
-		// Libera a vaga IMEDIATAMENTE após o estado terminal e ANTES de deliver():
-		// o deliver (auto-wake ao pai) pode bloquear (lock por conversa-pai / IO de
-		// DB) e não deve segurar o teto de concorrência com o run já finalizado.
-		m.releaseSlot(userID)
-		if p.Background {
-			m.deliverAndUnregister(ctx, run)
-		}
-		return finished, nil
-	}
-	// Evento de início SÓ depois de persistir running: a UI lista pelo banco e
-	// anunciaria "Na fila" se o started saísse ainda com status queued. A partir
-	// daqui todo caminho terminal passa por finalize (par EventRunFinished).
-	m.emitRun(EventRunStarted, run, childTitle)
-
 	// Anexa o run.ID à cadeia de proveniência ANTES do envio: o run.ID só existe
 	// após o Create, então o backstop acima checa a cadeia que chega; ao enviar,
 	// a cadeia precisa CRESCER com este run para que qualquer sub-agente/job
@@ -502,7 +469,48 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		sendBase = context.WithoutCancel(sendBase)
 	}
 	sendCtx, cancelSend := context.WithCancel(sendBase)
+	ar := &activeRun{
+		runID:                run.ID,
+		cancelSend:           cancelSend,
+		childConversationID:  childConvID,
+		parentConversationID: p.ParentConversationID,
+		userID:               userID,
+		title:                childTitle,
+		cancelCh:             make(chan struct{}),
+	}
+	m.registerActive(run.ID, ar)
+
+	// 4. Marca running e dispara o envio pelo pipeline oficial.
+	//    Persiste a transição num ctx desacoplado de cancelamento (como em
+	//    finish): o estado não pode ficar preso em queued enquanto o loop roda.
+	//    Se nem isso persistir, aborta ANTES de enviar para não deixar trabalho
+	//    órfão e reporta a falha (não descarta o erro silenciosamente).
+	startedAt := m.nowFn()
+	run.Status = database.SubAgentRunStatusRunning
+	run.StartedAt = &startedAt
+	result.Status = run.Status
+	if err := m.repo.Update(context.WithoutCancel(ctx), run); err != nil {
+		cancelSend()
+		m.notifier.CancelTrace(childConvID, run.ID)
+		logging.Errorf(ctx, "subagent.manager", "[Subagent] erro ao marcar run %s (conversa %s) como running: %v", run.ID, childConvID, err)
+		o := outcome{status: database.SubAgentRunStatusFailed, errMsg: fmt.Sprintf("erro ao persistir estado running: %v", err)}
+		finished := m.finalize(ctx, run, &result, o, p.Background)
+		// Libera a vaga IMEDIATAMENTE após o estado terminal e ANTES de deliver():
+		// o deliver (auto-wake ao pai) pode bloquear (lock por conversa-pai / IO de
+		// DB) e não deve segurar o teto de concorrência com o run já finalizado.
+		m.releaseSlot(userID)
+		if p.Background {
+			m.deliverAndUnregister(ctx, run)
+		}
+		return finished, nil
+	}
+	// Evento de início SÓ depois de persistir running: a UI lista pelo banco e
+	// anunciaria "Na fila" se o started saísse ainda com status queued. A partir
+	// daqui todo caminho terminal passa por finalize (par EventRunFinished).
+	m.emitRun(EventRunStarted, run, childTitle)
+
 	if _, err := m.send(sendCtx, SendParams{
+		RunID:              run.ID,
 		ClearPluginHistory: p.Clear && p.agentGeneration != "",
 		ConversationID:     childConvID,
 		Prompt:             p.Prompt,
@@ -512,7 +520,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		Source:             Source,
 	}); err != nil {
 		cancelSend()
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, run.ID)
 		// Um cancel/timeout do ctx (usuário cancela a tool, deadline do executor)
 		// pode se manifestar como erro de send. Classificamos pelo estado do
 		// ctx/erro para não reportar cancelled/timed_out como failed (telemetria).
@@ -529,6 +537,9 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		}
 		return finished, nil
 	}
+	m.mu.Lock()
+	ar.sendAdmitted = true
+	m.mu.Unlock()
 	admitted = true
 	close(admissionDone)
 
@@ -546,8 +557,8 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		go func() {
 			// Cancela o loop da sub-conversa ao concluir a espera (timeout/cancel/
 			// sucesso), interrompendo trabalho em background — escopado a este run.
-			defer cancelSend()
 			o := m.wait(bgCtx, childConvID, done, ar, bgTimeout, true)
+			cancelSend()
 			m.finalize(bgCtx, run, &bgResult, o, true)
 			// Libera a vaga ANTES de deliver(): o deliver (auto-wake ao pai) pode
 			// bloquear (lock por conversa-pai / IO) e não pode segurar o teto de
@@ -762,19 +773,19 @@ func (m *Manager) wait(ctx context.Context, childConvID string, done chan outcom
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		return outcome{status: database.SubAgentRunStatusCancelled, errMsg: "cancelado"}
 	case <-timer.C:
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		return outcome{status: database.SubAgentRunStatusTimedOut, errMsg: "tempo limite excedido aguardando o sub-agente"}
 	case <-ctx.Done():
 		if c, ok := pollDone(done); ok {
 			return c
 		}
-		m.notifier.Cancel(childConvID)
+		m.notifier.CancelTrace(childConvID, ar.runID)
 		// Distingue timed_out (deadline do executor) de cancelled (cancelamento
 		// explícito), em vez de tratar todo ctx.Done() como cancelled.
 		status, errMsg := classifyCtxErr(ctx.Err())
@@ -918,11 +929,15 @@ func (m *Manager) Cancel(ctx context.Context, conversationID, runID string) (Can
 	// logo o streaming é interrompido UMA única vez; o waiter sinalizado persiste
 	// o terminal pelo ponto central finalize (claimOutcome → finish →
 	// unregisterActive).
-	if m.cancelStrm != nil {
-		m.cancelStrm(run.ChildConversationID)
+	defer ar.cancel()
+	m.mu.Lock()
+	admitted := ar.sendAdmitted
+	m.mu.Unlock()
+	ar.cancelSend()
+	if admitted && m.cancelStrm != nil {
+		m.cancelStrm(run.ChildConversationID, run.ID)
 	}
-	m.notifier.Cancel(run.ChildConversationID)
-	ar.cancel()
+	m.notifier.CancelTrace(run.ChildConversationID, run.ID)
 
 	res.Status = database.SubAgentRunStatusCancelled
 	res.Cancelled = true
@@ -978,30 +993,22 @@ func (m *Manager) resolveRun(ctx context.Context, conversationID, runID string) 
 	return run, nil
 }
 
-// finalize é o ponto que leva um run ao estado terminal, na ordem
-// claimOutcome(status) → finish(persiste). Runs com entrega ao pai mantêm a
-// reserva em `active` até deliverAndUnregister terminar; os demais saem aqui.
-// Centraliza a invariante de cancel/status do AEP-0068: do
-// instante em que o desfecho é decidido (sucesso via callback, timeout/cancel/ctx
-// via wait, erro de persistir running, erro de send, ou cancel efetivo) até a
-// saída de `active`, terminalOutcome.status reflete o status real e qualquer Cancel
-// concorrente cai no no-op com esse status — nunca cancelled:false+running, nunca
-// cancelled:true para um run já decidido. Idempotente: se o run já saiu de
-// `active`, claimOutcome/unregisterActive viram no-op e o finish é best-effort.
-func (m *Manager) finalize(ctx context.Context, run *database.SubAgentRun, result *RunResult, o outcome, keepReservationForDelivery bool) RunResult {
+// finalize libera a sub-conversa para outro run antes de acordar o pai.
+// A entrega em andamento continua protegida contra exclusão pelo ID do run.
+func (m *Manager) finalize(ctx context.Context, run *database.SubAgentRun, result *RunResult, o outcome, pendingDelivery bool) RunResult {
 	o, _ = m.claimOutcome(run.ID, o)
 	finished := m.finish(ctx, run, result, o)
-	// Lê o título antes da remoção imediata ou posterior à entrega.
-	title := m.activeTitle(run.ID)
-	if !keepReservationForDelivery {
-		m.unregisterActive(run.ID)
-	}
+	title := m.releaseRunConversation(run.ID, pendingDelivery)
 	m.emitRun(EventRunFinished, run, title)
 	return finished
 }
 
 func (m *Manager) deliverAndUnregister(ctx context.Context, run *database.SubAgentRun) {
-	defer m.unregisterActive(run.ID)
+	defer func() {
+		m.mu.Lock()
+		delete(m.active, run.ID)
+		m.mu.Unlock()
+	}()
 	m.deliver(ctx, run)
 }
 
@@ -1207,20 +1214,37 @@ func (m *Manager) PrepareConversationDeletion(ctx context.Context, conversationI
 			m.deletionGate.Unlock()
 		})
 	}
-	for childID, reservation := range m.activeConvs {
-		_, childTarget := targets[childID]
-		_, parentTarget := targets[reservation.parentConversationID]
-		if reservation.userID == userID && (childTarget || parentTarget) {
-			for id := range targets {
-				delete(m.deletingConvs, id)
-			}
-			m.mu.Unlock()
-			m.deletionGate.Unlock()
-			return nil, ErrConversationActive
+	if m.conversationsInUseLocked(userID, targets) {
+		for id := range targets {
+			delete(m.deletingConvs, id)
 		}
+		m.mu.Unlock()
+		m.deletionGate.Unlock()
+		return nil, ErrConversationActive
 	}
 	m.mu.Unlock()
 	return finalize, nil
+}
+
+// As reservas cobrem a admissão. O registro por run também cobre a entrega
+// de um resultado terminal, mesmo que a sub-conversa já esteja em outro run.
+func (m *Manager) conversationsInUseLocked(userID string, targets map[string]struct{}) bool {
+	matches := func(owner, child, parent string) bool {
+		_, c := targets[child]
+		_, p := targets[parent]
+		return owner == userID && (c || p)
+	}
+	for child, reservation := range m.activeConvs {
+		if matches(reservation.userID, child, reservation.parentConversationID) {
+			return true
+		}
+	}
+	for _, run := range m.active {
+		if matches(run.userID, run.childConversationID, run.parentConversationID) {
+			return true
+		}
+	}
+	return false
 }
 
 // PrepareConversationRestoration fecha o gate até o caller informar os IDs
@@ -1279,7 +1303,7 @@ func (m *Manager) isDeletedLocked(conversationID, userID string) bool {
 }
 
 // releaseConversation libera a reserva de uma sub-conversa. Usado no caminho de
-// falha antes de o run virar ativo (o caminho normal libera em unregisterActive).
+// falha antes de o run virar ativo (o caminho normal libera em finalize).
 func (m *Manager) releaseConversation(childConversationID string) {
 	m.mu.Lock()
 	delete(m.activeConvs, childConversationID)
@@ -1292,25 +1316,27 @@ func (m *Manager) registerActive(runID string, ar *activeRun) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) unregisterActive(runID string) {
-	m.mu.Lock()
-	if ar := m.active[runID]; ar != nil {
-		delete(m.activeConvs, ar.childConversationID)
-	}
-	delete(m.active, runID)
-	m.mu.Unlock()
-}
-
-// activeTitle devolve o título registrado para um run ainda ativo (vazio se ele
-// já saiu de `active`). O campo é imutável após o registro, então a leitura sob
-// o lock que protege `active` basta.
-func (m *Manager) activeTitle(runID string) string {
+// releaseRunConversation devolve a reserva ao fim da execução. O run permanece
+// identificável durante a entrega, independentemente de quem usar a conversa depois.
+func (m *Manager) releaseRunConversation(runID string, pendingDelivery bool) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if ar := m.active[runID]; ar != nil {
-		return ar.title
+	ar := m.active[runID]
+	if ar == nil {
+		return ""
 	}
-	return ""
+	if ar.cancelClaimed {
+		// Cancel atua no stream da conversa. Um timeout concorrente pode chegar
+		// aqui antes de Cancel terminar. Preserve a reserva até esse ponto.
+		m.mu.Unlock()
+		<-ar.cancelCh
+		m.mu.Lock()
+	}
+	delete(m.activeConvs, ar.childConversationID)
+	if !pendingDelivery {
+		delete(m.active, runID)
+	}
+	return ar.title
 }
 
 func (m *Manager) lookupActive(runID string) *activeRun {
@@ -1355,6 +1381,7 @@ func (m *Manager) tryClaimCancel(runID string) (ar *activeRun, terminal string, 
 	if ar.terminalOutcome.status != "" {
 		return ar, ar.terminalOutcome.status, false
 	}
+	ar.cancelClaimed = true
 	ar.terminalOutcome = outcome{status: StatusCancelled, errMsg: "cancelado"}
 	return ar, ar.terminalOutcome.status, true
 }
