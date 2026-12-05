@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"assistente/internal/pluginpackage"
+	"github.com/go-git/go-git/v5/plumbing"
 )
 
 type Format string
@@ -36,6 +37,9 @@ var indices = []struct {
 var identifier = regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,127}$")
 
 type Entry struct {
+	GitRef         string   `json:"gitRef,omitempty"`
+	GitSHA         string   `json:"gitSha,omitempty"`
+	GitSubdir      string   `json:"gitSubdir,omitempty"`
 	Products       []string `json:"products,omitempty"`
 	Category       string   `json:"category,omitempty"`
 	Authentication string   `json:"authentication,omitempty"`
@@ -166,38 +170,90 @@ func portablePath(value string) (string, bool) {
 	return value, err == nil
 }
 
-// externalGitRoot accepts complete repositories only. Extra source fields can
-// select a different revision or directory and must never silently use HEAD.
-func externalGitRoot(format Format, kind string, raw json.RawMessage) (string, bool) {
+// Git traversal limits apply both to the catalog selector and to the tree walk.
+const GitMaxPathBytes = 4096
+const GitMaxDirectoryDepth = 32
+
+var commitSHA = regexp.MustCompile("^[0-9a-f]{40}$")
+
+func (e *Entry) decodeExternalGit(format Format, raw json.RawMessage) bool {
 	if format != Claude && format != Copilot {
-		return "", false
+		return false
 	}
 	var fields map[string]string
-	if json.Unmarshal(raw, &fields) != nil || len(fields) != 2 {
-		return "", false
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
 	}
-	switch kind {
+	var repoURL, subdir string
+	for k, v := range fields {
+		if v == "" {
+			return false
+		}
+		switch k {
+		case "source", "ref", "sha":
+		case "repo":
+			if e.SourceKind != "github" {
+				return false
+			}
+		case "url":
+			if e.SourceKind != "url" && e.SourceKind != "git-subdir" {
+				return false
+			}
+		case "path":
+			if format != Copilot && e.SourceKind != "git-subdir" {
+				return false
+			}
+			var ok bool
+			if len(v) > GitMaxPathBytes || strings.Count(strings.TrimPrefix(v, "./"), "/") >= GitMaxDirectoryDepth {
+				return false
+			}
+			if subdir, ok = portablePath(v); !ok {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	switch e.SourceKind {
 	case "github":
-		owner, repo, ok := strings.Cut(fields["repo"], "/")
-		if !ok || !githubComponent.MatchString(owner) || !githubRepository.MatchString(repo) || repo == "." || repo == ".." {
-			return "", false
-		}
-		return "https://github.com/" + owner + "/" + repo + ".git", true
+		repoURL = fields["repo"]
 	case "url":
-		u, err := GitURL(fields["url"])
-		if err != nil {
-			return "", false
+		repoURL = fields["url"]
+	case "git-subdir":
+		if format != Claude || subdir == "" {
+			return false
 		}
-		u.Host = AddressHost(u, false)
-		return u.String(), true
+		repoURL = fields["url"]
+	default:
+		return false
 	}
-	return "", false
+	if e.SourceKind == "github" || (e.SourceKind == "git-subdir" && !strings.Contains(repoURL, "://")) {
+		owner, repo, ok := strings.Cut(repoURL, "/")
+		if !ok || !githubComponent.MatchString(owner) || !githubRepository.MatchString(repo) || repo == "." || repo == ".." {
+			return false
+		}
+		repoURL = "https://github.com/" + owner + "/" + repo + ".git"
+	}
+	u, err := GitURL(repoURL)
+	if err != nil {
+		return false
+	}
+	ref, sha := fields["ref"], fields["sha"]
+	if ref != "" && (len(ref) > 1024 || plumbing.NewBranchReferenceName(ref).Validate() != nil) {
+		return false
+	}
+	if sha != "" && (!commitSHA.MatchString(sha) || plumbing.NewHash(sha).IsZero()) {
+		return false
+	}
+	u.Host = AddressHost(u, false)
+	e.Path, e.GitRef, e.GitSHA, e.GitSubdir = u.String(), ref, sha, subdir
+	return true
 }
 
 // PackageIdentity identifies the package independently of how the request was
 // authorized. Path retains its explicit port for the actual network request.
 func (e Entry) PackageIdentity() string {
-	if e.SourceKind != "github" && e.SourceKind != "url" {
+	if e.SourceKind != "github" && e.SourceKind != "url" && e.SourceKind != "git-subdir" {
 		return e.Path
 	}
 	u, err := GitURL(e.Path)
@@ -210,6 +266,9 @@ func (e Entry) PackageIdentity() string {
 		if ok && githubComponent.MatchString(owner) && githubRepository.MatchString(repo) {
 			u.Path = "/" + strings.ToLower(owner) + "/" + strings.TrimSuffix(strings.ToLower(repo), ".git") + ".git"
 		}
+	}
+	if e.GitSubdir != "" {
+		return u.String() + "#" + url.PathEscape(e.GitSubdir)
 	}
 	return u.String()
 }
@@ -283,9 +342,7 @@ func Decode(format Format, raw []byte) (Index, error) {
 			}
 			if entry.SourceKind == "local" {
 				dir = spec.Path
-			} else if location, ok := externalGitRoot(format, entry.SourceKind, src.Source); ok {
-				entry.Path = location
-			} else {
+			} else if !entry.decodeExternalGit(format, src.Source) {
 				entry.Diagnostic = "source"
 			}
 		}

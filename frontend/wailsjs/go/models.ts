@@ -8055,6 +8055,9 @@ export namespace oauthflow {
 export namespace plugincatalog {
 	
 	export class Entry {
+	    gitRef?: string;
+	    gitSha?: string;
+	    gitSubdir?: string;
 	    products?: string[];
 	    category?: string;
 	    authentication?: string;
@@ -8074,6 +8077,9 @@ export namespace plugincatalog {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.gitRef = source["gitRef"];
+	        this.gitSha = source["gitSha"];
+	        this.gitSubdir = source["gitSubdir"];
 	        this.products = source["products"];
 	        this.category = source["category"];
 	        this.authentication = source["authentication"];
