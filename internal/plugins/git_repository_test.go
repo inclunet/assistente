@@ -55,7 +55,24 @@ func gitStoreFixture(t *testing.T, version string) (plumbing.Hash, []byte) {
 	if _, err := index.Write([]byte(`{"name":"store","owner":{"name":"team"},"plugins":[]}`)); err != nil {
 		t.Fatal(err)
 	}
-	tree := object.Tree{Entries: []object.TreeEntry{{Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: store(blob)}}}
+	manifest := store(blob)
+	child := object.Tree{Entries: []object.TreeEntry{{Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
+	childObj := new(plumbing.MemoryObject)
+	if err := child.Encode(childObj); err != nil {
+		t.Fatal(err)
+	}
+	childHash := store(childObj)
+	asset := new(plumbing.MemoryObject)
+	asset.SetType(plumbing.BlobObject)
+	if _, err := asset.Write([]byte("alternate")); err != nil {
+		t.Fatal(err)
+	}
+	alternateTree := object.Tree{Entries: []object.TreeEntry{{Name: "origin.txt", Mode: filemode.Regular, Hash: store(asset)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
+	alternateObj := new(plumbing.MemoryObject)
+	if err := alternateTree.Encode(alternateObj); err != nil {
+		t.Fatal(err)
+	}
+	tree := object.Tree{Entries: []object.TreeEntry{{Name: "alternate", Mode: filemode.Dir, Hash: store(alternateObj)}, {Name: "kit", Mode: filemode.Dir, Hash: childHash}, {Name: "marketplace.json", Mode: filemode.Regular, Hash: store(index)}, {Name: "plugin.json", Mode: filemode.Regular, Hash: manifest}}}
 	treeObj := new(plumbing.MemoryObject)
 	if err := tree.Encode(treeObj); err != nil {
 		t.Fatal(err)
@@ -79,6 +96,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	next, second := gitStoreFixture(t, "2")
 	var changed atomic.Bool
 	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	missingSHA := strings.Repeat("a", 40)
 	var packs atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current, pack := head, first
@@ -93,10 +111,20 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Error(r.Method, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+"0000")
+			_, _ = io.WriteString(w, pkt("# service=git-upload-pack\n")+"0000"+pkt(current.String()+" HEAD\x00shallow symref=HEAD:refs/heads/main\n")+pkt(current.String()+" refs/heads/main\n")+pkt(next.String()+" refs/heads/next\n")+pkt(next.String()+" refs/heads/refs/releases/v1\n")+pkt(next.String()+" refs/tags/release\n")+pkt(head.String()+" refs/tags/annotated\n")+pkt(next.String()+" refs/tags/annotated^{}\n")+"0000")
 		case "/team/store.git/git-upload-pack", "/team/release#v2.git/git-upload-pack":
 			packs.Add(1)
 			data, err := io.ReadAll(r.Body)
+			if strings.Contains(string(data), "want "+missingSHA) {
+				w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+				_, _ = io.WriteString(w, pkt("ERR upload-pack: not our ref "+missingSHA+"\n"))
+				return
+			}
+			if strings.Contains(string(data), "want "+next.String()) {
+				current, pack = next, second
+			} else if strings.Contains(string(data), "want "+head.String()) {
+				current, pack = head, first
+			}
 			if err != nil || r.Method != "POST" || !strings.Contains(string(data), "want "+current.String()) || !strings.Contains(string(data), "deepen 1") {
 				t.Error(r.Method, string(data), err)
 			}
@@ -111,14 +139,14 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	defer server.Close()
 	client := RepositoryHTTPClient(nil, "", nil)
 	client.GetBaseClient().Transport = server.Client().Transport
-	archive, revision, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", "")
+	archive, revision, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", "", plugincatalog.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if revision != gitRevisionPrefix+head.String() {
 		t.Fatal(revision)
 	}
-	unchanged, hash, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", revision)
+	unchanged, hash, err := readGitRepository(context.Background(), client, server.URL+"/team/store.git", revision, plugincatalog.Entry{})
 	if err != nil || unchanged != nil || hash != revision || packs.Load() != 1 {
 		t.Fatal(hash, err, packs.Load())
 	}
@@ -126,8 +154,42 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 	if err != nil || snap.Manifest.Name != "sample" {
 		t.Fatal(snap, err)
 	}
+	t.Run("branch tag and pinned commit use the selected subtree", func(t *testing.T) {
+		for _, source := range []plugincatalog.Entry{{GitRef: "next"}, {GitRef: "refs/heads/next"}, {GitRef: "refs/releases/v1"}, {GitRef: "release"}, {GitRef: "refs/tags/release"}, {GitRef: "refs/tags/annotated"}, {GitRef: "deleted", GitSHA: next.String()}} {
+			source.GitSubdir = "kit"
+			archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source)
+			if err != nil || rev != gitRevisionPrefix+next.String() {
+				t.Fatal(rev, err)
+			}
+			snap, err := archive.Package(server.URL, ".")
+			if err != nil || snap.Manifest.Version != "2" {
+				t.Fatal(snap, err)
+			}
+			if _, err := archive.Read("marketplace.json", 1024); err == nil {
+				t.Error("included file outside selected directory")
+			}
+		}
+		for _, source := range []plugincatalog.Entry{{GitRef: "missing"}, {GitSubdir: "missing"}, {GitSHA: missingSHA}} {
+			if _, _, err := readGitRepository(t.Context(), client, server.URL+"/team/store.git", "", source); !errors.Is(gitFailure(err), errGitSelection) {
+				t.Error(source, err)
+			}
+		}
+	})
+	t.Run("pinned transport failure remains distinct from an unavailable revision", func(t *testing.T) {
+		failed := RepositoryHTTPClient(nil, "", nil)
+		failed.GetBaseClient().Transport = storeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodPost {
+				return nil, errors.New("connection interrupted")
+			}
+			return server.Client().Transport.RoundTrip(req)
+		})
+		_, _, err := readGitRepository(t.Context(), failed, server.URL+"/team/store.git", "", plugincatalog.Entry{GitSHA: next.String()})
+		if err == nil || !errors.Is(gitFailure(err), errGitFormat) {
+			t.Fatal(err)
+		}
+	})
 	t.Run("escaped repository path", func(t *testing.T) {
-		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "")
+		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "", plugincatalog.Entry{})
 		if err != nil || archive == nil || rev != revision {
 			t.Fatal(rev, err)
 		}
@@ -150,7 +212,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 			}
 			return res, err
 		})
-		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "")
+		_, _, err = readGitRepository(t.Context(), redirected, "https://store.example:443/team/moved.git", "", plugincatalog.Entry{})
 		want := []string{"GET store.example:443/team/moved.git/info/refs", "GET store.example:443/team/release%23v2.git/info/refs", "POST store.example:443/team/release%23v2.git/git-upload-pack"}
 		if err != nil || !slices.Equal(requests, want) {
 			t.Fatal(requests, err)
@@ -281,6 +343,65 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 				t.Fatalf("request lost selected authority: %v", requests)
 			}
 		}
+		t.Run("persisted subdirectories keep their origin and pinned snapshot across a HEAD change", func(t *testing.T) {
+			pinnedStore := t.TempDir()
+			for file, entry := range map[string]string{
+				".claude-plugin/marketplace.json": `{"source":"git-subdir","url":"team/store","path":"kit","ref":"main","sha":"` + head.String() + `"}`,
+				"marketplace.json":                `{"source":"url","url":"https://github.com/team/store.git","path":"alternate","sha":"` + head.String() + `"}`,
+			} {
+				filepathName := filepath.Join(pinnedStore, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(filepathName), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepathName, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":`+entry+`}]}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := inventory.SaveRepository(ctx, pinnedStore, "", "", admit); err != nil {
+				t.Fatal(err)
+			}
+			all, err := inventory.Repositories(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var storeID, storeRevision string
+			for _, r := range all {
+				if r.Origin == pinnedStore {
+					storeID, storeRevision = r.ID, r.Revision
+				}
+			}
+			if storeID == "" {
+				t.Fatal("missing persisted store")
+			}
+			wantInstalled := map[string]string{}
+			for format, subdir := range map[plugincatalog.Format]string{plugincatalog.Claude: "kit", plugincatalog.Copilot: "alternate"} {
+				changed.Store(false)
+				read := func() (*pluginpackage.LocalSnapshot, error) {
+					return inventory.InspectRepositoryEntry(ctx, storeID, storeRevision, format, "sample")
+				}
+				before, err := read()
+				if err != nil {
+					t.Fatal(err)
+				}
+				asset, present := before.Files["origin.txt"]
+				if present != (subdir == "alternate") || (present && string(asset) != "alternate") {
+					t.Fatalf("unexpected asset for %s: %q", subdir, asset)
+				}
+				changed.Store(true)
+				wantOrigin := "https://github.com/team/store.git#" + subdir
+				inst, err := inventory.InstallSource(ctx, before.Origin, before.Digest, "", nil, admit, read)
+				if err != nil || inst.Origin != wantOrigin || before.Manifest.Version != "1" || inst.Digest != before.Digest {
+					t.Fatal(inst, err)
+				}
+				wantInstalled[wantOrigin] = before.Digest
+			}
+			for origin, digest := range wantInstalled {
+				var saved database.PluginInstallation
+				if err := db.Where("origin = ? AND name = ?", origin, "sample").Take(&saved).Error; err != nil || saved.Digest != digest {
+					t.Fatal(saved, err)
+				}
+			}
+		})
 	})
 	t.Run("refresh after catalog upgrade", func(t *testing.T) {
 		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "git.db")), &gorm.Config{})
@@ -352,7 +473,7 @@ func TestGitStoreClassifiesHTTPAuthenticationFailure(t *testing.T) {
 		client.GetBaseClient().Transport = server.Client().Transport
 		return client
 	}, nil)
-	_, _, err := i.download(database.WithUserID(context.Background(), "owner"), server.URL, "", true, &repositoryValidators{})
+	_, _, err := i.download(database.WithUserID(context.Background(), "owner"), server.URL, "", true, &repositoryValidators{}, plugincatalog.Entry{})
 	if err == nil || err.Error() != "PLUGIN_REPOSITORY_CREDENTIAL" {
 		t.Fatal(err)
 	}
@@ -388,7 +509,7 @@ func TestGitPortReachesNetworkConsent(t *testing.T) {
 	} {
 		decision := new(repositoryNetworkDecision)
 		client := RepositoryHTTPClient(nil, "", decision)
-		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "")
+		_, _, err := readGitRepository(t.Context(), client, "https://127.0.0.1"+tc.suffix+"/repo.git", "", plugincatalog.Entry{})
 		if err == nil || decision.calls != 1 || decision.dest.Port != tc.port || decision.dest.PortExplicit != tc.explicit {
 			t.Fatalf("suffix %q: decision %+v, error %v", tc.suffix, decision, err)
 		}

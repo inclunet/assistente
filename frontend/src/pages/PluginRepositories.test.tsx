@@ -63,6 +63,19 @@ describe('PluginRepositories', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(opener).toHaveFocus());
   });
+  it('groups equivalent commit pins and keeps distinct Git selections visible', async () => {
+    const sha = 'a'.repeat(40);
+    const index = (format: string, gitRef: string, gitSha?: string) => ({
+      format, name: 'catalog', entries: [{ name: 'kit', path: 'https://example.org/kit.git', gitRef, gitSha }],
+    });
+    mocks.list.mockResolvedValue([{ ...repo, indices: [
+      index('claude-code', 'old', sha), index('copilot-cli', 'next', sha),
+      index('cursor', sha), index('codex', 'next'),
+    ] }]);
+    render(<PluginRepositories session="pinned" catalog onFormOpenChange={vi.fn()} onPreview={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByRole('gridcell', { name: 'kit' })).toHaveLength(3));
+    expect(screen.getByRole('gridcell', { name: 'claude-code, copilot-cli' })).toBeInTheDocument();
+  });
   it('groups declarations of one package and previews only the chosen index', async () => {
     const auth = useAuthStore.getState();
     const workspace = useWorkspaceStore.getState().workspace;

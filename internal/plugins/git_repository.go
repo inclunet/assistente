@@ -33,6 +33,7 @@ const gitTreeLimit = 128 << 20
 const gitEntryLimit = 16384
 
 var errRepositoryCredential = errors.New("PLUGIN_REPOSITORY_CREDENTIAL")
+var errGitSelection = errors.New("PLUGIN_REPOSITORY_GIT_SELECTION")
 var errGitFormat = errors.New("PLUGIN_REPOSITORY_GIT")
 
 // Keep all Git HTTP calls on the application's session-bound credential and
@@ -98,6 +99,8 @@ func gitFailure(err error) error {
 		return errors.New("PLUGIN_REPOSITORY_NETWORK_DENIED")
 	case errors.Is(err, credentials.ErrCredentialResolution):
 		return errRepositoryCredential
+	case errors.Is(err, errGitSelection):
+		return errGitSelection
 	case errors.Is(err, pluginpackage.ErrTooLarge):
 		return errors.New("PLUGIN_REPOSITORY_TOO_LARGE")
 	default:
@@ -105,7 +108,7 @@ func gitFailure(err error) error {
 	}
 }
 
-func readGitRepository(ctx context.Context, client *httpclient.Client, origin, known string) (*pluginpackage.Archive, string, error) {
+func readGitRepository(ctx context.Context, client *httpclient.Client, origin, known string, selection plugincatalog.Entry) (*pluginpackage.Archive, string, error) {
 	endpoint, err := transport.NewEndpoint(origin)
 	if err != nil {
 		return nil, "", errGitFormat
@@ -133,10 +136,14 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if gitTransport.discoveredPath != "" {
 		endpoint.Path = gitTransport.discoveredPath
 	}
-	if refs.Head == nil || !refs.Capabilities.Supports(capability.Shallow) {
+	if !refs.Capabilities.Supports(capability.Shallow) {
 		return nil, "", errGitFormat
 	}
-	revision := gitRevisionPrefix + refs.Head.String()
+	target, err := selectedGitCommit(refs, selection)
+	if err != nil {
+		return nil, "", err
+	}
+	revision := gitRevisionPrefix + target.String()
 	if revision == known {
 		return nil, revision, nil
 	}
@@ -144,10 +151,14 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if err := request.Capabilities.Set(capability.Shallow); err != nil {
 		return nil, "", err
 	}
-	request.Wants = []plumbing.Hash{*refs.Head}
+	request.Wants = []plumbing.Hash{target}
 	request.Depth = packp.DepthCommits(1)
 	response, err := session.UploadPack(ctx, request)
 	if err != nil {
+		// go-git v5 formats the protocol ERR packet with %s, discarding its type.
+		if selection.GitSHA != "" && strings.TrimSpace(err.Error()) == "error decoding upload-pack response: upload-pack: not our ref "+target.String() {
+			return nil, "", errGitSelection
+		}
 		return nil, "", err
 	}
 	defer func() { _ = response.Close() }()
@@ -165,12 +176,53 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if err := packfile.UpdateObjectStorage(storage, bytes.NewReader(data)); err != nil {
 		return nil, "", err
 	}
-	commit, err := object.GetCommit(storage, *refs.Head)
+	commit, err := object.GetCommit(storage, target)
+	if selection.GitSHA != "" && errors.Is(err, plumbing.ErrObjectNotFound) {
+		return nil, "", errGitSelection
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	archive, err := gitTreeArchive(ctx, storage, commit.TreeHash)
+	root := commit.TreeHash
+	if selection.GitSubdir != "" {
+		tree, err := commit.Tree()
+		if err != nil {
+			return nil, "", err
+		}
+		sub, err := tree.Tree(selection.GitSubdir)
+		if err != nil {
+			return nil, "", errGitSelection
+		}
+		root = sub.Hash
+	}
+	archive, err := gitTreeArchive(ctx, storage, root)
 	return archive, revision, err
+}
+
+// An explicit pin wins even if the publisher later moves or deletes the named ref.
+func selectedGitCommit(refs *packp.AdvRefs, source plugincatalog.Entry) (plumbing.Hash, error) {
+	if source.GitSHA != "" {
+		return plumbing.NewHash(source.GitSHA), nil
+	}
+	if source.GitRef == "" {
+		if refs.Head != nil {
+			return *refs.Head, nil
+		}
+		return plumbing.ZeroHash, errGitFormat
+	}
+	names := []string{plumbing.NewBranchReferenceName(source.GitRef).String(), plumbing.NewTagReferenceName(source.GitRef).String()}
+	if strings.HasPrefix(source.GitRef, "refs/heads/") || strings.HasPrefix(source.GitRef, "refs/tags/") {
+		names = []string{source.GitRef}
+	}
+	for _, name := range names {
+		if hash, ok := refs.Peeled[name]; ok {
+			return hash, nil
+		}
+		if hash, ok := refs.References[name]; ok {
+			return hash, nil
+		}
+	}
+	return plumbing.ZeroHash, errGitSelection
 }
 
 // A delta's pack header bounds its instructions, not the resulting blob.
@@ -251,7 +303,7 @@ func gitTreeArchive(ctx context.Context, storage *memory.Storage, root plumbing.
 	var entries int
 	var walk func(plumbing.Hash, string, int) error
 	walk = func(id plumbing.Hash, dir string, depth int) error {
-		if depth > 32 {
+		if depth > plugincatalog.GitMaxDirectoryDepth {
 			return pluginpackage.ErrTooLarge
 		}
 		tree, err := object.GetTree(storage, id)
@@ -272,7 +324,7 @@ func gitTreeArchive(ctx context.Context, storage *memory.Storage, root plumbing.
 			if strings.EqualFold(e.Name, ".git") {
 				continue
 			}
-			if len(dir)+len(e.Name)+1 > 4096 {
+			if len(dir)+len(e.Name)+1 > plugincatalog.GitMaxPathBytes {
 				return pluginpackage.ErrTooLarge
 			}
 			name := path.Join(dir, e.Name)

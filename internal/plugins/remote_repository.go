@@ -64,7 +64,7 @@ func (i *Inventory) WithRemoteClient(create RemoteClient, watch func(context.Con
 
 // Validators describe the saved index. Package previews always read and hash the body.
 // Bump when discovery changes the interpretation of an unchanged remote store.
-const remoteCatalogRevisionPrefix = "catalog-v2:"
+const remoteCatalogRevisionPrefix = "catalog-v3:"
 
 type repositoryValidators struct {
 	etag, modified, root string
@@ -88,7 +88,7 @@ func validArchiveETag(value string) bool {
 	return true
 }
 
-func (i *Inventory) download(ctx context.Context, origin, reference string, git bool, cache *repositoryValidators) (*pluginpackage.Archive, string, error) {
+func (i *Inventory) download(ctx context.Context, origin, reference string, git bool, cache *repositoryValidators, selection plugincatalog.Entry) (*pluginpackage.Archive, string, error) {
 	if _, err := database.RequireUserID(ctx); err != nil {
 		return nil, "", err
 	}
@@ -109,7 +109,7 @@ func (i *Inventory) download(ctx context.Context, origin, reference string, git 
 		return nil, "", errors.New("PLUGIN_REPOSITORY_DOWNLOAD")
 	}
 	if git {
-		archive, revision, err := readGitRepository(ctx, client, u.String(), cache.root)
+		archive, revision, err := readGitRepository(ctx, client, u.String(), cache.root, selection)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
@@ -227,7 +227,7 @@ func (i *Inventory) saveRemote(ctx context.Context, origin, ref string, previous
 		}
 		id, expected = previous.ID, previous.Revision
 	}
-	archive, digest, err := i.download(ctx, origin, ref, git, &cache)
+	archive, digest, err := i.download(ctx, origin, ref, git, &cache, plugincatalog.Entry{})
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (i *Inventory) saveRemote(ctx context.Context, origin, ref string, previous
 }
 
 func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRepository, source plugincatalog.Entry) (*pluginpackage.LocalSnapshot, error) {
-	external := source.SourceKind == "github" || source.SourceKind == "url"
+	external := source.SourceKind == "github" || source.SourceKind == "url" || source.SourceKind == "git-subdir"
 	if !external && source.SourceKind != "local" {
 		return nil, ErrComponentUnavailable
 	}
@@ -280,7 +280,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 			archive, revision, err = pluginpackage.OpenLocalArchive(row.Origin)
 			revision = localZIPPrefix + revision
 		} else {
-			archive, revision, err = i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{})
+			archive, revision, err = i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{}, plugincatalog.Entry{})
 		}
 		if err != nil {
 			return nil, err
@@ -293,7 +293,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 		}
 	}
 	// The marketplace credential belongs only to its own transfer.
-	archive, _, err := i.download(ctx, source.Path, "", true, &repositoryValidators{})
+	archive, _, err := i.download(ctx, source.Path, "", true, &repositoryValidators{}, source)
 	if errors.Is(err, errRepositoryCredential) {
 		return nil, errors.New("PLUGIN_EXTERNAL_PRIVATE")
 	}

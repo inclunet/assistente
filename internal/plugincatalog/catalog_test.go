@@ -218,7 +218,7 @@ func TestExternalGitRootSources(t *testing.T) {
 		{`{"source":"github","repo":"Team/sample"}`, "https://github.com/Team/sample.git"},
 		{`{"source":"url","url":"https://GitHub.com/Team/sample.git"}`, "https://github.com/Team/sample.git"},
 		{`{"source":"url","url":"https://git.example.org/repo.git"}`, "https://git.example.org/repo.git"},
-		{`{"source":"github","repo":"Team/sample","ref":"next"}`, ""},
+		{`{"source":"github","repo":"Team/sample","ref":"next"}`, "https://github.com/Team/sample.git"},
 		{`{"source":"github","repo":"Team/.github"}`, "https://github.com/Team/.github.git"},
 		{`{"source":"url","url":"https://example.org:65536/repo.git"}`, ""},
 		{`{"source":"github","repo":"Team/../sample"}`, ""},
@@ -255,5 +255,45 @@ func TestExternalIdentityPreservesRequestAuthority(t *testing.T) {
 	entry := Entry{SourceKind: "url", Path: "https://example.org:8443/Team/Sample"}
 	if got := entry.PackageIdentity(); got != entry.Path {
 		t.Fatal(got)
+	}
+}
+
+func TestCatalogGitSubdirectoryFormats(t *testing.T) {
+	for _, tc := range []struct {
+		format Format
+		spec   string
+		valid  bool
+	}{
+		{Claude, `{"source":"git-subdir","url":"team/sample","path":"./plugins/a","ref":"next"}`, true},
+		{Copilot, `{"source":"github","repo":"team/sample","path":"plugins/a","ref":"next"}`, true},
+		{Claude, `{"source":"github","repo":"team/sample","path":"plugins/a"}`, false},
+		{Copilot, `{"source":"git-subdir","url":"team/sample","path":"plugins/a"}`, false},
+		{Claude, `{"source":"git-subdir","url":"team/sample","path":"../a"}`, false},
+		{Claude, `{"source":"git-subdir","url":"team/sample","path":"` + strings.Repeat("a/", GitMaxDirectoryDepth) + `b"}`, false},
+		{Claude, `{"source":"git-subdir","url":"team/sample","path":"` + strings.Repeat("a", GitMaxPathBytes+1) + `"}`, false},
+		{Claude, `{"source":"github","repo":"team/sample","sha":"abc"}`, false},
+	} {
+		idx, err := Decode(tc.format, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":`+tc.spec+`}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := idx.Entries[0]
+		if (e.Diagnostic == "") != tc.valid || tc.valid && (e.GitRef != "next" || e.GitSubdir != "plugins/a" || e.PackageIdentity() != "https://github.com/team/sample.git#plugins%2Fa") {
+			t.Error(tc, e)
+		}
+	}
+}
+
+func TestExternalGitSourcesPreservePinnedCommit(t *testing.T) {
+	const pin = "1234567890abcdef1234567890abcdef12345678"
+	for _, format := range []Format{Claude, Copilot} {
+		idx, err := Decode(format, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":{"source":"github","repo":"team/sample","ref":"release","sha":"`+pin+`"}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := idx.Entries[0]
+		if entry.Diagnostic != "" || entry.GitRef != "release" || entry.GitSHA != pin {
+			t.Errorf("%s: %+v", format, entry)
+		}
 	}
 }

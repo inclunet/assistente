@@ -409,6 +409,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       addGit: 'Adicionar repositório Git',
       gitSizeError: 'O repositório excede o limite de tamanho para lojas.',
       catalogOffline: 'Algumas lojas não puderam ser atualizadas. O catálogo mostra a última cópia disponível.',
+      gitSelectionUnavailable: 'A revisão ou pasta Git indicada no catálogo está indisponível. Confira a origem do pacote na loja.',
       gitError: 'Não foi possível ler a loja Git. Confira a URL de clone, a conexão e a credencial.',
       storeDetected: 'Loja de plugins encontrada',
       storeDetectedPrompt: 'Adicionar a loja {{name}} a partir de {{origin}}?',
