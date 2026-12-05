@@ -27,6 +27,12 @@ import { Input } from '../components/ui/Input';
 
 interface ResourceOption { entry?: string; scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
+function sourceRows(catalog: plugins.BuilderSourceCatalog): ResourceOption[] {
+  return (catalog.options ?? []).map(item => ({
+    id: item.slug, label: item.name, entry: item.entry, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
+  }));
+}
+
 interface EditorProps {
   forExport?: boolean;
   initial?: plugins.BuilderRequest;
@@ -114,9 +120,7 @@ export default function PluginBuilder({
           id, label: bySlug.get(id)?.name || id, description: bySlug.get(id)?.description,
         })));
       }
-      if (sourceList.status === 'fulfilled') setSourceOptions((sourceList.value.options ?? []).map(item => ({
-        id: item.slug, label: item.name, entry: item.entry, description: item.description, scope: item.type, unavailableReason: item.unavailableReason,
-      })));
+      if (sourceList.status === 'fulfilled') setSourceOptions(sourceRows(sourceList.value));
       if (ruleList.status === 'fulfilled') setRuleOptions((ruleList.value ?? []).map(rule => ({id: rule.slug, label: rule.name, description: rule.description, scope: rule.type})));
       if (names.status === 'fulfilled') {
         const bySlug = new Map((skillDetails.status === 'fulfilled' ? skillDetails.value ?? [] : []).map(item => [item.slug, item]));
@@ -232,6 +236,15 @@ export default function PluginBuilder({
         setPreview(null);
         if (message.includes('PLUGIN_BUILDER_SELECTION')) setStatus('plugins.builderSelectionError');
         else if (message.includes('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:')) {
+          try {
+            const catalog = await BuilderSourceComponents();
+            if (!mounted.current) return;
+            setSourceOptions(sourceRows(catalog));
+            if (catalog.partial) setSourcesIncomplete(true);
+          } catch {
+            if (!mounted.current) return;
+            setSourcesIncomplete(true);
+          }
           const ref = sourceSelection.find(value => message.endsWith(':' + value));
           setFailedResource(sourceOptions.find(option => option.id === ref)?.label || ref?.split('/').slice(2).join('/') || '');
           setStatus('plugins.builderSourceChanged');

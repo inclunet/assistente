@@ -9,7 +9,8 @@ const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['w
 vi.mock('@wailsjs/go/wailsapi/Skills', () => ({GetSelectableSkills: async () => [{slug:'notes',name:'notes',description:'Anotações da reunião'}]}));
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderSourceComponents: async () => ({options:[{slug:"source/revision/agent", name:"Leitor",type:"agent",description:"Minha equipe"},{slug:'source/revision/hook',name:'Verificador',type:'hook'},{slug:'source/revision/invalid',name:'Incompatível',type:'hook',entry:'hooks/validar.json',unavailableReason:'hookConfiguration'}],partial:false}), BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
+const sourceCatalog = vi.hoisted(() => vi.fn());
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderSourceComponents: () => sourceCatalog() ?? ({options:[{slug:"source/revision/agent", name:"Leitor",type:"agent",description:"Minha equipe"},{slug:'source/revision/hook',name:'Verificador',type:'hook'},{slug:'source/revision/invalid',name:'Incompatível',type:'hook',entry:'hooks/validar.json',unavailableReason:'hookConfiguration'}],partial:false}), BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
 vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string, path?: string})=>key === 'plugins.hookConfiguration' ? 'Verifique ' + args?.path : key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
 
@@ -44,13 +45,20 @@ describe('PluginBuilder', () => {
 
   it('orienta a refazer uma seleção cuja revisão ficou indisponível', async () => {
     mock.list.mockResolvedValue([]);
-    mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:origem/antiga/agents/leitor.md'));
+    const option = (revision:string) => ({options:[{slug:'origem/'+revision+'/agents/leitor.md', name:'Leitor '+revision,type:'agent'}],partial:false});
+    sourceCatalog.mockReturnValueOnce(option('antiga')).mockReturnValueOnce(option('atual'));
+    mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_SOURCE_UNAVAILABLE:origem/antiga/agents/leitor.md')).mockResolvedValueOnce({name:'Equipe',digest:'atual',files:['plugin.json'],contents:{},components:[]});
     const user = userEvent.setup();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:['origem/antiga/agents/leitor.md']})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
     expect(await screen.findByText('plugins.builderSourceChanged')).toBeVisible();
     await user.click(screen.getByRole('button',{name:'plugins.builderSourceComponents'}));
     expect(screen.getByRole('tab',{name:'plugins.builderSourceComponents'})).toHaveAttribute('aria-selected','true');
+    await user.click(screen.getByRole('gridcell',{name:'origem/antiga/agents/leitor.md'}));
+    await user.click(screen.getByRole('gridcell',{name:'Leitor atual'}));
+    await user.click(screen.getByRole('tab',{name:'plugins.builderContents'}));
+    await waitFor(() => expect(mock.preview).toHaveBeenLastCalledWith(expect.objectContaining({sourceComponents:['origem/atual/agents/leitor.md']})));
+
   });
 
   it('seleciona as regras locais na grade do projeto', async () => {
