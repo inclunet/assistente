@@ -90,6 +90,28 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if err := json.Unmarshal(preview.Files[".claude-plugin/plugin.json"], &external); err != nil || len(external.Agents) != 1 || !strings.HasSuffix(external.Agents[0], "/agents/reviewer.md") {
 		t.Fatalf("manifesto Claude: %+v, %v", external, err)
 	}
+	// Outra instalação pode fornecer exatamente os mesmos bytes. A grade precisa
+	// associar cada seleção ao mesmo arquivo, inclusive após remover a primeira.
+	var agentRef string
+	for _, ref := range req.SourceComponents {
+		if strings.HasSuffix(ref, "reviewer.md") {
+			agentRef = ref
+		}
+	}
+	_, same, _ := strings.Cut(agentRef, "/")
+	for _, refs := range [][]string{{agentRef, "another/" + same}, {"another/" + same}} {
+		matches := map[string]bool{}
+		for _, c := range (BuilderRequest{SourceComponents: refs}).PreviewComponents(preview) {
+			if c.Kind == "agent" && c.Entry != "" && c.BuilderClaudeAgent {
+				matches[c.Slug] = true
+			}
+		}
+		for _, ref := range refs {
+			if !matches[ref] {
+				t.Fatalf("seleção sem arquivo na prévia: %v", ref)
+			}
+		}
+	}
 	for _, c := range req.PreviewComponents(preview) {
 		if c.BuilderClaudeAgent != (c.Kind == "agent") {
 			t.Fatalf("destino Claude: %+v", c)

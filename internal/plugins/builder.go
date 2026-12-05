@@ -191,14 +191,14 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 	for id, file := range builderRuleFiles(request.ContextRules) {
 		sourceSlugs[file] = id
 	}
+	sourceRefs := map[string][]string{}
 	for _, ref := range request.SourceComponents {
 		_, key, _ := strings.Cut(ref, "/")
 		digest, entry, _ := strings.Cut(key, "/")
-		if strings.HasPrefix(entry, sourcePrefix) {
-			sourceSlugs[entry] = ref
-		} else {
-			sourceSlugs[sourcePrefix+digest+"/"+entry] = ref
+		if !strings.HasPrefix(entry, sourcePrefix) {
+			entry = sourcePrefix + digest + "/" + entry
 		}
+		sourceRefs[entry] = append(sourceRefs[entry], ref)
 	}
 	var claude struct {
 		Agents []string `json:"agents"`
@@ -210,6 +210,14 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 	for index, component := range components {
 		if component.Kind == "agent" {
 			components[index].BuilderClaudeAgent = slices.Contains(claude.Agents, "./"+component.Entry)
+		}
+		if refs := sourceRefs[component.Key]; len(refs) > 0 {
+			components[index].Slug = refs[0]
+			for _, ref := range refs[1:] {
+				equivalent := components[index]
+				equivalent.Slug = ref
+				components = append(components, equivalent)
+			}
 		}
 		if slug, ok := sourceSlugs[component.Key]; ok {
 			components[index].Slug = slug
