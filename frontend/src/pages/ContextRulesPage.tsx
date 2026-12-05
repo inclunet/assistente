@@ -43,6 +43,9 @@ export default function ContextRulesPage() {
 
 function RuleManager({ session, workspace }: { session: string; workspace?: string }) {
   const { t } = useTranslation();
+  const formatScope = (row: Row) => row.origin === 'repository' && !row.patterns?.length
+    ? t('contextRules.allProjectTurns') : (row.patterns ?? []).join(', ');
+
   const { pathname } = useLocation();
   const [query, setQuery] = useSearchParams();
   const filter = query.get('plugin');
@@ -204,7 +207,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
       label: t('contextRules.origin'),
       format: (_, r) => [t('contextRules.' + r.origin), r.sourceLabel].filter(Boolean).join(' · '),
     },
-    { key: 'patterns', label: t('contextRules.patterns'), format: (_, r) => r.patterns.join(', ') },
+    { key: 'patterns', label: t('contextRules.patterns'), format: (_, r) => formatScope(r) },
     {
       key: 'disabled',
       label: t('contextRules.state'),
@@ -332,7 +335,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
         <Modal isOpen readingMode title={view.name} onClose={() => setView(null)}>
           <p>
             {[t('contextRules.' + view.origin), view.sourceLabel].filter(Boolean).join(' · ')} ·{' '}
-            {view.patterns.join(', ')}
+            {formatScope(view)}
           </p>
           <div dangerouslySetInnerHTML={{ __html: readingMarkdownToHtml(view.instructions) }} />
         </Modal>

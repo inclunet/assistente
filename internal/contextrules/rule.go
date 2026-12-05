@@ -54,6 +54,10 @@ func matchesAttachment(rule Rule, name string) bool {
 // ParseCursor reads only file-scoped MDC rules. Other activation modes must
 // remain identifiable to the caller rather than applying more broadly.
 func ParseCursor(name string, raw []byte) (Rule, error) {
+	return parseCursor(name, raw, false)
+}
+
+func parseCursor(name string, raw []byte, projectFile bool) (Rule, error) {
 	if len(raw) > MaxDefinitionBytes || !utf8.Valid(raw) {
 		return Rule{}, ErrInvalid
 	}
@@ -85,6 +89,9 @@ func ParseCursor(name string, raw []byte) (Rule, error) {
 			return Rule{}, ErrInvalid
 		}
 		if always {
+			if projectFile {
+				return ruleBody(name, nil, strings.TrimSpace(strings.Join(lines[end+1:], "\n")))
+			}
 			return Rule{}, ErrUnsupported
 		}
 	}
@@ -142,6 +149,10 @@ func definition(name string, patterns []string, instructions string) (Rule, erro
 		}
 		patterns[i] = p
 	}
+	return ruleBody(name, patterns, instructions)
+}
+
+func ruleBody(name string, patterns []string, instructions string) (Rule, error) {
 	if len(patterns) > 128 || strings.TrimSpace(name) == "" || len(name) > 256 || len(instructions) > MaxDefinitionBytes || strings.TrimSpace(instructions) == "" {
 		return Rule{}, ErrInvalid
 	}

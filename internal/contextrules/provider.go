@@ -24,7 +24,7 @@ type Provider struct{ Catalog Catalog }
 func (Provider) Name() string { return providerName }
 
 func (Provider) Metadata() contextprovider.ProviderMetadata {
-	return contextprovider.ProviderMetadata{Name: providerName, DisplayName: "File rules", Description: "Instructions for workspace files involved in the turn.", DefaultEnabled: true, DefaultBudget: defaultBudget}
+	return contextprovider.ProviderMetadata{Name: providerName, DisplayName: "File rules", Description: "Project-wide instructions and rules for files involved in the turn.", DefaultEnabled: true, DefaultBudget: defaultBudget}
 }
 
 func (p Provider) Build(ctx context.Context, req contextprovider.BuildRequest) ([]contextprovider.Block, error) {
@@ -62,7 +62,7 @@ func (p Provider) Build(ctx context.Context, req contextprovider.BuildRequest) (
 var fileMention = regexp.MustCompile("`([^`\\r\\n]+)`|([^\\s`()<>\"']*[./\\\\][^\\s`()<>\"']*[^\\s`()<>\"'.,;:!?])")
 
 func (c Catalog) projectBlocks(ctx context.Context, directory string, names []string, budget int, used map[string]bool, attachments []string) ([]contextprovider.Block, error) {
-	if len(names) == 0 && len(attachments) == 0 {
+	if directory == "" && len(attachments) == 0 {
 		return nil, nil
 	}
 	var root *os.Root
@@ -99,10 +99,11 @@ func (c Catalog) projectBlocks(ctx context.Context, directory string, names []st
 			files = append(files, filepath.ToSlash(name))
 		}
 	}
+	mode := turnRules
 	if len(files) == 0 && len(attachments) == 0 {
-		return nil, nil
+		mode = projectWideRules
 	}
-	rules, err := c.rules(ctx, directory, root, false)
+	rules, err := c.rules(ctx, directory, root, mode)
 	if err != nil && rules == nil {
 		return nil, err
 	}
@@ -111,9 +112,13 @@ func (c Catalog) projectBlocks(ctx context.Context, directory string, names []st
 		if rule.Disabled || used[rule.ID] {
 			continue
 		}
-		if slices.ContainsFunc(files, func(file string) bool { return matches(rule, file) }) ||
+		projectWide := root != nil && rule.Origin == Repository && len(rule.Patterns) == 0
+		if projectWide || slices.ContainsFunc(files, func(file string) bool { return matches(rule, file) }) ||
 			slices.ContainsFunc(attachments, func(name string) bool { return matchesAttachment(rule, name) }) {
 			content := "<file_rule patterns=\"" + html.EscapeString(strings.Join(rule.Patterns, ", ")) + "\">\n" + html.EscapeString(rule.Instructions) + "\n</file_rule>"
+			if projectWide {
+				content = "<project_rule>\n" + html.EscapeString(rule.Instructions) + "\n</project_rule>"
+			}
 			size := contextprovider.RuneLen(content)
 			if size <= budget {
 				blocks = append(blocks, contextprovider.Block{Provider: providerName, Name: rule.ID, Volatility: contextprovider.VolatilityTurnDynamic, Content: content})

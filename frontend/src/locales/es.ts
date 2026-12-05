@@ -1131,6 +1131,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
     },
 
     contextRules: {
+      allProjectTurns: 'Todos los turnos de este proyecto',
       partial: 'Algunas fuentes de reglas no están disponibles.',
       title: 'Reglas de contexto',
       rule: 'regla de contexto',
@@ -2550,7 +2551,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         workspace: 'Workspace',
       },
       contextProviderDescriptions: {
-        file_rules: 'Instrucciones para los archivos del proyecto usados en el turno.',
+        file_rules: 'Instrucciones permanentes del proyecto y reglas para los archivos usados en el turno.',
         memory: 'Hechos guardados sobre usuario, proyecto y conversación que pueden entrar automáticamente en el prompt.',
         tasklist: 'Listas de tareas vinculadas a la conversación actual cuando el soporte de tasklists está activo.',
         workspace: 'Workspace actual, pestañas, superficie activa y estado del editor en este turno.',

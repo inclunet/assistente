@@ -29,13 +29,27 @@ type Catalog struct {
 	PluginRules func(context.Context) ([]Rule, error)
 }
 
-func (c Catalog) rules(ctx context.Context, directory string, root *os.Root, management bool) ([]Rule, error) {
+type ruleQuery int
+
+const (
+	turnRules ruleQuery = iota
+	projectWideRules
+	managementRules
+)
+
+func (c Catalog) rules(ctx context.Context, directory string, root *os.Root, queryMode ruleQuery) ([]Rule, error) {
 	rules := []Rule{}
 	var problem error
 	if root != nil {
 		rules, problem = ProjectRules(ctx, root)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+	}
+	if queryMode == projectWideRules {
+		rules = slices.DeleteFunc(rules, func(r Rule) bool { return len(r.Patterns) > 0 })
+		if len(rules) == 0 {
+			return nil, problem
 		}
 	}
 	if rules == nil {
@@ -58,7 +72,13 @@ func (c Catalog) rules(ctx context.Context, directory string, root *os.Root, man
 		return nil, errors.New("catálogo de regras indisponível")
 	}
 	var saved []Rule
-	if err := db.WithContext(ctx).Where("user_id=? AND (origin IN ? OR source=?)", owner, []string{Personal, Plugin}, directory).Order("origin, source, name").Find(&saved).Error; err != nil {
+	query := db.WithContext(ctx).Where("user_id=?", owner)
+	if queryMode == projectWideRules {
+		query = query.Where("origin=? AND source=?", Repository, directory)
+	} else {
+		query = query.Where("(origin IN ? OR source=?)", []string{Personal, Plugin}, directory)
+	}
+	if err := query.Order("origin, source, name").Find(&saved).Error; err != nil {
 		return nil, err
 	}
 	type key struct{ source, name, digest string }
@@ -69,7 +89,7 @@ func (c Catalog) rules(ctx context.Context, directory string, root *os.Root, man
 		case Repository:
 			disabled[r.Name] = true
 		case Plugin:
-			if management {
+			if queryMode == managementRules {
 				activated[key{r.Source, r.Name, r.Digest}] = true
 			} else {
 				rules = append(rules, r)
@@ -83,7 +103,7 @@ func (c Catalog) rules(ctx context.Context, directory string, root *os.Root, man
 			rules[i].Disabled = disabled[rules[i].Name]
 		}
 	}
-	if management && c.PluginRules != nil {
+	if queryMode == managementRules && c.PluginRules != nil {
 		items, err := c.PluginRules(ctx)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -106,12 +126,12 @@ func (c Catalog) List(ctx context.Context, directory string) ([]Rule, error) {
 		var err error
 		root, err = os.OpenRoot(directory)
 		if err != nil {
-			items, catalogErr := c.rules(ctx, directory, nil, true)
+			items, catalogErr := c.rules(ctx, directory, nil, managementRules)
 			return items, errors.Join(err, catalogErr)
 		}
 		defer func() { _ = root.Close() }()
 	}
-	return c.rules(ctx, directory, root, true)
+	return c.rules(ctx, directory, root, managementRules)
 }
 
 func (c Catalog) change(ctx context.Context, admit commandsecurity.Admission, fn func(*gorm.DB, string) error) error {

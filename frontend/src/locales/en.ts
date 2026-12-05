@@ -1132,6 +1132,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
     },
 
     contextRules: {
+      allProjectTurns: 'Every turn in this project',
       partial: 'Some rule sources are unavailable.',
       title: 'Context rules',
       rule: 'context rule',
@@ -2547,7 +2548,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         workspace: 'Workspace',
       },
       contextProviderDescriptions: {
-        file_rules: 'Instructions for project files involved in the turn.',
+        file_rules: 'Project-wide instructions and rules for files involved in the turn.',
         memory: 'Saved user, project, and conversation facts that can enter the prompt automatically.',
         tasklist: 'Task lists linked to the current conversation when tasklist support is active.',
         workspace: 'Current workspace, tabs, active surface, and editor state for this turn.',

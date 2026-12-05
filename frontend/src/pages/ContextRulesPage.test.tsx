@@ -10,6 +10,7 @@ import { createLocalCommandKeyboard, type LocalCommandKeyboardMap } from '../lib
 import wire from '../lib/__fixtures__/commandKeyboardMap.json';
 import { useConfirmStore } from '../store/confirmStore';
 import { SetContextRuleActive } from '@wailsjs/go/wailsapi/Settings';
+import i18n from '../lib/i18n';
 import ContextRulesPage from './ContextRulesPage';
 
 const list = vi.hoisted(() => vi.fn());
@@ -55,6 +56,15 @@ describe('Regras de contexto', () => {
       ],
     });
   });
+  it('identifica na grade uma regra permanente do projeto', async () => {
+    list.mockResolvedValueOnce({ project: 'projeto', partial: false, rules: [
+      database.ContextRule.createFrom({id:'file:permanente', origin:'repository', name:'permanente.mdc',
+        patterns:null,instructions:'Convenção do projeto.',disabled:false}),
+    ] });
+    render(<MemoryRouter initialEntries={['/settings/context-rules']}><ContextRulesPage /></MemoryRouter>);
+    expect(await screen.findByRole('gridcell', {name: i18n.t('contextRules.allProjectTurns')})).toBeVisible();
+  });
+
   it('abre a criação pelo mapa de comandos e recusa uma segunda abertura sobre o formulário', async () => {
     const workspace = useWorkspaceStore.getState().workspace;
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
