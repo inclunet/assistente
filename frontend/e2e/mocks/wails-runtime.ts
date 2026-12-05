@@ -107,7 +107,7 @@ export function buildWailsMockScript(): string {
     // responsible for deciding whether a presentation is available now.
     localPaletteCommands: [
       'workspaces.rename.open', 'workspaces.delete.open',
-      'plugins.tab.next', 'plugins.tab.previous', 'plugins.details.preview', 'plugins.details.cancel',
+      'settings.tab.next', 'settings.tab.previous', 'plugins.tab.next', 'plugins.tab.previous', 'plugins.details.preview', 'plugins.details.cancel',
       'allowlists.create.open', 'command_settings.create.open',
       'providers.create.open', 'providers.api.create.open', 'providers.acp.create.open', 'providers.chatgpt.create.open',
       'tasklists.create.open',

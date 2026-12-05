@@ -9,10 +9,12 @@ import type { LocalCommandContextLease } from './commandLocalKeyboard';
 export const COMMAND_SETTINGS_CREATE_COMMAND_ID = 'command_settings.create.open';
 
 export const WORKSPACE_LIST_COMMAND_IDS = ['workspaces.rename.open', 'workspaces.delete.open'] as const;
+export const SETTINGS_TAB_COMMAND_IDS = ['settings.tab.next', 'settings.tab.previous'] as const;
 export const PLUGIN_TAB_COMMAND_IDS = ['plugins.tab.next', 'plugins.tab.previous'] as const;
 export const PLUGIN_DETAILS_COMMAND_IDS = [...PLUGIN_TAB_COMMAND_IDS, 'plugins.details.preview', 'plugins.details.cancel'] as const;
 export const PAGE_PRESENTATION_COMMAND_IDS = [
   ...WORKSPACE_LIST_COMMAND_IDS,
+  ...SETTINGS_TAB_COMMAND_IDS,
   ...PLUGIN_DETAILS_COMMAND_IDS,
 	'allowlists.create.open',
   COMMAND_SETTINGS_CREATE_COMMAND_ID,

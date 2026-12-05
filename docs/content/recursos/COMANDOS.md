@@ -3109,3 +3109,7 @@ Ao escolher outro workspace, o retorno de foco aguarda sua abertura e aponta par
 
 Se a troca de workspace falhar, o foco retorna ao painel de origem somente se
 a origem continuar ativa e não houver nova navegação, modal ou mudança de sessão.
+
+### Guias de Configurações
+
+Em Configurações, Ctrl+Tab e Ctrl+PageDown avançam uma guia. Ctrl+Shift+Tab e Ctrl+PageUp voltam uma guia. O leitor de telas anuncia o destino e o foco vai para o conteúdo. Para percorrer os títulos, use as setas na lista de guias e pressione Enter para entrar no painel escolhido. Os comandos também aparecem na paleta como “Próxima aba de Configurações” e “Aba anterior de Configurações”.
