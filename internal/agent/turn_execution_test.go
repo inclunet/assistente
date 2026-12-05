@@ -74,7 +74,7 @@ func TestTurnRuntimeNotificaFalhaApenasAoRunCorreto(t *testing.T) {
 	svc.responseNotifier = n
 	failures := make(chan string, 2)
 	for _, id := range []string{"anterior", "atual"} {
-		n.Register(conv, messaging.ResponseCallback{TraceID: id, OnFailure: func(reason string) {
+		n.Register(conv, messaging.ResponseCallback{TraceID: id, OnFailure: func(reason, _, _ string) {
 			failures <- id + "/" + reason
 		}})
 	}
@@ -92,13 +92,49 @@ func TestTurnRuntimeNotificaFalhaApenasAoRunCorreto(t *testing.T) {
 	}
 }
 
+func TestOutputLimitNotificaDesfechoETextoSalvo(t *testing.T) {
+	for _, partial := range []string{"", "incompleta"} {
+		t.Run("texto="+partial, func(t *testing.T) {
+			svc, ctx, conv, turn, _ := setupTurnRuntime(t)
+			id, err := svc.EnsureTurnResponse(ctx, conv, turn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := messaging.NewResponseNotifier()
+			t.Cleanup(n.Stop)
+			svc.responseNotifier = n
+			result := make(chan [3]string, 1)
+			n.Register(conv, messaging.ResponseCallback{TraceID: "run", OnFailure: func(reason, text, id string) { result <- [3]string{reason, text, id} }})
+			channel := make(chan string, 1)
+			n.Register(conv, messaging.ResponseCallback{Callback: func(text, id string) { channel <- text }})
+			svc.SaveAndFinish(messaging.WithResponseRun(ctx, "run"), conv, turn, id, AgenticResult{FullResponse: partial, Finish: llm.FinishInfo{Reason: llm.FinishReasonMaxTokens}}, "", nil, nil)
+			select {
+			case got := <-result:
+				if got != [3]string{"output_limit", partial, id} {
+					t.Fatalf("desfecho=%v", got)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("run sem desfecho")
+			}
+			select {
+			case got := <-channel:
+				if got != partial {
+					t.Fatalf("texto entregue=%q", got)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("callback de resposta sem mensagem")
+			}
+		})
+	}
+}
+
 func TestTurnRuntimeNotificaLimiteAoSubagente(t *testing.T) {
 	svc, ctx, conv, turn, _ := setupTurnRuntime(t)
 	n := messaging.NewResponseNotifier()
 	t.Cleanup(n.Stop)
 	svc.responseNotifier = n
 	failures := make(chan string, 1)
-	n.Register(conv, messaging.ResponseCallback{TraceID: "run", OnFailure: func(reason string) { failures <- reason }})
+	n.Register(conv, messaging.ResponseCallback{TraceID: "run", OnFailure: func(reason, _, _ string) { failures <- reason }})
 	newSeamRunner(svc, conv, turn).finishLimitReached(messaging.WithResponseRun(ctx, "run"))
 	select {
 	case reason := <-failures:

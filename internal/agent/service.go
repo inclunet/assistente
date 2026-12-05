@@ -340,7 +340,10 @@ func (s *Service) SaveAndFinish(
 	loopStats *LoopStats,
 	surfaceOrigin *ports.ChatSurfaceOrigin,
 ) bool {
-	var savedMsgID string
+	var savedMsgID, interruption string
+	if result.Finish.Reason == llm.FinishReasonMaxTokens {
+		interruption = "output_limit"
+	}
 	// MCP nativo é evidência de uma ação já executada pelo provider. Ele deve
 	// ser registrado antes da finalização da mensagem: uma falha posterior no
 	// update do assistant não pode apagar o ledger e induzir um retry a repetir
@@ -377,8 +380,8 @@ func (s *Service) SaveAndFinish(
 		var err error
 		savedMsgID = assistantMessageID
 		state, reason := database.TurnCompleted, "completed"
-		if result.Finish.Reason == llm.FinishReasonMaxTokens {
-			state, reason = database.TurnInterrupted, "output_limit"
+		if interruption != "" {
+			state, reason = database.TurnInterrupted, interruption
 		}
 		err = s.finishTurn(ctx, conversationID, turnID, state, reason, assistantMessageID, &opts)
 		if errors.Is(err, database.ErrChatTurnStale) {
@@ -436,8 +439,8 @@ func (s *Service) SaveAndFinish(
 		reasoningTokens := result.Usage.ReasoningTokens
 		doneEvent.ReasoningTokens = &reasoningTokens
 	}
-	if result.Finish.Reason == llm.FinishReasonMaxTokens {
-		doneEvent.Reason = "output_limit"
+	if interruption != "" {
+		doneEvent.Reason = interruption
 		logging.Infof(ctx, "agent.service",
 			"provider informou limite de geração (finish_reason=%s, raw_reason=%q, provider=%q, model=%q, output_limit=%d, output_tokens=%v, reasoning_tokens=%v, response_bytes=%d)",
 			doneEvent.FinishReason, doneEvent.RawReason, doneEvent.Provider, doneEvent.Model,
@@ -488,7 +491,7 @@ func (s *Service) SaveAndFinish(
 			doneEvent.TurnPatch = patch
 		}
 		if s.responseNotifier != nil {
-			s.responseNotifier.NotifyContext(ctx, conversationID, result.FullResponse, savedMsgID)
+			s.responseNotifier.NotifySavedContext(ctx, conversationID, result.FullResponse, savedMsgID, interruption)
 		}
 
 		s.emitter.Emit("chat:stream", events.StreamEvent{

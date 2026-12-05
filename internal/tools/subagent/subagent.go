@@ -332,6 +332,9 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 			metadata["error"] = res.Error
 		}
 		if a.Raw {
+			if res.Status == subagent.StatusFailed && res.Error == "output_limit" {
+				return tools.ToolResult{Content: fmt.Sprintf("O subagente atingiu o limite de saída. Consulte o estado da execução com run_id=%q.", res.RunID), IsError: true, Metadata: metadata, Failure: &tools.ToolFailure{Code: "output_limit", Kind: tools.ErrorKindUnknown, Retryable: false}}, nil
+			}
 			if !utf8.ValidString(res.Response) {
 				return tools.ToolResult{
 					Content:  "Resposta raw do subagente não é UTF-8 válida e não pode ser devolvida exatamente.",

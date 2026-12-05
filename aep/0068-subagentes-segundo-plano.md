@@ -333,6 +333,8 @@ da anterior.
   os IDs em metadata e não altera o contrato default; se não couber no budget,
   falha explicitamente sem parcial; combinações com background/status/cancel
   falham antes da execução.
+- Um turno interrompido pelo limite de saída termina o run com `failed` e
+  `error: output_limit`, preservando o ID da mensagem e o resumo parcial.
 - Passar um `conversation_id` reabre a sub-conversa preservando o contexto; `clear:true`
   reseta antes de enviar.
 - `profile=<slug>` faz o sub-agente rodar com modelo/comportamento do profile indicado.

@@ -387,6 +387,15 @@ func TestToolRawReturnsIntegralContentAndMetadata(t *testing.T) {
 	}
 }
 
+func TestToolRawRecusaRespostaInterrompida(t *testing.T) {
+	runner := &fakeRunner{result: subagent.RunResult{RunID: "run", Status: subagent.StatusFailed, Error: "output_limit", Response: "texto incompleto"}}
+	tool := NewWithProvider(func() Runner { return runner })
+	res, err := tool.Execute(parentCtx(), json.RawMessage(`{"prompt":"gere dados","raw":true}`))
+	if err != nil || !res.IsError || res.RawExact || res.Failure == nil || res.Failure.Retryable || res.Failure.Code != "output_limit" || !strings.Contains(tools.ContentForModel(res), `run_id="run"`) || strings.Contains(res.Content, "texto incompleto") {
+		t.Fatalf("resultado=%+v erro=%v", res, err)
+	}
+}
+
 func TestToolRawRejectsInvalidUTF8WithoutPartial(t *testing.T) {
 	response := "prefixo-" + string([]byte{0xff, 0xfe}) + "-segredo"
 	runner := &fakeRunner{result: subagent.RunResult{
