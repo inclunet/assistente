@@ -1,35 +1,114 @@
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { database } from '@wailsjs/go/models';
 import { useAuthStore } from '../store/authStore';
+import { useWorkspaceStore } from '../store/workspaceStore';
+import { capturePagePresentationTarget } from '../lib/commandPagePresentation';
+import { createLocalCommandKeyboard, type LocalCommandKeyboardMap } from '../lib/commandLocalKeyboard';
+import wire from '../lib/__fixtures__/commandKeyboardMap.json';
 import ContextRulesPage from './ContextRulesPage';
 
 const list = vi.hoisted(() => vi.fn());
-vi.mock('@wailsjs/go/wailsapi/Settings', () => ({ ListContextRules: list, SaveContextRule: vi.fn(), DeleteContextRule: vi.fn(), SetContextRuleActive: vi.fn() }));
+vi.mock('@wailsjs/go/wailsapi/Settings', () => ({
+  ListContextRules: list,
+  SaveContextRule: vi.fn(),
+  DeleteContextRule: vi.fn(),
+  SetContextRuleActive: vi.fn(),
+}));
 
 describe('Regras de contexto', () => {
   beforeEach(() => {
-    useAuthStore.setState({ isAuthenticated:true, user:{ userId:'u',sessionId:'s' } as NonNullable<ReturnType<typeof useAuthStore.getState>['user']> });
-    list.mockResolvedValue({project:'projeto',partial:false,rules:[
-      database.ContextRule.createFrom({id:'plugin:a:rules/ui.mdc',origin:'plugin',source:'a',sourceLabel:'Equipe A',name:'rules/ui.mdc',patterns:['src/**'],instructions:'Use **componentes nativos**.',disabled:true}),
-      database.ContextRule.createFrom({id:'plugin:b:rules/ui.mdc',origin:'plugin',source:'b',sourceLabel:'Equipe B',name:'rules/ui.mdc',patterns:['src/**'],instructions:'Outras instruções',disabled:false}),
-    ]});
+    const auth = useAuthStore.getState();
+    onTestFinished(() => useAuthStore.setState(auth, true));
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: { userId: 'u', sessionId: 's' } as NonNullable<ReturnType<typeof useAuthStore.getState>['user']>,
+    });
+    list.mockResolvedValue({
+      project: 'projeto',
+      partial: false,
+      rules: [
+        database.ContextRule.createFrom({
+          id: 'plugin:a:rules/ui.mdc',
+          origin: 'plugin',
+          source: 'a',
+          sourceLabel: 'Equipe A',
+          name: 'rules/ui.mdc',
+          patterns: ['src/**'],
+          instructions: 'Use **componentes nativos**.',
+          disabled: true,
+        }),
+        database.ContextRule.createFrom({
+          id: 'plugin:b:rules/ui.mdc',
+          origin: 'plugin',
+          source: 'b',
+          sourceLabel: 'Equipe B',
+          name: 'rules/ui.mdc',
+          patterns: ['src/**'],
+          instructions: 'Outras instruções',
+          disabled: false,
+        }),
+      ],
+    });
   });
-  it('filtra a origem, expõe seu nome na grade e lê a definição externa sem editá-la', async()=>{
-    const user=userEvent.setup();
-    render(<MemoryRouter initialEntries={['/settings/context-rules?plugin=a']}><ContextRulesPage/></MemoryRouter>);
-    const grid=await screen.findByRole('grid');
-    const cell=await within(grid).findByRole('gridcell',{name:/rules\/ui.mdc/});
+  it('abre a criação pelo mapa de comandos e recusa uma segunda abertura sobre o formulário', async () => {
+    const workspace = useWorkspaceStore.getState().workspace;
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    useWorkspaceStore.setState({ workspace: { id: 'ws', name: 'Workspace', activeTabId: 't', tabs: [] } });
+    const pathname = '/settings/context-rules';
+    const keyboard = createLocalCommandKeyboard({
+      target: window,
+      loadMap: async () => structuredClone(wire) as unknown as LocalCommandKeyboardMap,
+      blocked: () => false,
+      readContext: () => ({
+        surfaceType: 'context-rules',
+        surfaceId: 'rules',
+        appPage: 'settings',
+        isCurrent: () => true,
+      }),
+      onDown: async ({ commandId }) => {
+        capturePagePresentationTarget(() => pathname, commandId)?.open(commandId);
+      },
+      onUp: async () => {},
+      reset: async () => {},
+    });
+    onTestFinished(() => {
+      keyboard.dispose();
+      focus.mockRestore();
+      useWorkspaceStore.setState({ workspace });
+    });
+    await keyboard.refresh();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[pathname]}>
+        <ContextRulesPage />
+      </MemoryRouter>
+    );
+    const cells = await screen.findAllByRole('gridcell', { name: /rules\/ui\.mdc/ });
+    cells[0].focus();
+    await user.keyboard('{Control>}n{/Control}');
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(capturePagePresentationTarget(() => pathname, 'context_rules.create.open')).toBeUndefined();
+  });
+  it('filtra a origem, expõe seu nome na grade e lê a definição externa sem editá-la', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/settings/context-rules?plugin=a']}>
+        <ContextRulesPage />
+      </MemoryRouter>
+    );
+    const grid = await screen.findByRole('grid');
+    const cell = await within(grid).findByRole('gridcell', { name: /rules\/ui.mdc/ });
     expect(within(grid).getByText(/Equipe A/)).toBeInTheDocument();
     expect(within(grid).queryByText(/Equipe B/)).not.toBeInTheDocument();
     cell.focus();
     await user.keyboard('{Enter}');
-    const documentRegion=await screen.findByRole('document');
+    const documentRegion = await screen.findByRole('document');
     expect(within(documentRegion).getByText('componentes nativos')).toBeInTheDocument();
     expect(within(documentRegion).queryByRole('textbox')).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
-    await waitFor(()=>expect(screen.queryByRole('document')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('document')).not.toBeInTheDocument());
   });
 });

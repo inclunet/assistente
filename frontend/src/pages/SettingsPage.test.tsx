@@ -17,10 +17,9 @@ vi.mock('../hooks/useAnnouncer', () => ({
 }));
 
 vi.mock('react-router-dom', () => ({
-  useLocation: () => ({pathname: '/settings/' + (mockTab ?? 'providers')}),
+  useLocation: () => ({key: 'settings', state: null, pathname: '/settings/' + (mockTab ?? 'providers')}),
   useParams: () => ({ tab: mockTab }),
   useNavigate: () => mockNavigate,
-  useLocation: () => ({key: 'settings',state:null}),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -215,7 +214,7 @@ describe('SettingsPage', () => {
       const container = screen.getByRole('tablist').closest('.settings-page')!;
       fireEvent.keyDown(container, { key: 'PageDown', code: 'PageDown', ctrlKey: true });
 
-      expect(mockNavigate).toHaveBeenCalledWith('/settings/channels', { replace: true });
+      expect(mockNavigate).toHaveBeenCalledWith('/settings/context-rules', { replace: true });
     });
 
     it('Ctrl+PageUp navega para a aba anterior', () => {

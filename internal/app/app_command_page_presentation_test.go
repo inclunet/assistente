@@ -82,7 +82,7 @@ func TestCommandPagePresentationClosedLocalCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.registry.List()) != 165 || len(view.LocalPaletteCommands) != 76 {
+	if len(p.registry.List()) != 170 || len(view.LocalPaletteCommands) != 81 {
 		t.Fatal("catalog counts")
 	}
 	for _, item := range commandProductPagePresentation {

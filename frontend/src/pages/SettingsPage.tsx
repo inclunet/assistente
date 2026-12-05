@@ -244,10 +244,9 @@ export default function SettingsPage() {
     focusSettingsContentWhenReady(activeTab);
   }, [activeTab, clearPendingShortcutFocus, focusSettingsContentWhenReady, location.key, location.state]);
 
-  const { pathname } = useLocation();
   usePagePresentationCommands({
     root: containerRef,
-    pathname,
+    pathname: location.pathname,
     allowedCommands: SETTINGS_TAB_COMMAND_IDS,
     readTarget: () => activeTab,
     isCurrent: () => true,

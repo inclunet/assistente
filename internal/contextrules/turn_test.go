@@ -12,8 +12,8 @@ import (
 	"assistente/internal/contextrules"
 	"assistente/internal/llm"
 	"assistente/internal/prompt"
-	"assistente/internal/tools/invocationctx"
 	"assistente/internal/tools/filesystem"
+	"assistente/internal/tools/invocationctx"
 )
 
 func TestModelMessagesFollowFileOrigin(t *testing.T) {
