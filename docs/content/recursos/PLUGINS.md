@@ -89,7 +89,7 @@ Para plugins Codex com hooks, consulte a lista de eventos na prévia. O Assisten
 
 Para instalar uma extensão Gemini CLI, selecione a pasta ou o ZIP com `gemini-extension.json`. A prévia identifica skills e servidores remotos que usam `httpUrl` (HTTP Streamable) ou `url` (SSE). Se a extensão exigir uma política, configuração ou contexto global sem equivalente, os detalhes indicam o requisito pendente.
 
-Para instalar um pacote legado do GitHub Copilot CLI, escolha a pasta ou o ZIP que contém `.plugin/plugin.json`, `plugin.json` legado sem schema ou `.github/plugin/plugin.json`. A prévia reconhece as skills em `skills/` e os servidores MCP compatíveis em `.mcp.json` ou `.github/mcp.json`.
+Para instalar um pacote legado do GitHub Copilot CLI, escolha a pasta ou o ZIP que contém `.plugin/plugin.json`, `plugin.json` legado sem schema ou `.github/plugin/plugin.json`. A prévia reconhece as skills em `skills/` e os servidores MCP compatíveis em `.mcp.json` ou `.github/mcp.json`. Agentes em `agents/*.agent.md` com descrição e instruções portáveis podem ser ativados para delegação. A lista de ferramentas admite leitura e busca por nome ou conteúdo, uma lista vazia desliga as ferramentas e a omissão herda as permitidas pelo perfil.
 
 Em pacotes Cursor, ative o agente nos detalhes da instalação. O Assistente procura em `agents/` ou, se o manifesto indicar `agents`, nos arquivos e pastas escolhidos pelo autor. `readonly: true` limita a delegação à leitura e busca permitidas pelo perfil. Um agente que exige execução em segundo plano ou modelo específico exibe o campo pendente na prévia.
 

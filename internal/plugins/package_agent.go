@@ -3,6 +3,7 @@ package plugins
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -45,8 +46,11 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 	name, _ := fields["name"].(string)
 	description, _ := fields["description"].(string)
 	run.AgentInstructions = strings.TrimSpace(strings.Join(lines[end+1:], "\n"))
-	if _, present := fields["name"]; !present && format == pluginpackage.Cursor {
+	if _, present := fields["name"]; !present && (format == pluginpackage.Cursor || format == pluginpackage.CopilotCLI) {
 		name = strings.TrimSuffix(path.Base(entry), path.Ext(entry))
+		if format == pluginpackage.CopilotCLI {
+			name = strings.TrimSuffix(name, ".agent")
+		}
 	}
 	if strings.TrimSpace(name) == "" {
 		return run, "name", invalid
@@ -77,7 +81,7 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 			if !ok || model == "" {
 				return run, key, invalid
 			}
-			if model != "inherit" {
+			if format == pluginpackage.CopilotCLI || model != "inherit" {
 				return run, key, unsupported
 			}
 			run.Model = model
@@ -95,8 +99,18 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 				}
 				run.Tools = []string{"read_file", "grep_search"}
 			}
+		case "disable-model-invocation", "user-invocable", "infer":
+			if key == "infer" && format == pluginpackage.CopilotCLI {
+				if _, present := fields["disable-model-invocation"]; present {
+					continue
+				}
+			}
+			enabled, ok := value.(bool)
+			if format != pluginpackage.CopilotCLI || !ok || enabled != (key != "disable-model-invocation") {
+				return run, key, unsupported
+			}
 		case "tools":
-			if format != pluginpackage.ClaudeCode {
+			if format != pluginpackage.ClaudeCode && format != pluginpackage.CopilotCLI {
 				return run, key, unsupported
 			}
 			var names []string
@@ -114,10 +128,29 @@ func readPackageAgent(format, entry string, raw []byte) (subagent.RunParams, str
 			default:
 				return run, key, invalid
 			}
+			if format == pluginpackage.CopilotCLI && len(names) == 1 && strings.TrimSpace(names[0]) == "*" {
+				continue
+			}
 			run.Tools = make([]string, 0, len(names))
 			for _, n := range names {
 				var tool string
-				switch strings.TrimSpace(n) {
+				n = strings.TrimSpace(n)
+				if format == pluginpackage.CopilotCLI {
+					switch strings.ToLower(n) {
+					case "read", "notebookread":
+						n = "Read"
+					case "search", "grep", "glob":
+						for _, tool := range []string{"grep_search", "search_files"} {
+							if !slices.Contains(run.Tools, tool) {
+								run.Tools = append(run.Tools, tool)
+							}
+						}
+						continue
+					default:
+						return run, key, unsupported
+					}
+				}
+				switch n {
 				case "Read":
 					tool = "read_file"
 				case "Grep":

@@ -139,7 +139,8 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 				}
 			}
 		}
-		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor) && agentFile && (declared || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
+		copilotAgent := snapshot.Manifest.Format == pluginpackage.CopilotCLI && strings.HasSuffix(entry, ".agent.md")
+		if (claude || snapshot.Manifest.Format == pluginpackage.Cursor || copilotAgent) && agentFile && (declared || snapshot.Manifest.AgentFiles == nil && defaultAgent) {
 			matchedAgentPaths[entry] = true
 			c := Component{Key: entry, Entry: entry, Name: entry, Kind: "agent"}
 			if snapshot.Manifest.AgentFiles == nil {
@@ -179,10 +180,8 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 			}
 		}
 		if snapshot.Manifest.Format == pluginpackage.CopilotCLI {
-			switch {
-			case parts[0] == "agents" && len(parts) > 1 && strings.HasSuffix(entry, ".agent.md"):
-				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "agent", Reason: "manifestConfiguration"})
-			case entry == "lsp.json" || entry == ".github/lsp.json" || entry == "lsp-config/servers.json":
+			switch entry {
+			case "lsp.json", ".github/lsp.json", "lsp-config/servers.json":
 				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "lsp", Reason: "manifestConfiguration"})
 			}
 		}
