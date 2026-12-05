@@ -28,6 +28,20 @@ describe('PluginBuilder', () => {
     expect(save).toHaveBeenCalledWith(expect.objectContaining({sourceComponents:['source/revision/agent','source/revision/hook']}));
   });
 
+  it('distingue agentes homônimos pela origem antes de anunciar a revisão', async () => {
+    mock.list.mockResolvedValue([]);
+    sourceCatalog.mockReturnValueOnce({options:['Loja A','Loja B'].map((origin,index) => ({
+      slug:'id-interno/'+index,name:'Leitor',type:'agent',description:origin+' · revisão',
+    })),partial:false});
+    const user = userEvent.setup();
+    render(<PluginBuilder saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.click(screen.getByRole('tab',{name:'plugins.builderSourceComponents'}));
+    for (const origin of ['Loja A','Loja B']) {
+      const cell = await screen.findByRole('gridcell',{name:'plugins.excludedRow Leitor · plugins.builderSourceAgent · '+origin+' · revisão'});
+      expect(cell).toBeVisible();
+    }
+  });
+
   it('identifica os destinos do agente e do hook no mesmo ZIP', async () => {
     mock.list.mockResolvedValue([]);
     const sourceComponents = ['source/revision/agent', 'source/revision/hook'];

@@ -25,7 +25,7 @@ import { DialogActions } from '../components/ui/DialogActions';
 import { Tabs, Tab, TabList, TabPanel } from '../components/ui/tabs/Tabs';
 import { Input } from '../components/ui/Input';
 
-interface ResourceOption { entry?: string; scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
+interface ResourceOption { descriptionInLabel?: boolean; entry?: string; scope?: string; requiresAuthentication?: boolean; localMCP?: boolean; id: string; label: string; description?: string; unavailableReason?: string }
 
 function sourceRows(catalog: plugins.BuilderSourceCatalog): ResourceOption[] {
   return (catalog.options ?? []).map(item => ({
@@ -646,8 +646,15 @@ function identifyResourceOptions(rows: ResourceOption[]) {
     if (labels.has(row.label)) ambiguous.add(row.label);
     labels.add(row.label);
   }
-  return rows.map(row => ambiguous.has(row.label)
-    ? { ...row, label: `${row.label} (${row.id})` } : row);
+  const qualified = rows.map(row => {
+    if (ambiguous.has(row.label) && (row.scope === 'agent' || row.scope === 'hook') && row.description) {
+      return { ...row, label: row.label + ' · ' + row.description, descriptionInLabel: true };
+    }
+    return row;
+  });
+  const counts = new Map<string, number>();
+  for (const row of qualified) counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
+  return qualified.map(row => counts.get(row.label)! > 1 ? { ...row, label: row.label + ' (' + row.id + ')' } : row);
 }
 
 function BuilderResourceGrid({
@@ -702,7 +709,7 @@ function BuilderResourceGrid({
         columns={[
           resourceSelectionColumn<ResourceOption>(t('plugins.inPlugin'), row => selected.has(row.id),
             row => [t(selected.has(row.id) ? 'plugins.includedRow' : 'plugins.excludedRow', { name: row.label }),
-              (row.scope === 'agent' || row.scope === 'hook') && row.description,
+              !row.descriptionInLabel && (row.scope === 'agent' || row.scope === 'hook') && row.description,
               unavailableMessage(row)].filter(Boolean).join(' · '),
             row => Boolean(row.unavailableReason) && !selected.has(row.id)),
           { key: 'label', label: t('plugins.name') },
