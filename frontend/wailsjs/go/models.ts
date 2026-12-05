@@ -5361,6 +5361,7 @@ export namespace database {
 	    createdAt: any;
 	    // Go type: time
 	    updatedAt: any;
+	    displayName?: string;
 	    sourceLabel?: string;
 	    origin: string;
 	    source: string;
@@ -5379,6 +5380,7 @@ export namespace database {
 	        this.id = source["id"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	        this.displayName = source["displayName"];
 	        this.sourceLabel = source["sourceLabel"];
 	        this.origin = source["origin"];
 	        this.source = source["source"];
@@ -8222,6 +8224,7 @@ export namespace plugins {
 	    }
 	}
 	export class BuilderRequest {
+	    contextRules?: Record<string, string>;
 	    mcpDistributionTokens?: Record<string, string>;
 	    mcpServers?: string[];
 	    description?: string;
@@ -8239,6 +8242,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.contextRules = source["contextRules"];
 	        this.mcpDistributionTokens = source["mcpDistributionTokens"];
 	        this.mcpServers = source["mcpServers"];
 	        this.description = source["description"];

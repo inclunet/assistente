@@ -31,13 +31,14 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
-	oauthBookings        *sync.Map
-	providerService      *providers.Service
-	vault                *credentials.Manager
-	authorizeReplacement func(context.Context, mcp.ServerConfig, oauthflow.Record) (oauthflow.Record, error)
-	projectOAuth         func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
-	chooseOAuthRemoval   func(context.Context, []string) (string, error)
-	chooseMCPData        func(context.Context, []string) (string, error)
+	builderProjectDirectory func() string
+	oauthBookings           *sync.Map
+	providerService         *providers.Service
+	vault                   *credentials.Manager
+	authorizeReplacement    func(context.Context, mcp.ServerConfig, oauthflow.Record) (oauthflow.Record, error)
+	projectOAuth            func(context.Context, database.MCPServer) (portability.MCPServerExport, error)
+	chooseOAuthRemoval      func(context.Context, []string) (string, error)
+	chooseMCPData           func(context.Context, []string) (string, error)
 
 	removeProviders    func(func() ([]string, error)) error
 	refreshProvider    func(context.Context, string, commandsecurity.Admission) error

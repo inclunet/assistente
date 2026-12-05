@@ -93,7 +93,7 @@ func (a *App) wirePlugins() {
 				return fmt.Errorf("gerenciador de provedores indisponível")
 			}
 			return a.providerSvc.RemovePackagedProviders(commit)
-		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
+		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderProjectDirectory(a.workspaceMgr.ActivePath).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
 	}
 }
 

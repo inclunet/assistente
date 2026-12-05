@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"assistente/internal/commandsecurity"
+	"assistente/internal/contextrules"
 	"assistente/internal/database"
 	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
@@ -25,12 +26,13 @@ const nativeVersion = 1
 const nativeExtension = "br.com.inclunet.assistente"
 
 type nativeResources struct {
-	MCPOAuth  map[string]portability.MCPServerExport `json:"mcpOAuth,omitempty"`
-	Providers []string                               `json:"providers,omitempty"`
-	Version   int                                    `json:"version"`
-	Jobs      []string                               `json:"jobs,omitempty"`
-	Profiles  []string                               `json:"profiles,omitempty"`
-	TaskLists []string                               `json:"tasklists,omitempty"`
+	ContextRules []string                               `json:"contextRules,omitempty"`
+	MCPOAuth     map[string]portability.MCPServerExport `json:"mcpOAuth,omitempty"`
+	Providers    []string                               `json:"providers,omitempty"`
+	Version      int                                    `json:"version"`
+	Jobs         []string                               `json:"jobs,omitempty"`
+	Profiles     []string                               `json:"profiles,omitempty"`
+	TaskLists    []string                               `json:"tasklists,omitempty"`
 }
 
 func readNativeResources(raw json.RawMessage) (nativeResources, bool) {
@@ -38,7 +40,7 @@ func readNativeResources(raw json.RawMessage) (nativeResources, bool) {
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&def)
-	return def, err == nil && def.Version == nativeVersion && len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs)+len(def.MCPOAuth) <= 2048
+	return def, err == nil && def.Version == nativeVersion && len(def.ContextRules)+len(def.Providers)+len(def.TaskLists)+len(def.Profiles)+len(def.Jobs)+len(def.MCPOAuth) <= 2048
 }
 
 func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {
@@ -52,6 +54,20 @@ func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {
 	}
 	var result []Component
 	seen := map[string]bool{}
+	for _, key := range def.ContextRules {
+		entry := "rules/" + key + ".mdc"
+		if !validBuilderSkill(key) || seen[entry] {
+			return []Component{{Kind: "invalidNative", Key: nativeExtension, Name: nativeExtension, Reason: "manifestConfiguration"}}
+		}
+		seen[entry] = true
+		c := Component{Kind: "contextRule", Key: entry, Entry: entry, Name: key}
+		if r, err := contextrules.ParseCursor(entry, snap.Files[entry]); err != nil {
+			c.Reason = "manifestConfiguration"
+		} else if r.DisplayName != "" {
+			c.Name = r.DisplayName
+		}
+		result = append(result, c)
+	}
 	for _, name := range def.TaskLists {
 		if !portableSkillName.MatchString(name) || len(name) > 64 || seen[name] {
 			return []Component{{Kind: "invalidNative", Key: nativeExtension, Name: nativeExtension, Reason: "manifestConfiguration"}}

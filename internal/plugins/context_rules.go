@@ -51,15 +51,15 @@ func (i *Inventory) ContextRules(ctx context.Context) ([]contextrules.Rule, erro
 			problem = errors.Join(problem, err)
 			continue
 		}
-		if snap.Manifest.Format != pluginpackage.Cursor {
+		if snap.Manifest.Format != pluginpackage.Cursor && snap.Manifest.Format != pluginpackage.AgentPlugins {
 			continue
 		}
 		for _, c := range DiscoverComponents(snap) {
 			if c.Kind != "contextRule" || c.Reason != "" {
 				continue
 			}
-			r, ok := packageFileRule(snap, c.Entry)
-			if !ok {
+			r, err := contextrules.ParseCursor(c.Entry, snap.Files[c.Entry])
+			if err != nil {
 				continue
 			}
 			r.Source = row.ID

@@ -348,6 +348,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
 
       builderProfiles: 'Perfis de conversa',
       builderProfileFields: 'O pacote inclui nome, descrição, temperatura, top-p e limite de tokens. O perfil instalado usa o provedor padrão, com ferramentas e skills desativadas.',
+      builderRuleUnavailable: 'A regra {{name}} está indisponível. Remova-a da seleção para continuar.',
+      builderRules: 'Regras de contexto',
       builderSkills: 'Skills de instrução para incluir no pacote',
       builderLists: 'Listas para exportar como modelos',
       templateKey: 'Identificador do modelo {{name}}',
@@ -362,6 +364,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       nativePackageCategory: '{{category}} (somente no Assistente)',
       geminiManifests: 'Manifestos incluídos: Agent Plugins, Claude Code e Gemini CLI.',
       sharedManifests: 'Manifestos incluídos: Agent Plugins e Claude Code.',
+      cursorManifests: 'Manifestos incluídos: Agent Plugins e Cursor.',
       standardManifest: 'Manifesto incluído: Agent Plugins.',
       builderReady: 'Prévia disponível. Confira os arquivos antes de salvar.',
       builderSaved: 'Pacote salvo.',

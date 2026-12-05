@@ -9,11 +9,44 @@ const mock = vi.hoisted(() => ({list:vi.fn(),profiles:vi.fn(async()=>({names:['w
 vi.mock('@wailsjs/go/wailsapi/Skills', () => ({GetSelectableSkills: async () => [{slug:'notes',name:'notes',description:'Anotações da reunião'}]}));
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({GetProfiles: async () => []}));
 vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
-vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
 vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string})=>key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
+  it('seleciona as regras locais na grade do projeto', async () => {
+    mock.list.mockResolvedValue([]);
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<PluginBuilder initial={new plugins.BuilderRequest({name:'Equipe'})} saveProject={save}
+      onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    await user.click(screen.getByRole('tab',{name:'plugins.builderRules'}));
+    await user.click(screen.getByRole('button',{name:'plugins.includeFiltered'}));
+    await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({contextRules:{'rule-id':'Documentação'}}));
+  });
+
+  it('abre o MDC pela regra na prévia e invalida a exportação ao removê-la', async () => {
+    mock.list.mockResolvedValue([]);
+    const file = 'rules/documentacao.mdc';
+    mock.preview.mockResolvedValueOnce({name:'Equipe',digest:'com-regra',files:[file,'.cursor-plugin/plugin.json'],
+      contents:{[file]:'Texto da regra'},components:[{kind:'contextRule',key:file,entry:file,slug:'rule-id'}]});
+    const user = userEvent.setup();
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',contextRules:{'rule-id':'Documentação'}})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    expect(await screen.findByText('plugins.cursorManifests')).toBeVisible();
+    const cell = await screen.findByRole('gridcell',{name:'Documentação'});
+    const row = within(cell.closest<HTMLElement>('[role="row"]')!);
+    await user.click(await row.findByRole('button',{name:file}));
+    expect(within(await screen.findByRole('dialog')).getByText('Texto da regra')).toBeVisible();
+    await user.keyboard('{Escape}');
+    cell.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem',{name:/plugins.removeFromPackage/}));
+    expect(await screen.findByText('plugins.builderSelectionError')).toBeVisible();
+    expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeDisabled();
+  });
+
   it('identifica o provedor exigido pelo job quando há conflito', async () => {
     mock.list.mockResolvedValue([]);
     mock.preview.mockRejectedValueOnce(new Error('PLUGIN_BUILDER_PROVIDER_UNAVAILABLE:colega'));

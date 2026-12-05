@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -105,7 +106,28 @@ func ParseCursor(name string, raw []byte) (Rule, error) {
 		return Rule{}, ErrInvalid
 	}
 	instructions := strings.TrimSpace(strings.Join(lines[end+1:], "\n"))
-	return definition(name, patterns, instructions)
+	rule, err := definition(name, patterns, instructions)
+	if description, ok := fields["description"].(string); ok && len(description) <= 256 {
+		rule.DisplayName = strings.TrimSpace(description)
+	}
+	return rule, err
+}
+
+// MarshalCursor writes the portable definition without local ownership or activation.
+func MarshalCursor(rule Rule) ([]byte, error) {
+	r, err := definition(rule.Name, slices.Clone(rule.Patterns), rule.Instructions)
+	if err != nil {
+		return nil, err
+	}
+	header, err := yaml.Marshal(map[string]any{"description": r.Name, "globs": r.Patterns, "alwaysApply": false})
+	if err != nil {
+		return nil, err
+	}
+	data := []byte("---\n" + string(header) + "---\n" + strings.TrimSpace(r.Instructions) + "\n")
+	if len(data) > MaxDefinitionBytes {
+		return nil, ErrInvalid
+	}
+	return data, nil
 }
 
 func definition(name string, patterns []string, instructions string) (Rule, error) {
