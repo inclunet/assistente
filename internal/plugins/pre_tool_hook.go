@@ -145,6 +145,7 @@ func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key,
 	if err != nil {
 		return err
 	}
+	var failures error
 	var selected []authorization.PluginHook
 	seen := map[string]bool{}
 	for _, row := range rows {
@@ -154,7 +155,11 @@ func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key,
 		seen[row.SelectorKey] = true
 		var hook authorization.PluginHook
 		if err := json.Unmarshal([]byte(row.Selector), &hook); err != nil {
-			return err
+			if key == cursorPreToolKey {
+				return err
+			}
+			failures = errors.Join(failures, err)
+			continue
 		}
 		if hook.Component == key || (key == cursorPreToolKey && hook.Component == codexPreToolKey) {
 			selected = append(selected, hook)
@@ -164,7 +169,6 @@ func (i *Inventory) runToolHooks(ctx context.Context, call *tools.ToolCall, key,
 	sort.SliceStable(selected, func(i, j int) bool {
 		return selected[i].Component == codexPreToolKey && selected[j].Component != codexPreToolKey
 	})
-	var failures error
 	for _, hook := range selected {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(failures, err)
