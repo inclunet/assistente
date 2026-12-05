@@ -31,6 +31,7 @@ type Row = Omit<database.ContextRule, 'convertValues'> & {
   [key: string]: unknown;
 };
 const native = (r: Row) => r.origin === 'personal' || r.origin === 'project';
+const ruleLabel = (r: Row) => r.origin === 'plugin' && r.displayName ? r.displayName : r.name;
 const rowId = (r: Row) => r.id;
 
 export default function ContextRulesPage() {
@@ -93,8 +94,18 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
         project.current = list.project;
         setPartial(list.partial);
         if (list.partial) announce(t('contextRules.partial'));
+        const names = new Set<string>();
+        const homonyms = new Set<string>();
+        const labelKey = (r: database.ContextRule) => JSON.stringify([r.source, r.displayName || r.name]);
+        for (const rule of list.rules ?? []) {
+          if (rule.origin !== 'plugin') continue;
+          const key = labelKey(rule);
+          if (names.has(key)) homonyms.add(key);
+          names.add(key);
+        }
         return (list.rules ?? []).map((r) => ({
           ...r,
+          displayName: r.displayName && homonyms.has(labelKey(r)) ? r.displayName + ' (' + r.name + ')' : r.displayName,
           patternText: (r.patterns ?? []).join('\n'),
           project: list.project,
         }));
@@ -138,7 +149,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
   const rows = crud.items.filter(
     (r) =>
       (!filter || (r.origin === 'plugin' && r.source === filter)) &&
-      [r.name, r.patternText, r.instructions].some((s) =>
+      [ruleLabel(r), r.name, r.patternText, r.instructions].some((s) =>
         s.toLocaleLowerCase().includes(search.toLocaleLowerCase())
       )
   );
@@ -150,7 +161,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
         signal: lifetime.current?.signal,
         title: activeLabel(row),
         message: t('contextRules.changeState', {
-          name: [row.name, row.sourceLabel].filter(Boolean).join(' · '),
+          name: [ruleLabel(row), row.sourceLabel].filter(Boolean).join(' · '),
         }),
         confirmText: activeLabel(row),
         cancelText: t('contextRules.cancel'),
@@ -201,7 +212,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
     },
   });
   const columns: DataGridColumn<Row>[] = [
-    { key: 'name', label: t('contextRules.name') },
+    { key: 'name', label: t('contextRules.name'), format: (_, r) => ruleLabel(r) },
     {
       key: 'origin',
       label: t('contextRules.origin'),
@@ -332,7 +343,7 @@ function RuleManager({ session, workspace }: { session: string; workspace?: stri
         </Modal>
       )}
       {view && (
-        <Modal isOpen readingMode title={view.name} onClose={() => setView(null)}>
+        <Modal isOpen readingMode title={ruleLabel(view)} onClose={() => setView(null)}>
           <p>
             {[t('contextRules.' + view.origin), view.sourceLabel].filter(Boolean).join(' · ')} ·{' '}
             {formatScope(view)}

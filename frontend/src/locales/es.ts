@@ -363,6 +363,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       nativePackageCategory: '{{category}} (solo en Assistente)',
       geminiManifests: 'Manifiestos incluidos: Agent Plugins, Claude Code y Gemini CLI.',
       sharedManifests: 'Manifiestos incluidos: Agent Plugins y Claude Code.',
+      cursorManifests: 'Manifiestos incluidos: Agent Plugins y Cursor.',
       standardManifest: 'Manifiesto incluido: Agent Plugins.',
       builderReady: 'Vista previa disponible. Revise los archivos antes de guardar.',
       builderSaved: 'Paquete guardado.',

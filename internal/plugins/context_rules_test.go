@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"assistente/internal/contextprovider"
@@ -198,6 +199,10 @@ func TestBuilderRuleReachesDestinationTurn(t *testing.T) {
 			row, err := inventory.InstallSource(reader, "equipe", tc.digest, "", nil, admit, func() (*pluginpackage.LocalSnapshot, error) { return archive.Package("equipe", ".") })
 			if err != nil {
 				t.Fatal(err)
+			}
+			rules, err := catalog.List(reader, "")
+			if err != nil || len(rules) != 1 || rules[0].Name != entry || rules[0].DisplayName != rule.Name || rules[0].Instructions != rule.Instructions || !slices.Equal(rules[0].Patterns, rule.Patterns) {
+				t.Fatalf("definição no destino: %+v %v", rules, err)
 			}
 			if err := catalog.SetActive(reader, "", contextrules.PluginRuleID(row.ID, entry, row.HookGeneration), row.Digest, true, admit); err != nil {
 				t.Fatal(err)

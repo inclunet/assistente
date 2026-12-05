@@ -61,8 +61,10 @@ func nativeComponents(snap *pluginpackage.LocalSnapshot) []Component {
 		}
 		seen[entry] = true
 		c := Component{Kind: "contextRule", Key: entry, Entry: entry, Name: key}
-		if _, err := contextrules.ParseCursor(entry, snap.Files[entry]); err != nil {
+		if r, err := contextrules.ParseCursor(entry, snap.Files[entry]); err != nil {
 			c.Reason = "manifestConfiguration"
+		} else if r.DisplayName != "" {
+			c.Name = r.DisplayName
 		}
 		result = append(result, c)
 	}

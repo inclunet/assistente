@@ -364,6 +364,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       nativePackageCategory: '{{category}} (Assistente only)',
       geminiManifests: 'Included manifests: Agent Plugins, Claude Code and Gemini CLI.',
       sharedManifests: 'Included manifests: Agent Plugins and Claude Code.',
+      cursorManifests: 'Included manifests: Agent Plugins and Cursor.',
       standardManifest: 'Included manifest: Agent Plugins.',
       builderReady: 'Preview ready. Review the files before saving.',
       builderSaved: 'Package saved.',
