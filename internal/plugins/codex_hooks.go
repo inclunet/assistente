@@ -10,6 +10,7 @@ import (
 	"assistente/internal/commandjson"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
+	"github.com/tidwall/sjson"
 )
 
 // Describe only the selected OpenAI configuration. Installation cannot start handlers.
@@ -182,11 +183,12 @@ func applyCodexPreToolOutput(call *tools.ToolCall, raw []byte) error {
 			return errHookOutput
 		}
 	}
-	args["command"], _ = json.Marshal(fields["command"])
-	encoded, err := json.Marshal(args)
+	// O decoder nativo aceita aliases cuja precedência depende da ordem.
+	// Substitua apenas o valor selecionado, mantendo todos os demais bytes.
+	encoded, err := sjson.Set(call.Function.Arguments, "command", fields["command"])
 	if err != nil {
 		return err
 	}
-	call.Function.Arguments = string(encoded)
+	call.Function.Arguments = encoded
 	return nil
 }

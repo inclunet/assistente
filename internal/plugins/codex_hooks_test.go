@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"assistente/internal/commandjson"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/tools"
 	"encoding/json"
@@ -126,6 +127,23 @@ func TestCodexPreToolRewrite(t *testing.T) {
 		t.Fatalf("script %q, ativo=%v", entry, ok)
 	}
 	const original = `{"command":"echo original","timeout_seconds":33,"working_directory":"work"}`
+	// O shell nativo usa o último alias de cada campo e a ordem tem que sobreviver à troca.
+	for _, key := range []string{"command", `co\u006dmand`} {
+		original := `{"` + key + `":"a","working_directory":"one","WORKING_DIRECTORY":"two","timeout_seconds":1,"TIMEOUT_SECONDS":2}`
+		call := tools.ToolCall{Function: tools.FunctionCall{Arguments: original}}
+		err := applyCodexPreToolOutput(&call, []byte(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"b"}}}`))
+		var decoded struct {
+			Command   string
+			Directory string `json:"working_directory"`
+			Timeout   int    `json:"timeout_seconds"`
+		}
+		if err != nil || json.Unmarshal([]byte(call.Function.Arguments), &decoded) != nil || decoded.Command != "b" || decoded.Directory != "two" || decoded.Timeout != 2 {
+			t.Fatalf("argumentos=%s erro=%v", call.Function.Arguments, err)
+		}
+		if _, err := commandjson.Canonicalize([]byte(call.Function.Arguments)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, output := range []string{"", "checagem concluída", "{}"} {
 		call := tools.ToolCall{Function: tools.FunctionCall{Arguments: original}}
 		if err := applyCodexPreToolOutput(&call, []byte(output)); err != nil || call.Function.Arguments != original {
