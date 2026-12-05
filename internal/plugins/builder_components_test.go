@@ -129,6 +129,20 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 			t.Fatalf("destino Claude: %+v", c)
 		}
 	}
+	agentDigest, _, _ := strings.Cut(same, "/")
+	sibling := sourcePrefix + agentDigest + "/agents/other.md"
+	if _, exists := preview.Files[sibling]; !exists {
+		t.Fatal("arquivo irmão ausente na revisão")
+	}
+	if _, _, err := selectedSource(preview, sibling); !errors.Is(err, ErrComponentUnavailable) {
+		t.Fatalf("agente não selecionado: %v", err)
+	}
+	tampered := *preview
+	tampered.Files = maps.Clone(preview.Files)
+	tampered.Files[sibling] = []byte("revisão modificada")
+	if _, _, err := selectedSource(&tampered, sourcePrefix+same); !errors.Is(err, ErrComponentUnavailable) {
+		t.Fatalf("alteração com digest antigo: %v", err)
+	}
 	blocked := *preview
 	blocked.Manifest.Extensions = maps.Clone(preview.Manifest.Extensions)
 	blocked.Manifest.Extensions["com.openai"] = json.RawMessage(`{"hooks":42}`)
