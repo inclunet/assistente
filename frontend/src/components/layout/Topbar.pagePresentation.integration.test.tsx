@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import keyboardContract from '../../lib/__fixtures__/commandKeyboardMap.json';
+import SettingsPage from '../../pages/SettingsPage';
 import { Topbar } from './Topbar';
 
 // This fixture has no native hotkeys. The shared ownership bridge is exercised
@@ -61,6 +62,7 @@ const pathFor = (id: PagePresentationCommandID) => id.startsWith('providers.') ?
 const state = vi.hoisted(() => ({
   pathname: '/profiles',
   mapReady: false,
+  settingsTabsMap: undefined as 'suppressed' | 'remapped' | undefined,
   historySuppressed: false,
   settingsSuppressed: false,
   settingsRemapped: false,
@@ -80,9 +82,22 @@ const workspace = {
 
 vi.mock('react-router-dom', async importOriginal => ({
   ...await importOriginal<typeof import('react-router-dom')>(),
+  useParams: () => ({tab: state.pathname.split('/')[2]}),
   useNavigate: () => state.navigate,
   useLocation: () => ({ pathname: state.pathname, search: '', hash: '', key: state.pathname }),
 }));
+vi.mock('../../pages/ProvidersPage', () => ({ default: () => <button>Provedores</button> }));
+vi.mock('../../pages/McpPage', () => ({ default: () => <button>Servidores MCP</button> }));
+vi.mock('../../pages/SkillsPage', () => ({ default: () => null }));
+vi.mock('../../pages/ChannelsPage', () => ({ default: () => null }));
+vi.mock('../../pages/ContactsPage', () => ({ default: () => null }));
+vi.mock('../../pages/CredentialsPage', () => ({ default: () => null }));
+vi.mock('../../pages/PermissionsPage', () => ({ default: () => null }));
+vi.mock('../../pages/AppearancePage', () => ({ default: () => null }));
+vi.mock('../../pages/DataManagementPage', () => ({ default: () => null }));
+vi.mock('../../pages/RestoreDefaultsPage', () => ({ default: () => null }));
+vi.mock('../../pages/CommandSettingsPage', () => ({ default: () => null }));
+vi.mock('../../pages/LogSettingsPage', () => ({ default: () => null }));
 vi.mock('../../store/authStore', () => ({
   useAuthStore: Object.assign(
     (selector?: (value: typeof auth) => unknown) => selector ? selector(auth) : auth,
@@ -146,6 +161,23 @@ vi.mock('../../lib/commandLocalKeyboardWails', () => ({
   createCommandLocalKeyboardWailsPort: () => ({
     loadMap: async () => {
       state.mapReady = true;
+      if (state.settingsTabsMap) {
+        const source = structuredClone(keyboardContract);
+        const binding = source.contextualBindings.find(entry => entry.shortcut.code === 'Tab' && entry.shortcut.modifiers.length === 1)!;
+        // A barreira é o resultado que o host publica após suprimir o binding desta página.
+        const settings = binding.byPage!.settings!;
+        const shortcut = { version: 1, code: 'KeyJ', modifiers: ['Control', 'Shift'] };
+        const remapped = {...settings.fallback!, shortcut};
+        for (const surface of Object.keys(settings.bySurface)) {
+          Object.assign(settings.bySurface, { [surface]: null });
+        }
+        Object.assign(settings, {fallback: null});
+        return {...source, generation: 'generation-1', ownerId: 'user-a', sessionId: 'session-a', workspaceId: 'workspace-a',
+          contextualBindings: [...source.contextualBindings, ...(state.settingsTabsMap === 'remapped' ? [{
+            shortcut, bySurface: {}, fallback: null,
+            byPage: {settings: {shortcut, bySurface: {providers: remapped, toolbar: remapped}, fallback: remapped}},
+          }] : [])]};
+      }
       return {
         generation: 'generation-1', ownerId: 'user-a', sessionId: 'session-a', workspaceId: 'workspace-a',
         localPaletteCommands: [...ids, 'navigation.workspace.open'],
@@ -276,13 +308,36 @@ beforeEach(() => {
   localStorage.removeItem(palettePreferencesKey);
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   state.pathname = '/profiles'; state.mapReady = false; state.actions = []; state.events.clear();
-  state.historySuppressed = false; state.settingsSuppressed = false; state.settingsRemapped = false; state.presentationUnavailable = false;
+  state.settingsTabsMap = undefined; state.historySuppressed = false; state.settingsSuppressed = false; state.settingsRemapped = false; state.presentationUnavailable = false;
   auth.isAuthenticated = true; auth.user = { userId: 'user-a', sessionId: 'session-a', role: 'user' };
   workspace.id = 'workspace-a'; workspace.activeTabId = 'tab-a';
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('Topbar + registry real de apresentação contextual', () => {
+  it.each(['suppressed', 'remapped'] as const)('navegação real de Configurações respeita o binding %s', async mode => {
+    state.pathname = '/settings/providers';
+    state.settingsTabsMap = mode;
+    const ui = <><Topbar /><SettingsPage /></>;
+    const { rerender } = render(ui);
+    const origin = await screen.findByRole('button', {name: 'Provedores'});
+    origin.focus();
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}{Tab}{/Control}');
+    expect(state.navigate).not.toHaveBeenCalled();
+    origin.focus();
+    await user.keyboard('{Control>}{Shift>}j{/Shift}{/Control}');
+    if (mode === 'suppressed') {
+      expect(state.navigate).not.toHaveBeenCalled();
+      await user.keyboard('{Control>}{PageDown}{/Control}');
+    }
+    expect(state.navigate).toHaveBeenCalledExactlyOnceWith('/settings/mcp', {replace: true});
+    state.pathname = '/settings/mcp';
+    rerender(<><Topbar /><SettingsPage /></>);
+    await waitFor(() => expect(screen.getByRole('button', {name: 'Servidores MCP'})).toHaveFocus());
+    expect(state.announce).toHaveBeenCalledWith('settingsPage.tabs.mcp');
+  });
+
   it.each(['/settings', '/settings/data', '/settings/providers'])('Ctrl+N sem apresentação em %s não consome o evento nem bloqueia listener legado', async (pathname) => {
     state.pathname = pathname;
     render(<><Topbar /><button aria-label="Settings origin">origin</button></>);
