@@ -1894,7 +1894,7 @@ describe('Topbar palette — integração real do Combobox compartilhado', () =>
     expect(state.chat.lease.present).not.toHaveBeenCalled();
   });
 
-  it('publica os 15 comandos da fixture, filtra e executa navegação sem handoff', async () => {
+  it('publica todos os comandos da fixture, filtra e executa navegação sem handoff', async () => {
     const user = userEvent.setup();
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     listCommandCatalog.mockResolvedValueOnce(catalog);
@@ -1903,8 +1903,8 @@ describe('Topbar palette — integração real do Combobox compartilhado', () =>
     await user.click(screen.getByRole('button', { name: 'commandPalette.title' }));
 
     const menu = await screen.findByRole('listbox', { name: /commandPalette.shortTitle/ });
-    await waitFor(() => expect(menu.querySelectorAll('[role="option"]')).toHaveLength(15));
-    expect(screen.getAllByRole('option')).toHaveLength(15);
+    await waitFor(() => expect(menu.querySelectorAll('[role="option"]')).toHaveLength(catalog.length));
+    expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
     expect(screen.getByText('Configurações')).toBeInTheDocument();
     expect(state.announce).toHaveBeenCalledWith('commandPalette.results');
     state.announce.mockClear();
