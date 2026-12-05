@@ -69,3 +69,32 @@ jobs:
           npm install --prefix leitor-codex --no-fund --no-audit --no-save @openai/codex@0.172.0
           leitor-codex/node_modules/.bin/codex --version
           timeout -k 5s 90s python3 -B "$GITHUB_WORKSPACE/.github/scripts/conferir-plugin-codex.py"
+
+  validar-gemini:
+    needs: validar-pacote
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TMPDIR: ${{ github.workspace }}/build/bin/ci/scratch
+      TEMP: ${{ github.workspace }}/build/bin/ci/scratch
+      TMP: ${{ github.workspace }}/build/bin/ci/scratch
+    steps:
+      - name: Preparar o diretório da aferição
+        run: mkdir -p "$TMPDIR" build/bin/ci/pacote
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-manual
+          path: build/bin/ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar e listar o mesmo ZIP no Gemini CLI
+        working-directory: build/bin/ci
+        run: |
+          unzip -q plugin.zip -d pacote
+          npm install --prefix leitor --no-fund --no-audit --no-save @google/gemini-cli@0.72.0
+          GEMINI_CLI_TRUST_WORKSPACE=true leitor/node_modules/.bin/gemini extensions install "$PWD/pacote" --consent
+          leitor/node_modules/.bin/gemini extensions list > extensoes.txt 2>&1
+          grep -Eq '^[[:space:]]+manual: Consulta o guia$' extensoes.txt
+          grep -Eq '^[[:space:]]+aux$' extensoes.txt
+          cmp pacote/skills/manual/refs/guia.md "$HOME/.gemini/extensions/manual/skills/manual/refs/guia.md"
