@@ -431,6 +431,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       repoUpdated: 'Lista de repositórios atualizada.',
       archiveAccessChanged: 'Para mudar a credencial deste repositório, remova-o e adicione-o novamente.',
       archiveURLError: 'Informe a URL HTTPS do ZIP sem credenciais, consulta ou fragmento.',
+      externalPrivate: 'O repositório do plugin recusou o acesso anônimo. Clone-o com sua conta e escolha a pasta em Instalar plugin.',
       archiveCredentialError: 'Confira a credencial do cofre para este host e porta.',
       archiveDownloadError: 'Não foi possível ler o ZIP remoto. Confira o endereço e o arquivo.',
       archiveNetworkError: 'O acesso de rede ao repositório foi negado.',

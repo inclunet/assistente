@@ -44,7 +44,7 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 	}
 	var payload bytes.Buffer
 	zw := zip.NewWriter(&payload)
-	for name, body := range map[string]string{".github-main/marketplace.json": `{"name":"copilot","owner":{"name":"team"},"plugins":[]}`, ".github-main/.claude-plugin/marketplace.json": `{"name":"demo","owner":{"name":"publisher"},"plugins":[{"name":"sample","source":"./plugins/sample"}]}`, ".github-main/plugins/sample/.git/HEAD": "fixture", ".github-main/plugins/sample/plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`} {
+	for name, body := range map[string]string{".github-main/marketplace.json": `{"name":"copilot","owner":{"name":"team"},"plugins":[]}`, ".github-main/.claude-plugin/marketplace.json": `{"name":"demo","owner":{"name":"publisher"},"plugins":[{"name":"sample","source":"./plugins/sample"},{"name":"external","source":{"source":"github","repo":"team/external"}}]}`, ".github-main/plugins/sample/.git/HEAD": "fixture", ".github-main/plugins/sample/plugin.json": `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"sample"}`} {
 		w, err := zw.Create(name)
 		if err != nil {
 			t.Fatal(err)
@@ -186,6 +186,17 @@ func TestRemoteStoreRetainsReviewedArchiveAndVaultOrigin(t *testing.T) {
 		t.Fatal("archive retained repository metadata")
 	}
 	changed.Store(true)
+	anonymousRequests := 0
+	checked := store.WithRemoteClient(func(reference string) *httpclient.Client {
+		if reference == "" {
+			anonymousRequests++
+			return nil
+		}
+		return store.remote(reference)
+	}, store.watchRemote)
+	if _, err := checked.InspectRepositoryEntry(ctx, row.ID, row.Revision, plugincatalog.Claude, "external"); !errors.Is(err, ErrPackageChanged) || anonymousRequests != 0 {
+		t.Fatalf("changed store: %v, external calls %d", err, anonymousRequests)
+	}
 	inspect := func() (*pluginpackage.LocalSnapshot, error) {
 		return store.InspectRepositoryEntry(ctx, row.ID, row.Revision, plugincatalog.Claude, "sample")
 	}
@@ -353,12 +364,14 @@ func TestRemoteStoreDefaultPortPersistsAcrossOperations(t *testing.T) {
 }
 
 type repositoryNetworkDecision struct {
+	dest  httpclient.BlockedDestination
 	allow bool
 	calls int
 }
 
 func (decision *repositoryNetworkDecision) Authorize(_ context.Context, dest httpclient.BlockedDestination) ([]net.IP, bool, error) {
 	decision.calls++
+	decision.dest = dest
 	return dest.IPs, decision.allow, nil
 }
 
@@ -417,20 +430,20 @@ func TestRemoteStoreNetworkAndCredentialChoice(t *testing.T) {
 }
 
 func TestRepositoryInternationalAuthority(t *testing.T) {
-	mixed, err := remoteURL("https://Store.Example:0443")
-	if err != nil || mixed.Host != "Store.Example:0443" || addressHost(mixed, true) != "store.example" {
+	mixed, err := plugincatalog.RemoteURL("https://Store.Example:0443")
+	if err != nil || mixed.Host != "Store.Example:0443" || plugincatalog.AddressHost(mixed, true) != "store.example" {
 		t.Fatal(mixed, err)
 	}
-	unicodeHost, err := remoteURL("https://İ.example")
+	unicodeHost, err := plugincatalog.RemoteURL("https://İ.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if unicodeHost.Host != "İ.example" || addressHost(unicodeHost, true) == "i.example" {
-		t.Fatalf("changed Unicode reference or target: %s / %s", unicodeHost.Host, addressHost(unicodeHost, true))
+	if unicodeHost.Host != "İ.example" || plugincatalog.AddressHost(unicodeHost, true) == "i.example" {
+		t.Fatalf("changed Unicode reference or target: %s / %s", unicodeHost.Host, plugincatalog.AddressHost(unicodeHost, true))
 	}
 	for _, raw := range []string{"https://bücher.example:0443", "https://xn--bcher-kva.example/"} {
-		u, err := remoteURL(raw)
-		if err != nil || addressHost(u, true) != "xn--bcher-kva.example" {
+		u, err := plugincatalog.RemoteURL(raw)
+		if err != nil || plugincatalog.AddressHost(u, true) != "xn--bcher-kva.example" {
 			t.Fatal(raw, err)
 		}
 	}
@@ -438,8 +451,8 @@ func TestRepositoryInternationalAuthority(t *testing.T) {
 
 func TestRepositoryIPv6Authority(t *testing.T) {
 	for _, raw := range []string{"https://[2001:0db8:0:0:0:0:0:1]:0443", "https://[2001:db8::1]/"} {
-		u, err := remoteURL(raw)
-		if err != nil || addressHost(u, true) != "[2001:db8::1]" {
+		u, err := plugincatalog.RemoteURL(raw)
+		if err != nil || plugincatalog.AddressHost(u, true) != "[2001:db8::1]" {
 			t.Fatal(raw, err)
 		}
 	}

@@ -81,6 +81,14 @@ func (i *Inventory) Repositories(ctx context.Context) ([]Repository, error) {
 		if err := json.Unmarshal(row.Indices, &item.Indices); err != nil {
 			return nil, err
 		}
+		// Catalog rows group identical packages across platform indices. Inspection
+		// reloads the stored source, including its explicit port, by format and name.
+		for _, index := range item.Indices {
+			for n := range index.Entries {
+				entry := &index.Entries[n]
+				entry.Path = entry.PackageIdentity()
+			}
+		}
 		result = append(result, item)
 	}
 	return result, nil
@@ -292,7 +300,7 @@ func (i *Inventory) InspectRepositoryEntry(ctx context.Context, id, revision str
 			if entry.Diagnostic != "" {
 				return nil, ErrComponentUnavailable
 			}
-			snap, err := i.repositoryPackage(ctx, row, entry.Path)
+			snap, err := i.repositoryPackage(ctx, row, entry)
 			if err != nil {
 				return nil, err
 			}

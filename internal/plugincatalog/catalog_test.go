@@ -209,3 +209,51 @@ func TestCopilotSelectedIndexAndSiblings(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalGitRootSources(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		path   string
+	}{
+		{`{"source":"github","repo":"Team/sample"}`, "https://github.com/Team/sample.git"},
+		{`{"source":"url","url":"https://GitHub.com/Team/sample.git"}`, "https://github.com/Team/sample.git"},
+		{`{"source":"url","url":"https://git.example.org/repo.git"}`, "https://git.example.org/repo.git"},
+		{`{"source":"github","repo":"Team/sample","ref":"next"}`, ""},
+		{`{"source":"github","repo":"Team/.github"}`, "https://github.com/Team/.github.git"},
+		{`{"source":"url","url":"https://example.org:65536/repo.git"}`, ""},
+		{`{"source":"github","repo":"Team/../sample"}`, ""},
+		{`{"source":"url","url":"https://user:password@git.example.org/sample"}`, ""},
+	} {
+		for _, format := range []Format{Claude, Copilot} {
+			index, err := Decode(format, []byte(`{"name":"store","owner":{"name":"team"},"plugins":[{"name":"sample","source":`+tc.source+`}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := index.Entries[0]
+			if entry.Path != tc.path || (entry.Diagnostic == "") != (tc.path != "") {
+				t.Errorf("%s %s: %+v", format, tc.source, entry)
+			}
+		}
+	}
+}
+
+func TestExternalIdentityPreservesRequestAuthority(t *testing.T) {
+	for _, raw := range []string{"https://github.com/Team/Sample.git", "https://github.com:443/team/sample", "https://GITHUB.COM/team/sample.git/"} {
+		entry := Entry{SourceKind: "url", Path: raw}
+		if got := entry.PackageIdentity(); got != "https://github.com/team/sample.git" || entry.Path != raw {
+			t.Fatalf("%s: identity %s, transfer %s", raw, got, entry.Path)
+		}
+	}
+	for _, tc := range []struct{ url, want string }{
+		{"https://example.org/Team/Sample.git/", "https://example.org/Team/Sample.git"},
+		{"https://example.org/Team/Sample%2F/", "https://example.org/Team/Sample%2F"},
+	} {
+		if got := (Entry{SourceKind: "url", Path: tc.url}).PackageIdentity(); got != tc.want {
+			t.Errorf("identity %s = %s", tc.url, got)
+		}
+	}
+	entry := Entry{SourceKind: "url", Path: "https://example.org:8443/Team/Sample"}
+	if got := entry.PackageIdentity(); got != entry.Path {
+		t.Fatal(got)
+	}
+}
