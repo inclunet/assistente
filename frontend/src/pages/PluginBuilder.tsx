@@ -367,6 +367,7 @@ export default function PluginBuilder({
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
   }));
+  const sharedAgents = new Set(preview?.components?.filter(component => component.builderClaudeAgent).map(component => component.slug));
   const cursorManifest = preview?.files?.includes('.cursor-plugin/plugin.json');
   const sharedManifest = preview?.files?.includes('.claude-plugin/plugin.json');
   const nativeCategory = (label: string) => sharedManifest ? t('plugins.nativePackageCategory', { category: label }) : label;
@@ -377,7 +378,7 @@ export default function PluginBuilder({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || (group.tab === 'builderRules' && ruleNames[id]) || id,
-      category: (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+      category: (group.packagePrefix === 'sources' && sharedAgents.has(id)) || (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
         ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));

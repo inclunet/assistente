@@ -200,8 +200,17 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 			sourceSlugs[sourcePrefix+digest+"/"+entry] = ref
 		}
 	}
+	var claude struct {
+		Agents []string `json:"agents"`
+	}
+	if raw := snapshot.Files[".claude-plugin/plugin.json"]; raw != nil {
+		_ = json.Unmarshal(raw, &claude)
+	}
 	components := DiscoverComponents(snapshot)
 	for index, component := range components {
+		if component.Kind == "agent" {
+			components[index].BuilderClaudeAgent = slices.Contains(claude.Agents, "./"+component.Entry)
+		}
 		if slug, ok := sourceSlugs[component.Key]; ok {
 			components[index].Slug = slug
 		}

@@ -19,6 +19,7 @@ import (
 // Component identifies a contribution within a revision; runtime keys are
 // allocated separately, so the same skill name can occur in several packages.
 type Component struct {
+	BuilderClaudeAgent        bool     `json:"builderClaudeAgent,omitempty"`
 	SharedJobID               string   `json:"sharedJobId,omitempty"`
 	JobContinuationAuthorized bool     `json:"jobContinuationAuthorized,omitempty"`
 	ProfileReuseToken         string   `json:"profileReuseToken,omitempty"`

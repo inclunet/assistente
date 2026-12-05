@@ -90,6 +90,11 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if err := json.Unmarshal(preview.Files[".claude-plugin/plugin.json"], &external); err != nil || len(external.Agents) != 1 || !strings.HasSuffix(external.Agents[0], "/agents/reviewer.md") {
 		t.Fatalf("manifesto Claude: %+v, %v", external, err)
 	}
+	for _, c := range req.PreviewComponents(preview) {
+		if c.BuilderClaudeAgent != (c.Kind == "agent") {
+			t.Fatalf("destino Claude: %+v", c)
+		}
+	}
 	blocked := *preview
 	blocked.Manifest.Extensions = maps.Clone(preview.Manifest.Extensions)
 	blocked.Manifest.Extensions["com.openai"] = json.RawMessage(`{"hooks":42}`)
