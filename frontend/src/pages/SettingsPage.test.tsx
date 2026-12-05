@@ -275,7 +275,7 @@ describe('SettingsPage', () => {
     });
 
     it('preserva a guia enquanto um diálogo está aberto', () => {
-      render(<SettingsPage />);
+      render(<><SettingsPage /><div className="modal-overlay" data-modal-id="settings-test-dialog" role="dialog" aria-label="Diálogo de teste" /></>);
       registerOpenModal('settings-test-dialog');
       try {
         fireEvent.keyDown(screen.getByRole('tablist', { hidden: true }), { key: 'Tab', code: 'Tab', ctrlKey: true });
