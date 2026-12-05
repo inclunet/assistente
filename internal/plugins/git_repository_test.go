@@ -127,7 +127,7 @@ func TestGitStoreReadsAdvertisedCommitOverApplicationHTTP(t *testing.T) {
 		t.Fatal(snap, err)
 	}
 	t.Run("escaped repository path", func(t *testing.T) {
-		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git", "")
+		archive, rev, err := readGitRepository(t.Context(), client, server.URL+"/team/release%23v2.git/", "")
 		if err != nil || archive == nil || rev != revision {
 			t.Fatal(rev, err)
 		}

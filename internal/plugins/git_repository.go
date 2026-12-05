@@ -110,7 +110,7 @@ func readGitRepository(ctx context.Context, client *httpclient.Client, origin, k
 	if err != nil {
 		return nil, "", errGitFormat
 	}
-	u, err := plugincatalog.RemoteURL(origin)
+	u, err := plugincatalog.GitURL(origin)
 	if err != nil {
 		return nil, "", err
 	}

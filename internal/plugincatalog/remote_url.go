@@ -62,3 +62,14 @@ func RemoteURL(raw string) (*url.URL, error) {
 	}
 	return u, nil
 }
+
+// GitURL removes trailing protocol separators while retaining escaped path bytes.
+func GitURL(raw string) (*url.URL, error) {
+	u, err := RemoteURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	u.RawPath = strings.TrimRight(u.EscapedPath(), "/")
+	u.Path, err = url.PathUnescape(u.RawPath)
+	return u, err
+}
