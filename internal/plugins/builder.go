@@ -219,9 +219,6 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 				components[index].BuilderClient = "Claude Code"
 			case slices.Contains(cursor.Agents, "./"+component.Entry):
 				components[index].BuilderClient = "Cursor"
-			case component.Kind == "agent" && strings.HasSuffix(component.Entry, ".agent.md") &&
-				bytes.Equal(snapshot.Files["com.github.copilot/"+key], snapshot.Files[component.Entry]):
-				components[index].BuilderClient = "Copilot CLI"
 			case component.Kind == "hook":
 				launcher := nativeExtension + "/launch/" + digest + path.Ext(component.HookScript)
 				if key == codexPreToolKey && snapshot.Files["codex/"+launcher] != nil {

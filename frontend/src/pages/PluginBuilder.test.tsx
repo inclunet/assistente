@@ -42,6 +42,19 @@ describe('PluginBuilder', () => {
     }
   });
 
+  it.each([true, false])('orienta a instalação na pasta Codex somente quando ela consta no ZIP (%s)', async (included) => {
+    mock.list.mockResolvedValue([]);
+    const hook = 'source/revision/hook';
+    mock.preview.mockResolvedValueOnce({name:'Equipe',digest:'digest',files:included ? ['codex/.codex-plugin/plugin.json'] : ['plugin.json'],contents:{},components:[
+      {kind:'hook',slug:hook,entry:'hooks/hooks.json',builderClient:included ? 'Codex' : undefined},
+    ]});
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:[hook]})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    const grid = await screen.findByRole('grid',{name:'plugins.components'});
+    await waitFor(() => expect(within(grid).getByText('Verificador').closest('[role="row"]')).toHaveTextContent(included ? 'Codex' : '(Assistente)'));
+    expect(Boolean(screen.queryByText('plugins.builderCodexFolder'))).toBe(included);
+  });
+
   it('identifica os destinos do agente e do hook no mesmo ZIP', async () => {
     mock.list.mockResolvedValue([]);
     const sourceComponents = ['source/revision/agent', 'source/revision/hook'];

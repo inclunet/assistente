@@ -32,6 +32,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 	agent := []byte("---\ndescription: inspect\n---\nInspect.")
 	copilot := "agents/review.agent.md"
 	add(map[string][]byte{".plugin/plugin.json": []byte(`{"name":"source"}`), copilot: agent, "agents/other.agent.md": agent, "guides/review.md": []byte("check")}, copilot)
+	add(map[string][]byte{".plugin/plugin.json": []byte(`{"name":"extra"}`), "agents/optional.agent.md": agent, "hooks/extra.sh": []byte("data")}, "agents/optional.agent.md")
 	cursor := "roles/reader.mdc"
 	agentDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"source","agents":"./roles"}`), cursor: agent, "roles/other.mdc": agent}, declaredAgentKeyPrefix+cursor)
 	ext := ".sh"
@@ -88,7 +89,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 	if len(cursorHandlers) != 1 || !cursorHandlers[0].FailClosed || cursorHandlers[0].Matcher != "^Shell$" {
 		t.Fatalf("hooks Cursor: %+v", cursorHandlers)
 	}
-	if !bytes.Equal(snap.Files["com.github.copilot/agents/"+path.Base(copilot)], agent) || snap.Files["com.github.copilot/agents/other.agent.md"] != nil || string(snap.Files["com.github.copilot/guides/review.md"]) != "check" {
+	if !bytes.Equal(snap.Files["com.github.copilot/agents/"+path.Base(copilot)], agent) || snap.Files["com.github.copilot/agents/optional.agent.md"] != nil || snap.Files["com.github.copilot/agents/other.agent.md"] != nil || string(snap.Files["com.github.copilot/guides/review.md"]) != "check" {
 		t.Fatal("descoberta Copilot deve conter somente a definição selecionada")
 	}
 	var codex struct{ Hooks string }
@@ -180,7 +181,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 			}
 		}
 	})
-	if len(codexHookRequirements(snap)) != 0 || len(DiscoverComponents(snap)) != 4 {
+	if len(codexHookRequirements(snap)) != 0 || len(DiscoverComponents(snap)) != 5 {
 		t.Fatalf("componentes nativos: %+v", DiscoverComponents(snap))
 	}
 	snap.Files["codex/"+nativeExtension+"/launch/"+hookDigest+ext] = []byte("changed")
@@ -240,5 +241,38 @@ func TestCodexProjectionIndependentOfRuntime(t *testing.T) {
 				t.Fatal("requisito de execução perdido")
 			}
 		})
+	}
+}
+
+func TestCodexFolderKeepsNativeArchiveAtDepthLimit(t *testing.T) {
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	entry := "check" + ext
+	src := map[string][]byte{".codex-plugin/plugin.json": []byte(`{"name":"gate"}`), "hooks/hooks.json": []byte(fmt.Sprintf(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./%s"}]}]}}`, entry)), entry: []byte("test"), strings.Repeat("a/", 29) + "note.txt": []byte("data")}
+	digest := pluginpackage.FilesDigest(src)
+	files := map[string][]byte{}
+	for file, raw := range src {
+		files[sourcePrefix+digest+"/"+file] = raw
+	}
+	def := nativeResources{Version: nativeVersion, SourceComponents: []string{digest + "/" + codexPreToolKey}}
+	files["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": "kit", "extensions": map[string]nativeResources{nativeExtension: def}})
+	if err := addOriginManifests(files, BuilderRequest{Name: "kit"}, def, "kit", false); err != nil {
+		t.Fatal(err)
+	}
+	if files["codex/.codex-plugin/plugin.json"] != nil {
+		t.Fatal("projeção profunda demais incluída")
+	}
+	data, err := encodeBuilderZIP(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := pluginpackage.OpenArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = archive.Package("kit", "."); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -44,8 +44,10 @@ func addOriginManifests(files map[string][]byte, request BuilderRequest, extensi
 		return err
 	}
 	if len(data) <= pluginpackage.MaxPackageBytes {
-		if _, err := pluginpackage.OpenArchive(data); err == nil {
-			maps.Copy(files, staged)
+		if archive, err := pluginpackage.OpenArchive(data); err == nil {
+			if _, err := archive.Package(name, "."); err == nil {
+				maps.Copy(files, staged)
+			}
 		}
 	}
 	return nil
@@ -54,10 +56,7 @@ func addOriginManifests(files map[string][]byte, request BuilderRequest, extensi
 func projectOriginManifests(files map[string][]byte, request BuilderRequest, extension nativeResources, name string, onlyRules bool) error {
 	var cursorAgents []string
 	hooks := newOriginHooks()
-	copilotFiles := map[string]string{}
-	copilotAssets := map[string][]byte{}
-	assetNames := map[string]string{}
-	copilotCompatible := true
+	copilot := map[string]map[string][]byte{}
 	var lastDigest string
 	var source *pluginpackage.LocalSnapshot
 	for _, ref := range extension.SourceComponents {
@@ -83,30 +82,20 @@ func projectOriginManifests(files map[string][]byte, request BuilderRequest, ext
 		case pluginpackage.Cursor:
 			cursorAgents = append(cursorAgents, "./"+sourcePrefix+digest+"/"+entry)
 		case pluginpackage.CopilotCLI:
-			if newRevision && !copyCopilotSupport(source, copilotAssets, assetNames) {
-				copilotCompatible = false
+			if newRevision {
+				assets := map[string][]byte{}
+				if copyCopilotSupport(source, assets) {
+					copilot[digest] = assets
+				}
 			}
-			// A definição convencional fica na mesma posição em relação aos
-			// arquivos de apoio copiados para o namespace do cliente.
-			if !strings.HasPrefix(entry, "agents/") {
-				continue
+			if assets := copilot[digest]; assets != nil && strings.HasPrefix(entry, "agents/") {
+				assets["com.github.copilot/"+entry] = raw
 			}
-			dest := "com.github.copilot/" + entry
-			folded := strings.ToLower(dest)
-			if prev, ok := copilotFiles[folded]; ok {
-				// Dois arquivos com a mesma identidade no cliente não podem se sobrescrever.
-				delete(copilotAssets, prev)
-				continue
-			}
-			copilotFiles[folded] = dest
-			copilotAssets[dest] = raw
 		}
 	}
 	// O Cursor também descobre MCP e skills por convenção. Só anunciar o
 	// manifesto quando todos esses recursos puderem usar a configuração dele.
-	if copilotCompatible {
-		maps.Copy(files, copilotAssets)
-	}
+	mergeCopilotSources(files, copilot)
 	for file, data := range hooks.codexFiles(name) {
 		files["codex/"+file] = data
 	}
@@ -205,7 +194,7 @@ func (h *originHooks) codexFiles(name string) map[string][]byte {
 
 // Diretórios convencionais do Copilot podem registrar outros componentes.
 // Conservar um recurso auxiliar ali exige outro contrato de publicação.
-func copyCopilotSupport(src *pluginpackage.LocalSnapshot, into map[string][]byte, names map[string]string) bool {
+func copyCopilotSupport(src *pluginpackage.LocalSnapshot, into map[string][]byte) bool {
 	for file, raw := range src.Files {
 		switch file {
 		case "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json":
@@ -222,11 +211,6 @@ func copyCopilotSupport(src *pluginpackage.LocalSnapshot, into map[string][]byte
 			return false
 		}
 		dest := "com.github.copilot/" + file
-		folded := strings.ToLower(dest)
-		if existing, ok := names[folded]; ok && (existing != dest || !bytes.Equal(into[existing], raw)) {
-			return false
-		}
-		names[folded] = dest
 		into[dest] = raw
 	}
 	return true
@@ -242,4 +226,29 @@ func hasNonportableSkills(files map[string][]byte) bool {
 		}
 	}
 	return false
+}
+
+// Só as revisões que disputam o mesmo destino perdem a projeção. Arquivos
+// auxiliares idênticos podem ser compartilhados por qualquer número de agentes.
+func mergeCopilotSources(files map[string][]byte, sources map[string]map[string][]byte) {
+	type owner struct{ digest, path string }
+	owners := map[string][]owner{}
+	blocked := map[string]bool{}
+	for digest, assets := range sources {
+		for dest, raw := range assets {
+			folded := strings.ToLower(dest)
+			for _, other := range owners[folded] {
+				if dest != other.path || strings.HasPrefix(folded, "com.github.copilot/agents/") || !bytes.Equal(raw, sources[other.digest][other.path]) {
+					blocked[digest] = true
+					blocked[other.digest] = true
+				}
+			}
+			owners[folded] = append(owners[folded], owner{digest, dest})
+		}
+	}
+	for digest, assets := range sources {
+		if !blocked[digest] {
+			maps.Copy(files, assets)
+		}
+	}
 }
