@@ -336,11 +336,9 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		if err := prepare(); err != nil {
 			return "", err
 		}
-		// Uma sub-conversa pode ter sido retomada com outro limite de ferramentas.
-		// Sem a política do run de destino, o retorno só pode produzir texto.
-		if pctx.SubagentConversation {
-			ctx = invocationctx.WithDelegatedTools(ctx, []string{})
-		}
+		// A política efetiva (inclusive load_skill) da tentativa de destino não
+		// é persistida. A notificação automática só pode continuar em texto.
+		ctx = invocationctx.WithDelegatedTools(ctx, []string{})
 	}
 	var agentInstructions string
 	var inheritParentModel, inactiveAgent bool
@@ -644,6 +642,11 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		messages = rmsg.Messages
 		conversationSummary = rmsg.ConversationSummary
 		userContent = userMsg.Content
+		if req.DelegatedResult != "" {
+			// A pergunta já está no histórico. Reapresentá-la como entrada nova
+			// faria a preparação invocar novamente uma skill por barra.
+			userContent = ""
+		}
 		if agent.RestartResults(ctx) != nil {
 			if agentDrivenTurn {
 				uc.emitter.Emit("chat:notice", ports.ChatNoticeEvent{ConversationID: req.ConversationID, Kind: ports.ChatNoticeKindAgentRestart})
@@ -876,7 +879,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	// já que ambos resolvem o mesmo activeProfile neste pipeline. Aqui activeProfile
 	// já é não-nil (validado acima, onde LLMProvider vazio/nil retorna erro).
 	nativeMCPOverride := activeProfile.Chat.NativeMCP
-	if invocationctx.HasAgentCheck(ctx) || (!agentDrivenTurn && agent.RestartResults(ctx) != nil) || (req.DelegatedResult != "" && invokedExecutionContext != nil) {
+	if invocationctx.HasAgentCheck(ctx) || (!agentDrivenTurn && agent.RestartResults(ctx) != nil) || req.DelegatedResult != "" {
 		adapterOnly := false
 		nativeMCPOverride = &adapterOnly
 	}

@@ -24,6 +24,7 @@ import (
 	"assistente/internal/mcp"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
+	"assistente/internal/skills"
 	"assistente/internal/speech"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/toolcatalog"
@@ -98,6 +99,11 @@ func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, pro
 
 func newTestUseCaseWithRegistry(t *testing.T, profileMgr *profiles.Manager, registry *tools.Registry, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
 	t.Helper()
+	return newTestUseCaseWithSkills(t, profileMgr, registry, nil, providerConfigs...)
+}
+
+func newTestUseCaseWithSkills(t *testing.T, profileMgr *profiles.Manager, registry *tools.Registry, skillMgr chat.SkillRuntimeManager, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
+	t.Helper()
 	llmRegistry := llm.NewProviderRegistry()
 	provSvc := providers.NewService(providers.ServiceConfig{
 		Registry: llmRegistry,
@@ -135,6 +141,7 @@ func newTestUseCaseWithRegistry(t *testing.T, profileMgr *profiles.Manager, regi
 		ConvRepo:    chat.NewDBConversationStore(),
 		ProviderSvc: provSvc,
 		ProfileMgr:  profileMgr,
+		SkillMgr:    skillMgr,
 	})
 
 	return usecases.NewSendMessageUseCase(usecases.SendMessageConfig{
@@ -1139,7 +1146,7 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		semBase, nested bool
-	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}, {"interrupção antes do placeholder", true, false}, {"provedor falha após admissão", false, false}} {
+	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}, {"interrupção antes do placeholder", true, false}, {"provedor falha após admissão", false, false}, {"skill com shell", false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupTestDB(t)
 			ctx := database.WithUserID(t.Context(), "test-user")
@@ -1148,6 +1155,22 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 			registry := tools.NewRegistry()
 			registry.MustRegister(&countedAgentTool{name: "read_file"})
 			profile.Chat.EnabledTools = []string{"read_file"}
+			var skillMgr chat.SkillRuntimeManager
+			prompt := "considere só o segundo"
+			if tc.name == "skill com shell" {
+				m := skills.NewManager()
+				slug, err := m.Create(&skills.SkillMetadata{Name: "ajudante-de-teste", Version: "1.0.0", Description: "Teste da retomada", Tools: &skills.ToolPermissions{BashCommands: &skills.BashCommands{Allowed: []string{"go version"}}}}, "instrução privada da skill\n!`go version`")
+				if err != nil {
+					t.Fatal(err)
+				}
+				skillMgr = m
+				// A primeira skill habilitada é a base; a segunda é invocada pela barra.
+				profile.Chat.EnabledSkills = []string{"base-de-teste", slug}
+				if _, err := m.Create(&skills.SkillMetadata{Name: "base-de-teste", Version: "1.0.0", Description: "Base do teste"}, "base"); err != nil {
+					t.Fatal(err)
+				}
+				prompt = "/" + slug
+			}
 			setupProfileWith(t, mgr, profile)
 			const notice = "resultado-filho-458"
 			var received atomic.Bool
@@ -1159,17 +1182,20 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
 				}
+				if tc.name == "skill com shell" {
+					var history strings.Builder
+					for _, message := range request.Messages {
+						history.WriteString(message.GetContentAsString())
+					}
+					if !strings.Contains(history.String(), prompt) || strings.Contains(history.String(), "instrução privada da skill") {
+						t.Error("pergunta histórica ausente ou skill reativada")
+					}
+				}
 				if tc.name == "provedor falha após admissão" {
 					http.Error(w, "pedido inválido", http.StatusBadRequest)
 					return
 				}
-				hasRead := false
-				for _, tool := range request.Tools {
-					if tool.Function.Name == "read_file" {
-						hasRead = true
-					}
-				}
-				if hasRead == tc.nested || (tc.nested && len(request.Tools) > 0) {
+				if len(request.Tools) != 0 {
 					t.Errorf("sub-conversa=%t, ferramentas=%+v", tc.nested, request.Tools)
 				}
 				if len(request.Messages) > 0 && strings.HasSuffix(request.Messages[len(request.Messages)-1].GetContentAsString(), notice) {
@@ -1182,7 +1208,7 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\" complemento\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 			}))
 			defer server.Close()
-			uc := newTestUseCaseWithRegistry(t, mgr, registry, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
+			uc := newTestUseCaseWithSkills(t, mgr, registry, skillMgr, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
 			conv, original := createRetryableUserMessage(t, ctx)
 			if tc.nested {
 				if err := database.DB().Model(&database.Conversation{}).Where("id = ?", conv).Update("kind", "subagent").Error; err != nil {
@@ -1206,7 +1232,7 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				return id
 			}
 			frozen := finish(original, "resposta congelada")
-			latest, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv, Role: "user", Content: "considere só o segundo"})
+			latest, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv, Role: "user", Content: prompt})
 			if err != nil {
 				t.Fatal(err)
 			}

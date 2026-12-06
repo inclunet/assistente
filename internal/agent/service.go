@@ -1504,6 +1504,7 @@ func buildUserContinuationPrompt(prefill string) string {
 // AppendDelegatedContinuation inclui o resultado do filho na mesma instrução
 // usada na continuação de um parcial. Sem parcial, apenas o aviso é necessário.
 func AppendDelegatedContinuation(messages []llm.Message, notice string) []llm.Message {
+	notice = "Use o histórico salvo e o resultado abaixo. Se faltar informação, explique o que falta.\n\n" + notice
 	if n := len(messages); n > 0 && messages[n-1].Role == "assistant" {
 		if prefill := messages[n-1].GetContentAsString(); strings.TrimSpace(prefill) != "" {
 			messages = patchTrailingAssistantAsUserContinuation(messages, prefill)

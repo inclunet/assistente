@@ -193,7 +193,6 @@ type PrepareContextRequest struct {
 
 // PrepareContextResponse holds the resolved profile and hydrated params for the chat pipeline.
 type PrepareContextResponse struct {
-	SubagentConversation                                           bool
 	PluginAgentProvider, PluginAgentModel, PluginAgentInstructions string
 	PluginAgentGeneration                                          string
 	ActiveProfile                                                  *profiles.Profile
@@ -412,7 +411,6 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 	}
 
 	return &PrepareContextResponse{
-		SubagentConversation:  subagentConversation,
 		PluginAgentGeneration: agentGeneration, PluginAgentInstructions: agentInstructions,
 		PluginAgentProvider: agentProvider, PluginAgentModel: agentModel,
 		ActiveProfile: activeProfile,
