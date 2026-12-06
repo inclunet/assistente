@@ -21,15 +21,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
-	if runtime.GOOS == "windows" && os.Getenv("ASSISTENTE_CI_WINDOWS_HOOKS") != "1" {
-		t.Skip("integração PowerShell reservada ao CI Windows")
-	}
-	db := managedJobTestDB(t)
-	inv := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
-	from := database.WithUserID(t.Context(), "author")
-	to := database.WithUserID(t.Context(), "recipient")
-	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+func installBuilderTeamSources(t *testing.T, inv *Inventory, from context.Context, admit commandsecurity.Admission) {
+	t.Helper()
 	install := func(name string, files map[string][]byte) {
 		t.Helper()
 		data, err := encodeBuilderZIP(files)
@@ -65,6 +58,18 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 		"hooks/hooks.json":           []byte(fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./hooks/check%s","failClosed":true}]}}`, ext)),
 		"hooks/check" + ext:          []byte(script), "settings/rule.txt": []byte("stop\n"),
 	})
+}
+
+func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("ASSISTENTE_CI_WINDOWS_HOOKS") != "1" {
+		t.Skip("integração PowerShell reservada ao CI Windows")
+	}
+	db := managedJobTestDB(t)
+	inv := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
+	from := database.WithUserID(t.Context(), "author")
+	to := database.WithUserID(t.Context(), "recipient")
+	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	installBuilderTeamSources(t, inv, from, admit)
 	job := &jobs.Job{ID: "reminder", Name: "Reminder", Tool: "notify", Triggers: []jobs.Trigger{{Type: jobs.TriggerManual}}}
 	if err := jobs.NewDBRepository(db).SaveJob(from, job); err != nil {
 		t.Fatal(err)

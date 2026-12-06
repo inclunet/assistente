@@ -337,11 +337,12 @@ func (p *notificationProbe) Execute(context.Context, json.RawMessage) (tools.Too
 }
 
 func TestResumeUpdateWithHomonymousJobPackages(t *testing.T) {
-	t.Run("revisão retomada inativa", func(t *testing.T) { checkResumedJobDispatch(t, false) })
-	t.Run("revisão ativada antes da repetição", func(t *testing.T) { checkResumedJobDispatch(t, true) })
+	t.Run("revisão retomada inativa", func(t *testing.T) { checkResumedJobDispatch(t, false, false) })
+	t.Run("revisão ativada antes da repetição", func(t *testing.T) { checkResumedJobDispatch(t, true, false) })
+	t.Run("revisão ativada e depois desinstalada", func(t *testing.T) { checkResumedJobDispatch(t, true, true) })
 }
 
-func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
+func checkResumedJobDispatch(t *testing.T, enableBeforeReplay, uninstallBeforeEvent bool) {
 	t.Helper()
 	db := managedJobTestDB(t)
 	owner := database.WithUserID(t.Context(), "alice")
@@ -487,13 +488,20 @@ func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
 		}
 	}
 
+	if uninstallBeforeEvent {
+		if err := inventory.ChangeInstallation(owner, updated.ID, updated.Digest, "uninstall", admit); err != nil {
+			t.Fatal(err)
+		}
+		checkPublished(fresh.ID)
+	}
+	expectFreshRun := enableBeforeReplay && !uninstallBeforeEvent
 	if err := manager.PublishDomainEvent(owner, event, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Stop drena os handlers que o barramento admitiu em PublishDomainEvent.
 	stop()
 	wantCalls := int32(1)
-	if enableBeforeReplay {
+	if expectFreshRun {
 		wantCalls++
 	}
 	if calls := probe.calls.Load(); calls != wantCalls {
@@ -504,7 +512,7 @@ func checkResumedJobDispatch(t *testing.T, enableBeforeReplay bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if job == neighbor || (job == fresh && enableBeforeReplay) {
+		if job == neighbor || (job == fresh && expectFreshRun) {
 			if len(runs) != 1 || runs[0].Status != jobs.RunStatusCompleted || runs[0].Trigger.Event != event || runs[0].Trigger.Type != jobs.TriggerEvent {
 				t.Fatalf("histórico do job ativo %s: %+v", job.ID, runs)
 			}
