@@ -1156,7 +1156,10 @@ func TestEntregaDescartaWorkspaceESkillDaOrigem(t *testing.T) {
 			t.Fatal("entrega não isolou o contexto da origem ou perdeu o dono")
 		}
 		return "", sentinel
-	}, ctx, "conversa", "resultado")
+	}, ctx, "conversa", func(context.Context) (usecases.DelegatedBatch, error) {
+		t.Fatal("preparação inesperada")
+		return usecases.DelegatedBatch{}, nil
+	})
 	if !errors.Is(err, sentinel) {
 		t.Fatal(err)
 	}
@@ -1273,7 +1276,26 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 			} else {
 				finish(latest.ID, "resposta atual")
 			}
-			_, err = usecases.DeliverSubagentResult(uc.Execute, ctx, conv, notice)
+			runs := []database.SubAgentRun{
+				{UserID: "test-user", ParentConversationID: conv, ChildConversationID: conv, Status: database.SubAgentRunStatusSucceeded, Background: true, DeliveryTracked: true},
+				{UserID: "test-user", ParentConversationID: conv, ChildConversationID: conv, Status: database.SubAgentRunStatusSucceeded, Background: true, DeliveryTracked: true},
+			}
+			for i := range runs {
+				if err := database.DB().Create(&runs[i]).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			load := func(ctx context.Context) (usecases.DelegatedBatch, error) {
+				found, err := database.PendingSubagentBatch(ctx, database.DB(), conv, runs[0].ID)
+				if err != nil || len(found) == 0 {
+					return usecases.DelegatedBatch{}, err
+				}
+				if len(found) != 2 {
+					t.Fatalf("lote com %d filhos", len(found))
+				}
+				return usecases.DelegatedBatch{Notice: notice, RunIDs: []string{found[0].ID, found[1].ID}}, nil
+			}
+			_, err = usecases.DeliverSubagentResult(uc.Execute, ctx, conv, load)
 			if tc.name == "provedor falha após admissão" {
 				if err == nil || !strings.Contains(err.Error(), "tentativa de entrega terminou") {
 					t.Fatalf("falha definitiva não observada: %v", err)
@@ -1285,6 +1307,12 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 			}
 			if !received.Load() {
 				t.Fatal("resultado ausente no pedido ao modelo")
+			}
+			// Simula o próximo worker/restart usando o mesmo banco, sem informação em memória.
+			received.Store(false)
+			id, err := usecases.DeliverSubagentResult(uc.Execute, ctx, conv, load)
+			if err != nil || id != "" || received.Load() {
+				t.Fatalf("reentrega após commit: id=%q chamada=%t erro=%v", id, received.Load(), err)
 			}
 			current, err := repo.Get(ctx, conv, latest.ID)
 			if err != nil || current.ResponseMessageID == nil {
