@@ -968,29 +968,25 @@ func (a *App) reloadUserScopedRuntime() runtimeReloadResult {
 		// Sem isso o auto-connect cairia em fallback "sem token" e
 		// abriria o navegador em paralelo para todos (ver AEP-0061).
 		//
-		// Não herda do `ctx` local (que tem timeout de 10s para o reload
-		// inteiro); o AutoConnectAll é serial e demora N×handshake, e
-		// cada Connect tem seu próprio timeout interno. Deriva do ctx de
-		// vida do app (appContext) — assim o Shutdown propaga o
-		// cancelamento e o loop de auto-connect não fica órfão — mas com
-		// seu PRÓPRIO cancel (userRuntimeCancel), trocado a cada
-		// login/logout, e com o userID do contexto autenticado vigente.
+	} else {
+		prepareJobsForCurrentUser()
+	}
+	// Um contexto por sessão sobrevive ao timeout do bootstrap e é cancelado
+	// no logout, na troca de usuário ou no encerramento do app.
+	if a.mcpMgr != nil || a.subagentRecoveryReady != nil {
 		a.userRuntimeMu.Lock()
 		if a.userRuntimeCancel != nil {
 			a.userRuntimeCancel()
-			a.userRuntimeCancel = nil
-			a.userRuntimeCtx = nil
 		}
-		runtimeCtx, runtimeCancel := context.WithCancel(database.WithUserID(a.appContext(), userID))
-		a.userRuntimeCtx = runtimeCtx
-		a.userRuntimeCancel = runtimeCancel
+		runtimeCtx, cancelRuntime := context.WithCancel(authedCtx)
+		a.userRuntimeCtx, a.userRuntimeCancel = runtimeCtx, cancelRuntime
 		a.userRuntimeMu.Unlock()
-
-		go func(ctx context.Context) {
-			a.mcpMgr.AutoConnectAll(ctx)
-		}(runtimeCtx)
-	} else {
-		prepareJobsForCurrentUser()
+		if a.mcpMgr != nil {
+			go a.mcpMgr.AutoConnectAll(runtimeCtx)
+		}
+		if a.subagentRecoveryReady != nil {
+			go a.recoverPendingSubagents(runtimeCtx)
+		}
 	}
 
 	// Inicia o health check periódico do provider LLM ativo (status na topbar).

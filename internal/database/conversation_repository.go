@@ -771,6 +771,28 @@ func deleteOwnedConversationsTx(ctx context.Context, tx *gorm.DB, ids []string) 
 		return fmt.Errorf("erro ao verificar runs de subagente das conversas: %w", err)
 	}
 	if hasSubAgentRuns {
+		hasTurns, err := sqliteTableExists(ctx, tx, &ChatTurn{})
+		if err != nil {
+			return err
+		}
+		if hasTurns {
+			if err := forConversationIDBatches(ids, func(batch []string) error {
+				var active int64
+				err := ScopeByUser(ctx, tx.Model(&SubAgentRun{}), "user_id").
+					Where("(child_conversation_id IN ? OR parent_conversation_id IN ?) AND delivered_at IS NULL", batch, batch).
+					Where("EXISTS (SELECT 1 FROM chat_turns t WHERE t.conversation_id=sub_agent_runs.parent_conversation_id AND t.active_execution_id=sub_agent_runs.delivery_execution_id)").
+					Limit(1).Select("1").Scan(&active).Error
+				if err != nil {
+					return err
+				}
+				if active != 0 {
+					return ErrChatTurnActive
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
 		if err := forConversationIDBatches(ids, func(batch []string) error {
 			return tx.WithContext(ctx).
 				Where("child_conversation_id IN ?", batch).

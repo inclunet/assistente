@@ -86,6 +86,15 @@ func TestMessageCommandDeleteRollbackAndCrossConversation(t *testing.T) {
 			if err := db.Model(&ChatMessage{}).Where("id IN ?", []string{mid, child.ID}).Count(&count).Error; err != nil || count != 2 {
 				t.Fatal("partial delete committed", count, err)
 			}
+			if err := db.Exec("DROP TRIGGER reject_root_delete").Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := messageCommandMutationForTest(testCtx(), cid, mid, revision, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&ChatMessage{}).Where("id IN ?", []string{mid, child.ID}).Count(&count).Error; err != nil || count != 0 {
+				t.Fatal("delete did not remove root and reply", count, err)
+			}
 		})
 	}
 }

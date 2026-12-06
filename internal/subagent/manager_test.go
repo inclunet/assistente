@@ -1644,6 +1644,31 @@ func contains(haystack, needle string) bool {
 // TestManagerReconcileOrphansRespectsCutoff garante que a reconciliação NÃO
 // marca como órfão um run criado após o cutoff (instante de início do app):
 // runs legítimos criados em paralelo ao startup devem ser preservados.
+func TestReconcileDoesNotPublishUnprovenOutcome(t *testing.T) {
+	repo, ctx := setupManagerTest(t)
+	live := &database.SubAgentRun{ParentConversationID: "parent", ChildConversationID: "child", Status: StatusRunning, Background: true}
+	if err := repo.Create(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	second := NewDBRepository(repo.db)
+	now := time.Now().UTC()
+	if _, err := second.ReconcileOrphans(ctx, now.Add(time.Second), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.PendingSubagentBatch(ctx, repo.db, "parent", live.ID); err == nil {
+		t.Fatal("reconciliação por idade publicou falha")
+	}
+	live.Status = StatusSucceeded
+	live.CompletedAt = &now
+	if err := repo.Update(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := database.PendingSubagentBatch(ctx, repo.db, "parent", live.ID)
+	if err != nil || len(rows) != 1 || rows[0].Status != StatusSucceeded {
+		t.Fatalf("resultado do dono: %+v %v", rows, err)
+	}
+}
+
 func TestManagerReconcileOrphansRespectsCutoff(t *testing.T) {
 	repo, ctx := setupManagerTest(t)
 	notifier := messaging.NewResponseNotifier()

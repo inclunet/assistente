@@ -360,6 +360,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		Background:           p.Background,
 		ChainID:              prov.ChainID,
 		ChainHistory:         chainHistoryJSON,
+		DeliverySource:       prov.Source, DeliverySourceJobID: prov.SourceJobID,
 	}
 	if err := m.repo.Create(ctx, run); err != nil {
 		m.releaseConversation(childConvID)

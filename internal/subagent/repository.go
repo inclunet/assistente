@@ -50,6 +50,7 @@ func (r *DBRepository) Create(ctx context.Context, run *database.SubAgentRun) er
 	if _, err := enforceRunOwnership(ctx, run); err != nil {
 		return err
 	}
+	run.DeliveryTracked = run.Background && run.ParentConversationID != ""
 	return r.db.WithContext(ctx).Create(run).Error
 }
 
@@ -179,11 +180,12 @@ func (r *DBRepository) Update(ctx context.Context, run *database.SubAgentRun) er
 	// imutáveis — padrão do codebase (internal/jobs/repository.go,
 	// internal/mcp/repository.go). O WHERE explícito por id (além do ScopeByUser
 	// por user_id, AEP-0052) garante alvo único e nunca um update em massa.
+	omit := []string{"id", "created_at", "delivery_execution_id"}
+	if run.DeliveredAt == nil {
+		omit = append(omit, "delivered_at")
+	}
 	tx := database.ScopeByUser(ctx, r.db.WithContext(ctx).Model(run), "user_id").
-		Where("id = ?", id).
-		Select("*").
-		Omit("id", "created_at").
-		Updates(run)
+		Where("id = ?", id).Select("*").Omit(omit...).Updates(run)
 	if tx.Error != nil {
 		return tx.Error
 	}
@@ -218,10 +220,13 @@ func (r *DBRepository) ReconcileOrphans(ctx context.Context, cutoff, now time.Ti
 	res := r.db.WithContext(ctx).Model(&database.SubAgentRun{}).
 		Where("status IN ? AND created_at < ?", []string{database.SubAgentRunStatusQueued, database.SubAgentRunStatusRunning}, cutoff).
 		Updates(map[string]any{
-			"status":       database.SubAgentRunStatusFailed,
-			"error":        "interrompido: o app foi encerrado durante a execução do sub-agente",
-			"completed_at": now,
-			"updated_at":   now,
+			// A idade não prova que outra instância perdeu o worker. Só o dono
+			// que observar um término real pode publicar o resultado ao pai.
+			"delivery_tracked": false,
+			"status":           database.SubAgentRunStatusFailed,
+			"error":            "interrompido: o app foi encerrado durante a execução do sub-agente",
+			"completed_at":     now,
+			"updated_at":       now,
 		})
 	return res.RowsAffected, res.Error
 }
