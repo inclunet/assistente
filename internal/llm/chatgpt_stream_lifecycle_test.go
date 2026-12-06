@@ -6,9 +6,11 @@ import (
 	"github.com/openai/openai-go/option"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type lifecycleBody struct {
@@ -123,6 +125,49 @@ func TestChatGPTResponsesKeepAlive(t *testing.T) {
 				t.Fatalf("resposta interrompida: %+v", h)
 			}
 		})
+	}
+}
+
+func TestChatGPTResponsesKeepAliveDoesNotExtendIdleTimeout(t *testing.T) {
+	var requests, comments atomic.Int32
+	closed := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"parcial\"}\n\n")
+		w.(http.Flusher).Flush()
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				select {
+				case closed <- struct{}{}:
+				default:
+				}
+				return
+			case <-ticker.C:
+				_, _ = io.WriteString(w, ": keep-alive\n\n")
+				w.(http.Flusher).Flush()
+				comments.Add(1)
+			}
+		}
+	}))
+	defer server.Close()
+	client := openai.NewClient(option.WithBaseURL(server.URL+"/v1"), option.WithAPIKey("fixture"), option.WithHTTPClient(server.Client()), option.WithMaxRetries(0))
+	p := NewOpenAIResponsesProvider(&ProviderConfig{ID: "chatgpt", Type: ProviderChatGPT, StreamIdleTimeoutSeconds: 1}, nil)
+	p.streamClient = &client
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	h := &spyHandler{}
+	p.streamChatResponses(ctx, "model", nil, ChatParams{}, h)
+	if h.err != streamIdleErrorMessage || !h.nonRetryable || strings.Join(h.chunks, "") != "parcial" || requests.Load() != 1 || comments.Load() < 2 {
+		t.Fatalf("erro=%q parcial=%v pedidos=%d comentários=%d", h.err, h.chunks, requests.Load(), comments.Load())
+	}
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("conexão permaneceu aberta após o timeout")
 	}
 }
 
