@@ -282,10 +282,20 @@ func mergeCopilotSources(files map[string][]byte, sources map[string]map[string]
 		directory    bool
 	}
 	owners := map[string][]claim{}
+	agentIDs := map[string]string{}
 	blocked := map[string]bool{}
 	for digest, assets := range sources {
 		directories := map[string]bool{}
 		for dest := range assets {
+			if strings.HasPrefix(dest, "com.github.copilot/agents/") {
+				id := strings.ToLower(path.Base(dest))
+				if other, exists := agentIDs[id]; exists {
+					blocked[digest] = true
+					blocked[other] = true
+				} else {
+					agentIDs[id] = digest
+				}
+			}
 			for name := dest; name != "." && !directories[name]; name = path.Dir(name) {
 				directory := name != dest
 				if directory {
@@ -293,7 +303,7 @@ func mergeCopilotSources(files map[string][]byte, sources map[string]map[string]
 				}
 				folded := strings.ToLower(name)
 				for _, other := range owners[folded] {
-					if name != other.name || directory != other.directory || !directory && (strings.HasPrefix(folded, "com.github.copilot/agents/") || !bytes.Equal(assets[name], sources[other.digest][other.name])) {
+					if name != other.name || directory != other.directory || !directory && !bytes.Equal(assets[name], sources[other.digest][other.name]) {
 						blocked[digest] = true
 						blocked[other.digest] = true
 					}

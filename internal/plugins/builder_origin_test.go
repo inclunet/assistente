@@ -288,7 +288,7 @@ func TestCodexFolderKeepsNativeArchiveAtDepthLimit(t *testing.T) {
 }
 
 func TestCopilotSupportDirectoryCollision(t *testing.T) {
-	for _, pair := range [][2]string{{"guides", "guides/readme"}, {"Docs/a", "docs/b"}} {
+	for _, pair := range [][2]string{{"guides", "guides/readme"}, {"Docs/a", "docs/b"}, {"agents/team-a/review.agent.md", "agents/team-b/Review.agent.md"}} {
 		const prefix = "com.github.copilot/"
 		files := map[string][]byte{}
 		mergeCopilotSources(files, map[string]map[string][]byte{

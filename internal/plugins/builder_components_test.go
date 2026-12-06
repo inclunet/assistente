@@ -92,6 +92,53 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 			t.Fatalf("seleção de outra conta: %v", err)
 		}
 	}
+	t.Run("seleções mistas mantêm hook no pacote nativo", func(t *testing.T) {
+		server := database.MCPServer{UserID: "author", Slug: "calendar", Name: "Calendar", URL: "https://calendar.example/mcp", Transport: "streamable", AuthType: "bearer"}
+		if err := db.Create(&server).Error; err != nil {
+			t.Fatal(err)
+		}
+		builder := NewInventory(db).WithBuilderSkillFiles(func(_ []string, _ int) (map[string][]byte, error) {
+			return map[string][]byte{"notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\ntools: [read_file]\n---\nRead README.md"), "notes/README.md": []byte("reference")}, nil
+		})
+		for _, mixed := range []BuilderRequest{{Name: "with-mcp", MCPServers: []string{server.Slug}}, {Name: "with-skill", Skills: []string{"notes"}}} {
+			mixed.SourceComponents = req.SourceComponents
+			data, _, err := builder.BuildPackage(from, mixed)
+			if err != nil {
+				t.Fatal(mixed.Name, err)
+			}
+			archive, err := pluginpackage.OpenArchive(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			native, err := archive.Package(mixed.Name, ".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if native.Manifest.Format != pluginpackage.AgentPlugins || native.Files[".cursor-plugin/plugin.json"] != nil {
+				t.Fatal(mixed.Name, " publicou configuração parcial")
+			}
+			for file := range native.Files {
+				if strings.HasPrefix(file, nativeExtension+"/launch/") {
+					t.Fatal(mixed.Name, file)
+				}
+			}
+			hasHook, hasResource := false, false
+			for _, component := range mixed.PreviewComponents(native) {
+				if component.BuilderClient == "Cursor" {
+					t.Fatal(mixed.Name, component)
+				}
+				if component.Kind == "hook" && component.HookScript != "" && component.Slug != "" {
+					hasHook = true
+				}
+				if component.Kind == "mcp" && len(mixed.MCPServers) > 0 || component.Kind == "skill" && len(mixed.Skills) > 0 {
+					hasResource = true
+				}
+			}
+			if !hasHook || !hasResource {
+				t.Fatal(mixed.Name, " seleção nativa incompleta")
+			}
+		}
+	})
 	data, preview, err := inv.BuildPackage(from, req)
 	if err != nil {
 		t.Fatal(err)
