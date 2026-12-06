@@ -500,7 +500,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		// DB) e não deve segurar o teto de concorrência com o run já finalizado.
 		m.releaseSlot(userID)
 		if p.Background {
-			m.deliverAndUnregister(ctx, run)
+			go m.deliverAndUnregister(context.WithoutCancel(ctx), run)
 		}
 		return finished, nil
 	}
@@ -533,7 +533,7 @@ func (m *Manager) Run(ctx context.Context, p RunParams) (RunResult, error) {
 		// estado terminal, não deve reter o teto de concorrência do usuário.
 		m.releaseSlot(userID)
 		if p.Background {
-			m.deliverAndUnregister(ctx, run)
+			go m.deliverAndUnregister(context.WithoutCancel(ctx), run)
 		}
 		return finished, nil
 	}
