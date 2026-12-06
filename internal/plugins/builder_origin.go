@@ -137,6 +137,14 @@ func newOriginHooks() originHooks {
 	return originHooks{cursor: map[string][]map[string]any{}, cursorScripts: map[string][]byte{}, codexScripts: map[string][]byte{}}
 }
 
+func hookLauncherPath(digest, key, script string) string {
+	suffix := ""
+	if key == cursorPostToolKey {
+		suffix = "-post"
+	}
+	return nativeExtension + "/launch/" + digest + suffix + path.Ext(script)
+}
+
 // O chamador valida o script com o mesmo leitor usado na execução nativa.
 // Somente caminhos relativos validados e o digest entram nos inicializadores.
 func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, script string) {
@@ -149,11 +157,7 @@ func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, scri
 			scripts[sourcePrefix+digest+"/"+file] = raw
 		}
 	}
-	suffix := ""
-	if key == cursorPostToolKey {
-		suffix = "-post"
-	}
-	launcher := nativeExtension + "/launch/" + digest + suffix + path.Ext(script)
+	launcher := hookLauncherPath(digest, key, script)
 	command := ""
 	if path.Ext(script) == ".ps1" {
 		scripts[launcher] = []byte(fmt.Sprintf(windowsHookLauncher, digest, env, script))
