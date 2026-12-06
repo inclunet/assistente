@@ -1,6 +1,6 @@
 # AEP-0068 — Sub-agentes em segundo plano (tool de sub-conversas)
 
-Status: In Progress — entrega dos resultados no turno mais recente
+Status: Done
 Data: 2026-06-02
 Autor: Inclunet + Cursor Agent
 
@@ -221,7 +221,7 @@ O resultado chega ao modelo no turno atual e o histórico preserva a alternânci
 entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
 O backend confirma a entrega somente após verificar que a tentativa do pai terminou com sucesso. Uma falha posterior à admissão mantém o resultado pendente.
 A política de ferramentas efetiva da tentativa de destino, inclusive as restrições de `load_skill`, não é persistida. Por isso a entrega automática usa somente texto, sem reativar uma skill por barra ou repetir seus comandos shell. O modelo recebe o histórico salvo e o aviso; se faltar informação, deve indicar a lacuna. A próxima mensagem explícita do usuário resolve a política normalmente.
-Faltam o agrupamento e a recuperação idempotente da entrega após reinício.
+A entrega lê até quatro resultados terminais pendentes do mesmo usuário e conversa após obter a posse de escrita do pai. Enquanto a tentativa está ativa, o vínculo persistido protege todos os filhos do lote contra exclusão, inclusive por outro processo. A resposta concluída e os recibos dos filhos são gravados na mesma transação. O próximo worker verifica os recibos antes de chamar o modelo. Após reiniciar, o desktop recupera os resultados pendentes da conta autenticada após a reconciliação dos runs. Um diagnóstico de interrupção baseado apenas na idade do run não autoriza publicação automática. O dono ainda ativo pode registrar o desfecho real. A recuperação mantém a origem do job e sua cadeia. Os resultados legados sem recibo transacional permanecem consultáveis sem reenvio automático. As regressões `TestSubagentDeliveryCommitsWithParent` e `TestResultadoDelegadoContinuaUltimaResposta` cobrem rollback e nova tentativa após confirmação.
 
 ### Profundidade e segurança
 
