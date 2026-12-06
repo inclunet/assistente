@@ -253,18 +253,6 @@ func (c *SettingsController) ResetDatabase() error {
 	if !before.Mode().IsRegular() {
 		return fmt.Errorf("reset exige arquivo regular, sem link simbólico")
 	}
-	file, err := os.OpenFile(dbPath, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("erro ao abrir banco para reset: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-	opened, err := file.Stat()
-	if err != nil {
-		return fmt.Errorf("erro ao validar arquivo aberto: %w", err)
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return fmt.Errorf("identidade do banco mudou durante abertura para reset")
-	}
 	// Só drenar comandos depois de concluir o preflight não destrutivo.
 	err = database.ResetPath(dbPath, func() error {
 		if c.beforeDatabaseReset != nil {
@@ -276,16 +264,28 @@ func (c *SettingsController) ResetDatabase() error {
 		if err != nil {
 			return fmt.Errorf("erro ao revalidar caminho após drenagem: %w", err)
 		}
-		opened, err = file.Stat()
-		if err != nil {
-			return fmt.Errorf("erro ao revalidar handle após drenagem: %w", err)
-		}
-		if !current.Mode().IsRegular() || !opened.Mode().IsRegular() || !os.SameFile(before, opened) || !os.SameFile(current, opened) {
+		if !current.Mode().IsRegular() || !os.SameFile(before, current) {
 			return fmt.Errorf("identidade do banco mudou durante drenagem")
 		}
 
 		return nil
 	}, func() error {
+		file, err := os.OpenFile(dbPath, os.O_RDWR, 0)
+		if err != nil {
+			return fmt.Errorf("erro ao abrir banco para reset: %w", err)
+		}
+		defer func() { _ = file.Close() }()
+		opened, err := file.Stat()
+		if err != nil {
+			return fmt.Errorf("erro ao validar arquivo aberto: %w", err)
+		}
+		current, err := os.Lstat(dbPath)
+		if err != nil {
+			return err
+		}
+		if !current.Mode().IsRegular() || !opened.Mode().IsRegular() || !os.SameFile(before, opened) || !os.SameFile(current, opened) {
+			return fmt.Errorf("identidade do banco mudou durante abertura para reset")
+		}
 		// Não apagar o conteúdo enquanto um journal antigo puder sobreviver ao
 		// reset. Uma falha também impede InitPath de reabrir esse conjunto parcial.
 		// Remover SHM primeiro preserva WAL caso a limpeza do índice compartilhado falhe.
