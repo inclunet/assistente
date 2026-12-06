@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -55,6 +56,23 @@ func TestBuilderOriginArchive(t *testing.T) {
 	cursorHookDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"other-gate"}`), "hooks/hooks.json": []byte(cursorHook), script: cursorBody, postScript: body, "config/input.txt": []byte("support")}, cursorPreToolKey)
 	def.SourceComponents = append(def.SourceComponents, cursorHookDigest+"/"+cursorPostToolKey)
 	const name = "assembled"
+	t.Run("prévia de apenas o evento posterior", func(t *testing.T) {
+		selected := nativeResources{Version: nativeVersion, SourceComponents: []string{cursorHookDigest + "/" + cursorPostToolKey}}
+		subset := maps.Clone(files)
+		subset["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]nativeResources{nativeExtension: selected}})
+		req := BuilderRequest{Name: name}
+		if err := addOriginManifests(subset, req, selected, name, false); err != nil {
+			t.Fatal(err)
+		}
+		_, manifest, _, err := pluginpackage.CapturedManifest(subset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := req.PreviewComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: subset})
+		if len(parts) != 1 || parts[0].BuilderClient != "Cursor" || !strings.HasSuffix(parts[0].Key, cursorPostToolKey) {
+			t.Fatal(parts)
+		}
+	})
 	files["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]nativeResources{nativeExtension: def}})
 	if err := addOriginManifests(files, BuilderRequest{Name: name}, def, name, false); err != nil {
 		t.Fatal(err)
