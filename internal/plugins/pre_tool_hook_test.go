@@ -214,7 +214,7 @@ if ($evt.hook_event_name -ne 'postToolUse' -or ($evt.tool_output | ConvertFrom-J
 if ($evt.tool_input.command -eq 'wait-expiry') {Start-Sleep -Seconds 30}
 if ($evt.tool_input.command -eq 'bad-response') { '{"permission":"deny"}' } else { '{}' }`
 	}
-	for name, data := range map[string]string{".cursor-plugin/plugin.json": `{"name":"observer","version":"1"}`, "hooks/check" + ext: script, "hooks/hooks.json": fmt.Sprintf(`{"version":1,"hooks":{"postToolUse":[{"type":"command","matcher":"^Shell$","command":"./hooks/check%s"}]}}`, ext)} {
+	for name, data := range map[string]string{".cursor-plugin/plugin.json": `{"name":"observer","version":"1"}`, "hooks/check" + ext: script, "hooks/hooks.json": fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","failClosed":true,"command":"./hooks/check%s"}],"postToolUse":[{"type":"command","matcher":"^Shell$","command":"./hooks/check%s"}]}}`, ext, ext)} {
 		target := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			t.Fatal(err)

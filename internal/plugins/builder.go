@@ -220,7 +220,7 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 			case slices.Contains(cursor.Agents, "./"+component.Entry):
 				components[index].BuilderClient = "Cursor"
 			case component.Kind == "hook":
-				launcher := nativeExtension + "/launch/" + digest + path.Ext(component.HookScript)
+				launcher := hookLauncherPath(digest, key, component.HookScript)
 				if key == codexPreToolKey && snapshot.Files["codex/"+launcher] != nil {
 					components[index].BuilderClient = "Codex"
 				} else if snapshot.Files[launcher] != nil {

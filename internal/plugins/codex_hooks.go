@@ -15,35 +15,22 @@ import (
 
 // Describe only the selected OpenAI configuration. Installation cannot start handlers.
 func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
-	manifest := snap.Manifest
-	var declaration json.RawMessage
-	switch manifest.Format {
-	case pluginpackage.Codex:
-		declaration = manifest.HookDeclaration
-	case pluginpackage.AgentPlugins:
-		source := "plugin.json"
-		label := "com.openai"
-		raw, exists := manifest.Extensions["com.openai"]
-		if !exists {
-			source = ".codex-plugin/plugin.json"
-			label = source
-			raw, exists = snap.Files[source]
-			if !exists {
-				break
-			}
-		}
-		if len(raw) > 1<<20 {
-			return []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "hookInspectionLimit"}}
-		}
-		var extension map[string]json.RawMessage
-		if json.Unmarshal(raw, &extension) != nil || extension == nil {
-			return []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
-		}
-		declaration = extension["hooks"]
-	default:
-		return nil
+	origin, declaration, problem := codexHookDeclaration(snap)
+	if problem != nil || origin == "" {
+		return problem
 	}
 	const conventional = "hooks/hooks.json"
+	if declaration != nil {
+		if entry, source, ok := singleCodexHookSource(snap, origin, declaration); ok {
+			parts := hookFileComponents(entry, source, pluginpackage.Codex)
+			for i := range parts {
+				if parts[i].Name == "PreToolUse" {
+					parts[i].Key = codexPreToolKey
+				}
+			}
+			return parts
+		}
+	}
 	if declaration == nil {
 		if raw, exists := snap.Files[conventional]; exists {
 			return hookFileComponents(conventional, raw, pluginpackage.Codex)
@@ -101,13 +88,93 @@ func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
 	return result
 }
 
+func codexHookDeclaration(snap *pluginpackage.LocalSnapshot) (string, json.RawMessage, []Component) {
+	manifest := snap.Manifest
+	var declaration json.RawMessage
+	origin := ".codex-plugin/plugin.json"
+	switch manifest.Format {
+	case pluginpackage.Codex:
+		declaration = manifest.HookDeclaration
+	case pluginpackage.AgentPlugins:
+		source := "plugin.json"
+		label := "com.openai"
+		origin = source
+		raw, exists := manifest.Extensions["com.openai"]
+		if !exists {
+			source = ".codex-plugin/plugin.json"
+			label = source
+			origin = source
+			raw, exists = snap.Files[source]
+			if !exists {
+				break
+			}
+		}
+		if len(raw) > 1<<20 {
+			return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "hookInspectionLimit"}}
+		}
+		var extension map[string]json.RawMessage
+		if json.Unmarshal(raw, &extension) != nil || extension == nil {
+			return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
+		}
+		declaration = extension["hooks"]
+		if declaration != nil {
+			// A projeção comum usa a mesma classificação de campos do manifesto Codex.
+			if origin == "plugin.json" {
+				extension["name"], _ = json.Marshal(manifest.Name)
+			}
+			projected, _ := json.Marshal(extension)
+			_, checked, _, err := pluginpackage.CapturedManifest(map[string][]byte{".codex-plugin/plugin.json": projected})
+			if err != nil || len(checked.Unmapped) != 0 {
+				return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
+			}
+		}
+	default:
+		return "", nil, nil
+	}
+	return origin, declaration, nil
+}
+
+// Uma única declaração usa o mesmo seletor de evento e a mesma autorização
+// da disposição convencional. Fontes compostas conservam o diagnóstico individual.
+func singleCodexHookSource(snap *pluginpackage.LocalSnapshot, origin string, declaration json.RawMessage) (string, []byte, bool) {
+	decl := bytes.TrimSpace(declaration)
+	if len(decl) == 0 {
+		raw, ok := snap.Files["hooks/hooks.json"]
+		return "hooks/hooks.json", raw, ok
+	}
+	if len(decl) > 64<<10 {
+		return "", nil, false
+	}
+	if decl[0] == '{' {
+		return origin, decl, true
+	}
+	var name string
+	if json.Unmarshal(decl, &name) != nil {
+		return "", nil, false
+	}
+	file, ok := strings.CutPrefix(name, "./")
+	if !ok || file == "." || !fs.ValidPath(file) || strings.ContainsAny(file, "\\:\x00") {
+		return "", nil, false
+	}
+	raw, ok := snap.Files[file]
+	return file, raw, ok
+}
+
+func executableCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, bool) {
+	origin, decl, problem := codexHookDeclaration(snap)
+	if problem != nil || origin == "" || (snap.Manifest.Format != pluginpackage.Codex && decl == nil) {
+		return "", nil, false
+	}
+	return singleCodexHookSource(snap, origin, decl)
+}
+
 // Só ativa o evento convencional cujo único handler pode ser executado pelo runner nativo.
 func codexPreToolScript(snap *pluginpackage.LocalSnapshot) (string, bool) {
-	if snap.Manifest.Format != pluginpackage.Codex || snap.Manifest.HookDeclaration != nil || len(snap.Manifest.Unmapped) != 0 {
+	if len(snap.Manifest.Unmapped) != 0 {
 		return "", false
 	}
-	raw := snap.Files["hooks/hooks.json"]
-	if len(raw) > 64<<10 {
+	_, raw, ok := executableCodexHookSource(snap)
+	if !ok || len(raw) > 64<<10 {
 		return "", false
 	}
 	if _, err := commandjson.Canonicalize(raw); err != nil {

@@ -6,6 +6,8 @@
 
 Uma pessoa poderá adicionar um repositório, encontrar um plugin, examinar seus componentes e escolher onde ativá-los. Autores poderão selecionar recursos existentes do Assistente e gerar um pacote para publicação posterior. A proposta cobre o consumo de formatos externos e a distribuição de recursos próprios. O núcleo de autorização de comandos de skills está em implementação como preparação da primeira fase.
 
+O Cursor pode declarar os eventos de shell antes e depois da execução no mesmo arquivo. Cada evento exige a própria ativação. O Codex pode declarar seu único hook de pré-execução diretamente no manifesto ou indicar um arquivo JSON relativo ao pacote. No pacote comum, declare o hook em `extensions.com.openai.hooks` ou no manifesto de compatibilidade do Codex. Um arquivo convencional sem origem explícita permanece apenas para inspeção nesse formato. As mesmas regras de autorização e execução se aplicam.
+
 ## Motivação
 
 Hoje uma solução que combina uma skill, um servidor MCP, um perfil e um job exige configurar os recursos separadamente. Uma instalação precisa preservar as referências entre eles e deixar claro quem os forneceu. Quando uma equipe usar um modelo de tasklist para começar seu trabalho, deve poder atualizar ou remover o pacote sem perder suas tarefas.

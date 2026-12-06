@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -50,9 +51,28 @@ func TestBuilderOriginArchive(t *testing.T) {
 	if ext == ".ps1" {
 		cursorBody = []byte("if (($input | ConvertFrom-Json).value -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
 	}
-	cursorHook := fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"^Shell$","command":"./%s","failClosed":true}]}}`, script)
-	cursorHookDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"other-gate"}`), "hooks/hooks.json": []byte(cursorHook), script: cursorBody, "config/input.txt": []byte("support")}, cursorPreToolKey)
+	postScript := "hooks/after" + ext
+	cursorHook := fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"^Shell$","command":"./%s","failClosed":true}],"postToolUse":[{"matcher":"Shell","command":"./%s"}]}}`, script, postScript)
+	cursorHookDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"other-gate"}`), "hooks/hooks.json": []byte(cursorHook), script: cursorBody, postScript: body, "config/input.txt": []byte("support")}, cursorPreToolKey)
+	def.SourceComponents = append(def.SourceComponents, cursorHookDigest+"/"+cursorPostToolKey)
 	const name = "assembled"
+	t.Run("prévia de apenas o evento posterior", func(t *testing.T) {
+		selected := nativeResources{Version: nativeVersion, SourceComponents: []string{cursorHookDigest + "/" + cursorPostToolKey}}
+		subset := maps.Clone(files)
+		subset["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]nativeResources{nativeExtension: selected}})
+		req := BuilderRequest{Name: name}
+		if err := addOriginManifests(subset, req, selected, name, false); err != nil {
+			t.Fatal(err)
+		}
+		_, manifest, _, err := pluginpackage.CapturedManifest(subset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := req.PreviewComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: subset})
+		if len(parts) != 1 || parts[0].BuilderClient != "Cursor" || !strings.HasSuffix(parts[0].Key, cursorPostToolKey) {
+			t.Fatal(parts)
+		}
+	})
 	files["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]nativeResources{nativeExtension: def}})
 	if err := addOriginManifests(files, BuilderRequest{Name: name}, def, name, false); err != nil {
 		t.Fatal(err)
@@ -95,6 +115,11 @@ func TestBuilderOriginArchive(t *testing.T) {
 	}
 	if !bytes.Equal(snap.Files["com.github.copilot/agents/"+path.Base(copilot)], agent) || snap.Files["com.github.copilot/agents/optional.agent.md"] != nil || snap.Files["com.github.copilot/agents/other.agent.md"] != nil || string(snap.Files["com.github.copilot/guides/review.md"]) != "check" {
 		t.Fatal("descoberta Copilot deve conter somente a definição selecionada")
+	}
+	after := overlay.Hooks.Hooks["postToolUse"]
+	postLauncher := nativeExtension + "/launch/" + cursorHookDigest + "-post" + ext
+	if len(after) != 1 || !strings.Contains(after[0].Command, postLauncher) || !bytes.Contains(snap.Files[postLauncher], []byte("./"+postScript)) {
+		t.Fatal("inicializador do evento posterior", after)
 	}
 	var codex struct{ Hooks string }
 	if err := json.Unmarshal(snap.Files["codex/.codex-plugin/plugin.json"], &codex); err != nil {
@@ -191,7 +216,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 			}
 		}
 	})
-	if len(codexHookRequirements(snap)) != 0 || len(DiscoverComponents(snap)) != 5 {
+	if len(codexHookRequirements(snap)) != 0 || len(DiscoverComponents(snap)) != len(def.SourceComponents) {
 		t.Fatalf("componentes nativos: %+v", DiscoverComponents(snap))
 	}
 	snap.Files["codex/"+nativeExtension+"/launch/"+hookDigest+ext] = []byte("changed")

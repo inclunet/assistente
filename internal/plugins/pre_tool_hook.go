@@ -76,12 +76,29 @@ func portableHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (stri
 		return "", false
 	}
 	var hooks map[string]json.RawMessage
-	if json.Unmarshal(config["hooks"], &hooks) != nil || len(hooks) != 1 {
+	if json.Unmarshal(config["hooks"], &hooks) != nil || len(hooks) == 0 || len(hooks) > 2 {
 		return "", false
 	}
-	event := strings.TrimPrefix(key, "hooks/hooks.json#")
+	var selected string
+	for event, group := range hooks {
+		eventKey := "hooks/hooks.json#" + event
+		if eventKey != cursorPreToolKey && eventKey != cursorPostToolKey {
+			return "", false
+		}
+		entry, ok := cursorHandlerScript(snapshot, eventKey, group)
+		if !ok {
+			return "", false
+		}
+		if eventKey == key {
+			selected = entry
+		}
+	}
+	return selected, selected != ""
+}
+
+func cursorHandlerScript(snapshot *pluginpackage.LocalSnapshot, key string, group json.RawMessage) (string, bool) {
 	var handlers []map[string]any
-	if json.Unmarshal(hooks[event], &handlers) != nil || len(handlers) != 1 {
+	if json.Unmarshal(group, &handlers) != nil || len(handlers) != 1 {
 		return "", false
 	}
 	handler := handlers[0]

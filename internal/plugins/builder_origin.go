@@ -137,6 +137,14 @@ func newOriginHooks() originHooks {
 	return originHooks{cursor: map[string][]map[string]any{}, cursorScripts: map[string][]byte{}, codexScripts: map[string][]byte{}}
 }
 
+func hookLauncherPath(digest, key, script string) string {
+	suffix := ""
+	if key == cursorPostToolKey {
+		suffix = "-post"
+	}
+	return nativeExtension + "/launch/" + digest + suffix + path.Ext(script)
+}
+
 // O chamador valida o script com o mesmo leitor usado na execução nativa.
 // Somente caminhos relativos validados e o digest entram nos inicializadores.
 func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, script string) {
@@ -149,7 +157,7 @@ func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, scri
 			scripts[sourcePrefix+digest+"/"+file] = raw
 		}
 	}
-	launcher := nativeExtension + "/launch/" + digest + path.Ext(script)
+	launcher := hookLauncherPath(digest, key, script)
 	command := ""
 	if path.Ext(script) == ".ps1" {
 		scripts[launcher] = []byte(fmt.Sprintf(windowsHookLauncher, digest, env, script))
@@ -170,7 +178,11 @@ export %s="$PWD"
 	// O leitor aceita apenas um grupo e um handler na revisão. Conservar
 	// o matcher e as opções que o autor forneceu substituindo só o comando.
 	var doc struct{ Hooks map[string][]map[string]any }
-	_ = json.Unmarshal(source.Files["hooks/hooks.json"], &doc)
+	raw := source.Files["hooks/hooks.json"]
+	if key == codexPreToolKey {
+		_, raw, _ = executableCodexHookSource(source)
+	}
+	_ = json.Unmarshal(raw, &doc)
 	handler := doc.Hooks[event][0]
 	if key == codexPreToolKey {
 		handler["hooks"] = []map[string]string{{"type": "command", "command": command}}
