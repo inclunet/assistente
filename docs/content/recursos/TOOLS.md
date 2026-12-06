@@ -214,7 +214,7 @@ da tool; os IDs continuam disponíveis nos metadados. Se a resposta não couber
 no limite geral, a chamada falha sem devolver conteúdo parcial.
 
 `background:true` retorna os IDs imediatamente, mantém a execução em segundo
-plano e entrega o resultado posteriormente à conversa pai. A combinação
+plano e entrega o resultado posteriormente à conversa pai. Se o envio ao filho falhar, o pai recebe a falha na chamada e pode continuar enquanto o aviso aguarda entrega. A combinação
 `raw:true` com background é rejeitada, pois o modo assíncrono precisa preservar
 o handle e o contrato de entrega. `raw` também não se aplica a consultas de
 status nem a cancelamentos.

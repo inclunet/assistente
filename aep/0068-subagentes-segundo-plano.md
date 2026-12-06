@@ -210,12 +210,12 @@ propagada:
 - Os resultados são dados delegados. O pai os considera com as instruções mais
   recentes do usuário. O histórico exibe a resposta no turno de destino.
 - A sub-conversa fica livre para novo trabalho ao terminar o run, mesmo se o
-  pai estiver ocupado. A exclusão do pai ou do filho aguarda o fim da entrega.
+  pai estiver ocupado. Durante a entrega, excluir o pai ou o filho retorna `ErrConversationActive`. Depois da entrega, o usuário pode tentar novamente.
 - Guardas: **fila serializada por conversa-pai** (evita corrida no `StreamingManager`)
   e **idempotência por `run_id`** (sem aviso duplicado em retry/recovery).
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
 
-**Andamento.** A liberação da sub-conversa é coberta por
+**Andamento.** Se a execução falhar antes da admissão, a tool devolve a falha imediatamente ao pai. O aviso em segundo plano pode aguardar que o pai termine a chamada (`TestFalhaInicialEmBackgroundDevolveControleAntesDaEntrega`). A liberação da sub-conversa é coberta por
 `TestReleaseSlotBeforeDeliverBackground`. A posse de escrita por conversa antecede a seleção do destino e a resolução do perfil para o aviso. Outra superfície que compartilhe o banco aguarda a liberação antes de gravar a próxima pergunta. A admissão revalida a última pergunta raiz na transação de continuação.
 O resultado chega ao modelo no turno atual e o histórico preserva a alternância
 entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
