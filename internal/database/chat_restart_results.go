@@ -64,12 +64,10 @@ func readContinuationEvidence(tx *gorm.DB, userID, conversationID, turnID, baseE
  WHERE i.origin_type='chat' AND i.user_id=? AND i.conversation_id=? AND i.turn_id=? AND k.name='load_skill')`, baseExecution, userID, conversationID, turnID).Scan(&evidence.LoadedSkill).Error; err != nil {
 		return nil, err
 	}
-	if evidence.Reason == "output_limit" {
-		err = tx.Raw(chain+`SELECT substr(m.content,1,2048) FROM execution_chain c
+	err = tx.Raw(chain+`SELECT substr(m.content,1,2048) FROM execution_chain c
  JOIN chat_messages m ON m.chat_execution_id=c.execution_id
  JOIN chat_turn_attempts a ON a.execution_id=c.execution_id
  WHERE m.conversation_id=? AND m.turn_id=? AND m.role='assistant' AND m.id IS NOT a.response_message_id AND trim(m.content)<>''
  ORDER BY c.depth, m.created_at DESC, m.id DESC LIMIT 1`, baseExecution, conversationID, turnID).Scan(&evidence.Progress).Error
-	}
 	return &evidence, err
 }

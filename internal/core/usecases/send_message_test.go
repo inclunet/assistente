@@ -1124,7 +1124,7 @@ func testContinueFromSavedResult(t *testing.T, reason, origin string) {
 			t.Errorf("write_file oferecida=%v, causa=%s, origem=%s", canWrite, reason, origin)
 		}
 		for _, msg := range request.Messages {
-			if msg.Role == "user" && strings.Contains(msg.GetContentAsString(), "resultado-gravado-123") && (reason != "output_limit" || origin == "filho-reiniciado" || strings.Contains(msg.GetContentAsString(), "progresso-anterior-123")) {
+			if msg.Role == "user" && strings.Contains(msg.GetContentAsString(), "resultado-gravado-123") && (reason != "output_limit" || strings.Contains(msg.GetContentAsString(), "progresso-anterior-123")) {
 				received.Store(true)
 			}
 		}
