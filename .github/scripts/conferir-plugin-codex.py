@@ -38,7 +38,7 @@ def main():
             "source": {"source": "local", "path": caminho},
             "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
             "category": "Productivity",
-        } for nome, caminho in [("manual", "./pacote"), ("local-kit", "./local-kit")]],
+        } for nome, caminho in [("manual", "./pacote"), ("local-kit", "./local-kit"), ("assembled", "./hook-kit/codex")]],
     }), encoding="utf-8")
 
     codex = pasta / "leitor-codex/node_modules/.bin/codex"
@@ -60,6 +60,14 @@ def main():
                 descobertas = [skill["name"] for skill in plugin["skills"]]
                 if descobertas != skills or plugin["mcpServers"] != servidores:
                     raise RuntimeError(f"{nome}: skills={descobertas}, servidores={plugin['mcpServers']}")
+            solicitar(processo, 100, "plugin/install", {
+                "marketplacePath": str(indice), "pluginName": "assembled",
+            })
+            listagem = solicitar(processo, 101, "hooks/list", {"cwds": [str(pasta)]})
+            hooks = [hook for grupo in listagem["data"] for hook in grupo["hooks"]
+                     if hook.get("pluginId") == "assembled@builder-ci"]
+            if len(hooks) != 1 or hooks[0].get("matcher") != "^Bash$" or hooks[0].get("handlerType") != "command":
+                raise RuntimeError(f"Hook da pasta codex/ ausente ou incorreto: {hooks}")
             solicitar(processo, 4, "plugin/install", {
                 "marketplacePath": str(indice), "pluginName": "local-kit",
             })

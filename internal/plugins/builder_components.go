@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -68,9 +69,24 @@ func sourceComponents(snap *pluginpackage.LocalSnapshot) []Component {
 		if !ok {
 			return invalid
 		}
+		copilot := source.Manifest.Format == pluginpackage.CopilotCLI
+		if copilot {
+			support := map[string][]byte{}
+			copilot = copyCopilotSupport(source, support)
+			for file, raw := range support {
+				exported, ok := snap.Files[file]
+				if !ok || !bytes.Equal(exported, raw) {
+					copilot = false
+					break
+				}
+			}
+		}
 		for _, c := range discoverComponents(source, false) {
 			if !portableSourceKind(c) || !keys[c.Key] {
 				continue
+			}
+			if copilot && c.Kind == "agent" && bytes.Equal(snap.Files["com.github.copilot/"+c.Entry], source.Files[c.Entry]) {
+				c.BuilderClient = "Copilot CLI"
 			}
 			delete(keys, c.Key)
 			prefix := sourcePrefix + digest + "/"

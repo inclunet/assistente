@@ -40,6 +40,8 @@ jobs:
       - name: Gerar o ZIP pela implementação do Builder
         run: |
           xvfb-run -a go test -count=1 -run '^TestBuilderExportsOnlySelectedDefinitionsToAnotherAccount$/^skill_de_referência_instalada_em_outra_conta$' ./internal/plugins
+          ASSISTENTE_BUILDER_HOOK_ZIP="$PWD/build/bin/ci/hooks.zip" xvfb-run -a go test -count=1 -run '^TestBuilderOriginArchive$' ./internal/plugins
+          unzip -q build/bin/ci/hooks.zip -d build/bin/ci/hook-kit
           unzip -q "$ASSISTENTE_BUILDER_FIXTURE_ZIP" -d build/bin/ci/pacote
           unzip -q "$ASSISTENTE_BUILDER_STDIO_ZIP" -d build/bin/ci/local-kit
       - name: Disponibilizar o ZIP sintético para inspeção nos clientes

@@ -40,6 +40,15 @@ var hookPath = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 // O primeiro adaptador aceita um script relativo da revisão para a ferramenta Shell.
 // Campos adicionais podem alterar o filtro, prazo ou permissões e exigem outro adaptador.
 func toolHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, bool) {
+	entry, ok := portableHookScript(snapshot, key)
+	if !ok || (filepath.Ext(entry) == ".ps1") != (runtime.GOOS == "windows") {
+		return "", false
+	}
+	return entry, true
+}
+
+// A estrutura do pacote independe do sistema que está inspecionando o ZIP.
+func portableHookScript(snapshot *pluginpackage.LocalSnapshot, key string) (string, bool) {
 	if key == codexPreToolKey {
 		command, ok := codexPreToolScript(snapshot)
 		if !ok {
@@ -103,12 +112,9 @@ func packageHookEntry(snapshot *pluginpackage.LocalSnapshot, command string) (st
 	if !ok || !fs.ValidPath(entry) || !hookPath.MatchString(entry) {
 		return "", false
 	}
-	ext := ".sh"
-	if runtime.GOOS == "windows" {
-		ext = ".ps1"
-	}
+	ext := filepath.Ext(entry)
 	_, exists := snapshot.Files[entry]
-	return entry, exists && filepath.Ext(entry) == ext
+	return entry, exists && (ext == ".sh" || ext == ".ps1")
 }
 
 func strictHookJSON(raw []byte, target any) bool {

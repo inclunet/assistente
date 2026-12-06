@@ -12,7 +12,7 @@ vi.mock('@wailsjs/go/wailsapi/Tasklist', () => ({GetAllTaskLists:mock.list}));
 const sourceCatalog = vi.hoisted(() => vi.fn());
 vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({BuilderSourceComponents: () => sourceCatalog() ?? ({options:[{slug:"source/revision/agent", name:"Leitor",type:"agent",description:"Minha equipe"},{slug:'source/revision/hook',name:'Verificador',type:'hook'},{slug:'source/revision/invalid',name:'Incompatível',type:'hook',entry:'hooks/validar.json',unavailableReason:'hookConfiguration'}],partial:false}), BuilderRules: async () => [{slug:'rule-id',name:'Documentação',description:'**/*.md',type:'personal'}],ChooseBuilderMCPDistribution: async () => "picker-token",BuilderMCPServers: async () => [{slug:"assets",name:"Distribuição",type:"stdio"},{slug:"local",name:"Local MCP",unavailableReason:"transport"}, {slug:"remoto",name:"Remoto MCP"}], BuilderProviders: async () => [{slug:'equipe',name:'equipe'}], BuilderJobs:mock.jobs,BuilderProfileNames:mock.profiles,BuilderSkillNames:mock.skills,PreviewBuilder:mock.preview,SaveBuilder:mock.save}));
 vi.mock('../hooks/useAnnouncer', () => ({announce:mock.announce,useAnnouncer:()=>({announce:mock.announce})}));
-vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string, path?: string})=>key === 'plugins.hookConfiguration' ? 'Verifique ' + args?.path : key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
+vi.mock('react-i18next', () => ({useTranslation:()=>({t:(key:string, args?: {name?: string, position?: number, category?: string, path?: string, clients?:string, client?:string})=>key === 'plugins.builderManifests' ? args?.clients : key === 'plugins.builderClientCategory' ? args?.category + ' ' + args?.client : key === 'plugins.hookConfiguration' ? 'Verifique ' + args?.path : key === 'plugins.nativePackageCategory' ? args?.category + ' (Assistente)' : key === 'plugins.includedRow' || key === 'plugins.excludedRow' ? key + ' ' + args?.name : key === 'plugins.builderListPosition' ? args?.name + ' #' + args?.position : (key === 'plugins.builderNamedSkillError' || key === 'plugins.builderNamedProfileError' || key === 'plugins.builderProviderError') ? key + ': ' + args?.name : key})}));
 
 describe('PluginBuilder', () => {
   it('salva a revisão selecionada de um agente instalado', async () => {
@@ -42,11 +42,24 @@ describe('PluginBuilder', () => {
     }
   });
 
+  it.each([true, false])('orienta a instalação na pasta Codex somente quando ela consta no ZIP (%s)', async (included) => {
+    mock.list.mockResolvedValue([]);
+    const hook = 'source/revision/hook';
+    mock.preview.mockResolvedValueOnce({name:'Equipe',digest:'digest',files:included ? ['codex/.codex-plugin/plugin.json'] : ['plugin.json'],contents:{},components:[
+      {kind:'hook',slug:hook,entry:'hooks/hooks.json',builderClient:included ? 'Codex' : undefined},
+    ]});
+    render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents:[hook]})}
+      saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
+    const grid = await screen.findByRole('grid',{name:'plugins.components'});
+    await waitFor(() => expect(within(grid).getByText('Verificador').closest('[role="row"]')).toHaveTextContent(included ? 'Codex' : '(Assistente)'));
+    expect(Boolean(screen.queryByText('plugins.builderCodexFolder'))).toBe(included);
+  });
+
   it('identifica os destinos do agente e do hook no mesmo ZIP', async () => {
     mock.list.mockResolvedValue([]);
     const sourceComponents = ['source/revision/agent', 'source/revision/hook'];
     mock.preview.mockResolvedValueOnce({name:'Equipe',digest:'digest',files:['.claude-plugin/plugin.json'],contents:{},components:[
-      {kind:'agent',slug:sourceComponents[0],entry:'agents/revisor.md',builderClaudeAgent:true},
+      {kind:'agent',slug:sourceComponents[0],entry:'agents/revisor.md',builderClient:'Claude Code'},
       {kind:'hook',slug:sourceComponents[1],entry:'hooks/hooks.json'},
     ]});
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',sourceComponents})}
@@ -96,7 +109,7 @@ describe('PluginBuilder', () => {
     const user = userEvent.setup();
     render(<PluginBuilder forExport initial={new plugins.BuilderRequest({name:'Equipe',contextRules:{'rule-id':'Documentação'}})}
       saveProject={vi.fn()} onCancel={vi.fn()} onDirty={vi.fn()} onBusy={vi.fn()} />);
-    expect(await screen.findByText('plugins.cursorManifests')).toBeVisible();
+    expect(await screen.findByText('Agent Plugins, Cursor')).toBeVisible();
     const cell = await screen.findByRole('gridcell',{name:'Documentação'});
     const row = within(cell.closest<HTMLElement>('[role="row"]')!);
     await user.click(await row.findByRole('button',{name:file}));
@@ -378,7 +391,7 @@ describe('PluginBuilder', () => {
     await user.click(await screen.findByRole('button', {name:'plugin.json'}));
     expect(within(screen.getByRole('dialog')).getByText('Release template content')).toBeVisible();
     await user.keyboard('{Escape}');
-    expect(screen.getByText('plugins.sharedManifests')).toBeVisible();
+    expect(screen.getByText('Agent Plugins, Claude Code')).toBeVisible();
     const grid = screen.getByRole('grid', {name: 'plugins.components'});
     for (const [name, category] of [['writer','plugins.builderProfiles (Assistente)'], ['Release','plugins.builderLists (Assistente)'], ['notes','plugins.builderSkills']]) {
       const row = within(grid).getByText(name).closest('[role="row"]') as HTMLElement;
