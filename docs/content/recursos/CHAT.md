@@ -234,6 +234,9 @@ nativas já executadas pelo provedor.
 
 ## Limites e truncamentos
 
+No ChatGPT e em provedores que usam Responses, o chat continua na mesma
+requisição quando o servidor envia um comentário para manter a conexão aberta.
+
 O chat diferencia seis situações:
 
 - **Limite de geração (`output_limit`)**: o provedor informou que atingiu o
@@ -276,10 +279,10 @@ diagnóstico.
 
 Se o limite interromper a preparação de chamadas de ferramenta executadas pelo aplicativo, o lote inteiro é descartado. Quando há uma iteração disponível, o chat pode pedir ao modelo uma única reformulação. Para documentos grandes, a orientação é aproveitar edições incrementais disponíveis no conector, preservar o que já foi feito e explicar a limitação se a tarefa exigir uma gravação única que não cabe ou se o conector só oferecer substituição integral.
 
-O timeout de streaming é de **inatividade**, não um teto para a duração total:
-cada evento recebido reinicia a contagem. Um provedor que continue enviando
-eventos ou heartbeats pode manter uma geração longa ativa; o aplicativo não
-interrompe uma resposta saudável apenas por sua duração total.
+O timeout de streaming mede **inatividade**. Uma geração pode durar mais que
+o prazo configurado quando o provedor continua enviando eventos. Na API
+Responses, cada evento com dados reinicia a contagem. Se chegarem apenas
+comentários de manutenção, o prazo continua correndo desde o último evento.
 
 ## Cancelamento e próximos envios
 

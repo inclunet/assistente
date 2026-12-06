@@ -1,17 +1,22 @@
 package llm
 
 import (
-	"assistente/internal/llmcapabilities"
-	"assistente/internal/logging"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"assistente/internal/llmcapabilities"
+	"assistente/internal/logging"
+
+	"github.com/openai/openai-go"
+	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/packages/param"
+	"github.com/openai/openai-go/packages/ssestream"
 	"github.com/openai/openai-go/responses"
 	"github.com/openai/openai-go/shared"
 )
@@ -269,6 +274,19 @@ func (p *OpenAIProvider) buildResponsesParams(
 	return respParams
 }
 
+// O decoder SSE do SDK entrega blocos de comentário como eventos sem dados.
+// Filtrar antes do Unmarshal mantém o mesmo stream e preserva erros em data:.
+type responsesDataDecoder struct{ ssestream.Decoder }
+
+func (d responsesDataDecoder) Next() bool {
+	for d.Decoder.Next() {
+		if len(d.Event().Data) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // doStreamResponses executa streaming via Responses API.
 // Trata eventos de texto, function calls locais e MCP (transparente/server-side).
 func (p *OpenAIProvider) doStreamResponses(ctx context.Context, params responses.ResponseNewParams, handler StreamHandler, mcpServers []MCPServerConfig, chatParams ChatParams, dumpHandle *DebugDumpHandle) mcpStreamAttemptResult {
@@ -280,7 +298,16 @@ func (p *OpenAIProvider) doStreamResponses(ctx context.Context, params responses
 	watchCtx = context.WithValue(watchCtx, streamDiagnosticsKey{}, diagnostics)
 	defer wd.Stop()
 
-	stream := p.streamClient.Responses.NewStreaming(watchCtx, params)
+	var raw *http.Response
+	// Mesma composição de opções de Responses.NewStreaming, em um slice da
+	// tentativa. Client.Post não deve acrescentar opções ao cliente compartilhado.
+	client := openai.Client{Options: append([]option.RequestOption{option.WithJSONSet("stream", true)}, p.streamClient.Responses.Options...)}
+	requestErr := client.Post(watchCtx, "responses", params, &raw)
+	decoder := ssestream.NewDecoder(raw)
+	if decoder != nil {
+		decoder = responsesDataDecoder{decoder}
+	}
+	stream := ssestream.NewStream[responses.ResponseStreamEventUnion](decoder, requestErr)
 	defer func() { _ = stream.Close() }()
 
 	completed := false

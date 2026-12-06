@@ -6,14 +6,17 @@ import (
 	"github.com/openai/openai-go/option"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type lifecycleBody struct {
 	io.ReadCloser
-	closed atomic.Bool
+	closed   atomic.Bool
+	requests atomic.Int32
 }
 
 func (b *lifecycleBody) Close() error { b.closed.Store(true); return b.ReadCloser.Close() }
@@ -21,6 +24,7 @@ func (b *lifecycleBody) Close() error { b.closed.Store(true); return b.ReadClose
 type lifecycleTransport struct{ body *lifecycleBody }
 
 func (t lifecycleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	t.body.requests.Add(1)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: t.body, Request: r}, nil
 }
 func lifecycleProvider(events string) (*OpenAIProvider, *lifecycleBody) {
@@ -82,6 +86,88 @@ func TestChatGPTCancellationAfterDeltaHasOneTerminal(t *testing.T) {
 				t.Fatalf("inconsistent terminal: count=%d err=%s closed=%v", count, handler.err, body.closed.Load())
 			}
 		})
+	}
+}
+
+func TestChatGPTResponsesKeepAlive(t *testing.T) {
+	const first = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"pri\"}\n\n"
+	const end = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"meiro\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"model\":\"model\"}}\n\n"
+	for _, tc := range []struct {
+		name, middle string
+		invalid      bool
+	}{
+		{"comentário", ": keep-alive\r\n\r\n\n: ping\n\n", false},
+		{"JSON truncado", "data: {\n\n", true},
+		{"data explícito vazio", "data:\n\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, body := lifecycleProvider(first + tc.middle + end)
+			opts := provider.streamClient.Options
+			shared := make([]option.RequestOption, len(opts)+1)
+			copy(shared, opts)
+			provider.streamClient.Options = shared[:len(opts)]
+			provider.streamClient.Responses.Options = shared[:len(opts)]
+			h := &spyHandler{}
+			provider.streamChatResponses(t.Context(), "model", nil, ChatParams{}, h)
+			if shared[len(opts)] != nil {
+				t.Fatal("a tentativa alterou as opções do cliente compartilhado")
+			}
+			if body.requests.Load() != 1 || !body.closed.Load() {
+				t.Fatalf("pedidos=%d fechado=%t", body.requests.Load(), body.closed.Load())
+			}
+			if tc.invalid {
+				if h.err != "chatgpt_request_failed" || h.done != "" || strings.Join(h.chunks, "") != "pri" {
+					t.Fatalf("falha inesperada: %+v", h)
+				}
+				return
+			}
+			if h.err != "" || h.done != "primeiro" || strings.Join(h.chunks, "") != "primeiro" {
+				t.Fatalf("resposta interrompida: %+v", h)
+			}
+		})
+	}
+}
+
+func TestChatGPTResponsesKeepAliveDoesNotExtendIdleTimeout(t *testing.T) {
+	var requests, comments atomic.Int32
+	closed := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"parcial\"}\n\n")
+		w.(http.Flusher).Flush()
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				select {
+				case closed <- struct{}{}:
+				default:
+				}
+				return
+			case <-ticker.C:
+				_, _ = io.WriteString(w, ": keep-alive\n\n")
+				w.(http.Flusher).Flush()
+				comments.Add(1)
+			}
+		}
+	}))
+	defer server.Close()
+	client := openai.NewClient(option.WithBaseURL(server.URL+"/v1"), option.WithAPIKey("fixture"), option.WithHTTPClient(server.Client()), option.WithMaxRetries(0))
+	p := NewOpenAIResponsesProvider(&ProviderConfig{ID: "chatgpt", Type: ProviderChatGPT, StreamIdleTimeoutSeconds: 1}, nil)
+	p.streamClient = &client
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	h := &spyHandler{}
+	p.streamChatResponses(ctx, "model", nil, ChatParams{}, h)
+	if h.err != streamIdleErrorMessage || !h.nonRetryable || strings.Join(h.chunks, "") != "parcial" || requests.Load() != 1 || comments.Load() < 2 {
+		t.Fatalf("erro=%q parcial=%v pedidos=%d comentários=%d", h.err, h.chunks, requests.Load(), comments.Load())
+	}
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("conexão permaneceu aberta após o timeout")
 	}
 }
 
