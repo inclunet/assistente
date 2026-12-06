@@ -78,6 +78,11 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !available && !slices.ContainsFunc(preview.Components, func(c plugins.Component) bool {
+				return c.Key == "manifest/mcpServers" && c.Entry == ".claude-plugin/plugin.json"
+			}) {
+				t.Fatal(preview.Components)
+			}
 			if slices.Contains(preview.Diagnostics, "unknown manifest field: mcpServers") == available {
 				t.Fatal(available, preview.Diagnostics)
 			}

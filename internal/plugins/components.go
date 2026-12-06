@@ -121,7 +121,11 @@ func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bo
 			requiresManifestSupport = true
 			continue
 		}
-		components = append(components, Component{Key: "manifest/" + key, Name: key, Kind: kind, Entry: key, Reason: "manifestConfiguration"})
+		entry := key
+		if claude && key == "mcpServers" {
+			entry = ".claude-plugin/plugin.json"
+		}
+		components = append(components, Component{Key: "manifest/" + key, Name: key, Kind: kind, Entry: entry, Reason: "manifestConfiguration"})
 	}
 	var hasSkillFiles, hasExecutables bool
 	supplemental := map[string]bool{}
