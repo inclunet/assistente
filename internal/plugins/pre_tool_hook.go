@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,11 +277,20 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 	var stdout hookOutput
 	cmd.Stdout = &stdout
 	cmd.WaitDelay = time.Second
+	authStart := time.Now()
 	ok, err := allowed()
+	authEnd := time.Now()
 	if err != nil || !ok {
 		return err
 	}
-	if err := cmd.Run(); err != nil {
+	startErr := cmd.Start()
+	started := time.Now()
+	err = startErr
+	if err == nil {
+		err = cmd.Wait()
+	}
+	slog.DebugContext(ctx, "Tempos de despacho do hook", "authorization", authEnd.Sub(authStart), "process_start", started.Sub(authEnd), "process_wait", time.Since(started), "started", startErr == nil)
+	if err != nil {
 		if timeout.Err() != nil {
 			return timeout.Err()
 		}

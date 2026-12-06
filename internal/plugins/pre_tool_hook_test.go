@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type countedShell struct {
@@ -53,17 +54,22 @@ func TestInstalledHookDispatch(t *testing.T) {
 	ctx := database.WithUserID(t.Context(), "owner")
 	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
 	dir := t.TempDir()
+	probe := filepath.Join(tmp, "primeiro-veto.txt")
 	ext := ".sh"
 	script := "read -r event || :\ncase \"$event\" in *wait-expiry*) exec sleep 30 ;; *bad-response*) echo invalid ;; *failed*) exit 9 ;; *status2*) exit 2 ;; *deny*) echo '{\"permission\":\"deny\"}' ;; *allow*) echo '{\"permission\":\"allow\"}' ;; *) exit 9 ;; esac\n"
 	if runtime.GOOS == "windows" {
 		ext = ".ps1"
-		script = `$event = $input | ConvertFrom-Json
+		t.Setenv("ASSISTENTE_TEST_HOOK_TIMING", probe)
+		script = `$entered = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$event = $input | ConvertFrom-Json
 if ($event.tool_name -ne 'Shell') {exit 9}
 if ($event.tool_input.command -eq 'wait-expiry') {Start-Sleep -Seconds 30}
 if ($event.tool_input.command -eq 'bad-response') {'invalid'; exit 0}
 if ($event.tool_input.command -eq 'failed') {exit 9}
 if ($event.tool_input.command -eq 'status2') {exit 2}
-if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"permission":"allow"}' }`
+if ($event.tool_input.command -eq 'deny') {
+  [IO.File]::WriteAllText($env:ASSISTENTE_TEST_HOOK_TIMING, "$entered $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())")
+  '{"permission":"deny"}' } else { '{"permission":"allow"}' }`
 	}
 	write := func(path, value string) {
 		t.Helper()
@@ -114,10 +120,27 @@ if ($event.tool_input.command -eq 'deny') { '{"permission":"deny"}' } else { '{"
 	decide("workspace")
 	var logs bytes.Buffer
 	prior := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prior) })
 	write("hooks/check"+ext, "invalid") // O despacho usa a cópia instalada.
+	dispatchStart := time.Now()
 	check(ctx, "w", "deny", "plugin_hook_blocked")
+	if runtime.GOOS == "windows" {
+		raw, readErr := os.ReadFile(probe)
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			t.Fatal(readErr)
+		}
+		if readErr == nil {
+			var entered, decided int64
+			if _, err := fmt.Sscan(string(raw), &entered, &decided); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("Até entrar no script: %d ms; da entrada à decisão: %d ms", entered-dispatchStart.UnixMilli(), decided-entered)
+		} else {
+			t.Log("O script não registrou a decisão do primeiro veto")
+		}
+	}
+	t.Logf("Primeiro veto: %s", logs.String())
 	if msg := logs.String(); !strings.Contains(msg, row.ID) || !strings.Contains(msg, "reason=veto") || !strings.Contains(msg, cursorPreToolKey) {
 		t.Fatalf("origem do veto: %q", msg)
 	}

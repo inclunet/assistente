@@ -305,6 +305,8 @@ Os testes `TestBaseSkillOperationalErrorsOmitOnlyCommandLine`, `TestBaseRefusalP
 
 O executor de skills usa o protocolo de comandos do [AEP-0089](0089-terminais-como-recursos-efemeros.md), inclusive o status de retorno e a saída incremental. O planejamento preserva exemplos em blocos de código Markdown e HTML pré-formatado. `TestUnclosedPreWarnsOncePerSkillAndAttempt` verifica que um exemplo `<pre>` sem fechamento permanece literal até o fim e gera um aviso com o slug, sem expor o texto.
 
+O teste de primeiro veto registra no CI os tempos de revalidação final, criação do processo e espera pelo processo. O tempo de espera inclui a inicialização do interpretador. O prazo de execução continua em dez segundos (#1241).
+
 ## Riscos
 
 Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompleta pode remover uma restrição de ferramenta ou um veto. Uma atualização interrompida pode deixar um job ativo com arquivos de outra versão. A prévia, as verificações no destino e as provas de recuperação cobrem esses casos. Arquivos de backup podem conter dados privados, por isso o builder precisa de seleção explícita de campos publicáveis por tipo.
