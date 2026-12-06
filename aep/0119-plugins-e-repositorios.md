@@ -6,6 +6,8 @@
 
 Uma pessoa poderá adicionar um repositório, encontrar um plugin, examinar seus componentes e escolher onde ativá-los. Autores poderão selecionar recursos existentes do Assistente e gerar um pacote para publicação posterior. A proposta cobre o consumo de formatos externos e a distribuição de recursos próprios. O núcleo de autorização de comandos de skills está em implementação como preparação da primeira fase.
 
+No Claude Code, servidores MCP declarados no manifesto podem combinar arquivos JSON relativos e configurações inline. O Assistente lê primeiro `.mcp.json` e aplica as fontes em ordem. Para o mesmo nome, prevalece a última definição. Um bundle MCP ou uma fonte ausente mantém o diagnóstico de configuração pendente.
+
 O Cursor pode declarar os eventos de shell antes e depois da execução no mesmo arquivo. Cada evento exige a própria ativação. O Codex pode declarar seu único hook de pré-execução diretamente no manifesto ou indicar um arquivo JSON relativo ao pacote. No pacote comum, declare o hook em `extensions.com.openai.hooks` ou no manifesto de compatibilidade do Codex. Um arquivo convencional sem origem explícita permanece apenas para inspeção nesse formato. As mesmas regras de autorização e execução se aplicam.
 
 ## Motivação

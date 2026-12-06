@@ -2,7 +2,11 @@ package plugins
 
 import (
 	"assistente/internal/pluginpackage"
+	"bytes"
 	"encoding/json"
+	"io/fs"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -11,6 +15,13 @@ const mcpPackageSchema = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.jso
 // mcpEntries normalizes only documented, lossless transport aliases. Unknown
 // fields stay on the entry so a constraint cannot disappear before validation.
 func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.RawMessage, bool) {
+	if entries, _, ok := claudeMCPDeclarations(snapshot); ok {
+		return ".claude-plugin/plugin.json", entries, true
+	}
+	return defaultMCPEntries(snapshot)
+}
+
+func defaultMCPEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.RawMessage, bool) {
 	if snapshot.Manifest.Format == pluginpackage.GeminiCLI {
 		const file = "gemini-extension.json"
 		var manifest map[string]json.RawMessage
@@ -83,21 +94,25 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 		}
 		return "", nil, false
 	}
+	return name, readMCPEntries(raw, format, vendor), true
+}
+
+func readMCPEntries(raw []byte, format string, vendor bool) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
-		return name, nil, true
+		return nil
 	}
 	var servers map[string]json.RawMessage
 	_, wrapped := fields["mcpServers"]
 	if format == pluginpackage.ClaudeCode && !wrapped {
 		servers = fields
 	} else if json.Unmarshal(fields["mcpServers"], &servers) != nil || servers == nil {
-		return name, nil, true
+		return nil
 	}
 	if _, declaresSchema := fields["$schema"]; !vendor || declaresSchema {
 		var schema string
 		if len(fields) != 2 || !wrapped || json.Unmarshal(fields["$schema"], &schema) != nil || schema != mcpPackageSchema {
-			return name, nil, true
+			return nil
 		}
 		// An explicit schema selects portable validation even in an ecosystem
 		// manifest. Keep the server name for a precise per-component diagnostic.
@@ -108,10 +123,10 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 				}
 			}
 		}
-		return name, servers, true
+		return servers
 	}
 	if wrapped && len(fields) != 1 {
-		return name, nil, true
+		return nil
 	}
 	for id, entry := range servers {
 		var cfg map[string]json.RawMessage
@@ -134,5 +149,62 @@ func mcpEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[string]json.
 		cfg["type"], _ = json.Marshal(transport)
 		servers[id], _ = json.Marshal(cfg)
 	}
-	return name, servers, true
+	return servers
+}
+
+// O Claude carrega primeiro .mcp.json e aplica as declarações na ordem publicada.
+// Se uma fonte não puder ser interpretada, a prévia conserva o diagnóstico do manifesto.
+func claudeMCPDeclarations(snap *pluginpackage.LocalSnapshot) (map[string]json.RawMessage, map[string]string, bool) {
+	const manifest = ".claude-plugin/plugin.json"
+	if snap.Manifest.Format != pluginpackage.ClaudeCode || !slices.Contains(snap.Manifest.Unmapped, "mcpServers") {
+		return nil, nil, false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(snap.Files[manifest], &fields) != nil {
+		return nil, nil, false
+	}
+	decl := bytes.TrimSpace(fields["mcpServers"])
+	if len(decl) == 0 {
+		return nil, nil, false
+	}
+	parts := []json.RawMessage{decl}
+	if decl[0] == '[' && (json.Unmarshal(decl, &parts) != nil || len(parts) > 64) {
+		return nil, nil, false
+	}
+	base, entries, exists := defaultMCPEntries(snap)
+	if exists && entries == nil {
+		return nil, nil, false
+	}
+	if entries == nil {
+		entries = map[string]json.RawMessage{}
+	}
+	origins := map[string]string{}
+	for key := range entries {
+		origins[key] = base
+	}
+	for _, part := range parts {
+		source := manifest
+		raw := []byte(part)
+		if bytes.HasPrefix(bytes.TrimSpace(part), []byte{'"'}) {
+			var name string
+			if json.Unmarshal(part, &name) != nil {
+				return nil, nil, false
+			}
+			file, ok := strings.CutPrefix(name, "./")
+			if !ok || !fs.ValidPath(file) || strings.ContainsAny(file, "\\:\x00") || path.Ext(file) != ".json" {
+				return nil, nil, false
+			}
+			source = file
+			raw = snap.Files[file]
+		}
+		servers := readMCPEntries(raw, pluginpackage.ClaudeCode, true)
+		if servers == nil {
+			return nil, nil, false
+		}
+		for key, config := range servers {
+			entries[key] = config
+			origins[key] = source
+		}
+	}
+	return entries, origins, true
 }

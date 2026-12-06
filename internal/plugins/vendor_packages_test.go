@@ -835,3 +835,33 @@ func TestHookInspectionSizeBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeMCPDeclaredSourcesOverrideInOrder(t *testing.T) {
+	files := map[string][]byte{
+		".claude-plugin/plugin.json": []byte(`{"name":"review","mcpServers":["./extra/servers.json",{"review":{"url":"https://review.example/final"}}]}`),
+		".mcp.json":                  []byte(`{"review":{"url":"https://review.example/old"},"base":{"url":"https://base.example"}}`),
+		"extra/servers.json":         []byte(`{"extra":{"url":"https://extra.example"},"review":{"url":"https://review.example/middle"}}`),
+	}
+	_, manifest, _, err := pluginpackage.CapturedManifest(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := &pluginpackage.LocalSnapshot{Manifest: manifest, Files: files}
+	parts := DiscoverComponents(snap)
+	if len(parts) != 3 || parts[0].Entry != ".mcp.json" || parts[1].Entry != "extra/servers.json" || parts[2].Entry != ".claude-plugin/plugin.json" || parts[2].Endpoint != "https://review.example/final" {
+		t.Fatal(parts)
+	}
+	_, entries, _ := mcpEntries(snap)
+	for _, part := range parts {
+		cfg, reason := packagedConfig(snap, entries[part.Name], part.Name, nil, true)
+		if part.Reason != "" || reason != "" || cfg.URL != part.Endpoint {
+			t.Fatal(part, reason)
+		}
+	}
+	delete(files, "extra/servers.json")
+	for _, part := range DiscoverComponents(snap) {
+		if part.Kind == "mcp" && part.Reason == "" {
+			t.Fatal(part)
+		}
+	}
+}

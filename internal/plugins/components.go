@@ -88,6 +88,7 @@ func DiscoverComponents(snapshot *pluginpackage.LocalSnapshot) []Component {
 func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bool) []Component {
 	components := nativeComponents(snapshot)
 	claude := snapshot.Manifest.Format == pluginpackage.ClaudeCode
+	declaredMCP, mcpOrigins, mappedMCP := claudeMCPDeclarations(snapshot)
 	var requiresManifestSupport, customSkills, customMCP bool
 	openAIHooks := codexHookRequirements(snapshot)
 	if len(openAIHooks) > 0 {
@@ -111,6 +112,9 @@ func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bo
 			customSkills = true
 			kind = "skill"
 		case "mcpServers":
+			if mappedMCP {
+				continue
+			}
 			customMCP = true
 			kind = "mcp"
 		default:
@@ -261,7 +265,11 @@ func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bo
 		component.RequestsShell = component.Kind == "skill" && requestsShell
 		components = append(components, component)
 	}
-	if filename, servers, exists := mcpEntries(snapshot); exists && (!customMCP || claude) {
+	filename, servers, exists := "", declaredMCP, mappedMCP
+	if !mappedMCP {
+		filename, servers, exists = defaultMCPEntries(snapshot)
+	}
+	if exists && (!customMCP || claude) {
 		if servers == nil {
 			components = append(components, Component{Key: filename, Kind: "invalidMcp", Entry: filename, Name: filename})
 		} else {
@@ -269,6 +277,9 @@ func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bo
 			for name, value := range servers {
 				transport, valid := mcpTransport(value, snapshot.Manifest.Format)
 				component := Component{Kind: "mcp", Name: name, Entry: filename, Key: "mcp/" + name}
+				if mappedMCP {
+					component.Entry = mcpOrigins[name]
+				}
 				if !valid {
 					component.Kind = "invalidMcp"
 				} else {
