@@ -2,9 +2,18 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"gorm.io/gorm"
+
+	"assistente/internal/eventctx"
+	"assistente/internal/logging"
+
+	"assistente/internal/core/usecases"
+	"assistente/internal/database"
 	"assistente/internal/messaging"
 	"assistente/internal/subagent"
 )
@@ -21,9 +30,88 @@ func (d *subagentParentDelivery) Deliver(ctx context.Context, n subagent.ParentN
 	if d == nil || d.app == nil || d.app.chatCtrl == nil {
 		return fmt.Errorf("subagent delivery indisponível")
 	}
-	content := buildSubagentNotice(n)
-	_, err := d.app.chatCtrl.DeliverSubagentResult(messaging.WithResponseRun(ctx, ""), n.ParentConversationID, content)
+	load := func(ctx context.Context) (usecases.DelegatedBatch, error) {
+		rows, err := database.PendingSubagentBatch(ctx, database.DB(), n.ParentConversationID, n.RunID)
+		if err != nil {
+			return usecases.DelegatedBatch{}, err
+		}
+		var notices, ids []string
+		for _, run := range rows {
+			notices = append(notices, buildSubagentNotice(subagent.ParentNotice{
+				ParentConversationID: run.ParentConversationID, ParentTurnID: run.ParentTurnID,
+				ChildConversationID: run.ChildConversationID, RunID: run.ID, Status: run.Status,
+				Summary: run.ResultSummary, AssistantMessageID: run.AssistantMessageID, Error: run.Error,
+			}))
+			ids = append(ids, run.ID)
+		}
+		return usecases.DelegatedBatch{Notice: strings.Join(notices, "\n\n"), RunIDs: ids}, nil
+	}
+	_, err := d.app.chatCtrl.DeliverSubagentResult(messaging.WithResponseRun(ctx, ""), n.ParentConversationID, load)
 	return err
+}
+
+// recoverPendingSubagents visita cada run anterior ao boot uma vez por passagem.
+func (a *App) recoverPendingSubagents(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-a.subagentRecoveryReady:
+	}
+	d := subagentParentDelivery{app: a}
+	recoverSubagentBatches(ctx, database.DB(), a.subagentRecoveryCutoff, d.Deliver)
+}
+
+func recoverSubagentBatches(ctx context.Context, db *gorm.DB, cutoff time.Time, deliver func(context.Context, subagent.ParentNotice) error) {
+	user, err := database.RequireUserID(ctx)
+	if err != nil {
+		return
+	}
+	pending := func() *gorm.DB {
+		return db.WithContext(ctx).Model(&database.SubAgentRun{}).
+			Where("user_id=? AND background=1 AND delivery_tracked=1 AND delivered_at IS NULL AND created_at < ?", user, cutoff).
+			Where("status IN ?", []string{subagent.StatusSucceeded, subagent.StatusFailed, subagent.StatusCancelled, subagent.StatusTimedOut})
+	}
+	var cursor string
+	for ctx.Err() == nil {
+		var parents []string
+		if err := pending().Where("parent_conversation_id > ?", cursor).Distinct("parent_conversation_id").Order("parent_conversation_id").Limit(32).Pluck("parent_conversation_id", &parents).Error; err != nil {
+			if ctx.Err() == nil {
+				logging.Warnf(ctx, "app.subagent", "falha na leitura de conversas com resultados pendentes: %v", err)
+			}
+			return
+		}
+		for _, parent := range parents {
+			cursor = parent
+			for ctx.Err() == nil {
+				var run database.SubAgentRun
+				res := pending().Where("parent_conversation_id=?", parent).Select("id,chain_id,chain_history,delivery_source,delivery_source_job_id").Order("id").Limit(1).Find(&run)
+				if res.Error != nil {
+					logging.Warnf(ctx, "app.subagent", "falha na leitura do resultado pendente: %v", res.Error)
+					break
+				}
+				if res.RowsAffected == 0 {
+					break
+				}
+				prov := eventctx.Provenance{Source: run.DeliverySource, SourceJobID: run.DeliverySourceJobID, ChainID: run.ChainID}
+				if run.ChainHistory != "" {
+					if err := json.Unmarshal([]byte(run.ChainHistory), &prov.ChainHistory); err != nil {
+						logging.Warnf(ctx, "app.subagent", "proveniência inválida para run %s", run.ID)
+						break
+					}
+				}
+				prov.ChainHistory = append(prov.ChainHistory, run.ID)
+				if err := deliver(eventctx.With(ctx, prov), subagent.ParentNotice{ParentConversationID: parent, RunID: run.ID}); err != nil {
+					if ctx.Err() == nil {
+						logging.Warnf(ctx, "app.subagent", "entrega do resultado %s permanece pendente: %v", run.ID, err)
+					}
+					break
+				}
+			}
+		}
+		if len(parents) < 32 {
+			return
+		}
+	}
 }
 
 // Delimitadores do bloco de saída do sub-agente. O conteúdo do sub-agente é

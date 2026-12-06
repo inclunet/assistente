@@ -267,6 +267,11 @@ func (r *ChatTurnRepository) Finish(ctx context.Context, conversationID, turnID,
 		if result.RowsAffected != 1 {
 			return ErrChatTurnStale
 		}
+		if state == TurnCompleted {
+			if err := confirmSubagentDelivery(ctx, tx, conversationID, executionID); err != nil {
+				return err
+			}
+		}
 		return tx.Model(&ChatTurn{}).Where("user_message_id = ? AND active_execution_id = ?", turnID, executionID).
 			Updates(map[string]any{"state": state, "active_execution_id": nil}).Error
 	})

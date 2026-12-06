@@ -56,7 +56,13 @@ type SubAgentRun struct {
 	// DeliveredAt marca quando o aviso de conclusão (background) já foi entregue
 	// ao pai. Garante idempotência por run_id: sem aviso duplicado em
 	// retry/recovery (AEP-0068 Fase 2).
-	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
+	// DeliveryTracked é definido na criação de novos runs em background. Registros
+	// anteriores, sem recibo transacional, permanecem disponíveis para consulta.
+	DeliveryExecutionID string     `json:"-" gorm:"index:idx_subagent_delivery_execution"`
+	DeliverySource      string     `json:"-"`
+	DeliverySourceJobID string     `json:"-"`
+	DeliveryTracked     bool       `json:"-" gorm:"not null;default:false"`
+	DeliveredAt         *time.Time `json:"deliveredAt,omitempty"`
 
 	User *User `json:"-" gorm:"foreignKey:UserID"`
 }

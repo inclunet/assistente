@@ -184,7 +184,9 @@ type App struct {
 	jobMgr *jobs.Manager
 
 	// Subagent manager (sub-agentes em sub-conversas — AEP-0068)
-	subagentMgr *subagent.Manager
+	subagentMgr            *subagent.Manager
+	subagentRecoveryReady  chan struct{}
+	subagentRecoveryCutoff time.Time
 
 	// Contexto cancelável do runtime user-scoped (ex.: loops de auto-connect).
 	userRuntimeMu     sync.Mutex
@@ -1260,6 +1262,8 @@ func (a *App) StartupWithAdapters(ctx context.Context, emitter events.Emitter, w
 		// legítimo criado em paralelo (created_at >= cutoff) não é marcado como
 		// órfão.
 		reconcileCutoff := time.Now()
+		a.subagentRecoveryReady = make(chan struct{})
+		a.subagentRecoveryCutoff = reconcileCutoff
 		a.bgWG.Add(1)
 		go func() {
 			defer a.bgWG.Done()
@@ -1270,6 +1274,7 @@ func (a *App) StartupWithAdapters(ctx context.Context, emitter events.Emitter, w
 			// consistente com o teto de operações de jobs (internal/jobs/manager.go).
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), subagentReconcileTimeout)
 			defer cancel()
+			defer close(a.subagentRecoveryReady)
 			n, err := a.subagentMgr.ReconcileOrphans(ctx, reconcileCutoff)
 			if err != nil {
 				logging.Errorf(ctx, "app.app", "[Subagent] erro ao reconciliar runs órfãos: %v", err)
