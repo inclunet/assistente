@@ -180,7 +180,7 @@ func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID,
 		}
 		// Falha de preparação pode ter encerrado a execução antes do primeiro
 		// placeholder. O resultado inicia a resposta no mesmo item visual.
-		if delegated && turn.ResponseMessageID == nil && turn.State == TurnFailed {
+		if delegated && turn.ResponseMessageID == nil && (turn.State == TurnFailed || turn.State == TurnInterrupted) {
 			attempt.Mode = TurnModeRetry
 		}
 		if attempt.Mode == TurnModeContinue {
@@ -311,4 +311,24 @@ func (r *ChatTurnRepository) RecoverInterruptedBeforeStartup(ctx context.Context
 		}
 		return nil
 	})
+}
+
+// ConfirmDelegatedAttempt lê a tentativa exata, inclusive quando outra
+// superfície já abriu uma nova resposta na mesma conversa.
+func (r *ChatTurnRepository) ConfirmDelegatedAttempt(ctx context.Context, conversationID, executionID string) error {
+	owner, err := RequireUserID(ctx)
+	if err != nil {
+		return err
+	}
+	var outcome struct{ State, TerminalReason string }
+	err = r.db.WithContext(ctx).Table("chat_turn_attempts a").Select("a.state,a.terminal_reason").
+		Joins("JOIN chat_turns t ON t.user_message_id=a.turn_id JOIN conversations c ON c.id=t.conversation_id").
+		Where("a.execution_id=? AND c.id=? AND c.user_id=?", executionID, conversationID, owner).Take(&outcome).Error
+	if err != nil {
+		return err
+	}
+	if outcome.State != TurnCompleted {
+		return fmt.Errorf("a tentativa de entrega terminou em %s (%s)", outcome.State, outcome.TerminalReason)
+	}
+	return nil
 }

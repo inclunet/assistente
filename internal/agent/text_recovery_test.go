@@ -17,7 +17,7 @@ import (
 )
 
 func TestAutomaticTextContinuationPersistsPrefixBeforeNextRequest(t *testing.T) {
-	for _, mode := range []string{"nova", "fallback", "prefill"} {
+	for _, mode := range []string{"nova", "fallback", "prefill", "delegada"} {
 		t.Run(mode, func(t *testing.T) {
 			svc, ctx, conv, turn, em := setupTurnRuntime(t)
 			id, err := svc.EnsureTurnResponse(ctx, conv, turn)
@@ -42,9 +42,12 @@ func TestAutomaticTextContinuationPersistsPrefixBeforeNextRequest(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				params.ContinueViaUserMessage = mode == "fallback"
+				params.ContinueViaUserMessage = mode == "fallback" || mode == "delegada"
 				params.AllowAssistantPrefill = mode == "prefill"
 				messages = append(messages, llm.Message{Role: "assistant", Content: prefix})
+				if mode == "delegada" {
+					messages = AppendDelegatedContinuation(messages, "aviso do filho")
+				}
 			}
 			priorDone := len(em.find("chat:done"))
 			var calls atomic.Int32
@@ -62,7 +65,7 @@ func TestAutomaticTextContinuationPersistsPrefixBeforeNextRequest(t *testing.T) 
 						Input json.RawMessage
 						Tools json.RawMessage
 					}
-					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !strings.Contains(string(body.Input), "uma frase") || !strings.Contains(string(body.Input), prefix+"O gato") || (prefix != "" && strings.Count(string(body.Input), prefix) != 1) || len(body.Tools) > 0 {
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !strings.Contains(string(body.Input), "uma frase") || !strings.Contains(string(body.Input), prefix+"O gato") || (prefix != "" && strings.Count(string(body.Input), prefix) != 1) || len(body.Tools) > 0 || (mode == "delegada" && strings.Count(string(body.Input), "aviso do filho") != 1) {
 						t.Errorf("payload de continuação: %+v, %v", body, err)
 					}
 					_, _ = fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" dormiu\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"model\":\"modelo\"}}\n\n")

@@ -1139,7 +1139,7 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		semBase, nested bool
-	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}} {
+	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}, {"interrupção antes do placeholder", true, false}, {"provedor falha após admissão", false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupTestDB(t)
 			ctx := database.WithUserID(t.Context(), "test-user")
@@ -1159,6 +1159,10 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
 				}
+				if tc.name == "provedor falha após admissão" {
+					http.Error(w, "pedido inválido", http.StatusBadRequest)
+					return
+				}
 				hasRead := false
 				for _, tool := range request.Tools {
 					if tool.Function.Name == "read_file" {
@@ -1168,7 +1172,10 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				if hasRead == tc.nested || (tc.nested && len(request.Tools) > 0) {
 					t.Errorf("sub-conversa=%t, ferramentas=%+v", tc.nested, request.Tools)
 				}
-				if len(request.Messages) > 0 && request.Messages[len(request.Messages)-1].GetContentAsString() == notice {
+				if len(request.Messages) > 0 && strings.HasSuffix(request.Messages[len(request.Messages)-1].GetContentAsString(), notice) {
+					if !tc.semBase && !strings.Contains(request.Messages[len(request.Messages)-1].GetContentAsString(), "sem repetir o que já foi escrito e sem reintroduções:\n\nresposta atual") {
+						t.Error("continuação sem instrução e sem o texto anterior")
+					}
 					received.Store(true)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -1209,22 +1216,26 @@ func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := repo.Finish(ctx, conv, latest.ID, a.ExecutionID, database.TurnFailed, "internal_error"); err != nil {
+				state, reason := database.TurnFailed, "internal_error"
+				if strings.HasPrefix(tc.name, "interrupção") {
+					state, reason = database.TurnInterrupted, "cancelled"
+				}
+				if err := repo.Finish(ctx, conv, latest.ID, a.ExecutionID, state, reason); err != nil {
 					t.Fatal(err)
 				}
 				want = " complemento"
 			} else {
 				finish(latest.ID, "resposta atual")
 			}
-			done := make(chan struct{})
-			_, err = uc.Execute(usecases.SendMessageRequest{Ctx: ctx, ConversationID: conv, Source: chat.DelegatedResultSource, DelegatedResult: notice, OnFinished: func() { close(done) }})
+			_, err = usecases.DeliverSubagentResult(uc.Execute, ctx, conv, notice)
+			if tc.name == "provedor falha após admissão" {
+				if err == nil || !strings.Contains(err.Error(), "tentativa de entrega terminou") {
+					t.Fatalf("falha definitiva não observada: %v", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
-			}
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("a continuação não terminou")
 			}
 			if !received.Load() {
 				t.Fatal("resultado ausente no pedido ao modelo")
@@ -1256,6 +1267,9 @@ func TestEnvioConcorrenteAguardaWriterDaConversa(t *testing.T) {
 	setupProfileWith(t, mgr, minValidProfile("Posse", "resume-chat"))
 	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "teste", BaseURL: "http://127.0.0.1:1/v1", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI})
 	conv, _ := createRetryableUserMessage(t, ctx)
+	if err := database.DB().Model(&database.Conversation{}).Where("id=?", conv).Update("title", chat.DefaultConversationTitle).Error; err != nil {
+		t.Fatal(err)
+	}
 	other := database.NewChatTurnRepository(database.DB())
 	lock, err := other.AcquireConversationWriter(ctx, conv)
 	if err != nil {
@@ -1272,6 +1286,10 @@ func TestEnvioConcorrenteAguardaWriterDaConversa(t *testing.T) {
 	_, err = uc.Execute(usecases.SendMessageRequest{Ctx: cancelled, ConversationID: conv, Source: "wails", UserContent: "pedido concorrente"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("envio atravessou a posse do worker: %v", err)
+	}
+	var title string
+	if err := database.DB().Model(&database.Conversation{}).Where("id=?", conv).Pluck("title", &title).Error; err != nil || title != chat.DefaultConversationTitle {
+		t.Fatalf("título modificado antes da admissão: %q %v", title, err)
 	}
 	var count int64
 	if err = database.DB().Model(&database.ChatMessage{}).Where("conversation_id=? AND content=?", conv, "pedido concorrente").Count(&count).Error; err != nil || count != 0 {

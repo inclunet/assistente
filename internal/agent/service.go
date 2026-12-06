@@ -1501,6 +1501,20 @@ func buildUserContinuationPrompt(prefill string) string {
 	return "Continue a resposta a partir deste texto, sem repetir o que já foi escrito e sem reintroduções:\n\n" + prefill
 }
 
+// AppendDelegatedContinuation inclui o resultado do filho na mesma instrução
+// usada na continuação de um parcial. Sem parcial, apenas o aviso é necessário.
+func AppendDelegatedContinuation(messages []llm.Message, notice string) []llm.Message {
+	if n := len(messages); n > 0 && messages[n-1].Role == "assistant" {
+		if prefill := messages[n-1].GetContentAsString(); strings.TrimSpace(prefill) != "" {
+			messages = patchTrailingAssistantAsUserContinuation(messages, prefill)
+			messages[n-1].ContinuationNotice = notice
+			messages[n-1].Content = messages[n-1].GetContentAsString() + "\n\n" + notice
+			return messages
+		}
+	}
+	return append(messages, llm.Message{Role: "user", Content: notice})
+}
+
 // patchTrailingAssistantAsUserContinuation converte o trailing assistant (parcial)
 // em uma mensagem de usuário "continue a partir deste texto: ...". É o fallback
 // usado quando o provider/modelo não suporta assistant prefill: o prompt volta a

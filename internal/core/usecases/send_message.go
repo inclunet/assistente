@@ -152,10 +152,33 @@ func NewSendMessageUseCase(cfg SendMessageConfig) *SendMessageUseCase {
 	}
 }
 
+// DeliverSubagentResult aguarda a tentativa que incorporou o aviso. A mera
+// admissão da goroutine não confirma a entrega ao manager.
+func DeliverSubagentResult(execute func(SendMessageRequest) (string, error), ctx context.Context, conversationID, notice string) (string, error) {
+	var executionID string
+	done := make(chan struct{})
+	messageID, err := execute(SendMessageRequest{Ctx: ctx, ConversationID: conversationID, Source: chat.DelegatedResultSource, DelegatedResult: notice,
+		onDelegatedAttempt: func(id string) { executionID = id }, OnFinished: func() { close(done) },
+	})
+	if err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-done:
+	}
+	if err := database.NewChatTurnRepository(database.DB()).ConfirmDelegatedAttempt(ctx, conversationID, executionID); err != nil {
+		return "", err
+	}
+	return messageID, nil
+}
+
 // SendMessageRequest encapsula os parâmetros de entrada do Use Case.
 type SendMessageRequest struct {
 	// DelegatedResult contém o aviso delimitado pelo backend. Ele só entra no prompt.
 	DelegatedResult    string
+	onDelegatedAttempt func(string)
 	ClearPluginHistory bool
 	DelegatedRunID     string
 	Ctx                context.Context
@@ -270,13 +293,16 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		})
 		return err
 	}
-	if req.DelegatedResult == "" {
-		if err := prepare(); err != nil {
-			return "", err
-		}
-	}
 	if ownsExecution {
 		writer, err := database.NewChatTurnRepository(database.DB()).AcquireConversationWriter(ctx, req.ConversationID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Preserva a precedência histórica da falta de provedor na validação.
+			// A sondagem é somente leitura e não contém texto para renomear a conversa.
+			_, validationErr := uc.chatInteractor.PrepareContext(ctx, chat.PrepareContextRequest{ConversationID: req.ConversationID, Params: req.Params, Source: messageSource})
+			if validationErr != nil {
+				return "", validationErr
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -289,6 +315,11 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		})
 	}
 
+	if req.DelegatedResult == "" {
+		if err := prepare(); err != nil {
+			return "", err
+		}
+	}
 	if req.DelegatedResult != "" {
 		// Begin já aguardou o worker anterior. Escolher aqui inclui qualquer
 		// mensagem do usuário admitida enquanto o filho aguardava o pai.
@@ -582,6 +613,9 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if req.onDelegatedAttempt != nil {
+			req.onDelegatedAttempt(agent.TurnExecutionID(ctx))
+		}
 		responseID := ""
 		if mode == database.TurnModeContinue || mode == database.TurnModeDelegatedResult {
 			responseID, err = uc.agentSvc.EnsureTurnResponse(ctx, req.ConversationID, userMsg.ID)
@@ -715,7 +749,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	if req.DelegatedResult != "" {
 		// O histórico já contém a pergunta e a resposta atual. Este aviso é
 		// transitório e segue as mesmas proteções dos dados no ledger do filho.
-		messages = append(messages, llm.Message{Role: "user", Content: req.DelegatedResult})
+		messages = agent.AppendDelegatedContinuation(messages, req.DelegatedResult)
 	}
 	// A conversa acompanha o turno até o provider: o agente de código guarda o
 	// histórico na sessão dela, e é assim que ele sabe qual sessão usar

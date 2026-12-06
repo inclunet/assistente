@@ -219,6 +219,7 @@ propagada:
 `TestReleaseSlotBeforeDeliverBackground`. A posse de escrita por conversa antecede a seleção do destino e a resolução do perfil para o aviso. Outra superfície que compartilhe o banco aguarda a liberação antes de gravar a próxima pergunta. A admissão revalida a última pergunta raiz na transação de continuação.
 O resultado chega ao modelo no turno atual e o histórico preserva a alternância
 entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
+O backend confirma a entrega somente após verificar que a tentativa do pai terminou com sucesso. Uma falha posterior à admissão mantém o resultado pendente.
 Faltam o agrupamento e a recuperação idempotente da entrega após reinício.
 
 ### Profundidade e segurança
