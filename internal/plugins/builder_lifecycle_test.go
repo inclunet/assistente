@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"assistente/internal/commandsecurity"
@@ -43,10 +44,29 @@ func TestBuilderTeamPackageLifecycleAcrossAccounts(t *testing.T) {
 	request := BuilderRequest{Name: "team", Version: "1", Skills: []string{"notes"}, Profiles: []string{"writer"}, Jobs: []string{"review"}, TaskLists: []BuilderTaskList{{ID: list.ID, Key: "release", IncludeTasks: true}}}
 	inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
 	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
+	installBuilderTeamSources(t, builder, author, admit)
+	sources, err := builder.BuilderSourceComponents(author)
+	must(err)
+	for _, source := range sources.Options {
+		if source.Name != "other.md" {
+			request.SourceComponents = append(request.SourceComponents, source.Slug)
+		}
+	}
 	install := func(previous string) database.PluginInstallation {
 		t.Helper()
 		data, preview, err := builder.BuildPackage(author, request)
 		must(err)
+		kinds := map[string]int{}
+		for _, component := range DiscoverComponents(preview) {
+			if component.Reason != "" {
+				t.Fatalf("componente indisponível na prévia: %s (%s)", component.Key, component.Reason)
+			}
+			kinds[component.Kind]++
+		}
+		want := map[string]int{"skill": 1, "profile": 1, "job": 1, "tasklistTemplate": 1, "agent": 1, "hook": 1}
+		if !maps.Equal(kinds, want) {
+			t.Fatalf("componentes na prévia: %v, esperados: %v", kinds, want)
+		}
 		archive, err := pluginpackage.OpenArchive(data)
 		must(err)
 		row, err := inventory.InstallSource(reader, "team", preview.Digest, previous, nil, admit, func() (*pluginpackage.LocalSnapshot, error) { return archive.Package("team", ".") })
@@ -91,6 +111,7 @@ func TestBuilderTeamPackageLifecycleAcrossAccounts(t *testing.T) {
 	must(db.Model(&task).Update("status_id", 2).Error)
 	note := database.TaskNote{TaskID: task.ID, UserID: "reader", Content: "Publicado pela equipe"}
 	must(db.Create(&note).Error)
+	must(db.Model(&database.Task{}).Where("task_list_id=? AND title=?", list.ID, "Publish").Update("title", "Verify release").Error)
 	request.Version = "2"
 	next := install(row.Digest)
 	if next.ID != row.ID || next.Digest == row.Digest {
@@ -98,6 +119,13 @@ func TestBuilderTeamPackageLifecycleAcrossAccounts(t *testing.T) {
 	}
 	if err := repo.CheckPluginJobActivation(reader, scheduled); !errors.Is(err, jobs.ErrPluginJobInactive) {
 		t.Fatalf("despacho da revisão anterior: %v", err)
+	}
+	updatedList, err := inventory.CreateListFromTemplate(reader, next.ID, next.Digest, "tasklists/release", uuid.NewString(), admit)
+	must(err)
+	var updatedTask database.Task
+	must(db.Where("task_list_id=? AND title=?", updatedList, "Verify release").Take(&updatedTask).Error)
+	if updatedList == id || updatedTask.StatusID != 1 {
+		t.Fatal("a nova revisão deve criar uma lista independente no estado inicial")
 	}
 	current, chosen := activate(next)
 	must(inventory.ChangeInstallation(reader, next.ID, next.Digest, "uninstall", admit))
@@ -111,7 +139,7 @@ func TestBuilderTeamPackageLifecycleAcrossAccounts(t *testing.T) {
 	must(db.Where("id=? AND task_list_id=?", task.ID, id).Take(&kept).Error)
 	var keptNote database.TaskNote
 	must(db.Where("id=? AND task_id=? AND user_id=?", note.ID, kept.ID, "reader").Take(&keptNote).Error)
-	if kept.StatusID != 2 || keptNote.Content != note.Content {
+	if kept.Title != "Publish" || kept.StatusID != 2 || keptNote.Content != note.Content {
 		t.Fatal(kept, keptNote)
 	}
 }
