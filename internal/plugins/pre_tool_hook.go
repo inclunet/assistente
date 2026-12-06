@@ -283,13 +283,14 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 	if err != nil || !ok {
 		return err
 	}
+	beforeStart := time.Now()
 	startErr := cmd.Start()
 	started := time.Now()
 	err = startErr
 	if err == nil {
 		err = cmd.Wait()
 	}
-	logging.Logger(ctx, "plugin_hook").DebugContext(ctx, "Tempos de despacho do hook", "process_start", started.Sub(authEnd), "process_wait", time.Since(started), "started", startErr == nil)
+	logging.Logger(ctx, "plugin_hook").DebugContext(ctx, "Tempos de despacho do hook", "process_start", started.Sub(beforeStart), "process_wait", time.Since(started), "started", startErr == nil)
 	if err != nil {
 		if timeout.Err() != nil {
 			return timeout.Err()

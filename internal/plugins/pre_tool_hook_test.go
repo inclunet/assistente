@@ -129,6 +129,9 @@ if ($event.tool_input.command -eq 'deny') {
 		for _, mark := range []string{".entry", ".decision"} {
 			raw, err := os.ReadFile(probe + mark)
 			if errors.Is(err, os.ErrNotExist) {
+				if strings.Contains(logs.String(), "reason=veto") {
+					t.Errorf("Marco %q ausente após veto explícito", mark)
+				}
 				t.Logf("Marco %q do script ausente", mark)
 				continue
 			}
