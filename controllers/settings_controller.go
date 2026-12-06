@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 
 	"assistente/internal/config"
 	"assistente/internal/core/ports"
@@ -254,60 +253,61 @@ func (c *SettingsController) ResetDatabase() error {
 	if !before.Mode().IsRegular() {
 		return fmt.Errorf("reset exige arquivo regular, sem link simbólico")
 	}
-	file, err := os.OpenFile(dbPath, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("erro ao abrir banco para reset: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-	opened, err := file.Stat()
-	if err != nil {
-		return fmt.Errorf("erro ao validar arquivo aberto: %w", err)
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return fmt.Errorf("identidade do banco mudou durante abertura para reset")
-	}
 	// Só drenar comandos depois de concluir o preflight não destrutivo.
-	if c.beforeDatabaseReset != nil {
-		if err := c.beforeDatabaseReset(); err != nil {
-			return fmt.Errorf("reset do banco recusado antes do fechamento: %w", err)
+	err = database.ResetPath(dbPath, func() error {
+		if c.beforeDatabaseReset != nil {
+			if err := c.beforeDatabaseReset(); err != nil {
+				return fmt.Errorf("reset do banco recusado antes do fechamento: %w", err)
+			}
 		}
-	}
-	current, err := os.Lstat(dbPath)
-	if err != nil {
-		return fmt.Errorf("erro ao revalidar caminho após drenagem: %w", err)
-	}
-	opened, err = file.Stat()
-	if err != nil {
-		return fmt.Errorf("erro ao revalidar handle após drenagem: %w", err)
-	}
-	if !current.Mode().IsRegular() || !opened.Mode().IsRegular() || !os.SameFile(before, opened) || !os.SameFile(current, opened) {
-		return fmt.Errorf("identidade do banco mudou durante drenagem")
-	}
-
-	if err := database.Close(); err != nil {
-		return fmt.Errorf("erro ao fechar banco de dados: %v", err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	// Não apagar o conteúdo enquanto um journal antigo puder sobreviver ao
-	// reset. Uma falha também impede InitPath de reabrir esse conjunto parcial.
-	// Remover SHM primeiro preserva WAL caso a limpeza do índice compartilhado falhe.
-	for _, suffix := range []string{"-shm", "-wal"} {
-		if err := os.Remove(dbPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("erro ao remover journal %s: %w", suffix, err)
+		current, err := os.Lstat(dbPath)
+		if err != nil {
+			return fmt.Errorf("erro ao revalidar caminho após drenagem: %w", err)
 		}
-	}
+		if !current.Mode().IsRegular() || !os.SameFile(before, current) {
+			return fmt.Errorf("identidade do banco mudou durante drenagem")
+		}
 
-	// Trunca o handle validado, nunca um pathname que pode ter sido trocado.
-	// Preserva a identidade física reservada, inclusive hardlinks existentes.
-	if err := file.Truncate(0); err != nil {
-		return fmt.Errorf("erro ao truncar banco de dados: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("erro ao fechar arquivo truncado: %w", err)
-	}
+		return nil
+	}, func() error {
+		file, err := os.OpenFile(dbPath, os.O_RDWR, 0)
+		if err != nil {
+			return fmt.Errorf("erro ao abrir banco para reset: %w", err)
+		}
+		defer func() { _ = file.Close() }()
+		opened, err := file.Stat()
+		if err != nil {
+			return fmt.Errorf("erro ao validar arquivo aberto: %w", err)
+		}
+		current, err := os.Lstat(dbPath)
+		if err != nil {
+			return err
+		}
+		if !current.Mode().IsRegular() || !opened.Mode().IsRegular() || !os.SameFile(before, opened) || !os.SameFile(current, opened) {
+			return fmt.Errorf("identidade do banco mudou durante abertura para reset")
+		}
+		// Não apagar o conteúdo enquanto um journal antigo puder sobreviver ao
+		// reset. Uma falha também impede InitPath de reabrir esse conjunto parcial.
+		// Remover SHM primeiro preserva WAL caso a limpeza do índice compartilhado falhe.
+		for _, suffix := range []string{"-shm", "-wal"} {
+			if err := os.Remove(dbPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("erro ao remover journal %s: %w", suffix, err)
+			}
+		}
 
-	if err := database.InitPath(dbPath); err != nil {
-		return fmt.Errorf("erro ao reinicializar banco: %v", err)
+		// Trunca o handle validado, nunca um pathname que pode ter sido trocado.
+		// Preserva a identidade física reservada, inclusive hardlinks existentes.
+		if err := file.Truncate(0); err != nil {
+			return fmt.Errorf("erro ao truncar banco de dados: %w", err)
+		}
+		if err := file.Close(); err != nil {
+			return fmt.Errorf("erro ao fechar arquivo truncado: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	logging.Println(context.Background(), "controllers.settings-controller", "[ResetDatabase] Banco resetado com sucesso")
 	c.emitter.Emit("database:reset", nil)

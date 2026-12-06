@@ -47,12 +47,16 @@ func (s *Service) streamWithTextRecovery(ctx context.Context, streamer llm.Strea
 		base.completionBase = partial
 		base.textContinuation = true
 		source := messages
+		instruction := "Continue a resposta anterior a partir de onde parou, sem repetir o texto já escrito."
 		if n := len(source); n > 0 && source[n-1].ContinuationBase {
+			if notice := source[n-1].ContinuationNotice; notice != "" {
+				instruction += "\n\n" + notice
+			}
 			source = source[:n-1]
 		}
 		history = append(slices.Clone(source),
 			llm.Message{Role: "assistant", Content: partial},
-			llm.Message{Role: "user", Content: "Continue a resposta anterior a partir de onde parou, sem repetir o texto já escrito."},
+			llm.Message{Role: "user", Content: instruction},
 		)
 		params.AllowAssistantPrefill = false
 		tools = nil

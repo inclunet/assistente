@@ -40,7 +40,7 @@ func Open(t testing.TB) string {
 	if err := os.WriteFile(path, schema.image, 0600); err != nil {
 		t.Fatalf("copiar schema privado: %v", err)
 	}
-	restore := database.SetDB(nil)
+	restore := database.SetDB(nil, filepath.Join(filepath.Dir(path), "sqlite-paths"))
 	if err := database.OpenPath(path); err != nil {
 		_ = database.Close()
 		restore()
@@ -63,7 +63,7 @@ func Open(t testing.TB) string {
 }
 
 func buildImage(path string) ([]byte, error) {
-	restore := database.SetDB(nil)
+	restore := database.SetDB(nil, filepath.Join(filepath.Dir(path), "sqlite-paths"))
 	defer restore()
 	if err := database.InitPath(path); err != nil {
 		_ = database.Close()

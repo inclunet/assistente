@@ -16,7 +16,7 @@ import (
 func setupAuthAppTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	restore := database.SetDB(database.DB())
+	restore := database.SetDB(database.DB(), t.TempDir())
 	if err := database.InitPath(filepath.Join(t.TempDir(), "auth.db")); err != nil {
 		t.Fatal(err)
 	}

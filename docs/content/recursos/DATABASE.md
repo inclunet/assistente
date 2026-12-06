@@ -341,3 +341,7 @@ Os horários internos da outbox de comandos, da política de replay e de suas
 leases são gravados e comparados em UTC. O fuso local não antecipa a expiração
 nem faz um evento válido parecer anterior à política. Não é necessário mudar
 o fuso do computador para executar jobs ou realizar a manutenção.
+
+## Abertura do banco por nomes diferentes
+
+O desktop e a CLI podem usar simultaneamente o mesmo caminho do banco. Se você usa dois nomes ligados ao mesmo arquivo por hardlink, feche as conexões pelo primeiro nome antes de abrir pelo segundo. Se o aplicativo caiu e deixou gravações pendentes, mantenha o arquivo original e os arquivos auxiliares ao lado dele para permitir a recuperação. Na primeira abertura após atualizar, use o mesmo nome que usava na versão anterior.

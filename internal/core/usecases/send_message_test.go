@@ -24,10 +24,13 @@ import (
 	"assistente/internal/mcp"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
+	"assistente/internal/skills"
 	"assistente/internal/speech"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/toolcatalog"
+	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
 )
 
 // setupTestDB abre uma cópia privada do schema produtivo, sem repetir migrações por cenário.
@@ -92,6 +95,16 @@ func newTestUseCase(t *testing.T, profileMgr *profiles.Manager) *usecases.SendMe
 
 func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
 	t.Helper()
+	return newTestUseCaseWithRegistry(t, profileMgr, nil, providerConfigs...)
+}
+
+func newTestUseCaseWithRegistry(t *testing.T, profileMgr *profiles.Manager, registry *tools.Registry, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
+	t.Helper()
+	return newTestUseCaseWithSkills(t, profileMgr, registry, nil, providerConfigs...)
+}
+
+func newTestUseCaseWithSkills(t *testing.T, profileMgr *profiles.Manager, registry *tools.Registry, skillMgr chat.SkillRuntimeManager, providerConfigs ...*llm.ProviderConfig) *usecases.SendMessageUseCase {
+	t.Helper()
 	llmRegistry := llm.NewProviderRegistry()
 	provSvc := providers.NewService(providers.ServiceConfig{
 		Registry: llmRegistry,
@@ -113,19 +126,27 @@ func newTestUseCaseWithProviders(t *testing.T, profileMgr *profiles.Manager, pro
 		Registry: llmRegistry,
 	})
 	streamMgr := chat.NewStreamingManager(nil)
-	agentSvc := agent.NewService(agent.ServiceConfig{Turns: database.NewChatTurnRepository(database.DB()), Timeline: chat.NewDBTimelineReader(database.DB()),
+	serviceConfig := agent.ServiceConfig{Turns: database.NewChatTurnRepository(database.DB()), Timeline: chat.NewDBTimelineReader(database.DB()),
 		Emitter: events.NoopEmitter{},
 		MsgRepo: chat.NewDBMessageStore(),
-	})
+	}
+	if registry != nil {
+		exec := tools.NewExecutor(registry, tools.DefaultExecutorConfig())
+		serviceConfig.ToolExecutor = exec
+		serviceConfig.ToolInvocations = toolinvocations.NewService(toolinvocations.NewDBRepository(database.DB()), exec)
+	}
+	agentSvc := agent.NewService(serviceConfig)
 	interactor := chat.NewInteractor(chat.InteractorConfig{
 		Emitter:     events.NoopEmitter{},
 		Repo:        chat.NewDBMessageStore(),
 		ConvRepo:    chat.NewDBConversationStore(),
 		ProviderSvc: provSvc,
 		ProfileMgr:  profileMgr,
+		SkillMgr:    skillMgr,
 	})
 
 	return usecases.NewSendMessageUseCase(usecases.SendMessageConfig{
+		ToolRegistry:   registry,
 		ChatInteractor: interactor,
 		ProviderSvc:    provSvc,
 		StreamMgr:      streamMgr,
@@ -1119,5 +1140,205 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 	}
 	if !received.Load() {
 		t.Fatal("resultado persistido ausente no request ao provedor")
+	}
+}
+
+func TestEntregaDescartaWorkspaceESkillDaOrigem(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "dono")
+	ctx = invocationctx.WithVerifiedWorkspaceID(invocationctx.WithWorkspace(ctx, "raiz-anterior"), "workspace-anterior")
+	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{InvokedSkillSlug: "skill-anterior", AllowedTools: []string{"read_file"}})
+	sentinel := errors.New("fim do teste")
+	_, err := usecases.DeliverSubagentResult(func(req usecases.SendMessageRequest) (string, error) {
+		root, scoped := invocationctx.Workspace(req.Ctx)
+		scope, _ := tools.GetExecutionContext(req.Ctx)
+		owner, _ := database.UserIDFromContext(req.Ctx)
+		if !scoped || root != "" || invocationctx.VerifiedWorkspaceID(req.Ctx) != "" || scope.InvokedSkillSlug != "" || len(scope.AllowedTools) != 0 || owner != "dono" {
+			t.Fatal("entrega não isolou o contexto da origem ou perdeu o dono")
+		}
+		return "", sentinel
+	}, ctx, "conversa", "resultado")
+	if !errors.Is(err, sentinel) {
+		t.Fatal(err)
+	}
+}
+
+func TestResultadoDelegadoContinuaUltimaResposta(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		semBase, nested bool
+	}{{"resposta existente", false, false}, {"falha antes do placeholder", true, false}, {"sub-conversa com ferramentas restritas", false, true}, {"interrupção antes do placeholder", true, false}, {"provedor falha após admissão", false, false}, {"skill com shell", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupTestDB(t)
+			ctx := database.WithUserID(t.Context(), "test-user")
+			mgr := setupProfileDir(t)
+			profile := minValidProfile("Turno", "resume-chat")
+			registry := tools.NewRegistry()
+			registry.MustRegister(&countedAgentTool{name: "read_file"})
+			profile.Chat.EnabledTools = []string{"read_file"}
+			var skillMgr chat.SkillRuntimeManager
+			prompt := "considere só o segundo"
+			if tc.name == "skill com shell" {
+				m := skills.NewManager()
+				slug, err := m.Create(&skills.SkillMetadata{Name: "ajudante-de-teste", Version: "1.0.0", Description: "Teste da retomada", Tools: &skills.ToolPermissions{BashCommands: &skills.BashCommands{Allowed: []string{"go version"}}}}, "instrução privada da skill\n!`go version`")
+				if err != nil {
+					t.Fatal(err)
+				}
+				skillMgr = m
+				// A primeira skill habilitada é a base; a segunda é invocada pela barra.
+				profile.Chat.EnabledSkills = []string{"base-de-teste", slug}
+				if _, err := m.Create(&skills.SkillMetadata{Name: "base-de-teste", Version: "1.0.0", Description: "Base do teste"}, "base"); err != nil {
+					t.Fatal(err)
+				}
+				prompt = "/" + slug
+			}
+			setupProfileWith(t, mgr, profile)
+			const notice = "resultado-filho-458"
+			var received atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct {
+					Messages []llm.Message
+					Tools    []struct{ Function struct{ Name string } }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Error(err)
+				}
+				if tc.name == "skill com shell" {
+					var history strings.Builder
+					for _, message := range request.Messages {
+						history.WriteString(message.GetContentAsString())
+					}
+					if !strings.Contains(history.String(), prompt) || strings.Contains(history.String(), "instrução privada da skill") {
+						t.Error("pergunta histórica ausente ou skill reativada")
+					}
+				}
+				if tc.name == "provedor falha após admissão" {
+					http.Error(w, "pedido inválido", http.StatusBadRequest)
+					return
+				}
+				if len(request.Tools) != 0 {
+					t.Errorf("sub-conversa=%t, ferramentas=%+v", tc.nested, request.Tools)
+				}
+				if len(request.Messages) > 0 && strings.HasSuffix(request.Messages[len(request.Messages)-1].GetContentAsString(), notice) {
+					if !tc.semBase && !strings.Contains(request.Messages[len(request.Messages)-1].GetContentAsString(), "sem repetir o que já foi escrito e sem reintroduções:\n\nresposta atual") {
+						t.Error("continuação sem instrução e sem o texto anterior")
+					}
+					received.Store(true)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\" complemento\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+			}))
+			defer server.Close()
+			uc := newTestUseCaseWithSkills(t, mgr, registry, skillMgr, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
+			conv, original := createRetryableUserMessage(t, ctx)
+			if tc.nested {
+				if err := database.DB().Model(&database.Conversation{}).Where("id = ?", conv).Update("kind", "subagent").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			repo := database.NewChatTurnRepository(database.DB())
+			finish := func(turn, text string) string {
+				run, err := repo.Begin(ctx, conv, turn, "", database.TurnModeNew)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id, err := repo.EnsureResponse(ctx, conv, turn, run.ExecutionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = repo.FinishResponse(ctx, conv, turn, run.ExecutionID, database.TurnCompleted, "completed", id, &database.MessageOptions{Content: text})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			frozen := finish(original, "resposta congelada")
+			latest, err := database.CreateMessageWithContext(ctx, database.MessageOptions{ConversationID: conv, Role: "user", Content: prompt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "resposta atual complemento"
+			if tc.semBase {
+				a, err := repo.Begin(ctx, conv, latest.ID, "", database.TurnModeNew)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state, reason := database.TurnFailed, "internal_error"
+				if strings.HasPrefix(tc.name, "interrupção") {
+					state, reason = database.TurnInterrupted, "cancelled"
+				}
+				if err := repo.Finish(ctx, conv, latest.ID, a.ExecutionID, state, reason); err != nil {
+					t.Fatal(err)
+				}
+				want = " complemento"
+			} else {
+				finish(latest.ID, "resposta atual")
+			}
+			_, err = usecases.DeliverSubagentResult(uc.Execute, ctx, conv, notice)
+			if tc.name == "provedor falha após admissão" {
+				if err == nil || !strings.Contains(err.Error(), "tentativa de entrega terminou") {
+					t.Fatalf("falha definitiva não observada: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !received.Load() {
+				t.Fatal("resultado ausente no pedido ao modelo")
+			}
+			current, err := repo.Get(ctx, conv, latest.ID)
+			if err != nil || current.ResponseMessageID == nil {
+				t.Fatalf("turno atual: %+v %v", current, err)
+			}
+			msg, err := database.GetMessageWithContext(ctx, *current.ResponseMessageID)
+			if err != nil || msg.Content != want {
+				t.Fatalf("resposta atual=%+v erro=%v", msg, err)
+			}
+			previous, err := repo.Get(ctx, conv, original)
+			if err != nil || previous.ResponseMessageID == nil || *previous.ResponseMessageID != frozen {
+				t.Fatalf("turno congelado=%+v erro=%v", previous, err)
+			}
+			var count int64
+			if err := database.DB().Model(&database.ChatMessage{}).Where("conversation_id=? AND role='user'", conv).Count(&count).Error; err != nil || count != 2 {
+				t.Fatalf("perguntas=%d erro=%v", count, err)
+			}
+		})
+	}
+}
+
+func TestEnvioConcorrenteAguardaWriterDaConversa(t *testing.T) {
+	setupTestDB(t)
+	ctx := database.WithUserID(t.Context(), "test-user")
+	mgr := setupProfileDir(t)
+	setupProfileWith(t, mgr, minValidProfile("Posse", "resume-chat"))
+	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "teste", BaseURL: "http://127.0.0.1:1/v1", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI})
+	conv, _ := createRetryableUserMessage(t, ctx)
+	if err := database.DB().Model(&database.Conversation{}).Where("id=?", conv).Update("title", chat.DefaultConversationTitle).Error; err != nil {
+		t.Fatal(err)
+	}
+	other := database.NewChatTurnRepository(database.DB())
+	lock, err := other.AcquireConversationWriter(ctx, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	// Simula outra instância usando outro StreamingManager no mesmo arquivo.
+	cancelled, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	_, err = uc.Execute(usecases.SendMessageRequest{Ctx: cancelled, ConversationID: conv, Source: "wails", UserContent: "pedido concorrente"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("envio atravessou a posse do worker: %v", err)
+	}
+	var title string
+	if err := database.DB().Model(&database.Conversation{}).Where("id=?", conv).Pluck("title", &title).Error; err != nil || title != chat.DefaultConversationTitle {
+		t.Fatalf("título modificado antes da admissão: %q %v", title, err)
+	}
+	var count int64
+	if err = database.DB().Model(&database.ChatMessage{}).Where("conversation_id=? AND content=?", conv, "pedido concorrente").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("gravação antes da admissão: %d %v", count, err)
 	}
 }

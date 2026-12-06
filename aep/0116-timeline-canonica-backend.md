@@ -4138,7 +4138,7 @@ ocupada preserva a tentativa viva, independentemente da superfície. Não inferi
 morte por PID, tempo ou disponibilidade do lock desktop. A migração v42 adiciona somente lease_path à tentativa. Sidecars privados e
 estáveis ficam junto do banco; o endereço absoluto é gravado antes de publicar
 active_execution_id. Recuperação abre exatamente esse endereço, inclusive com
-cache/ambiente divergentes ou banco acessado por hardlink; não recria arquivo
+cache/ambiente divergentes. Desktop e CLI podem abrir o mesmo caminho canônico simultaneamente. Se outro hardlink nomeia o mesmo arquivo, sua abertura aguarda o fechamento dos participantes por ação do usuário: a tentativa concorrente retorna erro antes de abrir o SQLite. O registro persistente por identidade física, no diretório privado da conta do sistema, preserva o último nome. Na troca de nome, um WAL ou journal pendente é recuperado pelo caminho anterior antes de admitir o novo. Arquivo anterior indisponível com journal pendente exige recuperação pelo caminho registrado. Essa garantia começa na primeira abertura instrumentada; um arquivo legado com WAL deve ser aberto primeiro pelo nome usado pela aplicação anterior. Evidências: `TestSQLiteAliasRespeitaPosseDoPool`, `TestSQLiteAliasMesmoCaminhoConcorrente` e `TestSQLiteAliasRecuperaCommitAposQueda`. O recovery de execução não recria arquivo
 ausente como prova de morte. Controle ilegível preserva a tentativa ativa, registra
 diagnóstico e não bloqueia a recuperação das demais nem o startup. A ação de
 operação é encerrar todas as interfaces e restaurar cópia consistente da pasta

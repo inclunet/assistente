@@ -55,6 +55,7 @@ func TestDeleteMessageWithContextDetachesSurvivingSubagentInvocationWithForeignK
 	if err != nil {
 		t.Fatal(err)
 	}
+	useTestSQLiteRegistry(t)
 	if err := InitPath(path); err != nil {
 		initializedDB = db
 		t.Fatalf("InitPath: %v", err)

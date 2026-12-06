@@ -216,9 +216,12 @@ propagada:
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
 
 **Andamento.** Se a execução falhar antes da admissão, a tool devolve a falha imediatamente ao pai. O aviso em segundo plano pode aguardar que o pai termine a chamada (`TestFalhaInicialEmBackgroundDevolveControleAntesDaEntrega`). A liberação da sub-conversa é coberta por
-`TestReleaseSlotBeforeDeliverBackground`. A entrega atual ainda abre um turno
-de origem `subagent`. Faltam o agrupamento, a admissão no último turno e a
-recuperação idempotente da entrega após reinício.
+`TestReleaseSlotBeforeDeliverBackground`. A posse de escrita por conversa antecede a seleção do destino e a resolução do perfil para o aviso. Outra superfície que compartilhe o banco aguarda a liberação antes de gravar a próxima pergunta. A admissão revalida a última pergunta raiz na transação de continuação.
+O resultado chega ao modelo no turno atual e o histórico preserva a alternância
+entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
+O backend confirma a entrega somente após verificar que a tentativa do pai terminou com sucesso. Uma falha posterior à admissão mantém o resultado pendente.
+A política de ferramentas efetiva da tentativa de destino, inclusive as restrições de `load_skill`, não é persistida. Por isso a entrega automática usa somente texto, sem reativar uma skill por barra ou repetir seus comandos shell. O modelo recebe o histórico salvo e o aviso; se faltar informação, deve indicar a lacuna. A próxima mensagem explícita do usuário resolve a política normalmente.
+Faltam o agrupamento e a recuperação idempotente da entrega após reinício.
 
 ### Profundidade e segurança
 

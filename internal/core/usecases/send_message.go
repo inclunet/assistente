@@ -152,8 +152,36 @@ func NewSendMessageUseCase(cfg SendMessageConfig) *SendMessageUseCase {
 	}
 }
 
+// DeliverSubagentResult aguarda a tentativa que incorporou o aviso. A mera
+// admissão da goroutine não confirma a entrega ao manager.
+func DeliverSubagentResult(execute func(SendMessageRequest) (string, error), ctx context.Context, conversationID, notice string) (string, error) {
+	// A entrega conserva autenticação, cancelamento e proveniência, mas não
+	// transporta a raiz de arquivos nem a skill da pergunta que delegou.
+	ctx = tools.WithExecutionContext(invocationctx.Without(ctx), tools.ExecutionContext{})
+	var executionID string
+	done := make(chan struct{})
+	messageID, err := execute(SendMessageRequest{Ctx: ctx, ConversationID: conversationID, Source: chat.DelegatedResultSource, DelegatedResult: notice,
+		onDelegatedAttempt: func(id string) { executionID = id }, OnFinished: func() { close(done) },
+	})
+	if err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-done:
+	}
+	if err := database.NewChatTurnRepository(database.DB()).ConfirmDelegatedAttempt(ctx, conversationID, executionID); err != nil {
+		return "", err
+	}
+	return messageID, nil
+}
+
 // SendMessageRequest encapsula os parâmetros de entrada do Use Case.
 type SendMessageRequest struct {
+	// DelegatedResult contém o aviso delimitado pelo backend. Ele só entra no prompt.
+	DelegatedResult    string
+	onDelegatedAttempt func(string)
 	ClearPluginHistory bool
 	DelegatedRunID     string
 	Ctx                context.Context
@@ -247,16 +275,17 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 			return "", err
 		}
 		retryUserMsg = reused
-		req.UserContent = reused.Content
-		req.UserMedia = reused.Media
+		req.UserContent, req.UserMedia = reused.Content, reused.Media
 		if reused.Source != "" {
 			messageSource = reused.Source
 		}
 	}
-
 	// Delega validação, renaming e resolução de perfil para o ChatInteractor.
 	pctx := req.prepared
-	if pctx == nil {
+	prepare := func() error {
+		if pctx != nil {
+			return nil
+		}
 		var err error
 		pctx, err = uc.chatInteractor.PrepareContext(ctx, chat.PrepareContextRequest{
 			ConversationID: req.ConversationID,
@@ -265,9 +294,54 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 			Params:         req.Params,
 			Source:         messageSource,
 		})
+		return err
+	}
+	if ownsExecution {
+		writer, err := database.NewChatTurnRepository(database.DB()).AcquireConversationWriter(ctx, req.ConversationID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Preserva a precedência histórica da falta de provedor na validação.
+			// A sondagem é somente leitura e não contém texto para renomear a conversa.
+			_, validationErr := uc.chatInteractor.PrepareContext(ctx, chat.PrepareContextRequest{ConversationID: req.ConversationID, Params: req.Params, Source: messageSource})
+			if validationErr != nil {
+				return "", validationErr
+			}
+		}
 		if err != nil {
 			return "", err
 		}
+		release := req.finishExecution
+		req.finishExecution = sync.OnceFunc(func() {
+			defer release()
+			if err := writer.Close(); err != nil {
+				logging.Errorf(ctx, "core.usecases.send-message", "falha ao liberar a escrita da conversa: %v", err)
+			}
+		})
+	}
+
+	if req.DelegatedResult == "" {
+		if err := prepare(); err != nil {
+			return "", err
+		}
+	}
+	if req.DelegatedResult != "" {
+		// Begin já aguardou o worker anterior. Escolher aqui inclui qualquer
+		// mensagem do usuário admitida enquanto o filho aguardava o pai.
+		target, err := database.NewChatTurnRepository(database.DB()).LatestDelegationTarget(ctx, req.ConversationID)
+		if err != nil {
+			return "", err
+		}
+		req.RetryMessageID = target
+
+		retryUserMsg, err = uc.chatInteractor.GetRetryableUserMessage(ctx, req.ConversationID, target)
+		if err != nil {
+			return "", err
+		}
+		if err := prepare(); err != nil {
+			return "", err
+		}
+		// A política efetiva (inclusive load_skill) da tentativa de destino não
+		// é persistida. A notificação automática só pode continuar em texto.
+		ctx = invocationctx.WithDelegatedTools(ctx, []string{})
 	}
 	var agentInstructions string
 	var inheritParentModel, inactiveAgent bool
@@ -304,7 +378,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		STTProvider: sttProvider,
 		STTLanguage: sttLanguage,
 	}
-	if retryUserMsg != nil && retryUserMsg.AudioOrigin == database.AttachmentReceived {
+	if req.DelegatedResult == "" && retryUserMsg != nil && retryUserMsg.AudioOrigin == database.AttachmentReceived {
 		mediaRequest.AudioBase64 = retryUserMsg.Audio
 		mediaRequest.AudioMimeType = retryUserMsg.AudioMimeType
 	}
@@ -451,6 +525,9 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	resolvedProfile.Chat.MaxTokens = params.MaxTokens
 	activeProfile = &resolvedProfile
 
+	if req.DelegatedResult != "" {
+		params.ContinueViaUserMessage = true
+	}
 	if params.AllowAssistantPrefill {
 		// Gating pelo perfil: se o usuário desabilitou a ação manual, o backend deve falhar fechado.
 		if activeProfile.Chat.StreamingRecoveryShowContinue != nil && !*activeProfile.Chat.StreamingRecoveryShowContinue {
@@ -530,18 +607,24 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		if params.AllowAssistantPrefill || params.ContinueViaUserMessage {
 			mode = database.TurnModeContinue
 		}
+		if req.DelegatedResult != "" {
+			mode = database.TurnModeDelegatedResult
+		}
 		ctx, err = uc.agentSvc.BeginTurn(ctx, req.ConversationID, userMsg.ID, mode)
 		if err != nil {
 			return "", err
 		}
+		if req.onDelegatedAttempt != nil {
+			req.onDelegatedAttempt(agent.TurnExecutionID(ctx))
+		}
 		responseID := ""
-		if mode == database.TurnModeContinue {
+		if mode == database.TurnModeContinue || mode == database.TurnModeDelegatedResult {
 			responseID, err = uc.agentSvc.EnsureTurnResponse(ctx, req.ConversationID, userMsg.ID)
 			if err != nil {
 				return "", err
 			}
 		}
-		if mediaResolution.NeedsSTT || (retryUserMsg.Content == "" && userContent != "") {
+		if req.DelegatedResult == "" && (mediaResolution.NeedsSTT || (retryUserMsg.Content == "" && userContent != "")) {
 			if err := uc.chatInteractor.PersistUserTranscription(ctx, retryUserMsg.ID, userContent); err != nil {
 				return "", err
 			}
@@ -562,6 +645,11 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		messages = rmsg.Messages
 		conversationSummary = rmsg.ConversationSummary
 		userContent = userMsg.Content
+		if req.DelegatedResult != "" {
+			// A pergunta já está no histórico. Reapresentá-la como entrada nova
+			// faria a preparação invocar novamente uma skill por barra.
+			userContent = ""
+		}
 		if agent.RestartResults(ctx) != nil {
 			if agentDrivenTurn {
 				uc.emitter.Emit("chat:notice", ports.ChatNoticeEvent{ConversationID: req.ConversationID, Kind: ports.ChatNoticeKindAgentRestart})
@@ -642,7 +730,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	}
 	prepResult := uc.chatInteractor.PrepareMessages(ctx, chat.PrepareMessagesRequest{
 		UserMedia:           req.UserMedia,
-		AllowSkillShell:     toolPolicy.ResolveEffectiveToolPolicy(toolCfg).AllowsRuntimeLoad("run_command"),
+		AllowSkillShell:     req.DelegatedResult == "" && toolPolicy.ResolveEffectiveToolPolicy(toolCfg).AllowsRuntimeLoad("run_command"),
 		Messages:            messages,
 		UserContent:         userContent,
 		ConversationSummary: conversationSummary,
@@ -663,6 +751,11 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
+	}
+	if req.DelegatedResult != "" {
+		// O histórico já contém a pergunta e a resposta atual. Este aviso é
+		// transitório e segue as mesmas proteções dos dados no ledger do filho.
+		messages = agent.AppendDelegatedContinuation(messages, req.DelegatedResult)
 	}
 	// A conversa acompanha o turno até o provider: o agente de código guarda o
 	// histórico na sessão dela, e é assim que ele sabe qual sessão usar
@@ -789,7 +882,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	// já que ambos resolvem o mesmo activeProfile neste pipeline. Aqui activeProfile
 	// já é não-nil (validado acima, onde LLMProvider vazio/nil retorna erro).
 	nativeMCPOverride := activeProfile.Chat.NativeMCP
-	if invocationctx.HasAgentCheck(ctx) || (!agentDrivenTurn && agent.RestartResults(ctx) != nil) {
+	if invocationctx.HasAgentCheck(ctx) || (!agentDrivenTurn && agent.RestartResults(ctx) != nil) || req.DelegatedResult != "" {
 		adapterOnly := false
 		nativeMCPOverride = &adapterOnly
 	}

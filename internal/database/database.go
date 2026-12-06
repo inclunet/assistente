@@ -15,12 +15,14 @@ import (
 
 	"assistente/internal/configdir"
 
-	"assistente/internal/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 var db *gorm.DB
+
+// Fixtures isoladas substituem a raiz do registro junto com o singleton.
+var testRegistryRoot string
 
 // A adoção e a retomada de migrações formam uma única sequência de bootstrap.
 var legacyAdoptionMu sync.Mutex
@@ -108,10 +110,14 @@ func DB() *gorm.DB {
 // SetDB define a instância do banco de dados (usado em testes). O retorno
 // restaura também o caminho, caso a fixture inicialize outro banco depois.
 // Não fecha conexões: a fixture permanece responsável por sua vida útil.
-func SetDB(database *gorm.DB) func() {
+func SetDB(database *gorm.DB, isolatedRoot ...string) func() {
+	previousRoot := testRegistryRoot
+	if len(isolatedRoot) > 0 {
+		testRegistryRoot = isolatedRoot[0]
+	}
 	previousDB, previousPath := db, dbPath
 	db = database
-	return func() { db, dbPath = previousDB, previousPath }
+	return func() { db, dbPath, testRegistryRoot = previousDB, previousPath, previousRoot }
 }
 
 // Close fecha a conexão com o banco de dados
@@ -163,22 +169,35 @@ func Init() error {
 // O bootstrap do aplicativo usa InitPath. A abertura separada permite reabrir
 // imagens de schema já inicializadas com a mesma política de SQLite e pool.
 func OpenPath(path string) error {
+	return openPath(path, nil)
+}
+
+func openPath(path string, admission *sqliteAdmission) (resultErr error) {
 	if !filepath.IsAbs(path) {
 		return errors.New("caminho do banco deve ser absoluto")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	dbPath = filepath.Clean(path)
+	var resolved string
+	var opened *gorm.DB
 	var err error
-
-	db, err = gorm.Open(sqlite.Open(SQLiteDSN(dbPath)), &gorm.Config{
-		Logger: configuredGORMLogger(),
-	})
+	if admission == nil {
+		resolved, opened, err = guardedSQLite(filepath.Clean(path), testRegistryRoot)
+	} else {
+		resolved, opened, err = admission.open()
+	}
 	if err != nil {
 		return err
 	}
-	sqlDB, err := db.DB()
+	defer func() {
+		if resultErr != nil {
+			if pool, e := opened.DB(); e == nil {
+				_ = pool.Close()
+			}
+		}
+	}()
+	sqlDB, err := opened.DB()
 	if err != nil {
 		return fmt.Errorf("obter conexão SQL para configurar pool SQLite: %w", err)
 	}
@@ -190,25 +209,33 @@ func OpenPath(path string) error {
 	// não escrever páginas que fixem o modo none). Em bancos legados o pragma é
 	// no-op aqui; a conversão ocorre no primeiro VACUUM da manutenção
 	// (maintenance.go, AEP-0074).
-	if err := configureInitialAutoVacuum(db); err != nil {
+	if err := configureInitialAutoVacuum(opened); err != nil {
 		return fmt.Errorf("configurar auto_vacuum inicial: %w", err)
 	}
 	// Ativa modo WAL para melhor performance com arquivos grandes
-	db.Exec("PRAGMA journal_mode=WAL")
-	db.Exec("PRAGMA synchronous=NORMAL")
+	opened.Exec("PRAGMA journal_mode=WAL")
+	opened.Exec("PRAGMA synchronous=NORMAL")
 	// busy_timeout também é aplicado via DSN para cobrir todas as conexões do
 	// pool; este PRAGMA mantém compatibilidade com a conexão inicial.
-	db.Exec(fmt.Sprintf("PRAGMA busy_timeout=%d", sqliteBusyTimeout.Milliseconds()))
+	opened.Exec(fmt.Sprintf("PRAGMA busy_timeout=%d", sqliteBusyTimeout.Milliseconds()))
 
+	dbPath, db = resolved, opened
 	return nil
 }
 
 // InitPath abre exatamente o banco previamente reservado pelo desktop e
 // executa o bootstrap completo, inclusive migrações e FTS.
-func InitPath(path string) error {
-	if err := OpenPath(path); err != nil {
+func InitPath(path string) error { return initPath(path, nil) }
+
+func initPath(path string, admission *sqliteAdmission) (resultErr error) {
+	if err := openPath(path, admission); err != nil {
 		return err
 	}
+	defer func() {
+		if resultErr != nil {
+			_ = Close()
+		}
+	}()
 	sqlDB, err := db.DB()
 	if err != nil {
 		return err

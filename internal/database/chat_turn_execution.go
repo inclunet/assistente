@@ -192,18 +192,26 @@ func (r *ChatTurnRepository) finishResponse(ctx context.Context, conversationID,
 // CreateExecutionLease usa armazenamento persistente adjacente ao banco. O
 // caminho exato vai na tentativa e independe do ambiente/path usado no próximo boot.
 func (r *ChatTurnRepository) CreateExecutionLease(ctx context.Context, executionID string) (*turnlease.Lease, error) {
-	sqlDB, err := r.db.DB()
+	path, err := r.chatDatabasePath()
 	if err != nil {
 		return nil, err
+	}
+	return turnlease.Create(ctx, filepath.Join(filepath.Dir(path), ".assistente-chat-executions"), executionID)
+}
+
+func (r *ChatTurnRepository) chatDatabasePath() (string, error) {
+	sqlDB, err := r.db.DB()
+	if err != nil {
+		return "", err
 	}
 	path, err := sqliteMainDatabasePath(sqlDB)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if path == "" || !filepath.IsAbs(path) {
-		return nil, errors.New("banco de chat precisa de caminho persistente")
+		return "", errors.New("banco de chat precisa de caminho persistente")
 	}
-	return turnlease.Create(ctx, filepath.Join(filepath.Dir(path), ".assistente-chat-executions"), executionID)
+	return path, nil
 }
 
 // CheckReady bloqueia o envio antes da pergunta quando o upgrade depende da

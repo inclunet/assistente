@@ -59,7 +59,7 @@ func TestSettingsControllerResetDatabaseUsesFixedDatabasePath(t *testing.T) {
 	if err := initialDB.Exec("INSERT INTO reset_sentinel(value) VALUES ('old-data')").Error; err != nil {
 		t.Fatal(err)
 	}
-	restoreDB := database.SetDB(initialDB)
+	restoreDB := database.SetDB(initialDB, t.TempDir())
 	t.Cleanup(func() {
 		if current := database.DB(); current != nil {
 			if sqlDB, err := current.DB(); err == nil {
@@ -158,7 +158,7 @@ func TestSettingsControllerResetDatabaseRejectsRelativeConfiguredPathBeforeClose
 	if err != nil {
 		t.Fatal(err)
 	}
-	restoreDB := database.SetDB(db)
+	restoreDB := database.SetDB(db, t.TempDir())
 	t.Cleanup(func() {
 		restoreDB()
 		_ = sqlDB.Close()
@@ -213,7 +213,7 @@ func TestSettingsControllerResetDatabaseRejectsUnsafePathBeforeClose(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			restoreDB := database.SetDB(db)
+			restoreDB := database.SetDB(db, t.TempDir())
 			t.Cleanup(func() { restoreDB(); _ = pool.Close() })
 			called := false
 			controller := NewSettingsController(SettingsControllerConfig{DatabasePath: resetPath, Emitter: events.NoopEmitter{}, BeforeDatabaseReset: func() error { called = true; return nil }})
@@ -255,7 +255,7 @@ func TestSettingsControllerResetDatabaseRejectsPathChangedByDrain(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			restoreDB := database.SetDB(db)
+			restoreDB := database.SetDB(db, t.TempDir())
 			t.Cleanup(func() { restoreDB(); _ = pool.Close() })
 			if err := db.Exec("CREATE TABLE preserved (value TEXT)").Error; err != nil {
 				t.Fatal(err)
@@ -338,7 +338,7 @@ func TestSettingsControllerResetDatabaseJournalFailurePreservesBytes(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			restoreDB := database.SetDB(db)
+			restoreDB := database.SetDB(db, t.TempDir())
 			t.Cleanup(func() { _ = database.Close(); _ = pool.Close(); restoreDB() })
 			called := 0
 			controller := NewSettingsController(SettingsControllerConfig{DatabasePath: path, Emitter: events.NoopEmitter{}, BeforeDatabaseReset: func() error { called++; return nil }})

@@ -64,6 +64,7 @@ func TestMain(m *testing.M) {
 	configdir.ResetForTests()
 
 	_ = os.RemoveAll(filepath.Join(tempDir, ".assistente"))
+	restoreDB := database.SetDB(nil, filepath.Join(tempDir, "sqlite-paths"))
 	if err := database.Init(); err != nil {
 		panic(err)
 	}
@@ -82,6 +83,7 @@ func TestMain(m *testing.M) {
 	_ = database.Close()
 	_ = os.Chdir(oldWd)
 	_ = os.RemoveAll(tempDir)
+	restoreDB()
 	os.Exit(code)
 }
 

@@ -233,7 +233,7 @@ func TestExternalIdentityBootstrapConcurrentConnectionsHasSingleWinner(t *testin
 	path := filepath.Join(t.TempDir(), "concurrent.db")
 	// As duas conexões usam o DSN produtivo: a disputa não pode depender de
 	// uma conexão sem espera e outra com busy_timeout arbitrário de 5 segundos.
-	restore := database.SetDB(database.DB())
+	restore := database.SetDB(database.DB(), t.TempDir())
 	t.Cleanup(func() { _ = database.Close(); restore() })
 	if err := database.InitPath(path); err != nil {
 		t.Fatal(err)
