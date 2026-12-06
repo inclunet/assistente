@@ -51,6 +51,7 @@ export interface TimelineItem {
     thinking?: boolean;
     terminalReason?: string;
     canResumeTools?: boolean;
+    canResumeAfterOutputLimit?: boolean;
     createdAt: string;
     source: string;
     childCount: number;

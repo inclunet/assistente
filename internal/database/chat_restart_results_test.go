@@ -6,6 +6,27 @@ import (
 	"time"
 )
 
+func TestOutputLimitWithoutReceiptsRemainsResumableAfterRestart(t *testing.T) {
+	_, repo, ctx, first := executionSchemaFixture(t)
+	for _, reason := range []string{"output_limit", "restart"} {
+		if _, err := repo.EnsureResponse(ctx, "conv", "question", first); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Finish(ctx, "conv", "question", first, TurnInterrupted, reason); err != nil {
+			t.Fatal(err)
+		}
+		projected, err := repo.GetManyWithPresentation(ctx, "conv", []string{"question"})
+		if err != nil || projected["question"].RecoveryReason != "output_limit" {
+			t.Fatalf("retomada indisponível após %s: %v", reason, err)
+		}
+		next, err := repo.Begin(ctx, "conv", "question", "", TurnModeContinue)
+		if err != nil || next.Recovery == nil || next.Recovery.Reason != reason || len(next.Recovery.Results) != 0 {
+			t.Fatalf("política incorreta após %s: %v", reason, err)
+		}
+		first = next.ExecutionID
+	}
+}
+
 func TestRestartContinuationUsesSelectedLedgerAndRetryBreaksChain(t *testing.T) {
 	db, repo, ctx, first := executionSchemaFixture(t)
 	if _, err := repo.EnsureResponse(ctx, "conv", "question", first); err != nil {
@@ -32,7 +53,7 @@ func TestRestartContinuationUsesSelectedLedgerAndRetryBreaksChain(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := next.RestartResults
+	rows := next.Recovery.Results
 	if len(rows) != 2 || rows[0].Status != "running" || rows[1].ID != "succeeded" || !strings.Contains(rows[1].Output, "arquivo salvo") || strings.Contains(rows[1].Output, "privado") {
 		t.Fatalf("evidência %v", rows)
 	}
@@ -40,11 +61,11 @@ func TestRestartContinuationUsesSelectedLedgerAndRetryBreaksChain(t *testing.T) 
 		t.Fatal(err)
 	}
 	projected, err := repo.GetManyWithPresentation(ctx, "conv", []string{"question"})
-	if err != nil || !projected["question"].RestartInChain {
+	if err != nil || projected["question"].RecoveryReason != "restart" {
 		t.Fatalf("a segunda tentativa perdeu a base interrompida: %v, %v", projected, err)
 	}
 	retry, err := repo.Begin(ctx, "conv", "question", "", TurnModeRetry)
-	if err != nil || len(retry.RestartResults) != 0 {
+	if err != nil || retry.Recovery != nil {
 		t.Fatalf("retry: %v, %v", retry, err)
 	}
 	if _, err := repo.EnsureResponse(ctx, "conv", "question", retry.ExecutionID); err != nil {
@@ -54,7 +75,7 @@ func TestRestartContinuationUsesSelectedLedgerAndRetryBreaksChain(t *testing.T) 
 		t.Fatal(err)
 	}
 	continued, err := repo.Begin(ctx, "conv", "question", "", TurnModeContinue)
-	if err != nil || continued.RestartResults == nil || len(continued.RestartResults) != 0 {
+	if err != nil || continued.Recovery == nil || len(continued.Recovery.Results) != 0 {
 		t.Fatalf("recuperou ação substituída: %v, %v", continued, err)
 	}
 }

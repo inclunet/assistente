@@ -110,7 +110,7 @@ func TestPluginDelegationRejectsIncompatibleModel(t *testing.T) {
 
 func TestRestartMessagesAsksAgentToContinueWithoutResendingOrder(t *testing.T) {
 	msgs, err := restartMessages([]llm.Message{{Role: "user", Content: "Envie o e-mail"}}, "turn",
-		[]database.RestartToolResult{{Output: "dado privado"}}, llm.ChatParams{}, nil, true)
+		database.ContinuationEvidence{Reason: "restart", Results: []database.RestartToolResult{{Output: "dado privado"}}}, llm.ChatParams{}, nil, true)
 	if err != nil || len(msgs) != 1 || msgs[0].Role != "user" {
 		t.Fatalf("pedido de continuação: %#v %v", msgs, err)
 	}

@@ -13,26 +13,27 @@ import (
 // TimelineItem é a projeção interna de mensagens e respostas. O envelope wire
 // é publicado pelo projetor, que mantém época e revisão próprias.
 type TimelineItem struct {
-	CanResumeTools    bool
-	Thinking          bool
-	TerminalReason    string
-	ExecutionID       string
-	RecoveryReference *TimelineRecoveryReference
-	messages          []Message
-	invocations       []TurnSegmentToolCall
-	ConversationID    string
-	ScopeParentID     *string
-	Kind              string
-	Position          TimelinePosition
-	Durability        string
-	ItemID            string
-	TurnID            string
-	Representative    *Message
-	State             string
-	Origin            string
-	Segments          []ResponseSegment
-	messageCount      int
-	callCount         int
+	CanResumeTools            bool
+	CanResumeAfterOutputLimit bool
+	Thinking                  bool
+	TerminalReason            string
+	ExecutionID               string
+	RecoveryReference         *TimelineRecoveryReference
+	messages                  []Message
+	invocations               []TurnSegmentToolCall
+	ConversationID            string
+	ScopeParentID             *string
+	Kind                      string
+	Position                  TimelinePosition
+	Durability                string
+	ItemID                    string
+	TurnID                    string
+	Representative            *Message
+	State                     string
+	Origin                    string
+	Segments                  []ResponseSegment
+	messageCount              int
+	callCount                 int
 }
 
 type ResponseSegment struct {
@@ -80,7 +81,8 @@ func ProjectPersistedResponse(conversationID, turnID string, parentID *string, m
 		}
 		result.State, result.Origin = turn.State, turn.Origin
 		result.TerminalReason = turn.TerminalReason
-		result.CanResumeTools = turn.RestartInChain && len(calls) > 0
+		result.CanResumeTools = turn.RecoveryReason == "restart" && len(calls) > 0
+		result.CanResumeAfterOutputLimit = turn.RecoveryReason == "output_limit"
 		if turn.CurrentExecutionID != nil {
 			result.ExecutionID = *turn.CurrentExecutionID
 		}

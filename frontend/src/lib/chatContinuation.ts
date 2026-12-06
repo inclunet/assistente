@@ -8,5 +8,5 @@ export function canContinueChatMessage(message: Message | undefined): message is
     && (item.state === 'failed' || item.state === 'interrupted') && !!item.metadata.terminalReason
     && isBackendId(item.representativeMessageId) && isBackendId(item.turnId)
     && message.role === 'assistant' && !message.isStreaming && (!!message.content.trim()
-      || item.metadata.canResumeTools === true);
+      || item.metadata.canResumeAfterOutputLimit === true || item.metadata.canResumeTools === true);
 }

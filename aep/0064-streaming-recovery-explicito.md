@@ -55,6 +55,15 @@ payload recebido pelo provedor HTTP após o fechamento sem resposta textual.
 e isolamento após retry. `TestRestartMessagesAsksAgentToContinueWithoutResendingOrder`
 confere o pedido ao agente sem abrir uma sessão ACP real.
 
+Após `output_limit`, a continuação explícita usa a mesma seleção transacional de
+execuções e recibos. Um trecho de progresso intermediário integra o contexto de
+trabalho, separado do prefill. As ferramentas permitidas pelo perfil permanecem
+disponíveis para verificar ações incertas e prosseguir. Em turnos de subagente
+ou com escopo anterior de skill que não pode ser comprovado, o backend bloqueia
+ferramentas e transporte externo incompatível com essa restrição. Um reinício na cadeia
+mantém as restrições pós-reinício. Retry quebra a cadeia. Evidência:
+`TestSendMessageContinuesAfterOutputLimit`.
+
 ### 3) Auto-recuperação padrão
 
 - Quando uma tentativa falhar sem conteúdo ou efeitos observados, o app pode

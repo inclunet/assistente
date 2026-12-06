@@ -3800,6 +3800,8 @@ Este recorte não conclui a fase 2: faltam composição live unificada, janelas 
 barreira, lotes/inscrições wire e migração dos consumidores. Não altera o payload
 de janela nem acrescenta SQL por delta. Testes ACP permanecem excluídos localmente.
 
+A projeção de resposta expõe `canResumeAfterOutputLimit` quando a cadeia selecionada permite a continuação explícita por limite de saída (AEP-0064). O frontend aceita essa indicação mesmo quando o representante está vazio.
+
 ## Resumo
 
 A elegibilidade de **Continuar resposta** após um reinício inclui o campo

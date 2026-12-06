@@ -20,6 +20,20 @@ describe('elegibilidade de continuação da fonte canônica', () => {
     } finally { await fixture.client.dispose(); }
   });
 
+  it('permite continuar uma tentativa sem conclusão ao reabrir após o limite de saída', async () => {
+    const item = canonicalTestItem('response', '', { state: 'interrupted', turnId: persisted, representativeMessageId: persisted });
+    item.metadata.terminalReason = 'output_limit';
+    item.metadata.canResumeAfterOutputLimit = true;
+    const fixture = canonicalTestFixture([item]);
+    try {
+      const view = fixture.presentation(); await view.open();
+      expect(canContinueChatMessage(view.getMessage('response'))).toBe(true);
+      await view.close();
+      const reopened = fixture.presentation('reopened'); await reopened.open();
+      expect(canContinueChatMessage(reopened.getMessage('response'))).toBe(true);
+    } finally { await fixture.client.dispose(); }
+  });
+
   it('permite continuar após reinício com ferramenta persistida e sem texto', async () => {
     const item = canonicalTestItem('response', '', {
       state: 'interrupted', turnId: persisted, representativeMessageId: persisted,

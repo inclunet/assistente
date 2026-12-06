@@ -181,6 +181,15 @@ recebido antes de sair: a continuação não usa uma versão antiga e incompleta
 banco. Ao continuar várias vezes, o texto anterior aparece uma única vez, mesmo
 quando a nova etapa começa com uma ferramenta ou é cancelada durante sua execução.
 
+Quando a geração atinge o limite de saída, **Continuar resposta** também funciona
+com a conclusão vazia. O modelo recebe o progresso salvo e os registros recentes
+das ferramentas para consultar o que aconteceu antes de prosseguir com as ações
+pendentes permitidas pelo perfil. Se uma ação continuar incerta depois da
+consulta, o modelo é orientado a informar a pendência e continuar o trabalho
+independente. Quando a tentativa veio de uma delegação ou usou uma skill e suas permissões anteriores
+não podem ser reconstituídas, a retomada usa os registros em modo de texto.
+Uma tentativa sem progresso retoma a partir da pergunta original.
+
 Se o aplicativo fechou durante uma ferramenta, **Continuar resposta** também
 pode aparecer antes de existir texto. A continuação usa os resultados salvos da
 tentativa interrompida. Se uma ação ficou sem confirmação, o Assistente pode
@@ -230,7 +239,13 @@ O chat diferencia seis situações:
 - **Limite de geração (`output_limit`)**: o provedor informou que atingiu o
   limite de saída solicitado. Uma resposta curta também pode consumir o limite
   com raciocínio interno não exibido; por isso o aplicativo não tenta
-  contradizer esse sinal pela quantidade de texto visível.
+  contradizer esse sinal pela quantidade de texto visível. Em modelos que contabilizam o raciocínio
+  na saída de Chat Completions, ele compartilha o limite com a resposta. No perfil,
+  escolher o esforço `low` pede menos raciocínio quando o modelo aceita esse
+  nível. A opção “Desativado” omite o parâmetro nesse protocolo e o provedor
+  pode aplicar seu próprio padrão. Para modelos que aceitam `none`, esse valor
+  solicita explicitamente a desativação. Ao atingir o teto, o log registra
+  `output_limit` e `reasoning_effort_sent` da requisição efetiva.
 - **Limite de iterações (`limit_reached`)**: o agente esgotou o número de ciclos
   permitidos entre modelo e ferramentas. Não significa que o provedor atingiu
   seu limite de tokens.
