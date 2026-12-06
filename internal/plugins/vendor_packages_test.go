@@ -867,13 +867,19 @@ func TestClaudeMCPDeclaredSourcesOverrideInOrder(t *testing.T) {
 }
 
 func TestClaudeMCPInlineServerNameAndRepeatedFile(t *testing.T) {
-	files := map[string][]byte{".claude-plugin/plugin.json": []byte(`{"name":"team","mcpServers":["./servers.json",{"mcpServers":{"url":"https://named.example"},"review":{"url":"https://overridden.example"}},"./servers.json"]}`), "servers.json": []byte(`{"review":{"url":"https://last.example"}}`)}
+	files := map[string][]byte{".claude-plugin/plugin.json": []byte(`{"name":"team","mcpServers":["./servers.json",{"mcpServers":{"url":"https://named.example"},"review":{"url":"https://overridden.example"}},"./servers.json"]}`), "servers.json": []byte(`{"mcpServers":{"url":"https://from-file.example"},"review":{"url":"https://last.example"}}`)}
 	_, manifest, _, err := pluginpackage.CapturedManifest(files)
 	if err != nil {
 		t.Fatal(err)
 	}
+	files[".claude-plugin/plugin.json"] = []byte(`{"name":"team","mcpServers":{"mcpServers":{"url":"https://named.example"}}}`)
+	onlyInline := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: files})
+	if len(onlyInline) != 1 || onlyInline[0].Name != "mcpServers" || onlyInline[0].Endpoint != "https://named.example" {
+		t.Fatal(onlyInline)
+	}
+	files[".claude-plugin/plugin.json"] = []byte(`{"name":"team","mcpServers":["./servers.json",{"mcpServers":{"url":"https://named.example"},"review":{"url":"https://overridden.example"}},"./servers.json"]}`)
 	parts := DiscoverComponents(&pluginpackage.LocalSnapshot{Manifest: manifest, Files: files})
-	if len(parts) != 2 || parts[0].Name != "mcpServers" || parts[0].Endpoint != "https://named.example" || parts[1].Endpoint != "https://last.example" {
+	if len(parts) != 2 || parts[0].Name != "mcpServers" || parts[0].Endpoint != "https://from-file.example" || parts[1].Endpoint != "https://last.example" {
 		t.Fatal(parts)
 	}
 }

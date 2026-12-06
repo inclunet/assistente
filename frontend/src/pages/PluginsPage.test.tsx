@@ -609,7 +609,7 @@ describe('PluginsPage', () => {
   it('mostra o endereço disponível na prévia e nos detalhes de um MCP que exige configuração', async () => {
     const user = userEvent.setup();
     const endpoint = 'https://example.org/search';
-    const server = { kind: 'mcp', key: 'mcp/search', name: 'search', reason: 'configuration', transport: 'sse', endpoint };
+    const server = { kind: 'mcp', key: 'mcp/search', name: 'search', entry: 'config/mcp.json', reason: 'configuration', transport: 'sse', endpoint };
     const local = {kind: 'mcp', key: 'mcp/local', name: 'Local', reason: 'transport', transport: 'stdio'};
     mocks.preview.mockResolvedValueOnce({ token: 'reviewed', name: 'demo', files: [], components: [server, local] });
     mocks.list.mockResolvedValue([{ id: 'one', name: 'Demo', digest: 'sha' }]);
@@ -619,12 +619,14 @@ describe('PluginsPage', () => {
     await user.click(screen.getByRole('button', { name: 'plugins.choose' }));
     await user.click(screen.getByRole('button', { name: 'plugins.folderSource' }));
     expect(await screen.findByText('sse · ' + endpoint)).toBeVisible();
+    expect(screen.getByText(/plugins.packageFile · config\/mcp.json/)).toBeVisible();
     expect(screen.getByText('plugins.mcpConfigRequired')).toBeVisible();
     expect(screen.getByText('plugins.packagedStdioRequired')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'common.cancel' }));
     cell.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByText('sse · ' + endpoint)).toBeVisible();
+    expect(screen.getByText(/plugins.packageFile · config\/mcp.json/)).toBeVisible();
     expect(screen.getByText('plugins.mcpConfigRequired')).toBeVisible();
     expect(screen.getByText('plugins.packagedStdioRequired')).toBeVisible();
     expect(screen.queryByRole('button', { name: /plugins.registerServer/ })).toBeNull();

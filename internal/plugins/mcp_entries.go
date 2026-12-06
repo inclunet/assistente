@@ -104,6 +104,18 @@ func readMCPEntries(raw []byte, format string, vendor, inline bool) map[string]j
 	}
 	var servers map[string]json.RawMessage
 	_, wrapped := fields["mcpServers"]
+	if wrapped && format == pluginpackage.ClaudeCode && !inline && fields["$schema"] == nil {
+		var candidate map[string]json.RawMessage
+		if json.Unmarshal(fields["mcpServers"], &candidate) == nil {
+			for _, key := range []string{"url", "command", "type"} {
+				var literal string
+				if data := candidate[key]; len(data) > 0 && json.Unmarshal(data, &literal) == nil && literal != "" {
+					wrapped = false
+					break
+				}
+			}
+		}
+	}
 	if inline {
 		wrapped = false
 	}

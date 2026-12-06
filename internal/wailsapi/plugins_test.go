@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -57,6 +58,31 @@ func TestPluginPreviewUsesSelectedDirectoryAndSession(t *testing.T) {
 			return handoff()
 		}, nil
 	}, func() { notifications++ })
+	t.Run("diagnóstico segue a resolução da fonte MCP", func(t *testing.T) {
+		previous := dir
+		dir = t.TempDir()
+		t.Cleanup(func() { dir = previous })
+		if err := os.Mkdir(filepath.Join(dir, ".claude-plugin"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".claude-plugin", "plugin.json"), []byte(`{"name":"team","mcpServers":"./extra.json"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, available := range []bool{false, true} {
+			if available {
+				if err := os.WriteFile(filepath.Join(dir, "extra.json"), []byte(`{"docs":{"url":"https://docs.example"}}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			preview, err := api.PreviewLocal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(preview.Diagnostics, "unknown manifest field: mcpServers") == available {
+				t.Fatal(available, preview.Diagnostics)
+			}
+		}
+	})
 	t.Run("ZIP alterado requer outra prévia", func(t *testing.T) {
 		filename := filepath.Join(dir, "review.zip")
 		writeRevision := func(version string) {
