@@ -488,3 +488,60 @@ func TestCommandForegroundProviderUsaCapturedAtNativoEGuardaSessao(t *testing.T)
 		t.Fatalf("foreground aceitou sessão trocada: %v", err)
 	}
 }
+
+func TestConversationProfileRetriesTransientWriterBeforePublishing(t *testing.T) {
+	_, principal, manager, _ := newCommandWorkspaceProviderFixture(t)
+	ctx := database.WithUserID(t.Context(), principal.UserID)
+	snap, err := manager.CommandSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := profiles.NewManager()
+	profile := profiles.DefaultProfile()
+	profile.Name = "Perfil da rodada"
+	slug, err := pm.Create(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := database.DB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(2)
+	writer, err := pool.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
+	if _, err := writer.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = writer.ExecContext(ctx, "ROLLBACK") }()
+	attempts, events := 0, 0
+	ctrl := controllers.NewProfilesController(controllers.ProfilesControllerConfig{
+		ProfileMgr: pm, ChangeConversationProfile: func(tab, id string, persist func() error) error {
+			attempts++
+			err := manager.ChangeConversationProfile(tab, id, persist)
+			if attempts == 1 {
+				if !database.IsSQLiteBusyError(err) {
+					t.Fatalf("primeira tentativa: %v", err)
+				}
+				if _, releaseErr := writer.ExecContext(ctx, "COMMIT"); releaseErr != nil {
+					t.Fatal(releaseErr)
+				}
+			}
+			return err
+		},
+		Emitter: globalJobTestEmitter(func(name string, event any) {
+			if name == "conversation:profile_changed" {
+				events++
+			}
+		}),
+	})
+	if err := ctrl.SetConversationProfile(ctx, "", snap.Tab.ConversationID, slug); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || events != 1 {
+		t.Fatalf("tentativas=%d eventos=%d", attempts, events)
+	}
+}
