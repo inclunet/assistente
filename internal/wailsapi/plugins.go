@@ -3,6 +3,7 @@ package wailsapi
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -222,6 +223,9 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 		return nil, err
 	}
 	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
+	if snap.Manifest.Format == pluginpackage.ClaudeCode && !slices.ContainsFunc(p.Components, func(c plugins.Component) bool { return c.Key == "manifest/mcpServers" }) {
+		p.Diagnostics = slices.DeleteFunc(slices.Clone(p.Diagnostics), func(warning string) bool { return warning == "unknown manifest field: mcpServers" })
+	}
 	var previousGeneration uint64
 	var bindings plugins.InstallationBindings
 	for _, row := range list {

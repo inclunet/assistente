@@ -43,6 +43,8 @@ Um pacote Cursor também pode declarar o evento `postToolUse` com `matcher: "She
 
 O script recebe o ID da chamada, a duração em milissegundos e `tool_output`, uma string JSON cujo campo `content` contém o resultado apresentado pela ferramenta. Para indicar conclusão, deixe a saída vazia ou escreva `{}`. Cada observador autorizado tem dez segundos. Os demais recebem o resultado mesmo quando um deles falha. Se houver erro ou se o prazo acabar, o chat avisa que o hook falhou. O resultado do comando continua disponível e o Assistente só executa o comando uma vez.
 
+No Claude Code, servidores MCP declarados no manifesto podem combinar arquivos JSON relativos e configurações inline. O Assistente lê primeiro `.mcp.json` e aplica as fontes em ordem. Para o mesmo nome, prevalece a última definição. Um bundle MCP ou uma fonte ausente mantém o diagnóstico de configuração pendente.
+
 O Cursor pode declarar os eventos de shell antes e depois da execução no mesmo arquivo. Cada evento exige a própria ativação. O Codex pode declarar seu único hook de pré-execução diretamente no manifesto ou indicar um arquivo JSON relativo ao pacote. No pacote comum, declare o hook em `extensions.com.openai.hooks` ou no manifesto de compatibilidade do Codex. Um arquivo convencional sem origem explícita permanece apenas para inspeção nesse formato. As mesmas regras de autorização e execução se aplicam.
 
 ## Ativar uma skill
