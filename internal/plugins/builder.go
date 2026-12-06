@@ -200,16 +200,36 @@ func (request BuilderRequest) PreviewComponents(snapshot *pluginpackage.LocalSna
 		}
 		sourceRefs[entry] = append(sourceRefs[entry], ref)
 	}
-	var claude struct {
+	var claude, cursor struct {
 		Agents []string `json:"agents"`
 	}
 	if raw := snapshot.Files[".claude-plugin/plugin.json"]; raw != nil {
 		_ = json.Unmarshal(raw, &claude)
 	}
+	if raw := snapshot.Files[".cursor-plugin/plugin.json"]; raw != nil {
+		_ = json.Unmarshal(raw, &cursor)
+	}
 	components := DiscoverComponents(snapshot)
 	for index, component := range components {
-		if component.Kind == "agent" {
-			components[index].BuilderClaudeAgent = slices.Contains(claude.Agents, "./"+component.Entry)
+		ref, embedded := strings.CutPrefix(component.Key, sourcePrefix)
+		if embedded {
+			digest, key, _ := strings.Cut(ref, "/")
+			switch {
+			case slices.Contains(claude.Agents, "./"+component.Entry):
+				components[index].BuilderClient = "Claude Code"
+			case slices.Contains(cursor.Agents, "./"+component.Entry):
+				components[index].BuilderClient = "Cursor"
+			case component.Kind == "agent" && strings.HasSuffix(component.Entry, ".agent.md") &&
+				bytes.Equal(snapshot.Files["com.github.copilot/"+key], snapshot.Files[component.Entry]):
+				components[index].BuilderClient = "Copilot CLI"
+			case component.Kind == "hook":
+				launcher := nativeExtension + "/launch/" + digest + path.Ext(component.HookScript)
+				if key == codexPreToolKey && snapshot.Files["codex/"+launcher] != nil {
+					components[index].BuilderClient = "Codex"
+				} else if snapshot.Files[launcher] != nil {
+					components[index].BuilderClient = "Cursor"
+				}
+			}
 		}
 		if refs := sourceRefs[component.Key]; len(refs) > 0 {
 			components[index].Slug = refs[0]
@@ -509,24 +529,10 @@ func (i *Inventory) BuildPackageWithDistributions(ctx context.Context, request B
 		return nil, nil, err
 	}
 	files["plugin.json"] = raw
-	// Cursor also discovers conventional MCP and skill files. Emit an overlay
-	// only when that entire projection is representable by this manifest.
-	onlyRules := len(request.ContextRules) == count
-	if onlyRules {
-		metadata := map[string]string{"name": packageName}
-		if request.Description != "" {
-			metadata["description"] = request.Description
-		}
-		if request.Version != "" {
-			metadata["version"] = request.Version
-		}
-		cursor, err := json.MarshalIndent(metadata, "", "  ")
-		if err != nil {
-			return nil, nil, err
-		}
-		files[".cursor-plugin/plugin.json"] = cursor
-	}
 	if err := addSharedManifests(files, packageName, request, extension); err != nil {
+		return nil, nil, err
+	}
+	if err := addOriginManifests(files, request, extension, packageName, len(request.ContextRules) == count); err != nil {
 		return nil, nil, err
 	}
 	data, err := builderZIP(files, pluginpackage.MaxPackageBytes)
@@ -685,7 +691,11 @@ func encodeBuilderZIP(files map[string][]byte) ([]byte, error) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		entry, err := writer.Create(name)
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		if strings.HasPrefix(strings.TrimPrefix(name, "codex/"), sourcePrefix) && path.Ext(name) == ".sh" && bytes.HasPrefix(files[name], []byte("#!")) {
+			header.SetMode(0755)
+		}
+		entry, err := writer.CreateHeader(header)
 		if err != nil {
 			return nil, err
 		}

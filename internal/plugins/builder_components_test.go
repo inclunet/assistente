@@ -114,7 +114,7 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	for _, refs := range [][]string{{agentRef, "another/" + same}, {"another/" + same}} {
 		matches := map[string]bool{}
 		for _, c := range (BuilderRequest{SourceComponents: refs}).PreviewComponents(preview) {
-			if c.Kind == "agent" && c.Entry != "" && c.BuilderClaudeAgent {
+			if c.Kind == "agent" && c.Entry != "" && c.BuilderClient == "Claude Code" {
 				matches[c.Slug] = true
 			}
 		}
@@ -125,7 +125,7 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 		}
 	}
 	for _, c := range req.PreviewComponents(preview) {
-		if c.BuilderClaudeAgent != (c.Kind == "agent") {
+		if (c.BuilderClient == "Claude Code") != (c.Kind == "agent") || c.Kind == "hook" && c.BuilderClient != "Cursor" {
 			t.Fatalf("destino Claude: %+v", c)
 		}
 	}

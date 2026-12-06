@@ -1,0 +1,245 @@
+package plugins
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path"
+	"strings"
+
+	"assistente/internal/pluginpackage"
+)
+
+// Cursor aceita caminhos de arquivos individuais. O Copilot procura agentes do
+// pacote padrão em seu diretório convencional e usa o nome do arquivo como ID.
+func addOriginManifests(files map[string][]byte, request BuilderRequest, extension nativeResources, name string, onlyRules bool) error {
+	// As projeções são opcionais. Um ZIP nativo que cabia antes deve continuar
+	// exportável e a prévia deve descrever exatamente os arquivos salvos.
+	if len(extension.SourceComponents) == 0 && !onlyRules {
+		return nil
+	}
+	staged := maps.Clone(files)
+	if err := projectOriginManifests(staged, request, extension, name, onlyRules); err != nil {
+		return err
+	}
+	if len(staged) == len(files) {
+		return nil
+	}
+	dirs := map[string]bool{}
+	var size int64
+	for file, data := range staged {
+		size += int64(len(data))
+		for dir := path.Dir(file); dir != "." && !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	if !pluginpackage.FitsSnapshotLimits(len(staged)+len(dirs), size) {
+		return nil
+	}
+	// Com dados próximos do teto descompactado, os cabeçalhos do ZIP também
+	// podem superar o limite. Medir o arquivo real antes de aceitar a projeção.
+	data, err := encodeBuilderZIP(staged)
+	if err != nil {
+		return err
+	}
+	if len(data) <= pluginpackage.MaxPackageBytes {
+		if _, err := pluginpackage.OpenArchive(data); err == nil {
+			maps.Copy(files, staged)
+		}
+	}
+	return nil
+}
+
+func projectOriginManifests(files map[string][]byte, request BuilderRequest, extension nativeResources, name string, onlyRules bool) error {
+	var cursorAgents []string
+	hooks := newOriginHooks()
+	copilotFiles := map[string]string{}
+	copilotAssets := map[string][]byte{}
+	assetNames := map[string]string{}
+	copilotCompatible := true
+	var lastDigest string
+	var source *pluginpackage.LocalSnapshot
+	for _, ref := range extension.SourceComponents {
+		digest, key, _ := strings.Cut(ref, "/")
+		newRevision := digest != lastDigest
+		if newRevision {
+			source, _ = sourceSnapshot(&pluginpackage.LocalSnapshot{Files: files}, digest)
+			lastDigest = digest
+		}
+		if source == nil {
+			return ErrComponentUnavailable
+		}
+		entry := strings.TrimPrefix(key, declaredAgentKeyPrefix)
+		raw, exists := source.Files[entry]
+		if script, ok := toolHookScript(source, key); ok {
+			hooks.add(source, digest, key, script)
+			continue
+		}
+		if !exists {
+			continue // As chaves de hook identificam eventos, não arquivos de agente.
+		}
+		switch source.Manifest.Format {
+		case pluginpackage.Cursor:
+			cursorAgents = append(cursorAgents, "./"+sourcePrefix+digest+"/"+entry)
+		case pluginpackage.CopilotCLI:
+			if newRevision && !copyCopilotSupport(source, copilotAssets, assetNames) {
+				copilotCompatible = false
+			}
+			// A definição convencional fica na mesma posição em relação aos
+			// arquivos de apoio copiados para o namespace do cliente.
+			if !strings.HasPrefix(entry, "agents/") {
+				continue
+			}
+			dest := "com.github.copilot/" + entry
+			folded := strings.ToLower(dest)
+			if prev, ok := copilotFiles[folded]; ok {
+				// Dois arquivos com a mesma identidade no cliente não podem se sobrescrever.
+				delete(copilotAssets, prev)
+				continue
+			}
+			copilotFiles[folded] = dest
+			copilotAssets[dest] = raw
+		}
+	}
+	// O Cursor também descobre MCP e skills por convenção. Só anunciar o
+	// manifesto quando todos esses recursos puderem usar a configuração dele.
+	if copilotCompatible {
+		maps.Copy(files, copilotAssets)
+	}
+	for file, data := range hooks.codexFiles(name) {
+		files["codex/"+file] = data
+	}
+	if !onlyRules && ((len(cursorAgents) == 0 && len(hooks.cursor) == 0) || (len(request.MCPServers) > 0 && files[".mcp.json"] == nil) || hasNonportableSkills(files)) {
+		return nil
+	}
+	meta := map[string]any{"name": name}
+	if len(request.MCPServers) > 0 {
+		meta["mcpServers"] = "./.mcp.json"
+	}
+	if len(hooks.cursor) != 0 {
+		meta["hooks"] = map[string]any{"version": 1, "hooks": hooks.cursor}
+		maps.Copy(files, hooks.cursorScripts)
+	}
+	if len(cursorAgents) != 0 {
+		meta["agents"] = cursorAgents
+	}
+	if request.Description != "" {
+		meta["description"] = request.Description
+	}
+	if request.Version != "" {
+		meta["version"] = request.Version
+	}
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err == nil {
+		files[".cursor-plugin/plugin.json"] = raw
+	}
+	return err
+}
+
+type originHooks struct {
+	cursor        map[string][]map[string]any
+	codex         []map[string]any
+	cursorScripts map[string][]byte
+	codexScripts  map[string][]byte
+}
+
+func newOriginHooks() originHooks {
+	return originHooks{cursor: map[string][]map[string]any{}, cursorScripts: map[string][]byte{}, codexScripts: map[string][]byte{}}
+}
+
+// O chamador valida o script com o mesmo leitor usado na execução nativa.
+// Somente caminhos relativos validados e o digest entram nos inicializadores.
+func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, script string) {
+	env := "CURSOR_PLUGIN_ROOT"
+	scripts := h.cursorScripts
+	if key == codexPreToolKey {
+		env = "PLUGIN_ROOT"
+		scripts = h.codexScripts
+		for file, raw := range source.Files {
+			scripts[sourcePrefix+digest+"/"+file] = raw
+		}
+	}
+	launcher := nativeExtension + "/launch/" + digest + path.Ext(script)
+	command := ""
+	if path.Ext(script) == ".ps1" {
+		scripts[launcher] = []byte(fmt.Sprintf("Set-Location -ErrorAction Stop -LiteralPath (Join-Path $PSScriptRoot '../sources/%s')\n$env:%s = (Get-Location).Path\n[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n& './%s'\nif ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1\n", digest, env, script))
+		command = fmt.Sprintf(`powershell -NoLogo -NoProfile -NonInteractive -Command "& ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('%s'),'%s')); exit (Get-Variable LASTEXITCODE -ValueOnly)"`, env, launcher)
+	} else {
+		invoke := "exec /bin/sh"
+		if bytes.HasPrefix(source.Files[script], []byte("#!")) {
+			invoke = "exec"
+		}
+		scripts[launcher] = []byte(fmt.Sprintf(`set -e
+cd "$(dirname "$0")/../sources/%s"
+export %s="$PWD"
+%s './%s'
+`, digest, env, invoke, script))
+		command = fmt.Sprintf(`sh "$%s/%s"`, env, launcher)
+	}
+	event := strings.TrimPrefix(key, "hooks/hooks.json#")
+	// O leitor aceita apenas um grupo e um handler na revisão. Conservar
+	// o matcher e as opções que o autor forneceu substituindo só o comando.
+	var doc struct{ Hooks map[string][]map[string]any }
+	_ = json.Unmarshal(source.Files["hooks/hooks.json"], &doc)
+	handler := doc.Hooks[event][0]
+	if key == codexPreToolKey {
+		handler["hooks"] = []map[string]string{{"type": "command", "command": command}}
+		h.codex = append(h.codex, handler)
+	} else {
+		handler["command"] = command
+		h.cursor[event] = append(h.cursor[event], handler)
+	}
+}
+
+func (h *originHooks) codexFiles(name string) map[string][]byte {
+	if len(h.codex) == 0 {
+		return nil
+	}
+	files := maps.Clone(h.codexScripts)
+	config := nativeExtension + "/codex-hooks.json"
+	files[config], _ = json.Marshal(map[string]any{"hooks": map[string]any{"PreToolUse": h.codex}})
+	files[".codex-plugin/plugin.json"], _ = json.Marshal(map[string]string{"name": name, "hooks": "./" + config})
+	return files
+}
+
+// Diretórios convencionais do Copilot podem registrar outros componentes.
+// Conservar um recurso auxiliar ali exige outro contrato de publicação.
+func copyCopilotSupport(src *pluginpackage.LocalSnapshot, into map[string][]byte, names map[string]string) bool {
+	for file, raw := range src.Files {
+		switch file {
+		case "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json":
+			continue
+		}
+		first, _, _ := strings.Cut(strings.ToLower(file), "/")
+		switch first {
+		case "agents":
+			if strings.HasSuffix(strings.ToLower(file), ".agent.md") {
+				continue
+			}
+			return false
+		case "hooks", "commands", "rules", "lsp.json":
+			return false
+		}
+		dest := "com.github.copilot/" + file
+		folded := strings.ToLower(dest)
+		if existing, ok := names[folded]; ok && (existing != dest || !bytes.Equal(into[existing], raw)) {
+			return false
+		}
+		names[folded] = dest
+		into[dest] = raw
+	}
+	return true
+}
+
+// A descoberta convencional do Cursor inclui as skills presentes no pacote,
+// inclusive as que chegaram por uma dependência.
+func hasNonportableSkills(files map[string][]byte) bool {
+	view := pluginpackage.LocalSnapshot{Manifest: pluginpackage.Manifest{Format: pluginpackage.Cursor}, Files: files}
+	for _, c := range discoverComponents(&view, false) {
+		if c.Kind == "invalidSkill" || c.Kind == "skill" && (c.Reason != "" || c.RequestsShell) {
+			return true
+		}
+	}
+	return false
+}

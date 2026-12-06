@@ -186,6 +186,9 @@ Desabilitar impede novos disparos do pacote. Na remoção, suspender ativações
 
 Ao selecionar um agente ou hook de outro plugin, o Builder deve usar a revisão instalada como fonte e incluir no ZIP os arquivos necessários com seus caminhos relativos. Quando o hook puder escolher arquivos em tempo de execução, a prévia identifica os arquivos incluídos da revisão de origem antes de salvar. No destino, somente os componentes escolhidos são oferecidos para ativação. O colega pode instalar o ZIP sem acesso à loja original. O teste `TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts` gera o ZIP, reabre os bytes na conta de destino e confere a delegação e o veto por um hook que lê um arquivo de apoio.
 
+Na exportação para o cliente de origem, o Cursor recebe caminhos explícitos dos agentes e os handlers dos eventos escolhidos. O Copilot CLI descobre as definições selecionadas em `com.github.copilot/agents/`. Os hooks do Codex usam uma raiz de instalação autocontida em `codex/` com manifesto próprio, separado da descoberta do Claude Code. O inicializador usa a pasta e os arquivos da revisão selecionada. A aferição dos clientes instalados continua na #1261.
+
+
 Reusar o AEP-0047 para selecionar, validar, exportar e aplicar definições. O envelope genérico já transporta servidores MCP e tasklists. Os seletores de jobs, perfis e skills presentes no pedido de exportação ainda precisam de cobertura efetiva no envelope. Camadas de comandos mantêm a importação exclusiva com confirmação por escopo. O instalador coordena essas etapas respeitando seus contratos e a recuperação da instalação.
 
 Na verificação, a grade representa a seleção editável do projeto. Remover um recurso invalida o digest da prévia; a exportação exige nova revisão. Os arquivos individuais continuam disponíveis para leitura.
