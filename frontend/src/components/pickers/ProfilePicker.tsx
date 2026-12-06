@@ -12,7 +12,7 @@ import { profileDisplayDescription } from '../../lib/profileDescription';
 
 export interface ProfilePickerProps {
   /** Callback when profile is selected */
-  onChange?: (slug: string) => void | Promise<boolean | void>;
+  onChange?: (slug: string) => boolean | void | Promise<boolean | void>;
   includePluginProfiles?: boolean;
   variant?: 'toolbar' | 'form';
   label?: string;
