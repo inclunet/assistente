@@ -176,7 +176,7 @@ export %s="$PWD"
 	var doc struct{ Hooks map[string][]map[string]any }
 	raw := source.Files["hooks/hooks.json"]
 	if key == codexPreToolKey {
-		_, raw, _ = singleCodexHookSource(source)
+		_, raw, _ = executableCodexHookSource(source)
 	}
 	_ = json.Unmarshal(raw, &doc)
 	handler := doc.Hooks[event][0]

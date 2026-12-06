@@ -15,37 +15,13 @@ import (
 
 // Describe only the selected OpenAI configuration. Installation cannot start handlers.
 func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
-	manifest := snap.Manifest
-	var declaration json.RawMessage
-	switch manifest.Format {
-	case pluginpackage.Codex:
-		declaration = manifest.HookDeclaration
-	case pluginpackage.AgentPlugins:
-		source := "plugin.json"
-		label := "com.openai"
-		raw, exists := manifest.Extensions["com.openai"]
-		if !exists {
-			source = ".codex-plugin/plugin.json"
-			label = source
-			raw, exists = snap.Files[source]
-			if !exists {
-				break
-			}
-		}
-		if len(raw) > 1<<20 {
-			return []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "hookInspectionLimit"}}
-		}
-		var extension map[string]json.RawMessage
-		if json.Unmarshal(raw, &extension) != nil || extension == nil {
-			return []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
-		}
-		declaration = extension["hooks"]
-	default:
-		return nil
+	origin, declaration, problem := codexHookDeclaration(snap)
+	if problem != nil || origin == "" {
+		return problem
 	}
 	const conventional = "hooks/hooks.json"
-	if manifest.Format == pluginpackage.Codex && declaration != nil {
-		if entry, source, ok := singleCodexHookSource(snap); ok {
+	if declaration != nil {
+		if entry, source, ok := singleCodexHookSource(snap, origin, declaration); ok {
 			parts := hookFileComponents(entry, source, pluginpackage.Codex)
 			for i := range parts {
 				if parts[i].Name == "PreToolUse" {
@@ -112,10 +88,45 @@ func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
 	return result
 }
 
+func codexHookDeclaration(snap *pluginpackage.LocalSnapshot) (string, json.RawMessage, []Component) {
+	manifest := snap.Manifest
+	var declaration json.RawMessage
+	origin := ".codex-plugin/plugin.json"
+	switch manifest.Format {
+	case pluginpackage.Codex:
+		declaration = manifest.HookDeclaration
+	case pluginpackage.AgentPlugins:
+		source := "plugin.json"
+		label := "com.openai"
+		origin = source
+		raw, exists := manifest.Extensions["com.openai"]
+		if !exists {
+			source = ".codex-plugin/plugin.json"
+			label = source
+			origin = source
+			raw, exists = snap.Files[source]
+			if !exists {
+				break
+			}
+		}
+		if len(raw) > 1<<20 {
+			return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "hookInspectionLimit"}}
+		}
+		var extension map[string]json.RawMessage
+		if json.Unmarshal(raw, &extension) != nil || extension == nil {
+			return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
+		}
+		declaration = extension["hooks"]
+	default:
+		return "", nil, nil
+	}
+	return origin, declaration, nil
+}
+
 // Uma única declaração usa o mesmo seletor de evento e a mesma autorização
 // da disposição convencional. Fontes compostas conservam o diagnóstico individual.
-func singleCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, bool) {
-	decl := bytes.TrimSpace(snap.Manifest.HookDeclaration)
+func singleCodexHookSource(snap *pluginpackage.LocalSnapshot, origin string, declaration json.RawMessage) (string, []byte, bool) {
+	decl := bytes.TrimSpace(declaration)
 	if len(decl) == 0 {
 		raw, ok := snap.Files["hooks/hooks.json"]
 		return "hooks/hooks.json", raw, ok
@@ -124,7 +135,7 @@ func singleCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, b
 		return "", nil, false
 	}
 	if decl[0] == '{' {
-		return ".codex-plugin/plugin.json", decl, true
+		return origin, decl, true
 	}
 	var name string
 	if json.Unmarshal(decl, &name) != nil {
@@ -138,12 +149,20 @@ func singleCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, b
 	return file, raw, ok
 }
 
+func executableCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, bool) {
+	origin, decl, problem := codexHookDeclaration(snap)
+	if problem != nil || origin == "" || (snap.Manifest.Format != pluginpackage.Codex && decl == nil) {
+		return "", nil, false
+	}
+	return singleCodexHookSource(snap, origin, decl)
+}
+
 // Só ativa o evento convencional cujo único handler pode ser executado pelo runner nativo.
 func codexPreToolScript(snap *pluginpackage.LocalSnapshot) (string, bool) {
-	if snap.Manifest.Format != pluginpackage.Codex || len(snap.Manifest.Unmapped) != 0 {
+	if len(snap.Manifest.Unmapped) != 0 {
 		return "", false
 	}
-	_, raw, ok := singleCodexHookSource(snap)
+	_, raw, ok := executableCodexHookSource(snap)
 	if !ok || len(raw) > 64<<10 {
 		return "", false
 	}
