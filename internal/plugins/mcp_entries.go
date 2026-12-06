@@ -94,22 +94,25 @@ func defaultMCPEntries(snapshot *pluginpackage.LocalSnapshot) (string, map[strin
 		}
 		return "", nil, false
 	}
-	return name, readMCPEntries(raw, format, vendor), true
+	return name, readMCPEntries(raw, format, vendor, false), true
 }
 
-func readMCPEntries(raw []byte, format string, vendor bool) map[string]json.RawMessage {
+func readMCPEntries(raw []byte, format string, vendor, inline bool) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
 		return nil
 	}
 	var servers map[string]json.RawMessage
 	_, wrapped := fields["mcpServers"]
+	if inline {
+		wrapped = false
+	}
 	if format == pluginpackage.ClaudeCode && !wrapped {
 		servers = fields
 	} else if json.Unmarshal(fields["mcpServers"], &servers) != nil || servers == nil {
 		return nil
 	}
-	if _, declaresSchema := fields["$schema"]; !vendor || declaresSchema {
+	if _, declaresSchema := fields["$schema"]; !vendor || declaresSchema && !inline {
 		var schema string
 		if len(fields) != 2 || !wrapped || json.Unmarshal(fields["$schema"], &schema) != nil || schema != mcpPackageSchema {
 			return nil
@@ -182,7 +185,11 @@ func claudeMCPDeclarations(snap *pluginpackage.LocalSnapshot) (map[string]json.R
 	for key := range entries {
 		origins[key] = base
 	}
-	for _, part := range parts {
+	seenFiles := map[string]bool{}
+	// Percorrer de trás para frente resolve cada arquivo e cada nome somente na sua última ocorrência.
+	resolved := map[string]json.RawMessage{}
+	for n := len(parts) - 1; n >= 0; n-- {
+		part := parts[n]
 		source := manifest
 		raw := []byte(part)
 		if bytes.HasPrefix(bytes.TrimSpace(part), []byte{'"'}) {
@@ -194,17 +201,27 @@ func claudeMCPDeclarations(snap *pluginpackage.LocalSnapshot) (map[string]json.R
 			if !ok || !fs.ValidPath(file) || strings.ContainsAny(file, "\\:\x00") || path.Ext(file) != ".json" {
 				return nil, nil, false
 			}
+			if seenFiles[file] {
+				continue
+			}
+			seenFiles[file] = true
 			source = file
 			raw = snap.Files[file]
 		}
-		servers := readMCPEntries(raw, pluginpackage.ClaudeCode, true)
+		servers := readMCPEntries(raw, pluginpackage.ClaudeCode, true, source == manifest && !bytes.HasPrefix(bytes.TrimSpace(part), []byte{'"'}))
 		if servers == nil {
 			return nil, nil, false
 		}
 		for key, config := range servers {
-			entries[key] = config
+			if _, known := resolved[key]; known {
+				continue
+			}
+			resolved[key] = config
 			origins[key] = source
 		}
+	}
+	for key, config := range resolved {
+		entries[key] = config
 	}
 	return entries, origins, true
 }
