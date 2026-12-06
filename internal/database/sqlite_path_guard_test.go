@@ -150,10 +150,14 @@ func TestSQLiteResetExcluiOutrasSuperficies(t *testing.T) {
 	}
 	cli := openAliasTestPool(t, path, root)
 	drain := func() error { return nil }
-	if err := ResetPath(path, drain, func() error { t.Fatal("reset admitido com outro leitor vivo"); return nil }); err == nil {
+	before := DB()
+	if err := ResetPath(path, func() error { t.Fatal("drenou com outro leitor vivo"); return nil }, func() error { t.Fatal("reset admitido com outro leitor vivo"); return nil }); err == nil {
 		t.Fatal("reset deveria recusar cliente vivo")
 	}
-	sqlDB, err := DB().DB()
+	if before != DB() {
+		t.Fatal("reset recusado trocou o handle usado pelos repositórios")
+	}
+	sqlDB, err := before.DB()
 	if err != nil || sqlDB.Ping() != nil {
 		t.Fatal("pool indisponível após recusar reset")
 	}

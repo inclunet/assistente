@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"assistente/internal/commandinstance"
@@ -21,7 +22,11 @@ import (
 
 // O arquivo de controle usa rollback journal. Uma transação de leitura permite
 // vários pools no mesmo caminho; mudar o caminho requer posse exclusiva.
+var sqlitePoolGuards sync.Map // *sql.DB -> *guardedConnector, até o último fechamento.
+
 type guardedConnector struct {
+	registryPath string
+	mu           sync.Mutex
 	driver.Connector
 	pool     *sql.DB
 	registry *sql.DB
@@ -43,7 +48,15 @@ func (c *guardedConnector) Close() error {
 }
 
 func (c *guardedConnector) release() error {
-	return errors.Join(c.lease.Rollback(), c.registry.Close())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sqlitePoolGuards.Delete(c.pool)
+	var err error
+	if c.lease != nil {
+		err = c.lease.Rollback()
+		c.lease = nil
+	}
+	return errors.Join(err, c.registry.Close())
 }
 
 // Enquanto o reset detém a admissão, nenhuma superfície abre um novo pool.
@@ -132,8 +145,9 @@ func (a *sqliteAdmission) open() (string, *gorm.DB, error) {
 		_ = registry.Close()
 		return "", nil, err
 	}
-	c := &guardedConnector{Connector: base, registry: registry, lease: lease}
+	c := &guardedConnector{Connector: base, registry: registry, lease: lease, registryPath: a.registry}
 	c.pool = sql.OpenDB(c)
+	sqlitePoolGuards.Store(c.pool, c)
 	dial.Conn = c.pool
 	db, err := gorm.Open(dial, &gorm.Config{Logger: configuredGORMLogger()})
 	if err != nil {
@@ -252,24 +266,60 @@ func ResetPath(path string, drain, replace func() error) error {
 		return err
 	}
 	defer func() { _ = adm.gate.Close() }()
+	// Recusar outro participante antes de encerrar comandos ou fechar o pool
+	// que os repositórios já capturaram. A admissão impede novos participantes
+	// durante a sondagem e até a abertura do novo banco.
+	var pool *sql.DB
+	if DB() != nil {
+		pool, err = DB().DB()
+		if err != nil {
+			return err
+		}
+	}
+	if local, ok := sqlitePoolGuards.Load(pool); ok {
+		if local.(*guardedConnector).registryPath != adm.registry {
+			return errors.New("o banco reservado para reset difere do pool ativo")
+		}
+		if err = local.(*guardedConnector).probeExclusive(adm.path); err != nil {
+			return err
+		}
+	} else {
+		registry, err := sql.Open("sqlite", SQLiteDSN(adm.registry))
+		if err != nil {
+			return err
+		}
+		err = errors.Join(electSQLitePath(registry, adm.path), registry.Close())
+		if err != nil {
+			return err
+		}
+	}
 	if err = drain(); err != nil {
 		return err
 	}
 	if err = Close(); err != nil {
 		return err
 	}
-	registry, err := sql.Open("sqlite", SQLiteDSN(adm.registry))
-	if err != nil {
-		return err
-	}
-	err = errors.Join(electSQLitePath(registry, adm.path), registry.Close())
-	if err != nil {
-		// A recusa antecede qualquer operação destrutiva. Reabre o pool local
-		// para que uma CLI ainda ativa não deixe a interface inutilizável.
-		return errors.Join(err, openPath(path, adm))
+	for pool != nil && pool.Stats().OpenConnections != 0 {
+		time.Sleep(10 * time.Millisecond)
 	}
 	if err = replace(); err != nil {
 		return err
 	}
 	return initPath(path, adm)
+}
+
+func (c *guardedConnector) probeExclusive(path string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lease == nil {
+		return sql.ErrConnDone
+	}
+	if err := c.lease.Rollback(); err != nil {
+		return err
+	}
+	c.lease = nil
+	err := electSQLitePath(c.registry, path)
+	var restoreErr error
+	c.lease, restoreErr = acquireSQLitePath(c.registry, path)
+	return errors.Join(err, restoreErr)
 }
