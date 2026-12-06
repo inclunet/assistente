@@ -10,7 +10,7 @@ weight: 3
 Ao atualizar, todas as conversas de chat passam a usar o perfil padrão do aplicativo.
 O histórico é preservado. Para usar outro perfil, abra a conversa e use o seletor
 de perfil na barra de ferramentas. Ao reabrir essa conversa em outra aba, a escolha
-continua valendo.
+continua valendo. Ao selecionar um perfil local, a escolha é aplicada diretamente. O leitor de telas anuncia a seleção quando ela é salva.
 
 ## Sair e voltar durante uma resposta
 

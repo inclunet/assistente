@@ -1469,6 +1469,17 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
     expect(updateTabMock).not.toHaveBeenCalled();
   });
 
+  it('suprime feedback da troca pendente depois que outra conversa se torna ativa', async () => {
+    let finish!: () => void;
+    persistProfile.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    renderToolbar();
+    await waitFor(() => expect(profileChangeRef.current).not.toBeNull());
+    const changed = profileChangeRef.current?.('perfil-b');
+    contextRef.conversation = 'outra-conversa';
+    await act(async () => finish());
+    await expect(changed).resolves.toBe(false);
+  });
+
   it('preserva modelo compatível ao trocar perfil no mesmo provider', async () => {
     selectedProfile.slug = 'perfil-a';
     mockPanelTabRef.current = {

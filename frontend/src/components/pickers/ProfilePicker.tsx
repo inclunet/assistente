@@ -12,7 +12,7 @@ import { profileDisplayDescription } from '../../lib/profileDescription';
 
 export interface ProfilePickerProps {
   /** Callback when profile is selected */
-  onChange?: (slug: string) => void;
+  onChange?: (slug: string) => void | Promise<boolean | void>;
   includePluginProfiles?: boolean;
   variant?: 'toolbar' | 'form';
   label?: string;
@@ -176,6 +176,12 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
       return items;
     };
 
+    const selectControlledProfile = async (slug: string, name: string) => {
+      if (await onChange?.(slug) !== false) {
+        onAnnounce?.(t('profiles.selectedAnnounce', 'Perfil selecionado: {{name}}', { name }));
+      }
+    };
+
     const handleSelect = async (newValue: string) => {
       if (isControlled) {
         // Controlled mode: just call onChange, don't set global profile
@@ -185,10 +191,9 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
           setChoosingOrigin(true);
           return;
         }
-        onAnnounce?.(t('profiles.selectedAnnounce', 'Perfil selecionado: {{name}}', { name: profile?.name || newValue }));
         // Pin an automatic choice too. Later changes to other installations must
         // not change which permission was used for this selection.
-        onChange?.(profile?.source === 'plugin' && profile.aliases?.length ? profile.aliases[0] : newValue);
+        await selectControlledProfile(profile?.source === 'plugin' && profile.aliases?.length ? profile.aliases[0] : newValue, profile?.name || newValue || t('profiles.useActiveGlobal'));
         return;
       }
 
@@ -276,8 +281,7 @@ export const ProfilePicker = forwardRef<ProfilePickerRef, ProfilePickerProps>(
         onAction={id => {
           setChoosingOrigin(false);
           if (!origins.some(origin => origin.slug === id)) return;
-          onChange?.(id);
-          onAnnounce?.(t('profiles.selectedAnnounce', { name: choiceProfile.name }));
+          void selectControlledProfile(id, choiceProfile.name);
         }}
       />}
       </>
