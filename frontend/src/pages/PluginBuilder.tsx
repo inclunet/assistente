@@ -387,10 +387,17 @@ export default function PluginBuilder({
       ? (component.kind === 'job' ? 'jobs/' : 'mcp/') + component.slug : component.key;
     return [key, component.entry] as const;
   }));
-  const sharedAgents = new Set(preview?.components?.filter(component => component.builderClaudeAgent).map(component => component.slug));
+  const sourceClients = new Map(preview?.components?.filter(component => component.builderClient).map(component => [component.slug, component.builderClient]));
   const cursorManifest = preview?.files?.includes('.cursor-plugin/plugin.json');
   const sharedManifest = preview?.files?.includes('.claude-plugin/plugin.json');
-  const nativeCategory = (label: string) => sharedManifest ? t('plugins.nativePackageCategory', { category: label }) : label;
+  const clients = ['Agent Plugins'];
+  if (sharedManifest) clients.push('Claude Code');
+  if (cursorManifest) clients.push('Cursor');
+  const codexFolder = preview?.files?.includes('codex/.codex-plugin/plugin.json');
+  if (codexFolder) clients.push('Codex');
+  if (preview?.files?.some(file => file.startsWith('com.github.copilot/agents/'))) clients.push('Copilot CLI');
+  if (preview?.files?.includes('gemini-extension.json')) clients.push('Gemini CLI');
+  const nativeCategory = (label: string) => clients.length > 1 ? t('plugins.nativePackageCategory', { category: label }) : label;
   const included = [
     ...groups.flatMap(group => {
       const names = new Map(identifyResourceOptions(group.options).map(row => [row.id,row.label]));
@@ -398,7 +405,10 @@ export default function PluginBuilder({
       id: group.tab + '/' + id,
       file: componentEntries.get(group.packagePrefix + '/' + id) ?? '',
       name: names.get(id) || (group.tab === 'builderRules' && ruleNames[id]) || id,
-      category: (group.packagePrefix === 'sources' && sharedAgents.has(id)) || (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
+      category: group.packagePrefix === 'sources' && sourceClients.has(id)
+        ? t('plugins.builderClientCategory', {category:t('plugins.' + group.tab), client:sourceClients.get(id)})
+        : group.packagePrefix === 'sources' ? t('plugins.nativePackageCategory', {category:t('plugins.' + group.tab)})
+        : (group.packagePrefix === 'rules' && cursorManifest) || group.packagePrefix === 'skills' || group.packagePrefix === 'mcp'
         ? t('plugins.' + group.tab) : nativeCategory(t('plugins.' + group.tab)),
       remove: () => { invalidate(); group.update(group.selection.filter(value => value !== id)); },
       }));
@@ -596,7 +606,8 @@ export default function PluginBuilder({
           {preview && (
             <section aria-label={t('plugins.builderContents')}>
               <p>{preview.name}</p>
-              <p>{t(preview?.files?.includes('gemini-extension.json') ? 'plugins.geminiManifests' : sharedManifest ? 'plugins.sharedManifests' : cursorManifest ? 'plugins.cursorManifests' : 'plugins.standardManifest')}</p>
+              <p>{t('plugins.builderManifests', { clients: clients.join(', ') })}</p>
+              {codexFolder && <p>{t('plugins.builderCodexFolder')}</p>}
               {preview.components?.filter(item => item.kind === 'skill' && (item.reason === 'supportingFiles' || item.reason === 'supportingFilesFrontmatter')).map(item =>
                 <p key={item.key}><span>{t('plugins.builderDocumentedSkill', {name: item.name})}</span> {t(item.reason === 'supportingFilesFrontmatter' ? 'plugins.fieldsPending' : 'plugins.filesPending')}</p>
               )}
