@@ -620,14 +620,13 @@ func TestPublishedEditor019UpgradesDirectlyFromDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	previous := database.DB()
-	database.SetDB(nil)
+	restore := database.SetDB(nil, t.TempDir())
 	if err := database.Init(); err != nil {
 		t.Fatalf("startup direto da 0.1.9: %v", err)
 	}
 	t.Cleanup(func() {
 		_ = database.Close()
-		database.SetDB(previous)
+		restore()
 	})
 
 	userA := "01991f7c-1000-7000-8000-000000000091"

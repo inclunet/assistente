@@ -134,3 +134,47 @@ func TestSQLiteAliasRecuperaCommitAposQueda(t *testing.T) {
 		t.Fatalf("commit recuperado=%d erro=%v", n, err)
 	}
 }
+
+func TestSQLiteResetExcluiOutrasSuperficies(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "original.db")
+	alias := filepath.Join(root, "alias.db")
+	restore := SetDB(nil, root)
+	defer restore()
+	if err := OpenPath(path); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = Close() }()
+	if err := os.Link(path, alias); err != nil {
+		t.Skipf("hardlink: %v", err)
+	}
+	cli := openAliasTestPool(t, path, root)
+	drain := func() error { return nil }
+	if err := ResetPath(path, drain, func() error { t.Fatal("reset admitido com outro leitor vivo"); return nil }); err == nil {
+		t.Fatal("reset deveria recusar cliente vivo")
+	}
+	sqlDB, err := DB().DB()
+	if err != nil || sqlDB.Ping() != nil {
+		t.Fatal("pool indisponível após recusar reset")
+	}
+	if err := cli.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResetPath(path, drain, func() error {
+		if _, other, err := guardedSQLite(alias, root); err == nil {
+			p, _ := other.DB()
+			_ = p.Close()
+			t.Fatal("alias admitido durante reset")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func useTestSQLiteRegistry(t *testing.T) {
+	t.Helper()
+	previous := testRegistryRoot
+	testRegistryRoot = t.TempDir()
+	t.Cleanup(func() { testRegistryRoot = previous })
+}

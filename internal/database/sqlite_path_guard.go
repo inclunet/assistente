@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"assistente/internal/commandinstance"
 	"assistente/internal/desktopinstance"
 	"assistente/internal/sqlite"
 	"gorm.io/gorm"
@@ -45,7 +46,13 @@ func (c *guardedConnector) release() error {
 	return errors.Join(c.lease.Rollback(), c.registry.Close())
 }
 
-func guardedSQLite(path, root string) (string, *gorm.DB, error) {
+// Enquanto o reset detém a admissão, nenhuma superfície abre um novo pool.
+type sqliteAdmission struct {
+	path, registry string
+	gate           *commandinstance.Lock
+}
+
+func reserveSQLiteAdmission(path, root string) (*sqliteAdmission, error) {
 	// O_EXCL evita fechar outro descritor de um banco já aberto neste processo:
 	// em Unix esse close pode invalidar locks POSIX pertencentes ao SQLite.
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
@@ -53,30 +60,62 @@ func guardedSQLite(path, root string) (string, *gorm.DB, error) {
 		err = f.Close()
 	}
 	if err != nil && !errors.Is(err, os.ErrExist) {
-		return "", nil, err
+		return nil, err
 	}
 	path, err = filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	identity, err := desktopinstance.DatabaseFileIdentity(path)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	if root == "" {
 		account, err := user.Current()
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if !filepath.IsAbs(account.HomeDir) {
-			return "", nil, errors.New("diretório da conta do sistema indisponível")
+			return nil, errors.New("diretório da conta do sistema indisponível")
 		}
 		root = filepath.Join(account.HomeDir, ".assistente", "sqlite-paths")
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
+		return nil, err
+	}
+	name := filepath.Join(root, strings.ReplaceAll(identity, ":", "-"))
+	gate, err := os.OpenFile(name+".gate", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = gate.Close(); err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		lock, err := commandinstance.Acquire(context.Background(), name+".gate")
+		if err == nil {
+			return &sqliteAdmission{path: path, registry: name + ".db", gate: lock}, nil
+		}
+		if !errors.Is(err, commandinstance.ErrBusy) || time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func guardedSQLite(path, root string) (string, *gorm.DB, error) {
+	adm, err := reserveSQLiteAdmission(path, root)
+	if err != nil {
 		return "", nil, err
 	}
-	registry, err := sql.Open("sqlite", SQLiteDSN(filepath.Join(root, strings.ReplaceAll(identity, ":", "-")+".db")))
+	defer func() { _ = adm.gate.Close() }()
+	return adm.open()
+}
+
+func (a *sqliteAdmission) open() (string, *gorm.DB, error) {
+	path := a.path
+	registry, err := sql.Open("sqlite", SQLiteDSN(a.registry))
 	if err != nil {
 		return "", nil, err
 	}
@@ -105,9 +144,7 @@ func guardedSQLite(path, root string) (string, *gorm.DB, error) {
 }
 
 func acquireSQLitePath(registry *sql.DB, path string) (*sql.Tx, error) {
-	// A transação compartilhada é também a confirmação da eleição. Dois
-	// candidatos podem disputar o intervalo entre COMMIT e sua primeira leitura.
-	var electionErr error
+	// A admissão serializa eleições; a leitura continua durante a vida do pool.
 	for {
 		tx, err := registry.Begin()
 		if err != nil {
@@ -126,15 +163,11 @@ func acquireSQLitePath(registry *sql.DB, path string) (*sql.Tx, error) {
 		if err != nil {
 			return nil, err
 		}
-		if electionErr != nil {
-			return nil, electionErr
+		if err = electSQLitePath(registry, path); err != nil {
+			return nil, err
 		}
-		electionErr = electSQLitePath(registry, path)
-		if electionErr != nil && !IsSQLiteBusyError(electionErr) {
-			return nil, electionErr
-		}
-
 	}
+
 }
 
 func electSQLitePath(registry *sql.DB, path string) error {
@@ -209,4 +242,34 @@ func recoverPreviousSQLitePath(previous, path string) error {
 		break
 	}
 	return nil
+}
+
+// ResetPath permite truncar somente após drenar o dono local e provar que
+// nenhuma outra conexão ainda usa o arquivo. A reserva inclui o novo bootstrap.
+func ResetPath(path string, drain, replace func() error) error {
+	adm, err := reserveSQLiteAdmission(path, testRegistryRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = adm.gate.Close() }()
+	if err = drain(); err != nil {
+		return err
+	}
+	if err = Close(); err != nil {
+		return err
+	}
+	registry, err := sql.Open("sqlite", SQLiteDSN(adm.registry))
+	if err != nil {
+		return err
+	}
+	err = errors.Join(electSQLitePath(registry, adm.path), registry.Close())
+	if err != nil {
+		// A recusa antecede qualquer operação destrutiva. Reabre o pool local
+		// para que uma CLI ainda ativa não deixe a interface inutilizável.
+		return errors.Join(err, openPath(path, adm))
+	}
+	if err = replace(); err != nil {
+		return err
+	}
+	return initPath(path, adm)
 }

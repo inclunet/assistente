@@ -21,6 +21,9 @@ import (
 
 var db *gorm.DB
 
+// Fixtures isoladas substituem a raiz do registro junto com o singleton.
+var testRegistryRoot string
+
 // A adoção e a retomada de migrações formam uma única sequência de bootstrap.
 var legacyAdoptionMu sync.Mutex
 
@@ -107,10 +110,14 @@ func DB() *gorm.DB {
 // SetDB define a instância do banco de dados (usado em testes). O retorno
 // restaura também o caminho, caso a fixture inicialize outro banco depois.
 // Não fecha conexões: a fixture permanece responsável por sua vida útil.
-func SetDB(database *gorm.DB) func() {
+func SetDB(database *gorm.DB, isolatedRoot ...string) func() {
+	previousRoot := testRegistryRoot
+	if len(isolatedRoot) > 0 {
+		testRegistryRoot = isolatedRoot[0]
+	}
 	previousDB, previousPath := db, dbPath
 	db = database
-	return func() { db, dbPath = previousDB, previousPath }
+	return func() { db, dbPath, testRegistryRoot = previousDB, previousPath, previousRoot }
 }
 
 // Close fecha a conexão com o banco de dados
@@ -161,14 +168,25 @@ func Init() error {
 // OpenPath abre e configura as conexões do banco, sem criar ou migrar schema.
 // O bootstrap do aplicativo usa InitPath. A abertura separada permite reabrir
 // imagens de schema já inicializadas com a mesma política de SQLite e pool.
-func OpenPath(path string) (resultErr error) {
+func OpenPath(path string) error {
+	return openPath(path, nil)
+}
+
+func openPath(path string, admission *sqliteAdmission) (resultErr error) {
 	if !filepath.IsAbs(path) {
 		return errors.New("caminho do banco deve ser absoluto")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	resolved, opened, err := guardedSQLite(filepath.Clean(path), "")
+	var resolved string
+	var opened *gorm.DB
+	var err error
+	if admission == nil {
+		resolved, opened, err = guardedSQLite(filepath.Clean(path), testRegistryRoot)
+	} else {
+		resolved, opened, err = admission.open()
+	}
 	if err != nil {
 		return err
 	}
@@ -207,8 +225,10 @@ func OpenPath(path string) (resultErr error) {
 
 // InitPath abre exatamente o banco previamente reservado pelo desktop e
 // executa o bootstrap completo, inclusive migrações e FTS.
-func InitPath(path string) (resultErr error) {
-	if err := OpenPath(path); err != nil {
+func InitPath(path string) error { return initPath(path, nil) }
+
+func initPath(path string, admission *sqliteAdmission) (resultErr error) {
+	if err := openPath(path, admission); err != nil {
 		return err
 	}
 	defer func() {

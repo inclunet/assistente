@@ -34,7 +34,7 @@ func TestWireSettingsResetUsesDesktopDatabasePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restoreDB := database.SetDB(db)
+	restoreDB := database.SetDB(db, t.TempDir())
 	t.Cleanup(func() {
 		_ = database.Close()
 		restoreDB()

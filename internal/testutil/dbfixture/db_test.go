@@ -63,7 +63,7 @@ func inspect(t *testing.T, db *gorm.DB) signature {
 }
 
 func TestClonePreservesCanonicalSchemaAndConnectionPolicy(t *testing.T) {
-	restore := database.SetDB(nil)
+	restore := database.SetDB(nil, t.TempDir())
 	defer restore()
 	if err := database.InitPath(filepath.Join(t.TempDir(), "canonical.db")); err != nil {
 		t.Fatal(err)

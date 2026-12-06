@@ -1245,7 +1245,7 @@ func TestRunRetentionDetachesSurvivingToolInvocationChildrenWithForeignKeys(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			restoreDB := database.SetDB(database.DB())
+			restoreDB := database.SetDB(database.DB(), t.TempDir())
 			var initializedDB *gorm.DB
 			t.Cleanup(func() {
 				if initializedDB != nil {

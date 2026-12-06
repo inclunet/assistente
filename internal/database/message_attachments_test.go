@@ -12,7 +12,7 @@ import (
 
 func audioRuntimeFixture(t *testing.T) (*gorm.DB, context.Context, *ChatMessage) {
 	t.Helper()
-	restore := SetDB(DB())
+	restore := SetDB(DB(), t.TempDir())
 	if err := InitPath(filepath.Join(t.TempDir(), "audio.db")); err != nil {
 		t.Fatal(err)
 	}
