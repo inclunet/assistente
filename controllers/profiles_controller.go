@@ -138,8 +138,12 @@ func (c *ProfilesController) SetConversationProfile(ctx context.Context, tabID, 
 	if c.changeConversationProfile == nil {
 		return fmt.Errorf("workspace indisponível")
 	}
-	if err := c.changeConversationProfile(tabID, id, func() error {
-		return database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug)
+	// O workspace revalida a aba em cada tentativa e libera sua trava
+	// durante o backoff. Uma única mudança confirmada publica um evento.
+	if err := database.WithSQLiteBusyRetry(ctx, "conversation.profile", func() error {
+		return c.changeConversationProfile(tabID, id, func() error {
+			return database.NewConversationRepository(database.DB()).SetConversationProfile(ctx, id, slug)
+		})
 	}); err != nil {
 		if errors.Is(err, database.ErrConversationProfileUnchanged) {
 			return nil

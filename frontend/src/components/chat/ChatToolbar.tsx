@@ -230,11 +230,11 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
   } | null>(null);
   const presentationContextRef = useRef({ effectiveConversationId, tabId: panelTab.id, modalId, enableShortcuts, pathname });
   presentationContextRef.current = { effectiveConversationId, tabId: panelTab.id, modalId, enableShortcuts, pathname };
-  const openConversationPresentation = useCallback((kind: 'pinned' | 'tokens') => {
+  const captureConversationPresentation = useCallback((purpose?: 'profile-feedback') => {
     const captured = presentationContextRef.current;
     const owner = useAuthStore.getState().user;
     const workspaceId = useWorkspaceStore.getState().workspace?.id;
-    if (!captured.effectiveConversationId || !owner || !workspaceId) return false;
+    if (!captured.effectiveConversationId || !owner || !workspaceId) return null;
     let invalid = false;
     const isCurrent = () => {
       const live = presentationContextRef.current;
@@ -247,15 +247,21 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
         live.effectiveConversationId === captured.effectiveConversationId && live.pathname === captured.pathname &&
         (captured.modalId !== null
           ? chatModal.isOpen && chatModal.boundConversationId === captured.effectiveConversationId &&
-            ws.activeTabId === captured.tabId && ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId)
+            ws.activeTabId === captured.tabId && (purpose === 'profile-feedback'
+              ? chatModal.boundTabId === captured.tabId
+              : ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId))
           : ws.activeTabId === captured.tabId && ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId));
       if (!valid) invalid = true;
       return Boolean(valid);
     };
-    if (!isCurrent()) return false;
-    setPresentation({ kind, conversationId: captured.effectiveConversationId, isCurrent });
-    return true;
+    return { conversationId: captured.effectiveConversationId, isCurrent };
   }, []);
+  const openConversationPresentation = useCallback((kind: 'pinned' | 'tokens') => {
+    const target = captureConversationPresentation();
+    if (!target?.isCurrent()) return false;
+    setPresentation({ kind, ...target });
+    return true;
+  }, [captureConversationPresentation]);
   useEffect(() => {
     if (!presentation) return;
     const changed = () => { if (!presentation.isCurrent()) setPresentation(null); };
@@ -502,19 +508,22 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
   }, [workspace?.id, panelTab.id, effectiveConversationId, modalId, isLoading, queuedTurnCount, enableShortcuts]);
 
   const handleProfileChange = useCallback(async (slug: string) => {
+    const target = captureConversationPresentation('profile-feedback');
+    const canNotify = () => Boolean(toolbarRef.current && target?.isCurrent() && canHandleShortcut());
     try {
       if (!effectiveConversationId) throw new Error('Missing conversation');
       await SetConversationProfile(effectiveConversationId, slug);
+      return canNotify();
     } catch (error) {
       logger.error('[ChatToolbar] Erro ao trocar perfil:', error);
-      addToast(
+      if (canNotify()) addToast(
         t('chat.profileChangeError', 'Não foi possível alterar o perfil. Tente novamente.'),
         'error'
       );
-    } finally {
-      focusInput();
+      return false;
+
     }
-  }, [focusInput, effectiveConversationId, addToast, t]);
+  }, [captureConversationPresentation, canHandleShortcut, effectiveConversationId, addToast, t]);
 
   const modelChangeChainRef = useRef<Promise<void>>(Promise.resolve());
   const handleNativeModelChange = useCallback((model: string) => {

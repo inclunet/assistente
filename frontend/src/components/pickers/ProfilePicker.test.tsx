@@ -3,7 +3,7 @@ import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import ptBR from '../../locales/pt-BR';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ProfilePicker } from './ProfilePicker';
 import * as focusRestore from '../../lib/deferredDefaultFocus';
 
@@ -194,7 +194,20 @@ describe('ProfilePicker', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Selecionar-padrao' }));
-    expect(onAnnounce).toHaveBeenCalledWith('Perfil selecionado: Padrao');
+    await waitFor(() => expect(onAnnounce).toHaveBeenCalledWith('Perfil selecionado: Padrao'));
+  });
+
+  it('aguarda a gravação e suprime o anúncio de sucesso quando a troca falha', async () => {
+    getProfilesSpy.mockResolvedValue([{ name: 'Padrao', slug: 'padrao', source: 'local' }]);
+    let finish!: (success: boolean) => void;
+    const change = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    const announce = vi.fn();
+    render(<ProfilePicker value="" onChange={change} onAnnounce={announce} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Selecionar-padrao' }));
+    expect(change).toHaveBeenCalledWith('padrao');
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => finish(false));
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('usa label padrão i18n e empty state traduzido', async () => {
