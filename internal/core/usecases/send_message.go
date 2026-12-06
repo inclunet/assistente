@@ -155,6 +155,9 @@ func NewSendMessageUseCase(cfg SendMessageConfig) *SendMessageUseCase {
 // DeliverSubagentResult aguarda a tentativa que incorporou o aviso. A mera
 // admissão da goroutine não confirma a entrega ao manager.
 func DeliverSubagentResult(execute func(SendMessageRequest) (string, error), ctx context.Context, conversationID, notice string) (string, error) {
+	// A entrega conserva autenticação, cancelamento e proveniência, mas não
+	// transporta a raiz de arquivos nem a skill da pergunta que delegou.
+	ctx = tools.WithExecutionContext(invocationctx.Without(ctx), tools.ExecutionContext{})
 	var executionID string
 	done := make(chan struct{})
 	messageID, err := execute(SendMessageRequest{Ctx: ctx, ConversationID: conversationID, Source: chat.DelegatedResultSource, DelegatedResult: notice,

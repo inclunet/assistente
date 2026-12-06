@@ -164,6 +164,17 @@ func TestSQLiteResetExcluiOutrasSuperficies(t *testing.T) {
 	if err := cli.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := ResetPath(alias, func() error { t.Fatal("drenou o pool original por outro hardlink"); return nil }, func() error { t.Fatal("substituiu o alias"); return nil }); err == nil {
+		t.Fatal("reset por alias deveria ser recusado enquanto o original está aberto")
+	}
+	if _, other, err := guardedSQLite(alias, root); err == nil {
+		p, _ := other.DB()
+		_ = p.Close()
+		t.Fatal("reset recusado liberou o alias")
+	}
+	if err := sqlDB.Ping(); err != nil {
+		t.Fatal(err)
+	}
 	if err := ResetPath(path, drain, func() error {
 		if _, other, err := guardedSQLite(alias, root); err == nil {
 			p, _ := other.DB()

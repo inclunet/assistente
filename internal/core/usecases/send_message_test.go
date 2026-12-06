@@ -30,6 +30,7 @@ import (
 	"assistente/internal/toolcatalog"
 	"assistente/internal/toolinvocations"
 	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
 )
 
 // setupTestDB abre uma cópia privada do schema produtivo, sem repetir migrações por cenário.
@@ -1139,6 +1140,25 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 	}
 	if !received.Load() {
 		t.Fatal("resultado persistido ausente no request ao provedor")
+	}
+}
+
+func TestEntregaDescartaWorkspaceESkillDaOrigem(t *testing.T) {
+	ctx := database.WithUserID(t.Context(), "dono")
+	ctx = invocationctx.WithVerifiedWorkspaceID(invocationctx.WithWorkspace(ctx, "raiz-anterior"), "workspace-anterior")
+	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{InvokedSkillSlug: "skill-anterior", AllowedTools: []string{"read_file"}})
+	sentinel := errors.New("fim do teste")
+	_, err := usecases.DeliverSubagentResult(func(req usecases.SendMessageRequest) (string, error) {
+		root, scoped := invocationctx.Workspace(req.Ctx)
+		scope, _ := tools.GetExecutionContext(req.Ctx)
+		owner, _ := database.UserIDFromContext(req.Ctx)
+		if !scoped || root != "" || invocationctx.VerifiedWorkspaceID(req.Ctx) != "" || scope.InvokedSkillSlug != "" || len(scope.AllowedTools) != 0 || owner != "dono" {
+			t.Fatal("entrega não isolou o contexto da origem ou perdeu o dono")
+		}
+		return "", sentinel
+	}, ctx, "conversa", "resultado")
+	if !errors.Is(err, sentinel) {
+		t.Fatal(err)
 	}
 }
 

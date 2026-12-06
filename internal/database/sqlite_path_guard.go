@@ -26,6 +26,7 @@ var sqlitePoolGuards sync.Map // *sql.DB -> *guardedConnector, até o último fe
 
 type guardedConnector struct {
 	registryPath string
+	path         string
 	mu           sync.Mutex
 	driver.Connector
 	pool     *sql.DB
@@ -145,7 +146,7 @@ func (a *sqliteAdmission) open() (string, *gorm.DB, error) {
 		_ = registry.Close()
 		return "", nil, err
 	}
-	c := &guardedConnector{Connector: base, registry: registry, lease: lease, registryPath: a.registry}
+	c := &guardedConnector{Connector: base, registry: registry, lease: lease, registryPath: a.registry, path: path}
 	c.pool = sql.OpenDB(c)
 	sqlitePoolGuards.Store(c.pool, c)
 	dial.Conn = c.pool
@@ -277,10 +278,11 @@ func ResetPath(path string, drain, replace func() error) error {
 		}
 	}
 	if local, ok := sqlitePoolGuards.Load(pool); ok {
-		if local.(*guardedConnector).registryPath != adm.registry {
+		guard := local.(*guardedConnector)
+		if guard.registryPath != adm.registry || guard.path != adm.path {
 			return errors.New("o banco reservado para reset difere do pool ativo")
 		}
-		if err = local.(*guardedConnector).probeExclusive(adm.path); err != nil {
+		if err = guard.probeExclusive(); err != nil {
 			return err
 		}
 	} else {
@@ -308,7 +310,7 @@ func ResetPath(path string, drain, replace func() error) error {
 	return initPath(path, adm)
 }
 
-func (c *guardedConnector) probeExclusive(path string) error {
+func (c *guardedConnector) probeExclusive() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.lease == nil {
@@ -318,8 +320,8 @@ func (c *guardedConnector) probeExclusive(path string) error {
 		return err
 	}
 	c.lease = nil
-	err := electSQLitePath(c.registry, path)
+	err := electSQLitePath(c.registry, c.path)
 	var restoreErr error
-	c.lease, restoreErr = acquireSQLitePath(c.registry, path)
+	c.lease, restoreErr = acquireSQLitePath(c.registry, c.path)
 	return errors.Join(err, restoreErr)
 }
