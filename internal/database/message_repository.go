@@ -844,13 +844,15 @@ func DeleteMessageWithContext(ctx context.Context, messageID string) error {
 }
 
 func (r *MessageRepository) DeleteMessageWithContext(ctx context.Context, messageID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return deleteMessageWithContext(ctx, tx, messageID) })
-}
-
-func deleteMessageWithContext(ctx context.Context, db *gorm.DB, messageID string) error {
 	if _, err := RequireUserID(ctx); err != nil {
 		return err
 	}
+	return WithSQLiteImmediateTransactionOnce(ctx, time.Now().Add(sqliteBusyRetryMaxWait), r.db, "chat.message.delete", func(tx *gorm.DB) error {
+		return deleteMessageWithContext(ctx, tx, messageID)
+	})
+}
+
+func deleteMessageWithContext(ctx context.Context, db *gorm.DB, messageID string) error {
 
 	// Carrega metadados para suportar deleção por turno quando a raiz (user) é removida.
 	var root ChatMessage
