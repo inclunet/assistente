@@ -60,7 +60,7 @@ func TestInstalledHookDispatch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		ext = ".ps1"
 		t.Setenv("ASSISTENTE_TEST_HOOK_TIMING", probe)
-		script = `$entered = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+		script = `[IO.File]::WriteAllText(($env:ASSISTENTE_TEST_HOOK_TIMING + ".entry"), [string][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 $event = $input | ConvertFrom-Json
 if ($event.tool_name -ne 'Shell') {exit 9}
 if ($event.tool_input.command -eq 'wait-expiry') {Start-Sleep -Seconds 30}
@@ -68,7 +68,7 @@ if ($event.tool_input.command -eq 'bad-response') {'invalid'; exit 0}
 if ($event.tool_input.command -eq 'failed') {exit 9}
 if ($event.tool_input.command -eq 'status2') {exit 2}
 if ($event.tool_input.command -eq 'deny') {
-  [IO.File]::WriteAllText($env:ASSISTENTE_TEST_HOOK_TIMING, "$entered $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())")
+  [IO.File]::WriteAllText(($env:ASSISTENTE_TEST_HOOK_TIMING + ".decision"), [string][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   '{"permission":"deny"}' } else { '{"permission":"allow"}' }`
 	}
 	write := func(path, value string) {
@@ -126,18 +126,20 @@ if ($event.tool_input.command -eq 'deny') {
 	dispatchStart := time.Now()
 	check(ctx, "w", "deny", "plugin_hook_blocked")
 	if runtime.GOOS == "windows" {
-		raw, readErr := os.ReadFile(probe)
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			t.Fatal(readErr)
-		}
-		if readErr == nil {
-			var entered, decided int64
-			if _, err := fmt.Sscan(string(raw), &entered, &decided); err != nil {
+		for _, mark := range []string{".entry", ".decision"} {
+			raw, err := os.ReadFile(probe + mark)
+			if errors.Is(err, os.ErrNotExist) {
+				t.Logf("Marco %q do script ausente", mark)
+				continue
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("Até entrar no script: %d ms; da entrada à decisão: %d ms", entered-dispatchStart.UnixMilli(), decided-entered)
-		} else {
-			t.Log("O script não registrou a decisão do primeiro veto")
+			stamp, err := strconv.ParseInt(string(raw), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("Desde o despacho até o marco %q do script: %d ms", mark, stamp-dispatchStart.UnixMilli())
 		}
 	}
 	t.Logf("Primeiro veto: %s", logs.String())

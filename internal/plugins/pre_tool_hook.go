@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,6 +279,7 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 	authStart := time.Now()
 	ok, err := allowed()
 	authEnd := time.Now()
+	logging.Logger(ctx, "plugin_hook").DebugContext(ctx, "Revalidação final do hook", "authorization", authEnd.Sub(authStart))
 	if err != nil || !ok {
 		return err
 	}
@@ -289,7 +289,7 @@ func runToolScript(ctx context.Context, snap *pluginpackage.LocalSnapshot, entry
 	if err == nil {
 		err = cmd.Wait()
 	}
-	slog.DebugContext(ctx, "Tempos de despacho do hook", "authorization", authEnd.Sub(authStart), "process_start", started.Sub(authEnd), "process_wait", time.Since(started), "started", startErr == nil)
+	logging.Logger(ctx, "plugin_hook").DebugContext(ctx, "Tempos de despacho do hook", "process_start", started.Sub(authEnd), "process_wait", time.Since(started), "started", startErr == nil)
 	if err != nil {
 		if timeout.Err() != nil {
 			return timeout.Err()
