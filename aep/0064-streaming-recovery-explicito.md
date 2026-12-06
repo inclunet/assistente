@@ -64,6 +64,11 @@ ferramentas e transporte externo incompatível com essa restrição. Um reiníci
 mantém as restrições pós-reinício. Retry quebra a cadeia. Evidência:
 `TestSendMessageContinuesAfterOutputLimit`.
 
+No transporte Responses, blocos SSE sem campo `data` (por exemplo, um comentário
+keep-alive) preservam a requisição em andamento. Um campo `data` com JSON
+inválido continua sujeito ao tratamento de erro do stream. Evidência:
+`TestChatGPTResponsesKeepAlive`.
+
 ### 3) Auto-recuperação padrão
 
 - Quando uma tentativa falhar sem conteúdo ou efeitos observados, o app pode

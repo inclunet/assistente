@@ -13,7 +13,8 @@ import (
 
 type lifecycleBody struct {
 	io.ReadCloser
-	closed atomic.Bool
+	closed   atomic.Bool
+	requests atomic.Int32
 }
 
 func (b *lifecycleBody) Close() error { b.closed.Store(true); return b.ReadCloser.Close() }
@@ -21,6 +22,7 @@ func (b *lifecycleBody) Close() error { b.closed.Store(true); return b.ReadClose
 type lifecycleTransport struct{ body *lifecycleBody }
 
 func (t lifecycleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	t.body.requests.Add(1)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: t.body, Request: r}, nil
 }
 func lifecycleProvider(events string) (*OpenAIProvider, *lifecycleBody) {
@@ -80,6 +82,45 @@ func TestChatGPTCancellationAfterDeltaHasOneTerminal(t *testing.T) {
 			}
 			if count != 1 || handler.err != "chatgpt_request_cancelled" || !handler.nonRetryable || !body.closed.Load() {
 				t.Fatalf("inconsistent terminal: count=%d err=%s closed=%v", count, handler.err, body.closed.Load())
+			}
+		})
+	}
+}
+
+func TestChatGPTResponsesKeepAlive(t *testing.T) {
+	const first = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"pri\"}\n\n"
+	const end = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"meiro\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"model\":\"model\"}}\n\n"
+	for _, tc := range []struct {
+		name, middle string
+		invalid      bool
+	}{
+		{"comentário", ": keep-alive\r\n\r\n\n: ping\n\n", false},
+		{"JSON truncado", "data: {\n\n", true},
+		{"data explícito vazio", "data:\n\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, body := lifecycleProvider(first + tc.middle + end)
+			opts := provider.streamClient.Options
+			shared := make([]option.RequestOption, len(opts)+1)
+			copy(shared, opts)
+			provider.streamClient.Options = shared[:len(opts)]
+			provider.streamClient.Responses.Options = shared[:len(opts)]
+			h := &spyHandler{}
+			provider.streamChatResponses(t.Context(), "model", nil, ChatParams{}, h)
+			if shared[len(opts)] != nil {
+				t.Fatal("a tentativa alterou as opções do cliente compartilhado")
+			}
+			if body.requests.Load() != 1 || !body.closed.Load() {
+				t.Fatalf("pedidos=%d fechado=%t", body.requests.Load(), body.closed.Load())
+			}
+			if tc.invalid {
+				if h.err != "chatgpt_request_failed" || h.done != "" || strings.Join(h.chunks, "") != "pri" {
+					t.Fatalf("falha inesperada: %+v", h)
+				}
+				return
+			}
+			if h.err != "" || h.done != "primeiro" || strings.Join(h.chunks, "") != "primeiro" {
+				t.Fatalf("resposta interrompida: %+v", h)
 			}
 		})
 	}

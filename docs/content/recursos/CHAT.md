@@ -234,6 +234,9 @@ nativas já executadas pelo provedor.
 
 ## Limites e truncamentos
 
+No ChatGPT e em provedores que usam Responses, o chat continua na mesma
+requisição quando o servidor envia um comentário para manter a conexão aberta.
+
 O chat diferencia seis situações:
 
 - **Limite de geração (`output_limit`)**: o provedor informou que atingiu o
