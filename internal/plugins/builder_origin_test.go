@@ -32,7 +32,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 	agent := []byte("---\ndescription: inspect\n---\nInspect.")
 	copilot := "agents/review.agent.md"
 	add(map[string][]byte{".plugin/plugin.json": []byte(`{"name":"source"}`), copilot: agent, "agents/other.agent.md": agent, "guides/review.md": []byte("check")}, copilot)
-	add(map[string][]byte{".plugin/plugin.json": []byte(`{"name":"extra"}`), "agents/optional.agent.md": agent, "hooks/extra.sh": []byte("data")}, "agents/optional.agent.md")
+	add(map[string][]byte{".plugin/plugin.json": []byte(`{"name":"extra"}`), "agents/optional.agent.md": agent, "agents/notes.txt": []byte("data")}, "agents/optional.agent.md")
 	cursor := "roles/reader.mdc"
 	agentDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"source","agents":"./roles"}`), cursor: agent, "roles/other.mdc": agent}, declaredAgentKeyPrefix+cursor)
 	ext := ".sh"
@@ -274,5 +274,20 @@ func TestCodexFolderKeepsNativeArchiveAtDepthLimit(t *testing.T) {
 	}
 	if _, err = archive.Package("kit", "."); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCopilotSupportDirectoryCollision(t *testing.T) {
+	for _, pair := range [][2]string{{"guides", "guides/readme"}, {"Docs/a", "docs/b"}} {
+		const prefix = "com.github.copilot/"
+		files := map[string][]byte{}
+		mergeCopilotSources(files, map[string]map[string][]byte{
+			"a": {prefix + pair[0]: []byte("a"), prefix + "agents/a.agent.md": []byte("agent A")},
+			"b": {prefix + pair[1]: []byte("b"), prefix + "agents/b.agent.md": []byte("agent B")},
+			"c": {prefix + "agents/c.agent.md": []byte("agent C")},
+		})
+		if len(files) != 1 || string(files[prefix+"agents/c.agent.md"]) != "agent C" {
+			t.Fatalf("conflito %v: %v", pair, files)
+		}
 	}
 }

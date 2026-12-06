@@ -231,19 +231,29 @@ func hasNonportableSkills(files map[string][]byte) bool {
 // Só as revisões que disputam o mesmo destino perdem a projeção. Arquivos
 // auxiliares idênticos podem ser compartilhados por qualquer número de agentes.
 func mergeCopilotSources(files map[string][]byte, sources map[string]map[string][]byte) {
-	type owner struct{ digest, path string }
-	owners := map[string][]owner{}
+	type claim struct {
+		digest, name string
+		directory    bool
+	}
+	owners := map[string][]claim{}
 	blocked := map[string]bool{}
 	for digest, assets := range sources {
-		for dest, raw := range assets {
-			folded := strings.ToLower(dest)
-			for _, other := range owners[folded] {
-				if dest != other.path || strings.HasPrefix(folded, "com.github.copilot/agents/") || !bytes.Equal(raw, sources[other.digest][other.path]) {
-					blocked[digest] = true
-					blocked[other.digest] = true
+		directories := map[string]bool{}
+		for dest := range assets {
+			for name := dest; name != "." && !directories[name]; name = path.Dir(name) {
+				directory := name != dest
+				if directory {
+					directories[name] = true
 				}
+				folded := strings.ToLower(name)
+				for _, other := range owners[folded] {
+					if name != other.name || directory != other.directory || !directory && (strings.HasPrefix(folded, "com.github.copilot/agents/") || !bytes.Equal(assets[name], sources[other.digest][other.name])) {
+						blocked[digest] = true
+						blocked[other.digest] = true
+					}
+				}
+				owners[folded] = append(owners[folded], claim{digest, name, directory})
 			}
-			owners[folded] = append(owners[folded], owner{digest, dest})
 		}
 	}
 	for digest, assets := range sources {
