@@ -230,7 +230,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
   } | null>(null);
   const presentationContextRef = useRef({ effectiveConversationId, tabId: panelTab.id, modalId, enableShortcuts, pathname });
   presentationContextRef.current = { effectiveConversationId, tabId: panelTab.id, modalId, enableShortcuts, pathname };
-  const captureConversationPresentation = useCallback(() => {
+  const captureConversationPresentation = useCallback((purpose?: 'profile-feedback') => {
     const captured = presentationContextRef.current;
     const owner = useAuthStore.getState().user;
     const workspaceId = useWorkspaceStore.getState().workspace?.id;
@@ -247,7 +247,9 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
         live.effectiveConversationId === captured.effectiveConversationId && live.pathname === captured.pathname &&
         (captured.modalId !== null
           ? chatModal.isOpen && chatModal.boundConversationId === captured.effectiveConversationId &&
-            ws.activeTabId === captured.tabId && ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId)
+            ws.activeTabId === captured.tabId && (purpose === 'profile-feedback'
+              ? chatModal.boundTabId === captured.tabId
+              : ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId))
           : ws.activeTabId === captured.tabId && ws.tabs.some(tab => tab.id === captured.tabId && tab.conversationId === captured.effectiveConversationId));
       if (!valid) invalid = true;
       return Boolean(valid);
@@ -506,7 +508,7 @@ export const ChatToolbar: React.FC<ChatToolbarProps> = ({
   }, [workspace?.id, panelTab.id, effectiveConversationId, modalId, isLoading, queuedTurnCount, enableShortcuts]);
 
   const handleProfileChange = useCallback(async (slug: string) => {
-    const target = captureConversationPresentation();
+    const target = captureConversationPresentation('profile-feedback');
     const canNotify = () => Boolean(toolbarRef.current && target?.isCurrent() && canHandleShortcut());
     try {
       if (!effectiveConversationId) throw new Error('Missing conversation');

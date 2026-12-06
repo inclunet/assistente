@@ -311,7 +311,7 @@ vi.mock('../../store/authStore', () => ({
 
 vi.mock('../../store/workspaceChatModalStore', () => ({
   useWorkspaceChatModalStore: Object.assign(() => ({ boundConversationId: modalState.id ? 'conversation-1' : null }), {
-    getState: () => ({ isOpen: Boolean(modalState.id), boundConversationId: modalState.id ? 'conversation-1' : null }),
+    getState: () => ({ isOpen: Boolean(modalState.id), boundTabId: modalState.id ? 'tab-chat' : null, boundConversationId: modalState.id ? 'conversation-1' : null }),
     subscribe: (changed: () => void) => subscribeContext(changed),
   }),
 }));
@@ -1467,6 +1467,23 @@ describe('ChatToolbar e o modelo nativo da aba', () => {
 
     await waitFor(() => expect(persistProfile).toHaveBeenCalledWith('conversation-1', 'perfil-b'));
     expect(updateTabMock).not.toHaveBeenCalled();
+  });
+
+  it('confirma o perfil da conversa exibida no modal enquanto a aba ainda aponta para a anterior', async () => {
+    modalState.id = 'chat-owning-modal';
+    modalState.open = true;
+    modalState.inside = true;
+    try {
+      contextRef.conversation = 'conversa-anterior';
+      renderToolbar();
+      await waitFor(() => expect(profileChangeRef.current).not.toBeNull());
+      await expect(profileChangeRef.current?.('perfil-b')).resolves.toBe(true);
+      expect(persistProfile).toHaveBeenCalledWith('conversation-1', 'perfil-b');
+    } finally {
+      modalState.id = null;
+      modalState.open = false;
+      modalState.inside = false;
+    }
   });
 
   it('suprime feedback da troca pendente depois que outra conversa se torna ativa', async () => {
