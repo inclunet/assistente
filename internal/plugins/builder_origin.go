@@ -149,7 +149,11 @@ func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, scri
 			scripts[sourcePrefix+digest+"/"+file] = raw
 		}
 	}
-	launcher := nativeExtension + "/launch/" + digest + path.Ext(script)
+	suffix := ""
+	if key == cursorPostToolKey {
+		suffix = "-post"
+	}
+	launcher := nativeExtension + "/launch/" + digest + suffix + path.Ext(script)
 	command := ""
 	if path.Ext(script) == ".ps1" {
 		scripts[launcher] = []byte(fmt.Sprintf(windowsHookLauncher, digest, env, script))
@@ -170,7 +174,11 @@ export %s="$PWD"
 	// O leitor aceita apenas um grupo e um handler na revisão. Conservar
 	// o matcher e as opções que o autor forneceu substituindo só o comando.
 	var doc struct{ Hooks map[string][]map[string]any }
-	_ = json.Unmarshal(source.Files["hooks/hooks.json"], &doc)
+	raw := source.Files["hooks/hooks.json"]
+	if key == codexPreToolKey {
+		_, raw, _ = singleCodexHookSource(source)
+	}
+	_ = json.Unmarshal(raw, &doc)
 	handler := doc.Hooks[event][0]
 	if key == codexPreToolKey {
 		handler["hooks"] = []map[string]string{{"type": "command", "command": command}}

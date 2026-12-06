@@ -39,9 +39,11 @@ Quando o prazo termina, o Assistente interrompe o interpretador do hook e bloque
 
 ### Avisar um plugin depois do comando
 
-Um pacote Cursor também pode declarar um único evento `postToolUse` com `matcher: "Shell"` e um script relativo. Nos detalhes do plugin, confira o script e escolha onde permitir seu uso. Essa permissão dá ao script acesso aos argumentos **e à saída** de comandos concluídos com sucesso naquele escopo.
+Um pacote Cursor também pode declarar o evento `postToolUse` com `matcher: "Shell"` e um script relativo. Nos detalhes do plugin, confira o script e escolha onde permitir seu uso. Essa permissão dá ao script acesso aos argumentos **e à saída** de comandos concluídos com sucesso naquele escopo.
 
 O script recebe o ID da chamada, a duração em milissegundos e `tool_output`, uma string JSON cujo campo `content` contém o resultado apresentado pela ferramenta. Para indicar conclusão, deixe a saída vazia ou escreva `{}`. Cada observador autorizado tem dez segundos. Os demais recebem o resultado mesmo quando um deles falha. Se houver erro ou se o prazo acabar, o chat avisa que o hook falhou. O resultado do comando continua disponível e o Assistente só executa o comando uma vez.
+
+O Cursor pode declarar os eventos de shell antes e depois da execução no mesmo arquivo. Cada evento exige a própria ativação. O Codex pode declarar seu único hook de pré-execução diretamente no manifesto ou indicar um arquivo JSON relativo ao pacote. As mesmas regras de autorização e execução do formato convencional se aplicam.
 
 ## Ativar uma skill
 
@@ -263,7 +265,7 @@ Na primeira atualização de uma loja remota após a mudança do leitor de índi
 
 ### Comandos ajustados por um plugin Codex
 
-Ao ativar um hook `PreToolUse` de Bash, você permite que seu script examine, vete ou altere o comando. O Assistente reconhece um único handler `command` em `hooks/hooks.json`, com script relativo da revisão instalada. A regra normal do shell decide sobre o comando final. Quando houver uma pergunta, confira esse comando no diálogo. O diretório, o terminal e o prazo pedidos originalmente são preservados.
+Ao ativar um hook `PreToolUse` de Bash, você permite que seu script examine, vete ou altere o comando. O Assistente reconhece um único handler `command` em configuração inline ou em um arquivo JSON do pacote (por padrão, `hooks/hooks.json`), com script relativo da revisão instalada. A regra normal do shell decide sobre o comando final. Quando houver uma pergunta, confira esse comando no diálogo. O diretório, o terminal e o prazo pedidos originalmente são preservados.
 
 Com vários hooks Codex, cada um examina o comando recebido do anterior. O Assistente processa primeiro as concessões do workspace, depois as globais, em ordem de identificador dentro de cada escopo. Um veto interrompe a sequência. Os hooks Cursor de veto e a autorização nativa recebem o comando resultante.
 

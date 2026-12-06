@@ -177,3 +177,28 @@ func TestCodexPreToolRewrite(t *testing.T) {
 		})
 	}
 }
+
+func TestDeclaredCodexHookUsesNativeSelector(t *testing.T) {
+	entry := "check.sh"
+	if runtime.GOOS == "windows" {
+		entry = "check.ps1"
+	}
+	config := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./` + entry + `"}]}]}}`
+	for _, decl := range []string{config, `"./config/check.json"`} {
+		files := map[string][]byte{".codex-plugin/plugin.json": []byte(`{"name":"team","hooks":` + decl + `}`), "config/check.json": []byte(config), entry: []byte("fixture")}
+		_, m, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap := &pluginpackage.LocalSnapshot{Manifest: m, Files: files}
+		parts := DiscoverComponents(snap)
+		hooks := newOriginHooks()
+		hooks.add(snap, "revision", codexPreToolKey, entry)
+		if len(hooks.codex) != 1 || hooks.codex[0]["matcher"] != "Bash" {
+			t.Fatal(hooks.codex)
+		}
+		if len(parts) != 1 || parts[0].Key != codexPreToolKey || parts[0].Reason != "" || parts[0].HookScript != entry {
+			t.Fatal(parts)
+		}
+	}
+}

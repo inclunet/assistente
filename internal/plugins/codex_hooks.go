@@ -44,6 +44,17 @@ func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
 		return nil
 	}
 	const conventional = "hooks/hooks.json"
+	if manifest.Format == pluginpackage.Codex && declaration != nil {
+		if entry, source, ok := singleCodexHookSource(snap); ok {
+			parts := hookFileComponents(entry, source, pluginpackage.Codex)
+			for i := range parts {
+				if parts[i].Name == "PreToolUse" {
+					parts[i].Key = codexPreToolKey
+				}
+			}
+			return parts
+		}
+	}
 	if declaration == nil {
 		if raw, exists := snap.Files[conventional]; exists {
 			return hookFileComponents(conventional, raw, pluginpackage.Codex)
@@ -101,13 +112,39 @@ func codexHookRequirements(snap *pluginpackage.LocalSnapshot) []Component {
 	return result
 }
 
+// Uma única declaração usa o mesmo seletor de evento e a mesma autorização
+// da disposição convencional. Fontes compostas conservam o diagnóstico individual.
+func singleCodexHookSource(snap *pluginpackage.LocalSnapshot) (string, []byte, bool) {
+	decl := bytes.TrimSpace(snap.Manifest.HookDeclaration)
+	if len(decl) == 0 {
+		raw, ok := snap.Files["hooks/hooks.json"]
+		return "hooks/hooks.json", raw, ok
+	}
+	if len(decl) > 64<<10 {
+		return "", nil, false
+	}
+	if decl[0] == '{' {
+		return ".codex-plugin/plugin.json", decl, true
+	}
+	var name string
+	if json.Unmarshal(decl, &name) != nil {
+		return "", nil, false
+	}
+	file, ok := strings.CutPrefix(name, "./")
+	if !ok || file == "." || !fs.ValidPath(file) || strings.ContainsAny(file, "\\:\x00") {
+		return "", nil, false
+	}
+	raw, ok := snap.Files[file]
+	return file, raw, ok
+}
+
 // Só ativa o evento convencional cujo único handler pode ser executado pelo runner nativo.
 func codexPreToolScript(snap *pluginpackage.LocalSnapshot) (string, bool) {
-	if snap.Manifest.Format != pluginpackage.Codex || snap.Manifest.HookDeclaration != nil || len(snap.Manifest.Unmapped) != 0 {
+	if snap.Manifest.Format != pluginpackage.Codex || len(snap.Manifest.Unmapped) != 0 {
 		return "", false
 	}
-	raw := snap.Files["hooks/hooks.json"]
-	if len(raw) > 64<<10 {
+	_, raw, ok := singleCodexHookSource(snap)
+	if !ok || len(raw) > 64<<10 {
 		return "", false
 	}
 	if _, err := commandjson.Canonicalize(raw); err != nil {
