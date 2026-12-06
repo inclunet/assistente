@@ -152,7 +152,7 @@ func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, scri
 	launcher := nativeExtension + "/launch/" + digest + path.Ext(script)
 	command := ""
 	if path.Ext(script) == ".ps1" {
-		scripts[launcher] = []byte(fmt.Sprintf("Set-Location -ErrorAction Stop -LiteralPath (Join-Path $PSScriptRoot '../sources/%s')\n$env:%s = (Get-Location).Path\n[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n$eventText = [Console]::In.ReadToEnd()\n[Console]::SetIn([IO.StringReader]::new($eventText))\n$eventText | & './%s'\nif ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1\n", digest, env, script))
+		scripts[launcher] = []byte(fmt.Sprintf(windowsHookLauncher, digest, env, script))
 		command = fmt.Sprintf(`powershell -NoLogo -NoProfile -NonInteractive -Command "& ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('%s'),'%s')); exit (Get-Variable LASTEXITCODE -ValueOnly)"`, env, launcher)
 	} else {
 		invoke := "exec /bin/sh"
@@ -180,6 +180,52 @@ export %s="$PWD"
 		h.cursor[event] = append(h.cursor[event], handler)
 	}
 }
+
+// O processo do hook precisa tanto de uma entrada de pipeline quanto do handle
+// original de stdin (inclusive para seus subprocessos). O primeiro bloco do pipe
+// fornece o objeto de pipeline e o segundo conserva os bytes de stdin até EOF.
+const windowsHookLauncher = `param([int]$PipelineBytes = -1)
+if ($PipelineBytes -lt 0) {
+    $ErrorActionPreference = 'Stop'
+    [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $eventBuffer = [IO.MemoryStream]::new()
+    [Console]::OpenStandardInput().CopyTo($eventBuffer)
+    $size = [int]$eventBuffer.Length
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $PSHOME 'powershell.exe'
+    $start.Arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $PSCommandPath + '" -PipelineBytes ' + $size
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $pipe = $child.StandardInput.BaseStream
+        try {
+            $pipe.Write($eventBuffer.GetBuffer(), 0, $size)
+            $write = $pipe.WriteAsync($eventBuffer.GetBuffer(), 0, $size)
+            while (!$write.IsCompleted -and !$child.WaitForExit(50)) {}
+            if ($write.IsCompleted) { $null = $write.GetAwaiter().GetResult() }
+        } catch [IO.IOException] {
+            # O destinatário pode encerrar após consumir apenas o pipeline.
+        } finally {
+            $pipe.Close()
+        }
+        $child.WaitForExit()
+        exit $child.ExitCode
+    } finally {
+        $eventBuffer.Dispose()
+        $child.Dispose()
+    }
+}
+Set-Location -ErrorAction Stop -LiteralPath (Join-Path $PSScriptRoot '../sources/%s')
+$env:%s = (Get-Location).Path
+[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$reader = [IO.BinaryReader]::new([Console]::OpenStandardInput())
+$bytes = $reader.ReadBytes($PipelineBytes)
+if ($bytes.Length -ne $PipelineBytes) { exit 1 }
+$eventText = [Text.Encoding]::UTF8.GetString($bytes)
+$eventText | & './%s'
+if ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1
+`
 
 func (h *originHooks) codexFiles(name string) map[string][]byte {
 	if len(h.codex) == 0 {

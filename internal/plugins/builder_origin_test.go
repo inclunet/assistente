@@ -42,7 +42,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 	script := "hooks/check" + ext
 	body := []byte("#!/usr/bin/env bash\nread -r input\n[[ \"$input\" = '{\"value\":\"payload\"}' && -f config/input.txt ]] || exit 1\nprintf 'checked'\nexit 7\n")
 	if ext == ".ps1" {
-		body = []byte("if (([Console]::In.ReadToEnd() | ConvertFrom-Json).value -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
+		body = []byte("if (([IO.StreamReader]::new([Console]::OpenStandardInput()).ReadToEnd() | ConvertFrom-Json).value -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
 	}
 	raw := fmt.Sprintf(`{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"./%s"}]}]}}`, script)
 	hookDigest := add(map[string][]byte{".codex-plugin/plugin.json": []byte(`{"name":"gate"}`), "hooks/hooks.json": []byte(raw), script: body, "config/input.txt": []byte("support")}, codexPreToolKey)
@@ -168,7 +168,13 @@ func TestBuilderOriginArchive(t *testing.T) {
 		for env, command := range map[string]string{"PLUGIN_ROOT": groups[0].Hooks[0].Command, "CURSOR_PLUGIN_ROOT": cursorHandlers[0].Command} {
 			var cmd *exec.Cmd
 			if runtime.GOOS == "windows" {
-				cmd = exec.Command("cmd.exe", "/d", "/c", command)
+				// cmd.exe lê texto de shell. A separação de argv de exec.Command
+				// aplicaria as regras da CRT às aspas internas desse texto.
+				if err := os.WriteFile(filepath.Join(root, "consumer.cmd"), []byte("@echo off\r\n"+command+"\r\nexit /b %errorlevel%\r\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				cmd = exec.Command("cmd.exe", "/d", "/c", "consumer.cmd")
+				cmd.Dir = root
 			} else {
 				cmd = exec.Command("/bin/sh", "-c", command)
 			}
