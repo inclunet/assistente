@@ -186,6 +186,11 @@ Desabilitar impede novos disparos do pacote. Na remoção, suspender ativações
 
 Ao selecionar um agente ou hook de outro plugin, o Builder deve usar a revisão instalada como fonte e incluir no ZIP os arquivos necessários com seus caminhos relativos. Quando o hook puder escolher arquivos em tempo de execução, a prévia identifica os arquivos incluídos da revisão de origem antes de salvar. No destino, somente os componentes escolhidos são oferecidos para ativação. O colega pode instalar o ZIP sem acesso à loja original. O teste `TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts` gera o ZIP, reabre os bytes na conta de destino e confere a delegação e o veto por um hook que lê um arquivo de apoio.
 
+O Cursor recebe caminhos explícitos dos agentes e os handlers escolhidos quando a seleção permite gerar o manifesto desse cliente. Um MCP com OAuth ou uma skill incompatível impede essa projeção. Os componentes continuam no pacote nativo. O Copilot CLI recebe agentes em `com.github.copilot/agents/` quando a origem pode ser copiada sem publicar componentes extras. Um arquivo auxiliar como `agents/notes.txt` impede a projeção daquela origem.
+
+Os hooks do Codex usam a raiz autocontida `codex/`, com manifesto próprio e arquivos da revisão selecionada. `TestBuilderOriginArchive` confere o ZIP, e `TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts` cobre seleções mistas. O job `validar-pacote` instala a pasta e consulta `hooks/list` no Codex CLI. O aceite de execução nos clientes externos continua na #1261.
+
+
 Reusar o AEP-0047 para selecionar, validar, exportar e aplicar definições. O envelope genérico já transporta servidores MCP e tasklists. Os seletores de jobs, perfis e skills presentes no pedido de exportação ainda precisam de cobertura efetiva no envelope. Camadas de comandos mantêm a importação exclusiva com confirmação por escopo. O instalador coordena essas etapas respeitando seus contratos e a recuperação da instalação.
 
 Na verificação, a grade representa a seleção editável do projeto. Remover um recurso invalida o digest da prévia; a exportação exige nova revisão. Os arquivos individuais continuam disponíveis para leitura.

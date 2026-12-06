@@ -8360,7 +8360,7 @@ export namespace plugins {
 	}
 	
 	export class Component {
-	    builderClaudeAgent?: boolean;
+	    builderClient?: string;
 	    sharedJobId?: string;
 	    jobContinuationAuthorized?: boolean;
 	    profileReuseToken?: string;
@@ -8423,7 +8423,7 @@ export namespace plugins {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.builderClaudeAgent = source["builderClaudeAgent"];
+	        this.builderClient = source["builderClient"];
 	        this.sharedJobId = source["sharedJobId"];
 	        this.jobContinuationAuthorized = source["jobContinuationAuthorized"];
 	        this.profileReuseToken = source["profileReuseToken"];
