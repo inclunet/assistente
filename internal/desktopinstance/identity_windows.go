@@ -19,3 +19,13 @@ func physicalIdentity(file *os.File) (string, error) {
 	}
 	return fmt.Sprintf("windows:%d:%d:%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
 }
+
+// DatabaseFileIdentity identifica o arquivo independentemente do nome usado pelo SQLite.
+func DatabaseFileIdentity(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	return physicalIdentity(f)
+}

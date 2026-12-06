@@ -216,7 +216,7 @@ propagada:
 - No modo síncrono não há injeção — o resultado volta pelo retorno da tool.
 
 **Andamento.** A liberação da sub-conversa é coberta por
-`TestReleaseSlotBeforeDeliverBackground`. A admissão revalida a última pergunta raiz na transação de continuação.
+`TestReleaseSlotBeforeDeliverBackground`. A posse de escrita por conversa antecede a seleção do destino e a resolução do perfil para o aviso. Outra superfície que compartilhe o banco aguarda a liberação antes de gravar a próxima pergunta. A admissão revalida a última pergunta raiz na transação de continuação.
 O resultado chega ao modelo no turno atual e o histórico preserva a alternância
 entre usuário e assistente (`TestResultadoDelegadoContinuaUltimaResposta`).
 Faltam o agrupamento e a recuperação idempotente da entrega após reinício.
