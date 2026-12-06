@@ -301,3 +301,14 @@ func TestCopilotSupportDirectoryCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestCopilotSupportRejectsImplicitLSP(t *testing.T) {
+	for _, file := range []string{"lsp.json", ".github/lsp.json", "lsp-config/servers.json", ".github/LSP.json"} {
+		t.Run(file, func(t *testing.T) {
+			src := &pluginpackage.LocalSnapshot{Files: map[string][]byte{file: []byte("{}")}}
+			if copyCopilotSupport(src, map[string][]byte{}) {
+				t.Fatalf("configuração LSP aceita como arquivo de apoio: %s", file)
+			}
+		})
+	}
+}

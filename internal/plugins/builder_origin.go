@@ -246,6 +246,9 @@ func copyCopilotSupport(src *pluginpackage.LocalSnapshot, into map[string][]byte
 		case "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json":
 			continue
 		}
+		if copilotLSPEntry(file) {
+			return false
+		}
 		first, _, _ := strings.Cut(strings.ToLower(file), "/")
 		switch first {
 		case "agents":

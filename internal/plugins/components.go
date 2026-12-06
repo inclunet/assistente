@@ -190,11 +190,8 @@ func discoverComponents(snapshot *pluginpackage.LocalSnapshot, includeSources bo
 				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: kind, Reason: "manifestConfiguration"})
 			}
 		}
-		if snapshot.Manifest.Format == pluginpackage.CopilotCLI {
-			switch entry {
-			case "lsp.json", ".github/lsp.json", "lsp-config/servers.json":
-				components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "lsp", Reason: "manifestConfiguration"})
-			}
+		if snapshot.Manifest.Format == pluginpackage.CopilotCLI && copilotLSPEntry(entry) {
+			components = append(components, Component{Key: entry, Entry: entry, Name: entry, Kind: "lsp", Reason: "manifestConfiguration"})
 		}
 		if parts[0] == "bin" && len(parts) > 1 {
 			hasExecutables = true
@@ -415,4 +412,12 @@ func pluginSkillFrontmatter(raw string) (string, bool) {
 		}
 	}
 	return requirement, true
+}
+
+func copilotLSPEntry(entry string) bool {
+	switch strings.ToLower(entry) {
+	case "lsp.json", ".github/lsp.json", "lsp-config/servers.json":
+		return true
+	}
+	return false
 }
