@@ -515,6 +515,7 @@ var schemaMigrations = []migration{
 		return deferIfErr(db.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_list_status_updated_id ON tasks (task_list_id, status_id, updated_at, id)`).Error)
 	}},
 	{Version: 55, Name: "chat_conversation_writers", Phase: phasePostAutoMigrate, Run: migrateChatConversationWriters},
+	{Version: 56, Name: "subagent_delivery_message_guard", Phase: phasePostAutoMigrate, Run: migrateSubagentDeliveryMessageGuard},
 }
 
 // runMigrations aplica, na ordem de Version, todas as migrações da fase

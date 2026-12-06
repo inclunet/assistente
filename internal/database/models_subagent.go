@@ -58,6 +58,7 @@ type SubAgentRun struct {
 	// retry/recovery (AEP-0068 Fase 2).
 	// DeliveryTracked é definido na criação de novos runs em background. Registros
 	// anteriores, sem recibo transacional, permanecem disponíveis para consulta.
+	DeliveryExecutionID string     `json:"-" gorm:"index:idx_subagent_delivery_execution"`
 	DeliverySource      string     `json:"-"`
 	DeliverySourceJobID string     `json:"-"`
 	DeliveryTracked     bool       `json:"-" gorm:"not null;default:false"`

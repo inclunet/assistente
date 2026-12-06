@@ -844,7 +844,10 @@ func DeleteMessageWithContext(ctx context.Context, messageID string) error {
 }
 
 func (r *MessageRepository) DeleteMessageWithContext(ctx context.Context, messageID string) error {
-	db := r.db
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return deleteMessageWithContext(ctx, tx, messageID) })
+}
+
+func deleteMessageWithContext(ctx context.Context, db *gorm.DB, messageID string) error {
 	if _, err := RequireUserID(ctx); err != nil {
 		return err
 	}
@@ -902,7 +905,7 @@ func (r *MessageRepository) DeleteMessageWithContext(ctx context.Context, messag
 	}
 	childIDs = append(childIDs, parentChildIDs...)
 	for _, childID := range childIDs {
-		if err := r.DeleteMessageWithContext(ctx, childID); err != nil {
+		if err := deleteMessageWithContext(ctx, db, childID); err != nil {
 			return err
 		}
 	}

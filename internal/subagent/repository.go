@@ -180,7 +180,7 @@ func (r *DBRepository) Update(ctx context.Context, run *database.SubAgentRun) er
 	// imutáveis — padrão do codebase (internal/jobs/repository.go,
 	// internal/mcp/repository.go). O WHERE explícito por id (além do ScopeByUser
 	// por user_id, AEP-0052) garante alvo único e nunca um update em massa.
-	omit := []string{"id", "created_at"}
+	omit := []string{"id", "created_at", "delivery_execution_id"}
 	if run.DeliveredAt == nil {
 		omit = append(omit, "delivered_at")
 	}

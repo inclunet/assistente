@@ -642,6 +642,9 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		}
 		if req.onDelegatedAttempt != nil {
 			executionID := agent.TurnExecutionID(ctx)
+			if err := database.ReserveSubagentDelivery(ctx, database.DB(), req.ConversationID, executionID, batch.RunIDs); err != nil {
+				return "", err
+			}
 			ctx = database.WithSubagentDelivery(ctx, executionID, batch.RunIDs)
 			req.onDelegatedAttempt(executionID)
 		}
