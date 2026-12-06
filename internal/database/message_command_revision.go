@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -99,7 +100,7 @@ func MutateMessageCommandWithinMaintenanceWithContext(ctx context.Context, conve
 		return nil, err
 	}
 	var updated *ChatMessage
-	err := withSQLiteImmediateTransaction(ctx, db, "message.command", func(tx *gorm.DB) error {
+	err := WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, db, "message.command", func(tx *gorm.DB) error {
 		revision, err := messageCommandRevisionTx(ctx, tx, conversationID, messageID, deleting)
 		if err != nil {
 			return err
@@ -107,10 +108,10 @@ func MutateMessageCommandWithinMaintenanceWithContext(ctx context.Context, conve
 		if expected == "" || revision != expected {
 			return ErrMessageContentChanged
 		}
-		repo := NewMessageRepository(tx)
 		if deleting {
-			return repo.DeleteMessageWithContext(ctx, messageID)
+			return deleteMessageWithContext(ctx, tx, messageID)
 		}
+		repo := NewMessageRepository(tx)
 		if content != nil {
 			message, err := repo.GetMessageWithContext(ctx, messageID)
 			if err != nil {
