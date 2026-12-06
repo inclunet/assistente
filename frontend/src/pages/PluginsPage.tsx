@@ -48,7 +48,7 @@ function connectionLabel(component: plugins.Component, authenticationLabel: stri
 
 function MCPSource({ component }: { component: plugins.Component }) {
   const { t } = useTranslation();
-  if (component.kind !== 'mcp' || !component.entry) return null;
+  if (component.kind !== 'mcp' || !component.entry || component.key === 'manifest/' + component.entry) return null;
   return <p>{t('plugins.packageFile')} · {component.entry}</p>;
 }
 
