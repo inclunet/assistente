@@ -152,7 +152,7 @@ func (h *originHooks) add(source *pluginpackage.LocalSnapshot, digest, key, scri
 	launcher := nativeExtension + "/launch/" + digest + path.Ext(script)
 	command := ""
 	if path.Ext(script) == ".ps1" {
-		scripts[launcher] = []byte(fmt.Sprintf("Set-Location -ErrorAction Stop -LiteralPath (Join-Path $PSScriptRoot '../sources/%s')\n$env:%s = (Get-Location).Path\n[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n& './%s'\nif ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1\n", digest, env, script))
+		scripts[launcher] = []byte(fmt.Sprintf("Set-Location -ErrorAction Stop -LiteralPath (Join-Path $PSScriptRoot '../sources/%s')\n$env:%s = (Get-Location).Path\n[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n$eventText = [Console]::In.ReadToEnd()\n[Console]::SetIn([IO.StringReader]::new($eventText))\n$eventText | & './%s'\nif ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1\n", digest, env, script))
 		command = fmt.Sprintf(`powershell -NoLogo -NoProfile -NonInteractive -Command "& ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('%s'),'%s')); exit (Get-Variable LASTEXITCODE -ValueOnly)"`, env, launcher)
 	} else {
 		invoke := "exec /bin/sh"

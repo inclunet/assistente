@@ -40,14 +40,18 @@ func TestBuilderOriginArchive(t *testing.T) {
 		ext = ".ps1"
 	}
 	script := "hooks/check" + ext
-	body := []byte("#!/usr/bin/env bash\nread -r input\n[[ \"$input\" = payload && -f config/input.txt ]] || exit 1\nprintf 'checked'\nexit 7\n")
+	body := []byte("#!/usr/bin/env bash\nread -r input\n[[ \"$input\" = '{\"value\":\"payload\"}' && -f config/input.txt ]] || exit 1\nprintf 'checked'\nexit 7\n")
 	if ext == ".ps1" {
-		body = []byte("if ([Console]::In.ReadToEnd().Trim() -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
+		body = []byte("if (([Console]::In.ReadToEnd() | ConvertFrom-Json).value -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
 	}
 	raw := fmt.Sprintf(`{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"./%s"}]}]}}`, script)
 	hookDigest := add(map[string][]byte{".codex-plugin/plugin.json": []byte(`{"name":"gate"}`), "hooks/hooks.json": []byte(raw), script: body, "config/input.txt": []byte("support")}, codexPreToolKey)
+	cursorBody := body
+	if ext == ".ps1" {
+		cursorBody = []byte("if (($input | ConvertFrom-Json).value -ne 'payload' -or !(Test-Path -LiteralPath config/input.txt)) {exit 1}; [Console]::Write('checked'); exit 7")
+	}
 	cursorHook := fmt.Sprintf(`{"version":1,"hooks":{"preToolUse":[{"matcher":"^Shell$","command":"./%s","failClosed":true}]}}`, script)
-	cursorHookDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"other-gate"}`), "hooks/hooks.json": []byte(cursorHook), script: body, "config/input.txt": []byte("support")}, cursorPreToolKey)
+	cursorHookDigest := add(map[string][]byte{".cursor-plugin/plugin.json": []byte(`{"name":"other-gate"}`), "hooks/hooks.json": []byte(cursorHook), script: cursorBody, "config/input.txt": []byte("support")}, cursorPreToolKey)
 	const name = "assembled"
 	files["plugin.json"], _ = json.Marshal(map[string]any{"$schema": pluginpackage.ManifestSchema, "name": name, "extensions": map[string]nativeResources{nativeExtension: def}})
 	if err := addOriginManifests(files, BuilderRequest{Name: name}, def, name, false); err != nil {
@@ -173,7 +177,7 @@ func TestBuilderOriginArchive(t *testing.T) {
 				clientRoot = filepath.Join(root, "codex")
 			}
 			cmd.Env = append(cmd.Environ(), env+"="+clientRoot)
-			cmd.Stdin = strings.NewReader("payload\n")
+			cmd.Stdin = strings.NewReader("{\"value\":\"payload\"}\n")
 			output, err := cmd.CombinedOutput()
 			var status *exec.ExitError
 			if !errors.As(err, &status) || status.ExitCode() != 7 || string(output) != "checked" {
