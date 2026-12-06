@@ -109,6 +109,12 @@ No protocolo delta da issue #693, o backend descarrega qualquer lote pendente
 antes de emitir `chat:done.reason="output_limit"`. O patch terminal continua
 autoritativo e o texto parcial não depende de um evento cumulativo final.
 
+Em Chat Completions, o diagnóstico de limite registra o esforço efetivamente
+serializado após ajustes de compatibilidade e o teto de saída. `omitted` indica
+campo ausente e `custom` preserva a privacidade de valores livres. O registro
+não atesta que o servidor aplicou o esforço. `TestChatCompletionsReasoningParameterOnWire`
+confere a serialização do esforço e do limite total.
+
 ### D5 — Mapeamento mínimo por transporte
 
 - OpenAI Chat Completions: `length` → `max_tokens`; `tool_calls` e `stop`

@@ -479,6 +479,22 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 	}
 	usage, finish, model := currentDiagnostics()
 	reportUsage(handler, usage)
+	if finish.Reason == FinishReasonMaxTokens {
+		// O perfil admite valores livres. Registre somente níveis conhecidos.
+		effort := string(params.ReasoningEffort)
+		switch effort {
+		case "":
+			effort = "omitted"
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		default:
+			effort = "custom"
+		}
+		limit := "omitted"
+		if params.MaxCompletionTokens.Valid() || params.MaxTokens.Valid() {
+			limit = fmt.Sprint(finish.OutputLimit)
+		}
+		logging.Infof(ctx, "llm.openai-chat-completions", "limite de geração na requisição: output_limit=%s reasoning_effort_sent=%s", limit, effort)
+	}
 
 	if finish.Reason == FinishReasonMaxTokens && len(acc.Choices) > 0 && len(acc.Choices[0].Message.ToolCalls) > 0 {
 		// JustFinishedToolCall só entrega blocos fechados. Em "length", o

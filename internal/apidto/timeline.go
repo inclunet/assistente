@@ -71,21 +71,22 @@ type CanonicalSegment struct {
 }
 
 type CanonicalMetadata struct {
-	CanResumeTools   bool   `json:"canResumeTools,omitempty"`
-	Thinking         bool   `json:"thinking,omitempty"`
-	TerminalReason   string `json:"terminalReason,omitempty"`
-	CreatedAt        string `json:"createdAt"`
-	Source           string `json:"source,omitempty"`
-	ChildCount       int    `json:"childCount,omitempty"`
-	CacheReadTokens  int    `json:"cacheReadTokens,omitempty"`
-	CacheWriteTokens int    `json:"cacheWriteTokens,omitempty"`
-	CacheMissTokens  int    `json:"cacheMissTokens,omitempty"`
-	Role             string `json:"role"`
-	Pinned           bool   `json:"pinned,omitempty"`
-	Model            string `json:"model,omitempty"`
-	PromptTokens     int    `json:"promptTokens,omitempty"`
-	CompletionTokens int    `json:"completionTokens,omitempty"`
-	TotalTokens      int    `json:"totalTokens,omitempty"`
+	CanResumeTools            bool   `json:"canResumeTools,omitempty"`
+	CanResumeAfterOutputLimit bool   `json:"canResumeAfterOutputLimit,omitempty"`
+	Thinking                  bool   `json:"thinking,omitempty"`
+	TerminalReason            string `json:"terminalReason,omitempty"`
+	CreatedAt                 string `json:"createdAt"`
+	Source                    string `json:"source,omitempty"`
+	ChildCount                int    `json:"childCount,omitempty"`
+	CacheReadTokens           int    `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens          int    `json:"cacheWriteTokens,omitempty"`
+	CacheMissTokens           int    `json:"cacheMissTokens,omitempty"`
+	Role                      string `json:"role"`
+	Pinned                    bool   `json:"pinned,omitempty"`
+	Model                     string `json:"model,omitempty"`
+	PromptTokens              int    `json:"promptTokens,omitempty"`
+	CompletionTokens          int    `json:"completionTokens,omitempty"`
+	TotalTokens               int    `json:"totalTokens,omitempty"`
 }
 
 type CanonicalOperation struct {

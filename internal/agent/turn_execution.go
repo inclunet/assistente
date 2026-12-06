@@ -35,12 +35,12 @@ func terminalKey(ctx context.Context, conversationID, turnID string) pendingTurn
 }
 
 type turnExecution struct {
-	restartResults []database.RestartToolResult
-	mu             sync.Mutex
-	id             string
-	finished       bool
-	lease          *turnlease.Lease
-	projection     *chat.ExecutionProjection
+	recovery   *database.ContinuationEvidence
+	mu         sync.Mutex
+	id         string
+	finished   bool
+	lease      *turnlease.Lease
+	projection *chat.ExecutionProjection
 }
 
 func executionFrom(ctx context.Context) *turnExecution {
@@ -58,9 +58,9 @@ func executionID(ctx context.Context) string {
 // TurnExecutionID identifies the admitted attempt, including during prompt preparation.
 func TurnExecutionID(ctx context.Context) string { return executionID(ctx) }
 
-func RestartResults(ctx context.Context) []database.RestartToolResult {
+func ContinuationRecovery(ctx context.Context) *database.ContinuationEvidence {
 	if execution := executionFrom(ctx); execution != nil {
-		return execution.restartResults
+		return execution.recovery
 	}
 	return nil
 }
@@ -115,7 +115,7 @@ func (s *Service) BeginTurn(ctx context.Context, conversationID, turnID, mode st
 		}
 		return ctx, errors.Join(err, releaseErr)
 	}
-	return context.WithValue(ctx, turnExecutionKey{}, &turnExecution{id: id.String(), lease: lease, projection: projection, restartResults: admitted.RestartResults}), nil
+	return context.WithValue(ctx, turnExecutionKey{}, &turnExecution{id: id.String(), lease: lease, projection: projection, recovery: admitted.Recovery}), nil
 }
 
 func (s *Service) EnsureTurnResponse(ctx context.Context, conversationID, turnID string) (string, error) {

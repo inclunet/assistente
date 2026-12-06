@@ -14,6 +14,7 @@ import (
 	"assistente/internal/plugins"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
+	"assistente/internal/skills"
 	"assistente/internal/speech"
 	"assistente/internal/toolcatalog"
 	"assistente/internal/tools"
@@ -55,13 +56,13 @@ func agentTurnForDelegation(provider *llm.ProviderConfig, scope invocationctx.De
 	return true, nil
 }
 
-func restartMessages(messages []llm.Message, turnID string, results []database.RestartToolResult, params llm.ChatParams, streamer llm.ChatProvider, agentDriven bool) ([]llm.Message, error) {
+func restartMessages(messages []llm.Message, turnID string, evidence database.ContinuationEvidence, params llm.ChatParams, streamer llm.ChatProvider, agentDriven bool) ([]llm.Message, error) {
 	if agentDriven {
 		// O histórico pertence à sessão do agente. Reenviar a pergunta original
 		// poderia ser interpretado como uma nova ordem de execução.
 		return []llm.Message{{Role: "user", Content: "Continue a resposta interrompida nesta sessão. Considere as ações que já executou."}}, nil
 	}
-	return messages, agent.AddRestartResults(messages, turnID, results, params, llm.ReplaysReasoningContent(streamer))
+	return messages, agent.AddRestartResults(messages, turnID, evidence, params, llm.ReplaysReasoningContent(streamer))
 }
 
 func resolveStreamingRecoverySettings(activeProfile *profiles.Profile) (enabled bool, maxAttempts int) {
@@ -676,12 +677,23 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		messages = rmsg.Messages
 		conversationSummary = rmsg.ConversationSummary
 		userContent = userMsg.Content
-		if batch.Notice != "" {
+		evidence := agent.ContinuationRecovery(ctx)
+		if evidence != nil {
+			_, _, slash := skills.ParseSlashCommand(userContent)
+			if retryUserMsg.Source == "subagent" || evidence.LoadedSkill || (slash && !agentDrivenTurn) {
+				// O escopo anterior da skill não é um contrato durável de execução.
+				ctx = invocationctx.WithDelegatedTools(ctx, []string{})
+				if _, err := agentTurnForDelegation(providerConfig, invocationctx.DelegatedToolsFrom(ctx)); err != nil {
+					return "", err
+				}
+			}
+		}
+		if batch.Notice != "" || evidence != nil {
 			// A pergunta já está no histórico. Reapresentá-la como entrada nova
 			// faria a preparação invocar novamente uma skill por barra.
 			userContent = ""
 		}
-		if agent.RestartResults(ctx) != nil {
+		if evidence != nil && evidence.Reason == "restart" {
 			if agentDrivenTurn {
 				uc.emitter.Emit("chat:notice", ports.ChatNoticeEvent{ConversationID: req.ConversationID, Kind: ports.ChatNoticeKindAgentRestart})
 			} else {
@@ -761,7 +773,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	}
 	prepResult := uc.chatInteractor.PrepareMessages(ctx, chat.PrepareMessagesRequest{
 		UserMedia:           req.UserMedia,
-		AllowSkillShell:     batch.Notice == "" && toolPolicy.ResolveEffectiveToolPolicy(toolCfg).AllowsRuntimeLoad("run_command"),
+		AllowSkillShell:     batch.Notice == "" && agent.ContinuationRecovery(ctx) == nil && toolPolicy.ResolveEffectiveToolPolicy(toolCfg).AllowsRuntimeLoad("run_command"),
 		Messages:            messages,
 		UserContent:         userContent,
 		ConversationSummary: conversationSummary,
@@ -777,8 +789,8 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		return "", prepResult.Err
 	}
 	messages = prepResult.Messages
-	if results := agent.RestartResults(ctx); results != nil {
-		messages, err = restartMessages(messages, userMsg.ID, results, params, requestStreamer, agentDrivenTurn)
+	if evidence := agent.ContinuationRecovery(ctx); evidence != nil {
+		messages, err = restartMessages(messages, userMsg.ID, *evidence, params, requestStreamer, agentDrivenTurn)
 		if err != nil {
 			return "", err
 		}
@@ -913,7 +925,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 	// já que ambos resolvem o mesmo activeProfile neste pipeline. Aqui activeProfile
 	// já é não-nil (validado acima, onde LLMProvider vazio/nil retorna erro).
 	nativeMCPOverride := activeProfile.Chat.NativeMCP
-	if invocationctx.HasAgentCheck(ctx) || (!agentDrivenTurn && agent.RestartResults(ctx) != nil) || batch.Notice != "" {
+	if invocationctx.HasAgentCheck(ctx) || toolCfg.DelegatedTools.Restricted() || batch.Notice != "" {
 		adapterOnly := false
 		nativeMCPOverride = &adapterOnly
 	}

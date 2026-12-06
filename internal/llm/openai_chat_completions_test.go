@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,71 @@ import (
 
 	"github.com/openai/openai-go"
 )
+
+func TestChatCompletionsOutputLimitLogUsesEffectiveParameters(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		t.Run(map[bool]string{false: "custom", true: "omitido após rejeição"}[reject], func(t *testing.T) {
+			logs := &logCaptureHandler{}
+			old := slog.Default()
+			slog.SetDefault(slog.New(logs))
+			defer slog.SetDefault(old)
+			const private = "valor-privado-do-perfil"
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					t.Error(err)
+					return
+				}
+				if reject && in["reasoning_effort"] != nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(400)
+					_, _ = w.Write([]byte(`{"error":{"message":"reasoning_effort is not supported","type":"invalid_request_error","param":"reasoning_effort","code":"unsupported_parameter"}}`))
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"))
+			}))
+			defer server.Close()
+			p := NewOpenAIProvider(&ProviderConfig{ID: "reasoning", Type: ProviderOpenAI, ErrorFamily: ProviderErrorFamilyOpenAI, BaseURL: server.URL + "/v1", AuthMode: AuthModeNone, DefaultModel: "m"}, credentials.NewManager(nil))
+			state := NewCompatibilityState("m", 1, nil, func(context.Context, llmcapabilities.Capability, llmcapabilities.FieldKey, string) error { return nil })
+			p.StreamChat(t.Context(), []Message{{Role: "user", Content: "oi"}}, ChatParams{ReasoningEffort: testParameterPointer(private), Compatibility: state}, &providerRetryHandler{})
+			want := "custom"
+			if reject {
+				want = "omitted"
+			}
+			if logs.find(slog.LevelInfo, "output_limit=omitted reasoning_effort_sent="+want) == nil || logs.find(slog.LevelInfo, private) != nil {
+				t.Fatal("diagnóstico não corresponde aos campos efetivos")
+			}
+		})
+	}
+}
+
+func TestChatCompletionsReasoningParameterOnWire(t *testing.T) {
+	for _, effort := range []string{"model-default", "", "off", "low", "none"} {
+		t.Run(effort, func(t *testing.T) {
+			limit := 4096
+			params := ChatParams{MaxTokens: &limit}
+			if effort != "model-default" {
+				params.ReasoningEffort = &effort
+			}
+			var request openai.ChatCompletionNewParams
+			applyChatCompletionsParameters(&request, params)
+			payload, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire map[string]any
+			if err := json.Unmarshal(payload, &wire); err != nil {
+				t.Fatal(err)
+			}
+			got, sent := wire["reasoning_effort"]
+			wantSent := effort == "low" || effort == "none"
+			if sent != wantSent || (sent && got != effort) || wire["max_tokens"] != float64(limit) {
+				t.Fatalf("esforço=%q, payload=%s", effort, payload)
+			}
+		})
+	}
+}
 
 func TestOpenAIProvider_ChatCompletions_NoNativeMCP(t *testing.T) {
 	credMgr := credentials.NewManager(nil)

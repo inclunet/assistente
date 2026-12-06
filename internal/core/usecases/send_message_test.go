@@ -1083,19 +1083,48 @@ func TestSendMessageUseCase_RetryImageWithoutServerSTTPreservesEmptyText(t *test
 }
 
 func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
+	testContinueFromSavedResult(t, "restart", "perfil")
+}
+
+func TestSendMessageContinuesAfterOutputLimit(t *testing.T) {
+	for _, origin := range []string{"perfil", "skill", "subagent", "load_skill", "filho-reiniciado"} {
+		t.Run(origin, func(t *testing.T) { testContinueFromSavedResult(t, "output_limit", origin) })
+	}
+}
+
+func testContinueFromSavedResult(t *testing.T, reason, origin string) {
 	setupTestDB(t)
 	ctx := database.WithUserID(t.Context(), "test-user")
 	mgr := setupProfileDir(t)
 	profile := minValidProfile("Retomada", "resume-chat")
+	registry := tools.NewRegistry()
+	registry.MustRegister(&countedAgentTool{name: "write_file"})
+	registry.MustRegister(&countedAgentTool{name: "read_file"})
+	profile.Chat.EnabledTools = []string{"write_file", "read_file"}
 	setupProfileWith(t, mgr, profile)
 	var received atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct{ Messages []llm.Message }
+		var request struct {
+			Messages []llm.Message
+			Tools    []llm.ToolDefinition
+		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 		}
+		if origin == "filho-reiniciado" && len(request.Tools) > 0 {
+			t.Errorf("escopo ampliado após reinício: %v", request.Tools)
+		}
+		canWrite := false
+		for _, tool := range request.Tools {
+			if tool.Function.Name == "write_file" {
+				canWrite = true
+			}
+		}
+		if canWrite != (reason == "output_limit" && origin == "perfil") {
+			t.Errorf("write_file oferecida=%v, causa=%s, origem=%s", canWrite, reason, origin)
+		}
 		for _, msg := range request.Messages {
-			if msg.Role == "user" && strings.Contains(msg.GetContentAsString(), "resultado-gravado-123") {
+			if msg.Role == "user" && strings.Contains(msg.GetContentAsString(), "resultado-gravado-123") && (reason != "output_limit" || origin == "filho-reiniciado" || strings.Contains(msg.GetContentAsString(), "progresso-anterior-123")) {
 				received.Store(true)
 			}
 		}
@@ -1103,18 +1132,37 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Confirmado\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 	}))
 	defer server.Close()
-	uc := newTestUseCaseWithProviders(t, mgr, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
+	uc := newTestUseCaseWithRegistry(t, mgr, registry, &llm.ProviderConfig{ID: "resume-chat", Name: "Resume", Type: llm.ProviderOpenAI, APIFormat: llm.APIFormatOpenAI, BaseURL: server.URL + "/v1"})
 	conv, turn := createRetryableUserMessage(t, ctx)
 	db := database.DB()
+	if origin == "subagent" || origin == "filho-reiniciado" {
+		if err := db.Model(&database.ChatMessage{}).Where("id=?", turn).Update("source", "subagent").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if origin == "skill" {
+		if err := db.Model(&database.ChatMessage{}).Where("id=?", turn).Update("content", "/skill-anterior pedido").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	repo := database.NewChatTurnRepository(db)
 	first, err := repo.Begin(ctx, conv, turn, "", database.TurnModeNew)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = repo.EnsureResponse(ctx, conv, turn, first.ExecutionID); err != nil {
+	responseID, err := repo.EnsureResponse(ctx, conv, turn, first.ExecutionID)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if reason == "output_limit" {
+		if _, err := repo.SaveIntermediate(ctx, first.ExecutionID, responseID, database.MessageOptions{ConversationID: conv, TurnID: &turn, ChatExecutionID: &first.ExecutionID, Role: "assistant", Content: "progresso-anterior-123"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	catalog := database.ToolCatalog{Name: "record_restart_test", DisplayName: "Teste", Origin: "builtin"}
+	if origin == "load_skill" {
+		catalog.Name = "load_skill"
+	}
 	if err := db.Create(&catalog).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -1125,8 +1173,20 @@ func TestSendMessageContinuesToolOnlyRestartFromSavedResult(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Finish(ctx, conv, turn, first.ExecutionID, database.TurnInterrupted, "restart"); err != nil {
+	if err := repo.Finish(ctx, conv, turn, first.ExecutionID, database.TurnInterrupted, reason); err != nil {
 		t.Fatal(err)
+	}
+	if origin == "filho-reiniciado" {
+		continued, err := repo.Begin(ctx, conv, turn, "", database.TurnModeContinue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.EnsureResponse(ctx, conv, turn, continued.ExecutionID); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Finish(ctx, conv, turn, continued.ExecutionID, database.TurnInterrupted, "restart"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	done := make(chan struct{})
 	_, err = uc.Execute(usecases.SendMessageRequest{Ctx: ctx, ConversationID: conv, RetryMessageID: turn, Params: llm.ChatParams{AllowAssistantPrefill: true}, OnFinished: func() { close(done) }})
