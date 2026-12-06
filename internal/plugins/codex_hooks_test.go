@@ -208,3 +208,21 @@ func TestDeclaredCodexHookUsesNativeSelector(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexHookWithUnknownConstraintStaysUnavailable(t *testing.T) {
+	const fields = `"requiredPolicy":true,"hooks":{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./check.sh"}]}]}}`
+	for _, common := range []bool{false, true} {
+		files := map[string][]byte{".codex-plugin/plugin.json": []byte(`{"name":"team",` + fields + `}`), "check.sh": []byte("fixture")}
+		if common {
+			files["plugin.json"] = []byte(`{"name":"team","$schema":"` + pluginpackage.ManifestSchema + `","extensions":{"com.openai":{` + fields + `}}}`)
+		}
+		_, m, _, err := pluginpackage.CapturedManifest(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap := &pluginpackage.LocalSnapshot{Manifest: m, Files: files}
+		if _, ok := portableHookScript(snap, codexPreToolKey); ok {
+			t.Fatal("restrição desconhecida descartada")
+		}
+	}
+}

@@ -117,6 +117,17 @@ func codexHookDeclaration(snap *pluginpackage.LocalSnapshot) (string, json.RawMe
 			return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
 		}
 		declaration = extension["hooks"]
+		if declaration != nil {
+			// A projeção comum usa a mesma classificação de campos do manifesto Codex.
+			if origin == "plugin.json" {
+				extension["name"], _ = json.Marshal(manifest.Name)
+			}
+			projected, _ := json.Marshal(extension)
+			_, checked, _, err := pluginpackage.CapturedManifest(map[string][]byte{".codex-plugin/plugin.json": projected})
+			if err != nil || len(checked.Unmapped) != 0 {
+				return "", nil, []Component{{Key: "manifest/com.openai", Name: label, Entry: source, Kind: "hostRequirement", Reason: "manifestConfiguration"}}
+			}
+		}
 	default:
 		return "", nil, nil
 	}
