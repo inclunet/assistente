@@ -66,12 +66,12 @@ func TestChatGPTRequestAndTerminalEvents(t *testing.T) {
 }
 func TestChatGPTCatalogPreservesAccountOrderAndLabels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprint(w, `{"models":[{"slug":"z","display_name":"Preferred","visibility":"list"},{"slug":"hidden","visibility":"hidden"},{"slug":"a","display_name":"Second","visibility":"list"}]}`)
+		_, _ = fmt.Fprint(w, `{"models":[{"slug":"z","display_name":"Preferred","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"advanced"}]},{"slug":"hidden","visibility":"hidden","default_reasoning_level":{}},{"slug":"a","display_name":"Second","visibility":"list"}]}`)
 	}))
 	defer server.Close()
 	p := NewOpenAIResponsesProvider(&ProviderConfig{ID: "chatgpt", Type: ProviderChatGPT, BaseURL: server.URL, AuthMode: AuthModeNone}, nil)
 	models, err := p.ModelOptions(context.Background())
-	if err != nil || len(models) != 2 || models[0].Value != "z" || models[0].Label != "Preferred" {
+	if err != nil || len(models) != 2 || models[0].Value != "z" || models[0].Label != "Preferred" || models[0].Catalog == nil || models[0].Catalog.Parameters["reasoning_effort"].Default != "low" || strings.Join(models[0].Catalog.Parameters["reasoning_effort"].Choices, ",") != "low,advanced" || models[1].Catalog != nil {
 		t.Fatalf("models=%+v err=%v", models, err)
 	}
 }

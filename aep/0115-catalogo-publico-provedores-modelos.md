@@ -1,6 +1,6 @@
 # AEP-0115 — Catálogo público de provedores e modelos
 
-Status: Done — contrato aprovado; fases 1 (schema e asset inicial) e 2 (consumo, validação e cache backend) implementadas; fase 3 concluída com persistência explícita, formulário por perfis, aceite por conexão para HTTP remoto e fábrica backend allowlisted; provedores legados sem aceite permanecem editáveis e bloqueados até reautorização explícita; onboarding desktop reutiliza o formulário; CLI consolidada com autenticação e cadastro compartilhados; fase 4 concluída com resolução exata, vínculos privados por conexão e contratos de parâmetros compartilhados entre editor e envio; fase 5 de vozes concluída; Cohere e Ollama usam Chat Completions OpenAI-compatible; fase 6 concluída com manutenção editorial e validação antes da publicação
+Status: Done — contrato aprovado; fases 1 (schema e asset inicial) e 2 (consumo, validação e cache backend) implementadas; fase 3 concluída com persistência explícita, formulário por perfis, aceite por conexão para HTTP remoto e fábrica backend allowlisted; provedores legados sem aceite permanecem editáveis e bloqueados até reautorização explícita; onboarding desktop reutiliza o formulário; CLI consolidada com autenticação e cadastro compartilhados; fase 4 concluída com resolução exata, vínculos privados por conexão e contratos de parâmetros compartilhados entre editor e envio, incluindo o login ChatGPT; fase 5 de vozes concluída; Cohere e Ollama usam Chat Completions OpenAI-compatible; fase 6 concluída com manutenção editorial e validação antes da publicação
 
 ## Resumo
 
@@ -118,6 +118,16 @@ de contexto/entrada/saída e capacidades TTS. Cada recurso usa `supported`,
 Esses dados têm uso funcional: delimitam parâmetros e opções no editor e são
 validados pelo backend antes do envio. A validação do servidor continua sendo
 necessária, pois o catálogo pode estar desatualizado.
+
+A conexão OAuth ChatGPT usa a seção opcional `chatgpt_reasoning`, indexada pelo
+slug exato apresentado pela conta. Essa seção só enriquece modelos visíveis.
+Os níveis da descoberta autenticada substituem integralmente os dados editoriais.
+Uma lista explicitamente vazia suprime o parâmetro. A ausência de níveis permite
+enriquecimento pelo catálogo. OAuth continua independente dos perfis HTTP e de
+aliases. O editor e o envio resolvem esse contrato no backend. A descoberta
+recente pode ser reutilizada por até um minuto na mesma sessão, conexão e
+revisão da autorização. Listagens explícitas atualizam os metadados. A opção
+de omitir o parâmetro dispensa essa consulta no envio.
 
 ### Contrato efetivo de parâmetros
 

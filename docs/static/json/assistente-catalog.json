@@ -1,7 +1,13 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-06.1",
-  "updated_at": "2026-12-06T00:00:00Z",
+  "catalog_version": "2026-12-06.2",
+  "updated_at": "2026-12-07T01:43:20Z",
+  "chatgpt_reasoning": {
+    "gpt-6.2-sol": {"support": "supported", "choices": ["low", "medium", "high", "xhigh", "max", "ultra"], "default": "medium"},
+    "gpt-6.2-astra": {"support": "supported", "choices": ["low", "medium", "high"], "default": "low"},
+    "gpt-6.1-terra": {"support": "supported", "choices": ["low", "medium", "high", "xhigh"], "default": "low"},
+    "gpt-6-luna": {"support": "supported", "choices": ["low", "medium", "high", "xhigh", "max"], "default": "medium"}
+  },
   "servers": [
     {
       "id": "openai",

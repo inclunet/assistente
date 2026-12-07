@@ -1,6 +1,9 @@
 package providers
 
 import (
+	"context"
+	"slices"
+
 	"assistente/internal/llm"
 	"assistente/internal/llmcapabilities"
 	"assistente/internal/llmcatalog"
@@ -9,9 +12,15 @@ import (
 // ChatParameterContract resolves the exact connection snapshot used by the
 // caller. Local restrictions are supplied by the authenticated compatibility
 // lookup, never inferred from catalog metadata.
-func (s *Service) ChatParameterContract(provider *llm.ProviderConfig, modelID string, unsupported []string) map[string]llmcatalog.Parameter {
+func (s *Service) ChatParameterContract(ctx context.Context, client llm.ChatProvider, provider *llm.ProviderConfig, modelID string, unsupported []string) map[string]llmcatalog.Parameter {
 	fields := make(map[string]llmcatalog.Parameter)
-	if provider != nil && s.catalogSnapshot != nil {
+	if provider != nil && provider.Type == llm.ProviderChatGPT {
+		if client != nil && modelID != "" && !slices.Contains(unsupported, "reasoning_effort") {
+			if field, ok := s.chatGPTParameter(ctx, client, provider, modelID); ok {
+				fields["reasoning_effort"] = field
+			}
+		}
+	} else if provider != nil && s.catalogSnapshot != nil {
 		model := s.catalogSnapshot().Document.ResolveModels(provider.ServerProfileID, string(provider.GetAPIFormat()), []string{modelID}, provider.ModelAliases)[modelID]
 		for name, field := range model.Parameters {
 			fields[name] = field
@@ -41,7 +50,7 @@ func (s *Service) ChatParameterContract(provider *llm.ProviderConfig, modelID st
 
 // ApplyChatParameterContract prepares a request copy without writing defaults
 // back to the profile. A suppressed field cannot receive a catalog default.
-func (s *Service) ApplyChatParameterContract(provider *llm.ProviderConfig, params llm.ChatParams) (llm.ChatParams, error) {
+func (s *Service) ApplyChatParameterContract(ctx context.Context, client llm.ChatProvider, provider *llm.ProviderConfig, params llm.ChatParams) (llm.ChatParams, error) {
 	if provider != nil {
 		params.Model = llm.ResolveModel(provider, params.Model)
 	}
@@ -60,7 +69,11 @@ func (s *Service) ApplyChatParameterContract(provider *llm.ProviderConfig, param
 			unsupported = append(unsupported, string(name))
 		}
 	}
-	fields := s.ChatParameterContract(provider, params.Model, unsupported)
+	// Empty/off intentionally omits this field even if the login catalog has a default.
+	if provider != nil && provider.Type == llm.ProviderChatGPT && params.ReasoningEffort != nil && (params.Reasoning() == "" || params.Reasoning() == "off") {
+		client = nil
+	}
+	fields := s.ChatParameterContract(ctx, client, provider, params.Model, unsupported)
 	if err := fields["context_window"].ValidateValue("context_window", params.ContextWindow); err != nil {
 		return params, err
 	}

@@ -619,6 +619,7 @@ export namespace apidto {
 	}
 	export class CanonicalMetadata {
 	    canResumeTools?: boolean;
+	    canResumeAfterOutputLimit?: boolean;
 	    thinking?: boolean;
 	    terminalReason?: string;
 	    createdAt: string;
@@ -641,6 +642,7 @@ export namespace apidto {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.canResumeTools = source["canResumeTools"];
+	        this.canResumeAfterOutputLimit = source["canResumeAfterOutputLimit"];
 	        this.thinking = source["thinking"];
 	        this.terminalReason = source["terminalReason"];
 	        this.createdAt = source["createdAt"];
@@ -7484,6 +7486,7 @@ export namespace llmcatalog {
 	    servers: Server[];
 	    models: Model[];
 	    exposures: Exposure[];
+	    chatgpt_reasoning?: Record<string, Parameter>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Document(source);
@@ -7497,6 +7500,7 @@ export namespace llmcatalog {
 	        this.servers = this.convertValues(source["servers"], Server);
 	        this.models = this.convertValues(source["models"], Model);
 	        this.exposures = this.convertValues(source["exposures"], Exposure);
+	        this.chatgpt_reasoning = this.convertValues(source["chatgpt_reasoning"], Parameter, true);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

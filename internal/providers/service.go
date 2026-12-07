@@ -66,6 +66,7 @@ type ServiceConfig struct {
 // Service encapsula a lógica de negócio de gerenciamento de provedores LLM.
 // Não depende de Wails — é testável de forma isolada.
 type Service struct {
+	chatGPTDirectory chatGPTDirectoryCache
 	skipBootRepairs  bool
 	publicationMu    sync.Mutex
 	oauth            *oauthflow.Service
@@ -1422,9 +1423,17 @@ func (s *Service) modelCatalog(
 	}
 	catalog.Agent = provider.IsACP()
 	catalog.UsesChatGPTPlan = provider.Type == llm.ProviderChatGPT
+	var scope chatGPTDirectoryScope
+	if catalog.UsesChatGPTPlan {
+		scope = s.directoryScope(ctx, provider)
+	}
+	started := time.Now()
 	models, err := list(ctx, cp)
 	if err != nil {
 		return llm.ModelCatalog{}, err
+	}
+	if catalog.UsesChatGPTPlan {
+		s.chatGPTDirectory.publish(scope, started, accountReasoning(models))
 	}
 	if len(models) > 0 {
 		catalog.Models = append([]llm.ModelOption(nil), models...)

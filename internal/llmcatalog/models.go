@@ -11,12 +11,13 @@ import (
 // immutable when sharing it: its maps and slices are reference types. Clone
 // makes an independent copy for callers that need to mutate a document.
 type Document struct {
-	SchemaVersion  int        `json:"schema_version"`
-	CatalogVersion string     `json:"catalog_version"`
-	UpdatedAt      string     `json:"updated_at"`
-	Servers        []Server   `json:"servers"`
-	Models         []Model    `json:"models"`
-	Exposures      []Exposure `json:"exposures"`
+	SchemaVersion    int                  `json:"schema_version"`
+	CatalogVersion   string               `json:"catalog_version"`
+	UpdatedAt        string               `json:"updated_at"`
+	Servers          []Server             `json:"servers"`
+	Models           []Model              `json:"models"`
+	Exposures        []Exposure           `json:"exposures"`
+	ChatGPTReasoning map[string]Parameter `json:"chatgpt_reasoning,omitempty"`
 }
 
 type Server struct {
@@ -172,6 +173,7 @@ type Exposure struct {
 // Clone returns an independent deep copy.
 func (d Document) Clone() Document {
 	clone := d
+	clone.ChatGPTReasoning = cloneParameters(d.ChatGPTReasoning)
 	clone.Servers = make([]Server, len(d.Servers))
 	for i, server := range d.Servers {
 		clone.Servers[i] = server

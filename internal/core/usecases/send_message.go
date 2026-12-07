@@ -541,7 +541,7 @@ func (uc *SendMessageUseCase) Execute(req SendMessageRequest) (string, error) {
 		}
 	}
 	params.Compatibility = uc.loadCompatibilityState(ctx, providerConfig, params.Model)
-	params, err = uc.providerSvc.ApplyChatParameterContract(providerConfig, params)
+	params, err = uc.providerSvc.ApplyChatParameterContract(ctx, requestStreamer, providerConfig, params)
 	if err != nil {
 		uc.emitter.Emit("chat:error", ports.ErrorEvent{ConversationID: req.ConversationID, SurfaceOrigin: surfaceOrigin, Error: err.Error()})
 		return "", err
