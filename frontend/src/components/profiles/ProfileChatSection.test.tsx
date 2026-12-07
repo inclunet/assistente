@@ -33,8 +33,8 @@ vi.mock('react-i18next', () => ({
         'providerForm.streamIdleTimeout': 'Timeout (segundos)',
         'profiles.chatSection.reasoning': 'Raciocínio (Reasoning)',
         'profiles.chatSection.reasoningOllama': 'Ativado (Ollama)',
-        'profiles.chatSection.reasoningOff': 'Desativado',
-        'profiles.chatSection.reasoningNone': 'Mínimo (none)',
+        'profiles.chatSection.reasoningOff': 'Omitir parâmetro',
+        'profiles.chatSection.reasoningNone': 'Solicitar desativação (none)',
         'profiles.chatSection.reasoningLow': 'Baixo (low)',
         'profiles.chatSection.reasoningMedium': 'Médio (medium)',
         'profiles.chatSection.reasoningHigh': 'Alto (high)',
@@ -218,7 +218,7 @@ describe('ProfileChatSection', () => {
       parameterContract={{ reasoning_effort: { support: 'supported', choices: ['medium', 'xhigh'], default: 'medium' } }} />);
     const select = screen.getByLabelText('Raciocínio (Reasoning)');
     expect(select).toHaveValue('xhigh');
-    expect(screen.queryByRole('option', { name: 'low' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Baixo (low)' })).not.toBeInTheDocument();
     await user.selectOptions(select, 'model-default');
     expect(onChange).toHaveBeenCalledWith('reasoning_effort', null);
   });
@@ -234,6 +234,7 @@ describe('ProfileChatSection', () => {
     expect(onChange).toHaveBeenLastCalledWith('reasoning_effort', null);
     rerender(<ProfileChatSection {...defaultProps} parameterContract={{}} reasoningEffort={null} onChange={onChange} />);
     expect(select).toHaveValue('model-default');
+    expect((select as HTMLSelectElement).options).toHaveLength(2);
     fireEvent.change(screen.getByLabelText('profiles.chatSection.reasoningCustom'), { target: { value: 'adaptive' } });
     expect(onChange).toHaveBeenLastCalledWith('reasoning_effort', 'adaptive');
     rerender(<ProfileChatSection {...defaultProps} parameterContract={{}} reasoningEffort="adaptive" onChange={onChange} />);

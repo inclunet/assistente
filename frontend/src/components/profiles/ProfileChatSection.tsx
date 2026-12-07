@@ -5,6 +5,16 @@ import { ModelPicker } from '../pickers/ModelPicker';
 import type { llmcatalog } from '@wailsjs/go/models';
 import { Input } from '../ui/Input';
 
+// Translate declared levels and preserve provider-specific names verbatim.
+const effortLabels = new Map([
+  ['none', 'profiles.chatSection.reasoningNone'],
+  ['low', 'profiles.chatSection.reasoningLow'],
+  ['medium', 'profiles.chatSection.reasoningMedium'],
+  ['high', 'profiles.chatSection.reasoningHigh'],
+  ['xhigh', 'profiles.chatSection.reasoningXhigh'],
+  ['max', 'profiles.chatSection.reasoningMax'],
+]);
+
 interface PromptCacheValue {
   enabled?: boolean;
   provider_hints?: boolean;
@@ -138,6 +148,11 @@ export function ProfileChatSection({
   const rateLimitBurstValue = rateLimitBurst ?? 0;
   const reasoningValue = reasoningEffort == null ? 'model-default' : reasoningEffort || 'off';
   const reasoningChoices = parameterContract.reasoning_effort?.choices;
+  const reasoningOptions = reasoningChoices?.filter(value => value !== 'off')
+    .map(value => {
+      const label = effortLabels.get(value);
+      return <option key={value} value={value}>{label ? t(label) : value}</option>;
+    });
   const reasoningInvalid = reasoningEffort != null && reasoningValue !== 'off'
     && reasoningChoices != null && !reasoningChoices.includes(reasoningValue);
   const promptCacheEnabledValue = promptCache?.enabled ?? false;
@@ -268,7 +283,7 @@ export function ProfileChatSection({
             <option value="model-default">{t('profiles.chatSection.modelDefault')}</option>
             <option value="off">{t('profiles.chatSection.reasoningOff')}</option>
             {(reasoningInvalid || (!reasoningChoices && reasoningEffort && reasoningEffort !== 'off')) && <option value={reasoningValue}>{reasoningValue}</option>}
-            {reasoningChoices?.filter((value) => value !== 'off').map((value) => <option key={value} value={value}>{value}</option>)}
+            {reasoningOptions}
           </select>
           {!reasoningChoices && <Input
             id="chat-reasoning-custom" label={t('profiles.chatSection.reasoningCustom')}
