@@ -17,9 +17,16 @@ restrições aprendidas durante o uso.
 ## Quando atualizar
 
 O mantenedor revisa o catálogo **mensalmente** e também quando houver lançamento,
-descontinuação ou correção relevante de um provedor. A revisão mensal é um
-procedimento editorial: não cria um job, sondagem paga ou atualização automática
-dos dados.
+descontinuação ou correção relevante de um provedor. Em **Actions → Curadoria do catálogo**, o relatório do primeiro dia do mês
+também pode ser executado manualmente. Ele compara as rotas OpenRouter com
+o endpoint público de modelos e identifica os padrões de servidor sem associação.
+Uma divergência ou falha de consulta deixa a execução vermelha. O resumo indica
+quais modelos do login ChatGPT e rotas diretas exigem conferência editorial.
+Confira limites, ferramentas e esforço na documentação do provedor da rota.
+Para aliases como `mistral-small-latest`, confirme também o modelo de destino.
+Na ausência de evidência, mantenha o campo desconhecido. Publique correções por PR.
+
+Na Perplexity, Sonar aparece como descontinuado. O provedor documenta a continuidade de chamadas síncronas e em streaming durante a [migração para a Agent API](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview).
 
 Cada atualização é um PR pequeno. Prefira revisar um provedor ou família de
 modelos por vez. Não é necessário esperar a revisão de todos os provedores para

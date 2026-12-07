@@ -1,0 +1,22 @@
+name: Curadoria do catálogo
+
+on:
+  schedule:
+    - cron: '23 12 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testar comparação das rotas
+        run: python3 -B -m unittest discover -s .github/scripts -p test_auditar_catalogo.py
+      - name: Comparar metadados públicos
+        run: python3 -B .github/scripts/auditar_catalogo.py

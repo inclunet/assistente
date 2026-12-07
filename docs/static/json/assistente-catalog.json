@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-06.2",
-  "updated_at": "2026-12-07T01:43:20Z",
+  "catalog_version": "2026-12-07.1",
+  "updated_at": "2026-12-07T03:18:00Z",
   "chatgpt_reasoning": {
     "gpt-6.2-sol": {"support": "supported", "choices": ["low", "medium", "high", "xhigh", "max", "ultra"], "default": "medium"},
     "gpt-6.2-astra": {"support": "supported", "choices": ["low", "medium", "high"], "default": "low"},
@@ -109,13 +109,13 @@
       "auth": {"mode": "bearer_api_key", "required": true},
       "signup_url": "https://platform.deepseek.com/",
       "api_key_url": "https://platform.deepseek.com/api_keys",
-      "default_model_id": "deepseek-chat",
+      "default_model_id": "deepseek-flash",
       "endpoints": {"chat": {"path": "/chat/completions"}, "models": {"path": "/models"}},
       "fields": {
         "base_url": {"policy": "fixed", "default": "https://api.deepseek.com/v1"},
         "api_format": {"policy": "fixed", "default": "openai"},
         "auth.mode": {"policy": "fixed", "default": "bearer_api_key"},
-        "default_model_id": {"policy": "editable", "default": "deepseek-chat"}
+        "default_model_id": {"policy": "editable", "default": "deepseek-flash"}
       }
     },
     {
@@ -397,25 +397,89 @@
   ],
   "models": [
     {
+      "id": "perplexity/sonar",
+      "vendor": "Perplexity",
+      "name": "Sonar",
+      "status": "deprecated",
+      "capabilities": {"input.text": "supported", "output.text": "supported"}
+    },
+    {
+      "id": "meta/llama-3.3-70b-instruct",
+      "vendor": "Meta",
+      "name": "Llama 3.3 70B Instruct",
+      "status": "active",
+      "capabilities": {
+        "input.text": "supported",
+        "output.text": "supported",
+        "tools.function_calling": "supported"
+      },
+      "limits": {
+        "context_tokens": 131072
+      }
+    },
+    {
+      "id": "mistral/mistral-small-2603",
+      "vendor": "Mistral AI",
+      "name": "Mistral Small 4",
+      "status": "active",
+      "capabilities": {
+        "input.text": "supported",
+        "output.text": "supported",
+        "tools.function_calling": "supported",
+        "input.image": "supported",
+        "reasoning": "supported",
+        "output.structured": "supported"
+      }
+    },
+    {
       "id": "deepseek/deepseek-v4.1-flash",
       "vendor": "DeepSeek",
       "name": "DeepSeek V4.1 Flash",
       "status": "active",
-      "capabilities": {"reasoning": "supported"}
+      "capabilities": {
+        "input.text": "supported",
+        "output.text": "supported",
+        "tools.function_calling": "supported",
+        "input.image": "supported",
+        "reasoning": "supported"
+      },
+      "limits": {
+        "context_tokens": 1048576
+      }
     },
     {
       "id": "openai/gpt-6.2-sol",
       "vendor": "OpenAI",
       "name": "GPT-6.2 Sol",
       "status": "active",
-      "capabilities": {"reasoning": "supported"}
+      "capabilities": {
+        "input.text": "supported",
+        "output.text": "supported",
+        "tools.function_calling": "supported",
+        "input.image": "supported",
+        "reasoning": "supported"
+      },
+      "limits": {
+        "context_tokens": 1050000,
+        "max_output_tokens": 128000
+      }
     },
     {
       "id": "openai/gpt-6-luna",
       "vendor": "OpenAI",
       "name": "GPT-6 Luna",
       "status": "active",
-      "capabilities": {"reasoning": "supported"}
+      "capabilities": {
+        "input.text": "supported",
+        "output.text": "supported",
+        "tools.function_calling": "supported",
+        "input.image": "supported",
+        "reasoning": "supported"
+      },
+      "limits": {
+        "context_tokens": 1050000,
+        "max_output_tokens": 128000
+      }
     },
     {
       "id": "openai/gpt-6.1-sol",
@@ -517,6 +581,43 @@
   ],
   "exposures": [
     {
+      "server_profile_id": "perplexity",
+      "api_format": "openai",
+      "exposed_model_id": "sonar",
+      "canonical_model_id": "perplexity/sonar"
+    },
+    {
+      "server_profile_id": "deepseek",
+      "api_format": "openai",
+      "exposed_model_id": "deepseek-flash",
+      "canonical_model_id": "deepseek/deepseek-v4.1-flash",
+      "parameter_overrides": {
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 393216
+        },
+        "reasoning_effort": {"support": "supported", "choices": ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"], "default": "high"}
+      }
+    },
+    {
+      "server_profile_id": "groq",
+      "api_format": "openai",
+      "exposed_model_id": "llama-3.3-70b-versatile",
+      "canonical_model_id": "meta/llama-3.3-70b-instruct",
+      "parameter_overrides": {
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 32768
+        }
+      }
+    },
+    {
+      "server_profile_id": "mistral",
+      "api_format": "openai",
+      "exposed_model_id": "mistral-small-latest",
+      "canonical_model_id": "mistral/mistral-small-2603"
+    },
+    {
       "server_profile_id": "openai",
       "api_format": "openai_responses",
       "exposed_model_id": "gpt-6.1-sol",
@@ -567,6 +668,7 @@
       "exposed_model_id": "deepseek/deepseek-v4.1-flash",
       "canonical_model_id": "deepseek/deepseek-v4.1-flash",
       "parameter_overrides": {
+        "max_output_tokens": {"support": "supported", "maximum": 943718},
         "reasoning_effort": {"support": "supported", "choices": ["none", "low", "high", "max"], "default": "high"}
       }
     },
@@ -595,6 +697,7 @@
       "exposed_model_id": "x-ai/grok-4.6",
       "canonical_model_id": "xai/grok-4.6",
       "parameter_overrides": {
+        "max_output_tokens": {"support": "supported", "maximum": 450000},
         "reasoning_effort": {"support": "supported", "choices": ["low", "medium", "high", "xhigh"], "default": "high"}
       }
     },

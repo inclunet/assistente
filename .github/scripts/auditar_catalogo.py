@@ -1,0 +1,95 @@
+"""Auditoria editorial das rotas públicas. Executar na raiz do repositório."""
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.request import urlopen
+
+SOURCE = "https://openrouter.ai/api/v1/models"
+CATALOG = Path("docs/static/json/assistente-catalog.json")
+
+
+def output_maximum(model, route):
+    overrides = route.get("parameter_overrides", {})
+    if "max_output_tokens" in overrides:
+        return overrides["max_output_tokens"].get("maximum")
+    field = model.get("parameters", {}).get("max_output_tokens", {})
+    values = [field.get("maximum")]
+    if field.get("support") != "unsupported":
+        values.append(model.get("limits", {}).get("max_output_tokens"))
+    return min((value for value in values if value is not None), default=None)
+
+
+def compare_route(model, route, remote):
+    limits = model.get("limits", {})
+    params = model.get("parameters", {}) | route.get("parameter_overrides", {})
+    caps = model.get("capabilities", {}) | route.get("capability_overrides", {})
+    effort = params.get("reasoning_effort", {})
+    reasoning = remote.get("reasoning") or {}
+    supported = remote.get("supported_parameters")
+    tools = None if supported is None else ("supported" if "tools" in supported else "unsupported")
+    checks = [
+        ("context_tokens", limits.get("context_tokens"), remote.get("context_length")),
+        ("max_output_tokens", output_maximum(model, route),
+         (remote.get("top_provider") or {}).get("max_completion_tokens")),
+        ("tools.function_calling", caps.get("tools.function_calling"), tools),
+        ("reasoning_effort.choices", sorted(effort.get("choices", [])),
+         sorted(reasoning["supported_efforts"]) if reasoning.get("supported_efforts") is not None else None),
+        ("reasoning_effort.default", effort.get("default"), reasoning.get("default_effort")),
+    ]
+    if effort:
+        accepts_effort = None if supported is None else ("supported" if "reasoning_effort" in supported else "unsupported")
+        checks.append(("reasoning_effort.support", effort.get("support"), accepts_effort))
+    for field, local, published in checks:
+        if published is None:
+            if local:
+                yield f"{field}: fonte sem valor para conferir {local!r}"
+        elif local != published:
+            yield f"{field}: catálogo {local!r}, fonte {published!r}"
+
+
+def audit(catalog, upstream):
+    models = {m["id"]: m for m in catalog["models"]}
+    remote = {m["id"]: m for m in upstream}
+    routes = catalog["exposures"]
+    issues, manual = [], []
+    for route in routes:
+        server, name = route["server_profile_id"], route["exposed_model_id"]
+        if server != "openrouter":
+            manual.append(f"{server} / {name}")
+        elif name not in remote:
+            issues.append(f"OpenRouter / {name}: ID ausente na listagem pública")
+        else:
+            for detail in compare_route(models[route["canonical_model_id"]], route, remote[name]):
+                issues.append(f"OpenRouter / {name}: {detail}")
+    for server in catalog["servers"]:
+        default = server.get("default_model_id")
+        if default and not any((r["server_profile_id"], r["api_format"], r["exposed_model_id"]) ==
+                               (server["id"], server["api_format"], default) for r in routes):
+            issues.append(f"{server['id']}: modelo padrão {default} sem associação")
+    manual.extend(f"Login ChatGPT / {name}" for name in catalog.get("chatgpt_reasoning", {}))
+    return issues, manual
+
+
+def main():
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    with urlopen(SOURCE, timeout=30) as response:
+        data = json.load(response)["data"]
+    if not isinstance(data, list) or not data:
+        raise ValueError("OpenRouter retornou uma listagem inválida ou vazia")
+    issues, manual = audit(catalog, data)
+    # An indented Markdown block treats provider metadata as text in Actions.
+    lines = [f"## Catálogo {catalog['catalog_version']}", "", "### Divergências", ""]
+    lines.extend("    " + line for entry in issues or ["Nenhuma nos campos comparados."] for line in entry.splitlines())
+    lines.extend(["", "### Conferir na fonte da rota", ""])
+    lines.extend("    " + item for item in manual)
+    report = "\n".join(lines) + "\n"
+    print(report)
+    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write(report)
+    return bool(issues)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
