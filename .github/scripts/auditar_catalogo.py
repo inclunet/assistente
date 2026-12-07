@@ -1,10 +1,12 @@
 """Auditoria editorial das rotas públicas. Executar na raiz do repositório."""
 import json
+from http.client import HTTPException
 import os
 import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+from openrouter_vozes import SOURCE as SPEECH_SOURCE, audit_speech
 from openrouter_catalogo import chat_models, reasoning_default, records, route_metadata, route_model_id
 
 SOURCE = "https://openrouter.ai/api/v1/models"
@@ -72,6 +74,8 @@ def audit(catalog, upstream):
         server, name = route["server_profile_id"], route["exposed_model_id"]
         if server != "openrouter" or route["api_format"] != "openai":
             manual.append(f"{server} / {name}")
+        elif route.get("selection_mode") and name not in remote:
+            continue  # A rota de síntese é conferida no diretório de voz.
         elif name not in remote:
             issues.append(f"OpenRouter / {name}: ID ausente na listagem pública")
         elif route["canonical_model_id"] == route_model_id(name):
@@ -110,13 +114,21 @@ def audit(catalog, upstream):
     return issues, manual
 
 
-def main():
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    with urlopen(SOURCE, timeout=30) as response:
+def fetch_models(url):
+    with urlopen(url, timeout=30) as response:
         data = json.load(response)["data"]
     if not isinstance(data, list) or not data:
         raise ValueError("OpenRouter retornou uma listagem inválida ou vazia")
-    issues, manual = audit(catalog, data)
+    return data
+
+
+def main():
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    issues, manual = audit(catalog, fetch_models(SOURCE))
+    try:
+        issues.extend(audit_speech(catalog["exposures"], fetch_models(SPEECH_SOURCE)))
+    except (HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        issues.append(f"OpenRouter / síntese: falha ao consultar ou interpretar a listagem: {error}")
     # An indented Markdown block treats provider metadata as text in Actions.
     lines = [f"## Catálogo {catalog['catalog_version']}", "", "### Divergências", ""]
     lines.extend("    " + line for entry in issues or ["Nenhuma nos campos comparados."] for line in entry.splitlines())

@@ -436,7 +436,7 @@ suas URLs; os novos valores aplicam-se ao perfil selecionado explicitamente.
 
 6. **Manutenção do catálogo — concluída.** Revisão editorial mensal e por
    lançamento, descontinuação ou correção relevante, em PRs pequenos por provedor.
-   Um workflow mensal compara o catálogo com metadados públicos e lista as rotas que exigem conferência editorial. A auditoria cobre também novas ofertas OpenRouter que anunciem Chat Completions e saída de texto. Identidades específicas da oferta preservam a janela do gateway sem atribuí-la à API nativa; o ID remoto permanece literal. A UI não realiza sondagem paga. O guia
+   Um workflow mensal compara o catálogo com metadados públicos e lista as rotas que exigem conferência editorial. A auditoria cobre também novas ofertas OpenRouter que anunciem Chat Completions e saída de texto. Identidades específicas da oferta preservam a janela do gateway sem atribuí-la à API nativa; o ID remoto permanece literal. A auditoria também consulta o diretório público de síntese e confere os IDs de voz por rota compatível com a saída MP3 do cliente. A UI não realiza sondagem paga. O guia
    `docs/content/guias/CATALOGO_PROVEDORES_MODELOS.md` define edição, versão,
    timestamp UTC, tratamento de informações desconhecidas e correção de dados
    publicados. Sondagens opcionais exigem escopo e orçamento delimitados.

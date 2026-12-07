@@ -1,6 +1,9 @@
 import unittest
+from http.client import IncompleteRead
+from unittest.mock import patch
 
-from auditar_catalogo import audit, compare_route, output_maximum
+from auditar_catalogo import audit, compare_route, main, output_maximum
+from openrouter_vozes import audit_speech, speech_voices
 from openrouter_catalogo import chat_models, records
 
 
@@ -23,6 +26,35 @@ class CatalogAuditTest(unittest.TestCase):
 
         remote["supported_parameters"].remove("reasoning_effort")
         self.assertTrue(any("reasoning_effort.support" in issue for issue in compare_route(model, route, remote)))
+
+    def test_speech_matches_voice_and_format_on_the_same_endpoint(self):
+        def endpoint(fmt, voices, turns="optional"):
+            return {"input_modalities": [{"type": "text", "turns": turns}], "output_modalities": [{
+                "type": "speech", "supported_parameters": {
+                    "voice": {"type": "enum", "values": voices}, "response_format": {"values": [fmt]}}}]}
+        remote = {"id": "vendor/speech", "endpoints": [endpoint("mp3", ["Ana", "Bia"]),
+                  endpoint("wav", ["Lia"]), endpoint("mp3", ["Gui"], "required")]}
+        self.assertEqual(speech_voices([remote]), {"vendor/speech": ["Ana", "Bia"]})
+        route = {"server_profile_id": "openrouter", "api_format": "openai", "exposed_model_id": "vendor/speech",
+                 "selection_mode": "model_and_voice", "voices": {"completeness": "partial", "items": [{"id": "Bia"}, {"id": "Ana"}]}}
+        self.assertEqual(audit_speech([route], [remote]), [])
+        route["voices"]["completeness"] = "complete"
+        self.assertTrue(audit_speech([route], [remote]))
+        route["voices"]["completeness"] = "partial"
+        self.assertTrue(audit_speech([], [remote]))
+        remote["endpoints"] = [endpoint("wav", ["Ana", "Bia"])]
+        self.assertTrue(audit_speech([route], [remote]))
+
+    def test_speech_failure_preserves_chat_report_and_failure(self):
+        for error in (TimeoutError("timeout"), IncompleteRead(b"parcial", 10)):
+            with self.subTest(error=error):
+                with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}), \
+                     patch("auditar_catalogo.fetch_models", side_effect=[[], error]), \
+                     patch("auditar_catalogo.audit", return_value=(["divergência de chat"], [])), \
+                     patch("builtins.print") as report:
+                    self.assertTrue(main())
+                self.assertIn("divergência de chat", report.call_args.args[0])
+                self.assertIn("síntese: falha", report.call_args.args[0])
 
     def test_output_contract_precedence(self):
         model = {"limits": {"max_output_tokens": 200}, "parameters": {"max_output_tokens": {"maximum": 300}}}
