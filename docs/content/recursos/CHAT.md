@@ -245,7 +245,8 @@ O chat diferencia seis situações:
   contradizer esse sinal pela quantidade de texto visível. Em modelos que contabilizam o raciocínio
   na saída de Chat Completions, ele compartilha o limite com a resposta. No perfil,
   escolher o esforço `low` pede menos raciocínio quando o modelo aceita esse
-  nível. A opção “Desativado” omite o parâmetro nesse protocolo e o provedor
+  nível. Sem uma lista de níveis no catálogo, o perfil permite digitar um valor
+  aceito pela conexão. A opção “Omitir parâmetro” omite o parâmetro nesse protocolo e o provedor
   pode aplicar seu próprio padrão. Para modelos que aceitam `none`, esse valor
   solicita explicitamente a desativação. Ao atingir o teto, o log registra
   `output_limit` e `reasoning_effort_sent` da requisição efetiva.

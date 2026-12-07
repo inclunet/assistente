@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-10-30.3",
-  "updated_at": "2026-10-30T12:19:52Z",
+  "catalog_version": "2026-12-06.1",
+  "updated_at": "2026-12-06T00:00:00Z",
   "servers": [
     {
       "id": "openai",
@@ -391,6 +391,27 @@
   ],
   "models": [
     {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "vendor": "DeepSeek",
+      "name": "DeepSeek V4.1 Flash",
+      "status": "active",
+      "capabilities": {"reasoning": "supported"}
+    },
+    {
+      "id": "openai/gpt-6.2-sol",
+      "vendor": "OpenAI",
+      "name": "GPT-6.2 Sol",
+      "status": "active",
+      "capabilities": {"reasoning": "supported"}
+    },
+    {
+      "id": "openai/gpt-6-luna",
+      "vendor": "OpenAI",
+      "name": "GPT-6 Luna",
+      "status": "active",
+      "capabilities": {"reasoning": "supported"}
+    },
+    {
       "id": "openai/gpt-6.1-sol",
       "vendor": "OpenAI",
       "name": "GPT-6.1 Sol",
@@ -499,10 +520,77 @@
       }
     },
     {
+      "server_profile_id": "openai",
+      "api_format": "openai_responses",
+      "exposed_model_id": "gpt-6-luna",
+      "canonical_model_id": "openai/gpt-6-luna",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium"}
+      }
+    },
+    {
       "server_profile_id": "openrouter",
       "api_format": "openai",
       "exposed_model_id": "openai/gpt-6.1-sol",
-      "canonical_model_id": "openai/gpt-6.1-sol"
+      "canonical_model_id": "openai/gpt-6.1-sol",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["low", "medium", "high", "xhigh", "max"], "default": "medium"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "openai/gpt-6.2-sol",
+      "canonical_model_id": "openai/gpt-6.2-sol",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["low", "medium", "high", "xhigh", "max"], "default": "medium"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "openai/gpt-6-luna",
+      "canonical_model_id": "openai/gpt-6-luna",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "deepseek/deepseek-v4.1-flash",
+      "canonical_model_id": "deepseek/deepseek-v4.1-flash",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["none", "low", "high", "max"], "default": "high"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "google/gemini-3.8-flash",
+      "capability_overrides": {"output.audio": "unsupported"},
+      "canonical_model_id": "google/gemini-3.8-flash",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["low", "medium", "high"], "default": "medium"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "anthropic/claude-sonnet-5",
+      "canonical_model_id": "anthropic/claude-sonnet-5",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["none", "low", "medium", "high", "xhigh", "max"], "default": "high"}
+      }
+    },
+    {
+      "server_profile_id": "openrouter",
+      "api_format": "openai",
+      "exposed_model_id": "x-ai/grok-4.6",
+      "canonical_model_id": "xai/grok-4.6",
+      "parameter_overrides": {
+        "reasoning_effort": {"support": "supported", "choices": ["low", "medium", "high", "xhigh"], "default": "high"}
+      }
     },
     {
       "server_profile_id": "anthropic",
