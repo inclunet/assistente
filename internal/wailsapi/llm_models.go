@@ -150,7 +150,7 @@ func (m *LLMModels) GetProfileChatParameterContract(providerID, remoteModelID st
 			providerID = resolvedProfile.Chat.LLMProvider
 			remoteModelID = resolvedProfile.Chat.Model
 		}
-		_, provider, err := providerSvc.GetChatProviderWithConfigSnapshot(ctx, providerID)
+		client, provider, err := providerSvc.GetChatProviderWithConfigSnapshot(ctx, providerID)
 		if err != nil {
 			return nil, err
 		}
@@ -164,13 +164,13 @@ func (m *LLMModels) GetProfileChatParameterContract(providerID, remoteModelID st
 		case llm.APIFormatOpenAIResponses:
 			capability = llmcapabilities.CapabilityResponses
 		default:
-			return providerSvc.ChatParameterContract(provider, remoteModelID, nil), nil
+			return providerSvc.ChatParameterContract(ctx, client, provider, remoteModelID, nil), nil
 		}
 		unsupported, err := capabilities.ListUnsupportedFieldCodesForProviderModel(ctx, providerID, remoteModelID, capability, provider.CompatibilityRevision)
 		if err != nil {
 			return nil, err
 		}
-		return providerSvc.ChatParameterContract(provider, remoteModelID, unsupported), nil
+		return providerSvc.ChatParameterContract(ctx, client, provider, remoteModelID, unsupported), nil
 	})
 }
 

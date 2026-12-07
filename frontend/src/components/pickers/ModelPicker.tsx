@@ -30,6 +30,7 @@ export interface ModelPickerProps {
     helpText?: string;
     onAnnounce?: (message: string) => void;
     shortcut?: string;
+    onAccountModelsLoaded?: () => void;
     providerID?: string; // ID do provedor para filtrar modelos
     includeDefaultOption?: boolean;
     defaultOptionLabel?: string;
@@ -74,6 +75,7 @@ export const ModelPicker = forwardRef<ModelPickerRef, ModelPickerProps>(({
   helpText = '',
   onAnnounce,
   shortcut,
+  onAccountModelsLoaded,
   providerID = '', // Provedor específico (se vazio, usa GetModels do ativo)
   includeDefaultOption = false,
   defaultOptionLabel,
@@ -142,6 +144,7 @@ export const ModelPicker = forwardRef<ModelPickerRef, ModelPickerProps>(({
         if (stale()) return obsolete;
         agent = catalog?.agent ?? false;
         setUsesChatGPTPlan(catalog?.usesChatGPTPlan ?? false);
+        if (catalog?.usesChatGPTPlan) onAccountModelsLoaded?.();
         modelsList = (catalog?.models || []).map(({ value, label }) => ({
           value,
           label: label || value,

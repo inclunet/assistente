@@ -22,7 +22,7 @@ func TestPrivateAliasesCRUDAndOfflineRuntime(t *testing.T) {
 	if saved.ModelAliases["private"] != "canonical" {
 		t.Fatal("input map retained")
 	}
-	resolved, err := service.ApplyChatParameterContract(saved, llm.ChatParams{Model: "private"})
+	resolved, err := service.ApplyChatParameterContract(t.Context(), nil, saved, llm.ChatParams{Model: "private"})
 	if err != nil || resolved.Model != "private" || resolved.Temperature == nil || *resolved.Temperature != 0.7 {
 		t.Fatalf("alias contract: %+v %v", resolved, err)
 	}

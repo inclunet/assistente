@@ -42,7 +42,10 @@ func rejectNullProperties(data []byte) error {
 	if err := json.Unmarshal(data, &root); err != nil || root == nil {
 		return nil // Decode reports malformed or non-object roots with context.
 	}
-	if err := rejectNullMembers(root, "$", "schema_version", "catalog_version", "updated_at", "servers", "models", "exposures"); err != nil {
+	if err := rejectNullMembers(root, "$", "schema_version", "catalog_version", "updated_at", "servers", "models", "exposures", "chatgpt_reasoning"); err != nil {
+		return err
+	}
+	if err := rejectNullParameters(root["chatgpt_reasoning"], "chatgpt_reasoning"); err != nil {
 		return err
 	}
 	if err := rejectNullArrayObjects(root["servers"], "servers", func(index int, server map[string]json.RawMessage) error {

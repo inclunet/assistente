@@ -451,6 +451,11 @@ zero digitado é um valor explícito e não significa vazio. A API Anthropic exi
 um limite de saída; configure-o quando o catálogo não oferecer um default.
 Chamadas internas curtas usam seu próprio orçamento explícito, separado do
 perfil de conversa.
+No login ChatGPT, a conta determina quais modelos aparecem. O editor e o envio
+usam os níveis de raciocínio declarados pela conta. Quando ela lista o modelo
+sem níveis, o Assistente consulta a entrada daquele modelo no catálogo de login
+ChatGPT. Se ambas as fontes desconhecem os níveis, o valor continua manual.
+
 Perfis antigos que omitiam o esforço mantêm “Omitir parâmetro”. O provedor
 pode aplicar seu próprio esforço. “Padrão do modelo” usa o default catalogado
 quando disponível. “Solicitar desativação (none)” envia um pedido explícito

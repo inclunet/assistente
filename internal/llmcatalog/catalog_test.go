@@ -36,6 +36,23 @@ func TestDecodePublishedCatalogAsset(t *testing.T) {
 	if err := resolved.Validate(instance); err != nil {
 		t.Fatalf("asset não obedece ao JSON Schema publicado: %v", err)
 	}
+	for _, slug := range []string{" model", "model\t", "model\u00a0", "\u0085model"} {
+		var sample map[string]any
+		if err := json.Unmarshal([]byte(minimalCatalog), &sample); err != nil {
+			t.Fatal(err)
+		}
+		sample["chatgpt_reasoning"] = map[string]any{slug: map[string]any{"support": "supported"}}
+		encoded, err := json.Marshal(sample)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resolved.Validate(sample); err == nil {
+			t.Errorf("schema aceitou slug %q", slug)
+		}
+		if _, err := Decode(encoded); err == nil {
+			t.Errorf("backend aceitou slug %q", slug)
+		}
+	}
 	doc, err := Decode(data)
 	if err != nil {
 		t.Fatalf("asset publicado deve obedecer o contrato: %v", err)

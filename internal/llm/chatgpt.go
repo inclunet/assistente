@@ -7,8 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 
+	"assistente/internal/llmcatalog"
 	"assistente/internal/logging"
 	"assistente/internal/oauthflow"
 	"github.com/openai/openai-go"
@@ -69,9 +71,11 @@ func (p *OpenAIProvider) chatGPTModels(ctx context.Context) ([]ModelOption, erro
 	}
 	var result struct {
 		Models []struct {
-			Slug       string `json:"slug"`
-			Name       string `json:"display_name"`
-			Visibility string `json:"visibility"`
+			ReasoningLevels  json.RawMessage `json:"supported_reasoning_levels"`
+			DefaultReasoning json.RawMessage `json:"default_reasoning_level"`
+			Slug             string          `json:"slug"`
+			Name             string          `json:"display_name"`
+			Visibility       string          `json:"visibility"`
 		} `json:"models"`
 	}
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&result); err != nil {
@@ -84,10 +88,43 @@ func (p *OpenAIProvider) chatGPTModels(ctx context.Context) ([]ModelOption, erro
 			if name == "" {
 				name = m.Slug
 			}
-			options = append(options, ModelOption{Value: m.Slug, Label: name})
+			option := ModelOption{Value: m.Slug, Label: name}
+			if field, ok := chatGPTReasoning(m.ReasoningLevels, m.DefaultReasoning); ok {
+				option.Catalog = &llmcatalog.Model{ID: m.Slug, Name: name, Parameters: map[string]llmcatalog.Parameter{"reasoning_effort": field}}
+			}
+			options = append(options, option)
 		}
 	}
 	return options, nil
+}
+
+// A missing list allows exact catalog enrichment. An explicit empty list offers no levels.
+func chatGPTReasoning(raw, rawDefault json.RawMessage) (llmcatalog.Parameter, bool) {
+	var levels []struct {
+		Effort string `json:"effort"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &levels) != nil || levels == nil {
+		return llmcatalog.Parameter{}, false
+	}
+	if len(levels) == 0 {
+		return llmcatalog.Parameter{Support: "unsupported"}, true
+	}
+	field := llmcatalog.Parameter{Support: "supported"}
+	seen := make(map[string]bool, len(levels))
+	for _, level := range levels {
+		if level.Effort == "" || len(level.Effort) > 64 || strings.TrimSpace(level.Effort) != level.Effort {
+			return llmcatalog.Parameter{}, false
+		}
+		if !seen[level.Effort] {
+			seen[level.Effort] = true
+			field.Choices = append(field.Choices, level.Effort)
+		}
+	}
+	var defaultLevel string
+	if json.Unmarshal(rawDefault, &defaultLevel) == nil && slices.Contains(field.Choices, defaultLevel) {
+		field.Default = defaultLevel
+	}
+	return field, true
 }
 
 // Synchronous callers still use the same streaming parser and completion guard.

@@ -36,6 +36,14 @@ func Validate(doc Document) error {
 		return invalid("document", "servers, models e exposures são obrigatórios e devem ser arrays")
 	}
 
+	for slug, field := range doc.ChatGPTReasoning {
+		if !lengthBetween(slug, 1, 200) || strings.TrimSpace(slug) != slug {
+			return invalid("chatgpt_reasoning", "identificador de modelo inválido")
+		}
+		if err := validateParameters("chatgpt_reasoning."+slug, map[string]Parameter{"reasoning_effort": field}); err != nil {
+			return err
+		}
+	}
 	servers := make(map[string]struct{}, len(doc.Servers))
 	for i, server := range doc.Servers {
 		path := fmt.Sprintf("servers[%d]", i)

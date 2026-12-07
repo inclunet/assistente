@@ -9,6 +9,14 @@
     "schema_version": {"const": 1},
     "catalog_version": {"type": "string", "minLength": 1, "maxLength": 64},
     "updated_at": {"type": "string", "format": "date-time"},
+    "chatgpt_reasoning": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string", "minLength": 1, "maxLength": 200,
+        "not": {"pattern": "^[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]|[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$"}
+      },
+      "additionalProperties": {"$ref": "#/$defs/parameters/properties/reasoning_effort"}
+    },
     "servers": {"type": "array", "items": {"$ref": "#/$defs/server"}},
     "models": {"type": "array", "items": {"$ref": "#/$defs/model"}},
     "exposures": {"type": "array", "items": {"$ref": "#/$defs/exposure"}}

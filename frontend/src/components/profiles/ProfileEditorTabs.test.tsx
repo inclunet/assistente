@@ -64,12 +64,17 @@ vi.mock('./ProfileGeneralSection', () => ({
   ProfileGeneralSection: () => <button data-testid="general-section">General</button>,
 }));
 
+let notifyAccountModelsLoaded: () => void;
+
 vi.mock('./ProfileChatSection', () => ({
-  ProfileChatSection: ({ unsupportedFields, compatibilityLoading }: { unsupportedFields?: string[]; compatibilityLoading?: boolean }) => (
+  ProfileChatSection: ({ unsupportedFields, compatibilityLoading, onAccountModelsLoaded }: { unsupportedFields?: string[]; compatibilityLoading?: boolean; onAccountModelsLoaded: () => void }) => {
+    notifyAccountModelsLoaded = onAccountModelsLoaded;
+    return (
     <div data-testid="chat-section" data-unsupported-fields={unsupportedFields?.join(',') ?? ''} data-compatibility-loading={String(Boolean(compatibilityLoading))}>
       {!unsupportedFields?.includes('temperature') && <button data-testid="temperature-field" disabled={compatibilityLoading}>Temperature</button>}
     </div>
-  ),
+    );
+  },
 }));
 
 vi.mock('./ProfileSkillsSection', () => ({
@@ -161,13 +166,13 @@ describe('ProfileEditorTabs', () => {
     expect(document.getElementById('profile-editor-tabpanel-models')).toHaveFocus();
   });
 
-  it('reconsulta o contrato após publicação do catálogo sem alterar o perfil', async () => {
+  it.each(['catálogo público', 'listagem da conta'])('reconsulta o contrato após %s sem alterar o perfil', async (source) => {
     const profile = { ...defaultProfile, chat: { ...defaultProfile.chat, llm_provider: 'openai', model: 'model' } };
     const props = propsCom(profile);
     const { unmount } = render(<ProfileEditorTabs {...props} />);
     await waitFor(() => expect(compatibilitySpy).toHaveBeenCalledTimes(1));
     compatibilitySpy.mockResolvedValueOnce({ temperature: { support: 'unsupported' } });
-    act(() => catalogEvents.get('llm_catalog:changed')?.());
+    act(() => source === 'listagem da conta' ? notifyAccountModelsLoaded() : catalogEvents.get('llm_catalog:changed')?.());
     await waitFor(() => expect(screen.getByTestId('chat-section')).toHaveAttribute('data-unsupported-fields', 'temperature'));
     expect(compatibilitySpy).toHaveBeenCalledTimes(2);
     expect(props.updateField).not.toHaveBeenCalled();
