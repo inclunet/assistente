@@ -327,7 +327,8 @@ export function ProfileEditorTabs({
           {contractFailed && !agentProvider && (
             <div className="profiles-field">
               <p>{t('profiles.chatSection.contractFailed')}</p>
-              <Button type="button" variant="secondary" disabled={compatibilityLoading} onClick={() => {
+              <Button type="button" variant="secondary" aria-disabled={compatibilityLoading} onClick={() => {
+                if (compatibilityLoading) return;
                 setUnsupportedChatFields(previous => ({ ...previous, loading: true }));
                 setCatalogRevision(revision => revision + 1);
               }}>
