@@ -436,7 +436,7 @@ suas URLs; os novos valores aplicam-se ao perfil selecionado explicitamente.
 
 6. **Manutenção do catálogo — concluída.** Revisão editorial mensal e por
    lançamento, descontinuação ou correção relevante, em PRs pequenos por provedor.
-   Não há job de coleta automática ou sondagem paga ao abrir a UI. O guia
+   Um workflow mensal compara o catálogo com metadados públicos e lista as rotas que exigem conferência editorial. A UI não realiza sondagem paga. O guia
    `docs/content/guias/CATALOGO_PROVEDORES_MODELOS.md` define edição, versão,
    timestamp UTC, tratamento de informações desconhecidas e correção de dados
    publicados. Sondagens opcionais exigem escopo e orçamento delimitados.
