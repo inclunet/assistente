@@ -253,6 +253,8 @@ focados nos arquivos `*_test.go` correspondentes. A ajuda é registrada em
 | Eventos assíncronos no terminal | CLI Emitter usa mutex para serializar output |
 | Cobra como dependência adicional | Padrão no ecossistema Go; impacto mínimo no go.mod |
 
+A listagem `asst providers models` compartilha o runtime autenticado de leitura dos provedores usado pelo chat da CLI. O teste `TestConversationCLIUsesSavedSessionAcrossInstances` verifica a chave da conta no servidor de teste e os metadados retornados em JSON.
+
 ## Critérios de aceitação
 
 - [x] `go build .` compila o desktop.

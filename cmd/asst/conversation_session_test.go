@@ -69,6 +69,11 @@ func TestConversationCLIUsesSavedSessionAcrossInstances(t *testing.T) {
 	}
 	var completions atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" && r.Header.Get("Authorization") == "Bearer fixture-key" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"fixture"}]}`)
+			return
+		}
 		if r.URL.Path != "/v1/chat/completions" {
 			http.NotFound(w, r)
 			return
@@ -238,6 +243,15 @@ data: [DONE]
 		}()
 		check(rootCmd.PersistentPreRunE(cmd, nil))
 	}
+	run(providersModelsCmd, func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runProvidersModels(asCLI(rootApp), &out, "fixture", true); err != nil || !strings.Contains(out.String(), "vendor/fixture") {
+			t.Fatalf("catálogo autenticado: %s, %v", out.String(), err)
+		}
+	})
 	run(historyListCmd, func(err error) {
 		if err != nil {
 			t.Fatal(err)
@@ -420,6 +434,11 @@ data: [DONE]
 		}
 		if _, err := asCLI(rootApp).GetConversations(); !errors.Is(err, auth.ErrSessionRevoked) {
 			t.Fatalf("acesso após logout no desktop: %v; esperado ErrSessionRevoked", err)
+		}
+	})
+	run(providersModelsCmd, func(err error) {
+		if !errors.Is(err, auth.ErrSessionRevoked) {
+			t.Fatalf("modelos com sessão revogada: %v", err)
 		}
 	})
 	run(historyListCmd, func(err error) {
