@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { profiles, llmcatalog, apidto, allowlist, contextprovider, skills } from '@wailsjs/go/models';
+import { Button } from '../ui/Button';
 import { Tabs, TabList, Tab, TabPanel } from '../ui/tabs';
 import { restoreDefaultFocus } from '../../hooks/useDefaultFocus';
 import { announce } from '../../hooks/useAnnouncer';
@@ -80,7 +81,7 @@ export function ProfileEditorTabs({
   const [catalogRevision, setCatalogRevision] = useState(0);
   useEffect(() => EventsOn('llm_catalog:changed', () => setCatalogRevision((revision) => revision + 1)), []);
   const compatibilityKey = `${chatProviderID}\u0000${chatModelID}`;
-  const [unsupportedChatFields, setUnsupportedChatFields] = useState<{ key: string; fields: Record<string, llmcatalog.Parameter>; loading: boolean }>({ key: '', fields: {}, loading: false });
+  const [unsupportedChatFields, setUnsupportedChatFields] = useState<{ key: string; fields: Record<string, llmcatalog.Parameter>; loading: boolean; failed?: boolean }>({ key: '', fields: {}, loading: false });
   if (unsupportedChatFields.key !== compatibilityKey) {
     setUnsupportedChatFields({
       key: compatibilityKey,
@@ -118,7 +119,7 @@ export function ProfileEditorTabs({
         }
       })
       .catch(() => {
-        if (current) setUnsupportedChatFields((previous) => ({ ...previous, loading: false }));
+        if (current) setUnsupportedChatFields((previous) => ({ ...previous, loading: false, failed: true }));
       });
 
     return () => { current = false; };
@@ -127,6 +128,12 @@ export function ProfileEditorTabs({
   const parameterContract = unsupportedChatFields.key === compatibilityKey
     ? unsupportedChatFields.fields
     : {};
+  const contractFailed = unsupportedChatFields.key === compatibilityKey && unsupportedChatFields.failed === true;
+  useEffect(() => {
+    if (activeTab === 'models' && contractFailed && !agentProvider && !unsupportedChatFields.loading) {
+      announce(t('profiles.chatSection.contractFailed'), 'assertive');
+    }
+  }, [activeTab, contractFailed, agentProvider, unsupportedChatFields.loading, t]);
   const unsupportedFields = Object.keys(parameterContract).filter((field) => parameterContract[field].support === 'unsupported');
   const compatibilityLoading = unsupportedChatFields.key !== compatibilityKey || unsupportedChatFields.loading;
 
@@ -317,6 +324,18 @@ export function ProfileEditorTabs({
 
         {/* Modelos */}
         <TabPanel value="models" className="profile-editor-tabs__panel">
+          {contractFailed && !agentProvider && (
+            <div className="profiles-field">
+              <p>{t('profiles.chatSection.contractFailed')}</p>
+              <Button type="button" variant="secondary" aria-disabled={compatibilityLoading} onClick={() => {
+                if (compatibilityLoading) return;
+                setUnsupportedChatFields(previous => ({ ...previous, loading: true }));
+                setCatalogRevision(revision => revision + 1);
+              }}>
+                {t('profiles.chatSection.retryContract')}
+              </Button>
+            </div>
+          )}
           <ProfileChatSection
             onAccountModelsLoaded={() => setCatalogRevision((revision) => revision + 1)}
             llmProvider={chatProviderID}

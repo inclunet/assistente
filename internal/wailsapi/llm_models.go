@@ -8,6 +8,7 @@ import (
 	"assistente/internal/llm"
 	"assistente/internal/llmcapabilities"
 	"assistente/internal/llmcatalog"
+	"assistente/internal/logging"
 	"assistente/internal/profiles"
 	"assistente/internal/providers"
 )
@@ -152,10 +153,14 @@ func (m *LLMModels) GetProfileChatParameterContract(providerID, remoteModelID st
 		}
 		client, provider, err := providerSvc.GetChatProviderWithConfigSnapshot(ctx, providerID)
 		if err != nil {
+			logging.Warnf(ctx, "wailsapi.llm-models", "Falha ao resolver a conexão para os parâmetros do perfil: provider_id=%q model_id=%q", providerID, remoteModelID)
 			return nil, err
 		}
 		if provider == nil {
 			return nil, ErrLLMModelsNotWired
+		}
+		if remoteModelID == "" {
+			return providerSvc.ChatParameterContract(ctx, client, provider, "", nil), nil
 		}
 		var capability llmcapabilities.Capability
 		switch provider.GetAPIFormat() {
@@ -168,9 +173,14 @@ func (m *LLMModels) GetProfileChatParameterContract(providerID, remoteModelID st
 		}
 		unsupported, err := capabilities.ListUnsupportedFieldCodesForProviderModel(ctx, providerID, remoteModelID, capability, provider.CompatibilityRevision)
 		if err != nil {
+			logging.Warnf(ctx, "wailsapi.llm-models", "Falha ao consultar compatibilidade do perfil: provider_id=%q model_id=%q revision=%d", providerID, remoteModelID, provider.CompatibilityRevision)
 			return nil, err
 		}
-		return providerSvc.ChatParameterContract(ctx, client, provider, remoteModelID, unsupported), nil
+		fields := providerSvc.ChatParameterContract(ctx, client, provider, remoteModelID, unsupported)
+		if field := fields["reasoning_effort"]; field.Support != "unsupported" && len(field.Choices) == 0 {
+			logging.Infof(ctx, "wailsapi.llm-models", "Consulta de parâmetros sem níveis enumerados: provider_id=%q server_profile_id=%q api_format=%q model_id=%q suporte=%q", providerID, provider.ServerProfileID, provider.GetAPIFormat(), remoteModelID, field.Support)
+		}
+		return fields, nil
 	})
 }
 

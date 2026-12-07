@@ -438,7 +438,7 @@ capacidades e limites conhecidos. Ausência de `catalog` ou de uma capacidade
 significa informação desconhecida, não incompatibilidade.
 
 No editor de perfil, temperatura, Top P, limite de saída e esforço de raciocínio
-usam as restrições conhecidas da exposição selecionada. Com **Padrão**, o editor consulta o provedor padrão da conta e, quando o modelo também é herdado, o modelo padrão do provedor efetivo. Ao trocar de provedor, as opções são recalculadas antes de salvar. O limite de saída
+usam as restrições conhecidas da exposição selecionada. Com **Padrão**, o editor consulta o provedor padrão da conta e, quando o modelo também é herdado, o modelo padrão do provedor efetivo. Ao trocar de provedor, as opções são recalculadas antes de salvar. Se a consulta falhar, a guia Modelos informa a falha e permite consultar novamente sem perder as edições. O limite de saída
 publicado pelo catálogo passa a limitar o valor aceito no envio. Campos
 incompatíveis ficam ocultos, mas seus valores salvos são preservados para outra
 seleção. Restrições aprendidas nas chamadas reais continuam prevalecendo.

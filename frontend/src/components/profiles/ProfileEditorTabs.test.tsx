@@ -160,6 +160,26 @@ describe('ProfileEditorTabs', () => {
     await waitFor(() => expect(screen.queryByTestId('temperature-field')).not.toBeInTheDocument());
   });
 
+  it('informa falha na consulta e recupera o contrato do modelo escolhido', async () => {
+    let finish!: (fields: Record<string, { support: string }>) => void;
+    compatibilitySpy.mockRejectedValueOnce(new Error('falhou')).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    renderTabs({ chat: { ...defaultProfile.chat, llm_provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash' } });
+    await userEvent.click(screen.getAllByRole('tab').find(tab => tab.getAttribute('data-tab-value') === 'models')!);
+    expect(await screen.findByText('profiles.chatSection.contractFailed')).toBeVisible();
+    expect(mockAnnounce).toHaveBeenCalledWith('profiles.chatSection.contractFailed', 'assertive');
+    const retry = screen.getByRole('button', { name: 'profiles.chatSection.retryContract' });
+    await userEvent.click(retry);
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(retry);
+    expect(compatibilitySpy).toHaveBeenCalledTimes(2);
+    await act(async () => finish({ temperature: { support: 'unsupported' } }));
+    await waitFor(() => expect(screen.queryByText('profiles.chatSection.contractFailed')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('temperature-field')).not.toBeInTheDocument();
+    expect(document.getElementById('profile-editor-tabpanel-models')).toHaveFocus();
+    expect(compatibilitySpy).toHaveBeenLastCalledWith('openrouter', 'deepseek/deepseek-v4.1-flash');
+  });
+
   it('preserva o foco durante revalidação e o recupera quando o campo deixa de existir', async () => {
     const user = userEvent.setup();
     render(<ProfileEditorTabs {...propsCom({ chat: { ...defaultProfile.chat, llm_provider: 'openai', model: 'model' } })} />);

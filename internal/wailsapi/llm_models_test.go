@@ -66,6 +66,7 @@ func TestGetProfileChatParameterContractResolvesDefaultSelections(t *testing.T) 
 	ctx := database.WithUserID(context.Background(), "owner")
 	providerConfigs := []*llm.ProviderConfig{
 		{ID: "default-provider", Name: "Default", Type: llm.ProviderOpenAI, BaseURL: "https://api.openai.com/v1", APIFormat: llm.APIFormatOpenAI, DefaultModel: "default-model", CompatibilityRevision: 1},
+		{ID: "no-model", Name: "No model", Type: llm.ProviderOpenAI, BaseURL: "https://selected.example/v1", APIFormat: llm.APIFormatOpenAI, CompatibilityRevision: 1},
 		{ID: "selected-provider", Name: "Selected", Type: llm.ProviderOpenAI, BaseURL: "https://selected.example/v1", APIFormat: llm.APIFormatOpenAI, DefaultModel: "selected-model", CompatibilityRevision: 1},
 	}
 	registry := llm.NewProviderRegistry()
@@ -106,6 +107,10 @@ func TestGetProfileChatParameterContractResolvesDefaultSelections(t *testing.T) 
 
 	api := NewLLMModels()
 	AttachLLMModels(api, stubSession{ctx: ctx}, providers.NewService(providers.ServiceConfig{Registry: registry, Store: store}), profiles.NewManager(), LLMModelsHooks{}, capabilities)
+	fields, err := api.GetProfileChatParameterContract("no-model", profiles.DefaultProviderSentinel)
+	if err != nil || fields["temperature"].Support != "unknown" {
+		t.Fatalf("provedor sem modelo padrão: %v, %v", fields, err)
+	}
 	for _, selection := range []struct{ providerID, modelID string }{
 		{profiles.DefaultProviderSentinel, "default-model"},
 		{"selected-provider", profiles.DefaultProviderSentinel},
