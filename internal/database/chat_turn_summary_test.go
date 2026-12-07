@@ -34,6 +34,12 @@ func TestContinuePreservesEarlierSummary(t *testing.T) {
 			if err := MigrateChatExecutionContent(db); err != nil {
 				t.Fatal(err)
 			}
+			if err := MigrateChatAudioAttachments(db); err != nil {
+				t.Fatal(err)
+			}
+			if err := MigrateChatMediaAttachments(db); err != nil {
+				t.Fatal(err)
+			}
 			ctx := WithUserID(t.Context(), "user")
 			summaries := NewSummarizationRepository(db)
 			if err := summaries.UpdateConversationSummaryWithContext(ctx, "conv", "resumo", tc.boundary); err != nil {
@@ -47,6 +53,14 @@ func TestContinuePreservesEarlierSummary(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.preserve {
+				window, err := NewMessageRepository(db).LoadHistoryWindowThroughMessageWithContext(ctx, "conv", "turn", 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if window.Summary != "resumo" {
+					t.Fatalf("resumo perdido na leitura: %q", window.Summary)
+				}
+				assertRetryWindowIDs(t, window.Messages, "turn")
 				if text != "resumo" || boundary != tc.boundary {
 					t.Fatalf("prefixo perdido: %q %q", text, boundary)
 				}

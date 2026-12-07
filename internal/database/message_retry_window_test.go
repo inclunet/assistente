@@ -252,7 +252,6 @@ func TestLoadHistoryWindowThroughMessage_QueryPlanUsesWindowIndex(t *testing.T) 
 	for i := 0; i < 100; i++ {
 		insertRetryWindowMessage(t, conversation.ID, fmt.Sprintf("plan-%04d", i), base.Add(time.Duration(i)*time.Second), "user", "plan", nil)
 	}
-	targetTime := base.Add(99 * time.Second)
 
 	queries := []struct {
 		name  string
@@ -263,17 +262,17 @@ func TestLoadHistoryWindowThroughMessage_QueryPlanUsesWindowIndex(t *testing.T) 
 			name: "first-two",
 			query: `SELECT id FROM chat_messages
 				WHERE conversation_id = ? AND parent_id IS NULL
-				  AND (created_at, id) <= (?, ?)
+				  AND ` + throughStoredChatKey + `
 				ORDER BY created_at ASC, id ASC LIMIT 2`,
-			args: []any{conversation.ID, targetTime, "plan-0099"},
+			args: []any{conversation.ID, "plan-0099"},
 		},
 		{
 			name: "recent-tail",
 			query: `SELECT id FROM chat_messages
 				WHERE conversation_id = ? AND parent_id IS NULL
-				  AND (created_at, id) <= (?, ?)
+				  AND ` + throughStoredChatKey + `
 				ORDER BY created_at DESC, id DESC LIMIT 50`,
-			args: []any{conversation.ID, targetTime, "plan-0099"},
+			args: []any{conversation.ID, "plan-0099"},
 		},
 	}
 
@@ -297,7 +296,8 @@ func TestLoadHistoryWindowThroughMessage_QueryPlanUsesWindowIndex(t *testing.T) 
 				t.Fatalf("query plan rows: %v", err)
 			}
 			plan := strings.Join(details, " | ")
-			if !strings.Contains(plan, "idx_chat_messages_window") {
+			dateRange := strings.Contains(plan, "created_at<") || strings.Contains(plan, "(created_at,id)<")
+			if !strings.Contains(plan, "idx_chat_messages_window") || !dateRange {
 				t.Fatalf("query plan did not use idx_chat_messages_window: %s", plan)
 			}
 			upper := strings.ToUpper(plan)
@@ -305,5 +305,28 @@ func TestLoadHistoryWindowThroughMessage_QueryPlanUsesWindowIndex(t *testing.T) 
 				t.Fatalf("query plan has full scan or temporary sort: %s", plan)
 			}
 		})
+	}
+}
+
+func TestRetryWindowIncludesUndatedMessages(t *testing.T) {
+	setupChatMessageIndexTestDB(t)
+	conv := insertRetryWindowConversation(t, "legacy", testUserID, "", "")
+	now := time.Now()
+	for _, id := range []string{"a", "b", "c"} {
+		insertRetryWindowMessage(t, conv.ID, id, now, "user", id, nil)
+	}
+	if err := db.Exec("UPDATE chat_messages SET created_at=NULL WHERE conversation_id=? AND id IN ('a','b')", conv.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"b", "c"} {
+		window, err := NewMessageRepository(db).LoadHistoryWindowThroughMessageWithContext(testCtx(), conv.ID, target, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target == "b" {
+			assertRetryWindowIDs(t, window.Messages, "a", "b")
+		} else {
+			assertRetryWindowIDs(t, window.Messages, "a", "b", "c")
+		}
 	}
 }

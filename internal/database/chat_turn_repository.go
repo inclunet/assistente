@@ -215,7 +215,7 @@ func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID,
 			safeBoundary := tx.Table("chat_messages AS m").Select("1").
 				Where("m.id = conversations.summary_up_to_message_id AND m.conversation_id = conversations.id AND m.parent_id IS NULL").
 				Where(CurrentChatMessageSQL("m")).
-				Where("(m.created_at, m.id) < (SELECT q.created_at, q.id FROM chat_messages q WHERE q.id = ?)", question.ID).
+				Where("(m.created_at, m.id) < "+storedChatOrderKey, question.ID).
 				Where(`NOT EXISTS (SELECT 1 FROM chat_messages affected
 					WHERE affected.conversation_id = m.conversation_id AND affected.turn_id = ?
 					AND affected.parent_id IS NULL AND (affected.created_at IS NULL
