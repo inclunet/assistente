@@ -51,10 +51,12 @@ var rootCmd = &cobra.Command{
 		for group.Parent() != nil && group.Parent().Parent() != nil {
 			group = group.Parent()
 		}
-		switch group {
-		case chatCmd, historyCmd:
+		needsProviders := group == chatCmd || cmd == providersModelsCmd
+		sharedSession := needsProviders || group == historyCmd
+		switch {
+		case sharedSession:
 			rootApp = app.NewConversationCLIApp()
-		case commandsCmd:
+		case group == commandsCmd:
 			rootApp = app.NewCommandCLIApp()
 		default:
 			rootApp = app.NewApp()
@@ -89,8 +91,8 @@ var rootCmd = &cobra.Command{
 			silenceDefaultLogs()
 		}
 
-		if group == chatCmd || group == historyCmd {
-			return app.RestoreConversationCLISession(rootApp, group == chatCmd)
+		if sharedSession {
+			return app.RestoreConversationCLISession(rootApp, needsProviders)
 		}
 		return nil
 	},

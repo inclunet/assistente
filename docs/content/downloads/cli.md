@@ -223,6 +223,8 @@ asst providers default <id>      # Define padrão
 asst providers remove <id>       # Remove
 ```
 
+A listagem de modelos usa a sessão local salva pelo Assistente e as credenciais da conta. Com `--json`, o catálogo vai para a saída padrão, que pode ser redirecionada para um arquivo. Se a sessão tiver expirado, entre novamente no aplicativo.
+
 ### Perfis
 
 ```bash

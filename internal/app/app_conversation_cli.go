@@ -20,7 +20,7 @@ func NewConversationCLIApp() *App {
 
 // RestoreConversationCLISession vincula o processo curto à sessão salva pelo
 // desktop. A leitura não renova o prazo nem disputa a rotação do token do desktop.
-func RestoreConversationCLISession(a *App, chat bool) error {
+func RestoreConversationCLISession(a *App, loadProviders bool) error {
 	if a == nil || !a.conversationCLI {
 		return errors.New("a restauração exige o runtime de CLI")
 	}
@@ -44,7 +44,7 @@ func RestoreConversationCLISession(a *App, chat bool) error {
 		return err
 	}
 	userCtx := database.WithUserID(ctx, principal.UserID)
-	if chat {
+	if loadProviders {
 		a.llmCatalog.StartOffline(ctx)
 		if err := a.credMgr.LoadUserCredentials(userCtx, principal.UserID); err != nil {
 			return fmt.Errorf("carregar credenciais: %w", err)
