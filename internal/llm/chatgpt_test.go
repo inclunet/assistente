@@ -66,13 +66,20 @@ func TestChatGPTRequestAndTerminalEvents(t *testing.T) {
 }
 func TestChatGPTCatalogPreservesAccountOrderAndLabels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprint(w, `{"models":[{"slug":"z","display_name":"Preferred","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"advanced"}]},{"slug":"hidden","visibility":"hidden","default_reasoning_level":{}},{"slug":"a","display_name":"Second","visibility":"list"}]}`)
+		_, _ = fmt.Fprint(w, `{"models":[{"slug":"z","display_name":"Preferred","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"advanced"}]},{"slug":"hidden","visibility":"hidden","default_reasoning_level":{}},{"slug":"a","display_name":"Second","visibility":"list","supported_reasoning_levels":null},{"slug":"b","visibility":"list","supported_reasoning_levels":[{"effort":"low"}],"default_reasoning_level":"high"},{"slug":"c","visibility":"list","supported_reasoning_levels":[]}]}`)
 	}))
 	defer server.Close()
 	p := NewOpenAIResponsesProvider(&ProviderConfig{ID: "chatgpt", Type: ProviderChatGPT, BaseURL: server.URL, AuthMode: AuthModeNone}, nil)
 	models, err := p.ModelOptions(context.Background())
-	if err != nil || len(models) != 2 || models[0].Value != "z" || models[0].Label != "Preferred" || models[0].Catalog == nil || models[0].Catalog.Parameters["reasoning_effort"].Default != "low" || strings.Join(models[0].Catalog.Parameters["reasoning_effort"].Choices, ",") != "low,advanced" || models[1].Catalog != nil {
+	if err != nil || len(models) != 4 || models[0].Value != "z" || models[0].Label != "Preferred" || models[0].Catalog == nil || models[0].Catalog.Parameters["reasoning_effort"].Default != "low" || strings.Join(models[0].Catalog.Parameters["reasoning_effort"].Choices, ",") != "low,advanced" || models[1].Catalog != nil {
 		t.Fatalf("models=%+v err=%v", models, err)
+	}
+	if models[2].Catalog == nil || models[3].Catalog == nil {
+		t.Fatal("lost explicit account metadata")
+	}
+	choices := models[2].Catalog.Parameters["reasoning_effort"]
+	if choices.Default != nil || strings.Join(choices.Choices, ",") != "low" || models[3].Catalog.Parameters["reasoning_effort"].Support != "unsupported" {
+		t.Fatalf("unexpected account metadata: %+v %+v", choices, models[3].Catalog)
 	}
 }
 func TestChatGPTFunctionNamespace(t *testing.T) {

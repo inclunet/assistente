@@ -89,6 +89,14 @@ func (s *Service) Pending(id, userID, integration string) (Record, error) {
 	return Record{Version: 1, ID: id, UserID: userID, Integration: i.ID, Revision: 1, State: "pending", Issuer: i.Issuer, Resource: i.Resource, RequestedScopes: append([]string(nil), i.Scopes...), Endpoints: i.Endpoints, Callback: i.Callback, Client: ClientRegistration{Method: i.RegistrationMethod, AuthMethod: "none"}}, nil
 }
 
+type existingAccessTokenKey struct{}
+
+// WithExistingAccessToken limits advisory reads to an already usable token.
+// They cannot start a grant exchange, rotate a token, or mark a grant for reauthorization.
+func WithExistingAccessToken(ctx context.Context) context.Context {
+	return context.WithValue(ctx, existingAccessTokenKey{}, true)
+}
+
 // Resolve never starts an interactive flow. Unknown expiry is not inferred from
 // a token's shape. RejectedAccess requests at most one refresh of that token set.
 func (s *Service) Resolve(ctx context.Context, store Store, id, resource, rejectedAccess string) (resolved Record, resolveErr error) {
@@ -113,7 +121,11 @@ func (s *Service) Resolve(ctx context.Context, store Store, id, resource, reject
 	if r.Resource != resource {
 		return Record{}, ErrResource
 	}
+	existingOnly, _ := ctx.Value(existingAccessTokenKey{}).(bool)
 	if i.ClientCredentials {
+		if existingOnly {
+			return Record{}, ErrTransient
+		}
 		return s.resolveClientGrant(ctx, store, i, r, rejectedAccess)
 	}
 	if r.RefreshActive() {
@@ -130,6 +142,9 @@ func (s *Service) Resolve(ctx context.Context, store Store, id, resource, reject
 	due := !r.Tokens.ExpiresAt.IsZero() && !now.Before(r.Tokens.ExpiresAt.Add(-time.Minute))
 	if !rejected && !due {
 		return r, nil
+	}
+	if existingOnly {
+		return Record{}, ErrTransient
 	}
 	if r.Tokens.Refresh == "" {
 		// A token that cannot refresh remains usable until its actual expiry.

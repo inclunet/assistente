@@ -69,6 +69,30 @@ func fixture(t *testing.T, handler http.HandlerFunc) (*Service, *memoryStore, *h
 	record.Tokens = Tokens{Access: "old-access", Refresh: "old-refresh", Type: "Bearer", ExpiresAt: time.Now().Add(-time.Hour)}
 	return service, &memoryStore{r: record}, server
 }
+func TestOptionalDirectoryReadNeverStartsTokenRefresh(t *testing.T) {
+	var calls atomic.Int32
+	s, store, _ := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = fmt.Fprint(w, `{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","expires_in":3600}`)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	before := store.r
+	if _, err := s.Resolve(WithExistingAccessToken(ctx), store, before.ID, before.Resource, ""); !errors.Is(err, ErrTransient) {
+		t.Fatal(err)
+	}
+	if calls.Load() != 0 || !reflect.DeepEqual(store.r, before) {
+		t.Fatal("advisory lookup changed the grant")
+	}
+	fresh, err := s.Resolve(t.Context(), store, before.ID, before.Resource, "")
+	if err != nil || calls.Load() != 1 || fresh.Tokens.Access != "new-access" {
+		t.Fatalf("normal refresh calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := s.Resolve(WithExistingAccessToken(ctx), store, before.ID, before.Resource, "new-access"); !errors.Is(err, ErrTransient) || calls.Load() != 1 {
+		t.Fatal("advisory retry rotated rejected token", err)
+	}
+}
+
 func TestRefreshSerializedAndRotationPersisted(t *testing.T) {
 	var calls atomic.Int32
 	s, store, _ := fixture(t, func(w http.ResponseWriter, r *http.Request) {

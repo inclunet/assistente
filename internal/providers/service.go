@@ -1427,7 +1427,10 @@ func (s *Service) modelCatalog(
 	if catalog.UsesChatGPTPlan {
 		scope = s.directoryScope(ctx, provider)
 	}
-	started := time.Now()
+	started := directoryRead{}
+	if scope.authorization != "" {
+		started = s.chatGPTDirectory.begin()
+	}
 	models, err := list(ctx, cp)
 	if err != nil {
 		return llm.ModelCatalog{}, err

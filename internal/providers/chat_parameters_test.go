@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"assistente/internal/credentials"
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -167,8 +169,8 @@ func TestChatGPTDirectoryDoesNotReuseOtherAuthorizationOrOlderRefresh(t *testing
 	start := time.Now()
 	scope := chatGPTDirectoryScope{user: "user", provider: "login", authorization: "grant", revision: 3, generation: 1}
 	newer := map[string]llmcatalog.Parameter{"listed": {Support: "supported"}}
-	cache.publish(scope, start, newer)
-	cache.publish(scope, start.Add(-time.Second), map[string]llmcatalog.Parameter{})
+	cache.publish(scope, directoryRead{order: 2, at: start}, newer)
+	cache.publish(scope, directoryRead{order: 1, at: start}, map[string]llmcatalog.Parameter{})
 	got, ok := cache.read(scope, start.Add(time.Second))
 	if !ok || got["listed"].Support != "supported" {
 		t.Fatal("lost latest directory")
@@ -181,4 +183,71 @@ func TestChatGPTDirectoryDoesNotReuseOtherAuthorizationOrOlderRefresh(t *testing
 	if _, ok := cache.read(scope, start.Add(time.Minute)); ok {
 		t.Fatal("reused expired directory")
 	}
+}
+
+type countedAccountDirectory struct {
+	llm.ChatProvider
+	calls     int
+	available bool
+}
+
+func (p *countedAccountDirectory) ModelOptions(context.Context) ([]llm.ModelOption, error) {
+	p.calls++
+	if !p.available {
+		return nil, fmt.Errorf("disconnected")
+	}
+	return []llm.ModelOption{{Value: "model", Catalog: &llmcatalog.Model{Parameters: map[string]llmcatalog.Parameter{"reasoning_effort": {Support: "supported", Choices: []string{"low"}}}}}}, nil
+}
+func (p *countedAccountDirectory) RefreshModelOptions(ctx context.Context) ([]llm.ModelOption, error) {
+	return p.ModelOptions(ctx)
+}
+
+func TestChatGPTDirectoryReusesOnlyCurrentVaultRevisionAndSession(t *testing.T) {
+	s, mgr, ctx := chatGPTTestService(t)
+	created, err := s.CreateChatGPTConnection(ctx, "Directory test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := s.registry.GetSnapshot(created.ID)
+	store, err := mgr.OAuthStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Load(ctx, credentials.OAuthCredentialID(p.CredentialPattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.State = "connected"
+	bump := func() {
+		t.Helper()
+		record.Revision++
+		if err := store.CompareAndSwap(ctx, record, record.Revision-1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bump()
+	directory := &countedAccountDirectory{available: true}
+	read := func(want int, known bool) {
+		t.Helper()
+		fields := s.ChatParameterContract(ctx, directory, p, "model", nil)
+		if _, ok := fields["reasoning_effort"]; ok != known || directory.calls != want {
+			t.Fatalf("calls=%d known=%v, wanted %d/%v", directory.calls, ok, want, known)
+		}
+	}
+	read(1, true)
+	read(1, true)
+	bump()
+	read(2, true)
+	read(2, true)
+	s.registry.Clear()
+	if err := s.registry.Register(p); err != nil {
+		t.Fatal(err)
+	}
+	read(3, true)
+	read(3, true)
+	if _, err := s.DisconnectChatGPT(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	directory.available = false
+	read(4, false)
 }

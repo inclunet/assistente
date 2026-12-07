@@ -127,7 +127,8 @@ enriquecimento pelo catálogo. OAuth continua independente dos perfis HTTP e de
 aliases. O editor e o envio resolvem esse contrato no backend. A descoberta
 recente pode ser reutilizada por até um minuto na mesma sessão, conexão e
 revisão da autorização. Listagens explícitas atualizam os metadados. A opção
-de omitir o parâmetro dispensa essa consulta no envio.
+de omitir o parâmetro dispensa essa consulta no envio. A sondagem opcional usa
+somente um token já utilizável; a renovação pertence à operação autenticada normal.
 
 ### Contrato efetivo de parâmetros
 
