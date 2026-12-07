@@ -2648,6 +2648,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         feedbackSoundsHint: 'Sonidos al iniciar/detener grabación y otros eventos de interacción',
       },
       chatSection: {
+        contractFailed: 'No se pudieron consultar los parámetros del modelo para esta conexión.',
+        retryContract: 'Volver a consultar los parámetros',
         modelDefault: 'Predeterminado del modelo',
         modelDefaultHint: 'Deje vacío para usar el valor del catálogo; sin un valor conocido, el parámetro no se envía.',
         parameterInvalid: 'El valor no cumple los límites conocidos del modelo.',

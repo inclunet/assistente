@@ -2646,6 +2646,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         feedbackSoundsHint: 'Sons ao iniciar/parar gravação e outros eventos de interação',
       },
       chatSection: {
+        contractFailed: 'Falha ao consultar os parâmetros do modelo para esta conexão.',
+        retryContract: 'Consultar parâmetros novamente',
         modelDefault: 'Padrão do modelo',
         modelDefaultHint: 'Deixe vazio para usar o padrão do catálogo; sem um padrão conhecido, o parâmetro não é enviado.',
         parameterInvalid: 'Valor incompatível com os limites conhecidos do modelo.',

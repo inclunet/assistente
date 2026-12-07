@@ -2645,6 +2645,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         feedbackSoundsHint: 'Sounds when starting/stopping recording and other interaction events',
       },
       chatSection: {
+        contractFailed: 'Could not retrieve model parameters for this connection.',
+        retryContract: 'Retry parameter lookup',
         modelDefault: 'Model default',
         modelDefaultHint: 'Leave empty to use the catalog default; without a known default, the parameter is omitted.',
         parameterInvalid: 'Value is outside the known model constraints.',

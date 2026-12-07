@@ -160,6 +160,18 @@ describe('ProfileEditorTabs', () => {
     await waitFor(() => expect(screen.queryByTestId('temperature-field')).not.toBeInTheDocument());
   });
 
+  it('informa falha na consulta e recupera o contrato do modelo escolhido', async () => {
+    compatibilitySpy.mockRejectedValueOnce(new Error('falhou')).mockResolvedValueOnce({ temperature: { support: 'unsupported' } });
+    renderTabs({ chat: { ...defaultProfile.chat, llm_provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash' } });
+    await userEvent.click(screen.getAllByRole('tab').find(tab => tab.getAttribute('data-tab-value') === 'models')!);
+    expect(await screen.findByText('profiles.chatSection.contractFailed')).toBeVisible();
+    expect(mockAnnounce).toHaveBeenCalledWith('profiles.chatSection.contractFailed', 'assertive');
+    await userEvent.click(screen.getByRole('button', { name: 'profiles.chatSection.retryContract' }));
+    await waitFor(() => expect(screen.queryByText('profiles.chatSection.contractFailed')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('temperature-field')).not.toBeInTheDocument();
+    expect(compatibilitySpy).toHaveBeenLastCalledWith('openrouter', 'deepseek/deepseek-v4.1-flash');
+  });
+
   it('preserva o foco durante revalidação e o recupera quando o campo deixa de existir', async () => {
     const user = userEvent.setup();
     render(<ProfileEditorTabs {...propsCom({ chat: { ...defaultProfile.chat, llm_provider: 'openai', model: 'model' } })} />);

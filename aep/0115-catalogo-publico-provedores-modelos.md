@@ -458,6 +458,8 @@ suas URLs; os novos valores aplicam-se ao perfil selecionado explicitamente.
 - Uma atualização pode encontrar conexões legadas HTTP sem registro de aceite. Elas devem permanecer gerenciáveis, sem aceite retroativo, e todo caminho que envie credenciais deve falhar fechado até consentimento explícito para a URL exata.
 - Confiar em JSON remoto para selecionar comportamento executável ampliaria a superfície de ataque; tratar o catálogo como dados validados e usar adaptadores locais allowlisted.
 
+Uma falha de consulta do contrato de parâmetros deve ser visível no editor, com nova consulta para a seleção atual. A ausência legítima de opções continua permitindo entrada manual. Evidência: `ProfileEditorTabs.test.tsx`.
+
 ## Critérios de aceitação
 
 - [x] Editor e envio consomem uma resolução backend de parâmetros aceitos,
