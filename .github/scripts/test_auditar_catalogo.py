@@ -59,8 +59,12 @@ class CatalogAuditTest(unittest.TestCase):
         model["id"] = route["canonical_model_id"] = "shared"
         model["capabilities"]["input.audio"] = "supported"
         self.assertTrue(any("input.audio" in issue for issue in audit(catalog, [remote])[0]))
-        remote["supported_parameters"] = []
         remote.pop("reasoning")
+        del route["parameter_overrides"]["reasoning_effort"]
+        self.assertTrue(any("reasoning_effort.support" in issue for issue in audit(catalog, [remote])[0]))
+        route["api_format"] = "openai_responses"
+        self.assertTrue(any("sem associação" in issue for issue in audit(catalog, [remote])[0]))
+        remote["supported_parameters"] = []
         self.assertTrue(audit(catalog, [remote])[0])
         self.assertNotIn("reasoning_effort", records(remote)[1]["parameter_overrides"])
         with self.assertRaises(ValueError):

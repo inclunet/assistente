@@ -39,7 +39,7 @@ def compare_route(model, route, remote):
          sorted(reasoning["supported_efforts"]) if reasoning.get("supported_efforts") is not None else None),
         ("reasoning_effort.default", effort.get("default"), reasoning_default(reasoning)),
     ]
-    if effort:
+    if effort or supported and "reasoning_effort" in supported:
         accepts_effort = None if supported is None else ("supported" if "reasoning_effort" in supported else "unsupported")
         checks.append(("reasoning_effort.support", effort.get("support"), accepts_effort))
     for field, local, published in checks:
@@ -55,12 +55,13 @@ def audit(catalog, upstream):
     remote = chat_models(upstream)
     routes = catalog["exposures"]
     issues, manual = [], []
-    tracked = {r["exposed_model_id"] for r in routes if r["server_profile_id"] == "openrouter"}
+    tracked = {r["exposed_model_id"] for r in routes
+               if r["server_profile_id"] == "openrouter" and r["api_format"] == "openai"}
     for name in sorted(remote.keys() - tracked):
         issues.append(f"OpenRouter / {name}: rota de chat sem associação")
     for route in routes:
         server, name = route["server_profile_id"], route["exposed_model_id"]
-        if server != "openrouter":
+        if server != "openrouter" or route["api_format"] != "openai":
             manual.append(f"{server} / {name}")
         elif name not in remote:
             issues.append(f"OpenRouter / {name}: ID ausente na listagem pública")
