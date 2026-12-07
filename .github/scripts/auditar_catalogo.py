@@ -22,9 +22,18 @@ def output_maximum(model, route):
     return min((value for value in values if value is not None), default=None)
 
 
+def effective_parameters(model, route):
+    params = dict(model.get("parameters", {}))
+    maximum = output_maximum(model, {})
+    if maximum is not None:
+        field = params.get("max_output_tokens", {"support": "unknown"})
+        params["max_output_tokens"] = field | {"maximum": maximum}
+    return params | route.get("parameter_overrides", {})
+
+
 def compare_route(model, route, remote):
     limits = model.get("limits", {})
-    params = model.get("parameters", {}) | route.get("parameter_overrides", {})
+    params = effective_parameters(model, route)
     caps = model.get("capabilities", {}) | route.get("capability_overrides", {})
     effort = params.get("reasoning_effort", {})
     reasoning = remote.get("reasoning") or {}
@@ -81,9 +90,15 @@ def audit(catalog, upstream):
             for key, value in caps.items():
                 if effective_caps.get(key) != value:
                     issues.append(f"OpenRouter / {name}: capacidade {key} deve ser {value}")
+            effective = effective_parameters(models[route["canonical_model_id"]], route)
             for key in ("temperature", "top_p", "max_output_tokens"):
-                if key in params and route.get("parameter_overrides", {}).get(key) != params[key]:
-                    issues.append(f"OpenRouter / {name}: conferir {key} com {params[key]!r}")
+                expected = params.get(key)
+                field = effective.get(key, {})
+                attributes = ("support", "maximum") if key == "max_output_tokens" else ("support", "default")
+                if expected is not None and any(field.get(k) != expected.get(k) for k in attributes):
+                    issues.append(f"OpenRouter / {name}: conferir {key} com {expected!r}")
+                elif expected is None and field.get("support") == "supported":
+                    issues.append(f"OpenRouter / {name}: {key} deixou de ser anunciado")
             for detail in compare_route(models[route["canonical_model_id"]], route, remote[name]):
                 issues.append(f"OpenRouter / {name}: {detail}")
     for server in catalog["servers"]:
