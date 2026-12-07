@@ -19,7 +19,11 @@ restrições aprendidas durante o uso.
 O mantenedor revisa o catálogo **mensalmente** e também quando houver lançamento,
 descontinuação ou correção relevante de um provedor. Em **Actions → Curadoria do catálogo**, o relatório do primeiro dia do mês
 também pode ser executado manualmente. Ele compara as rotas OpenRouter com
-o endpoint público de modelos e identifica os padrões de servidor sem associação.
+a [listagem pública de modelos](https://openrouter.ai/api/v1/models) e identifica
+rotas de chat novas, removidas ou alteradas. A cobertura inclui os IDs exatos
+que anunciam Chat Completions e saída de texto, inclusive aliases e variantes
+gratuitas. Modelos exclusivos de processamento em lote ficam fora desta curadoria. O seletor continua mostrando a lista oferecida pela conexão.
+A auditoria também identifica os padrões de servidor sem associação.
 Uma divergência ou falha de consulta deixa a execução vermelha. O resumo indica
 quais modelos do login ChatGPT e rotas diretas exigem conferência editorial.
 Confira limites, ferramentas e esforço na documentação do provedor da rota.
@@ -27,6 +31,14 @@ Para aliases como `mistral-small-latest`, confirme também o modelo de destino.
 Na ausência de evidência, mantenha o campo desconhecido. Publique correções por PR.
 
 Na Perplexity, Sonar aparece como descontinuado. O provedor documenta a continuidade de chamadas síncronas e em streaming durante a [migração para a Agent API](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview).
+
+Ao revisar uma rota OpenRouter, confira modalidades, suporte a ferramentas e
+saída estruturada, limites de contexto e saída, temperatura, Top P e esforço.
+Opções de esforço e padrões numéricos aparecem quando publicados para o campo
+aceito. O esforço padrão só é preenchido quando o raciocínio é obrigatório ou vem ativado por padrão. Uma listagem sem parâmetros conhecidos conserva a entrada manual no perfil do usuário. A auditoria compara apenas dados do arquivo público; ela não lê configurações de usuários.
+Os dados específicos do gateway pertencem à exposição; o registro de modelo
+com prefixo `openrouter/` identifica a oferta quando sua janela de contexto
+só foi verificada ali. O ID enviado ao provedor permanece literal.
 
 Cada atualização é um PR pequeno. Prefira revisar um provedor ou família de
 modelos por vez. Não é necessário esperar a revisão de todos os provedores para
