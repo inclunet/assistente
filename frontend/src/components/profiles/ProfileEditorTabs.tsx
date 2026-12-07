@@ -321,6 +321,7 @@ export function ProfileEditorTabs({
         {/* Modelos */}
         <TabPanel value="models" className="profile-editor-tabs__panel">
           <ProfileChatSection
+            onAccountModelsLoaded={() => setCatalogRevision((revision) => revision + 1)}
             llmProvider={editingProfile.chat?.llm_provider || ''}
             model={editingProfile.chat?.model || ''}
             unsupportedFields={unsupportedFields}

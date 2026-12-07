@@ -43,6 +43,7 @@ export interface ProfileChatSectionProps {
   rateLimitRpm?: number;
   rateLimitBurst?: number;
   reasoningEffort: string | null;
+  onAccountModelsLoaded?: () => void;
   promptCache?: PromptCacheValue;
   debug?: DebugValue;
   streamingRecoveryEnabled?: boolean;
@@ -123,6 +124,7 @@ export function ProfileChatSection({
   rateLimitRpm,
   rateLimitBurst,
   reasoningEffort,
+  onAccountModelsLoaded,
   promptCache,
   debug,
   streamingRecoveryEnabled,
@@ -239,6 +241,7 @@ export function ProfileChatSection({
             variant="form"
             disabled={disabled || !llmProvider}
             providerID={llmProvider}
+            onAccountModelsLoaded={onAccountModelsLoaded}
             helpText={!llmProvider ? t('profiles.chatSection.selectProvider') : ''}
           />
         </div>

@@ -229,6 +229,20 @@ describe('ModelPicker', () => {
 
   // Anunciar "lista recarregada" quando a lista não veio diria a quem usa leitor
   // de telas o contrário do que a tela mostra.
+  it('notifica novos metadados da conta ao recarregar mantendo a seleção', async () => {
+    const onAccountModelsLoaded = vi.fn();
+    const account = { ...catalogo(['m1']), usesChatGPTPlan: true };
+    getModelsSpy.mockResolvedValueOnce(account);
+    refreshModelsSpy.mockResolvedValueOnce(account);
+    const onChange = vi.fn();
+    render(<ModelPicker value="m1" onChange={onChange} providerID="p1" variant="form"
+      onAccountModelsLoaded={onAccountModelsLoaded} />);
+    await waitFor(() => expect(onAccountModelsLoaded).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: 'pickers.model.refreshLabel' }));
+    await waitFor(() => expect(onAccountModelsLoaded).toHaveBeenCalledTimes(2));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('recarregar que falha anuncia o problema, não sucesso', async () => {
     getModelsSpy.mockResolvedValueOnce(catalogo(['m1']));
     refreshModelsSpy.mockRejectedValueOnce(new Error('credencial não configurada'));
