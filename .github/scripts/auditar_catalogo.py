@@ -1,5 +1,6 @@
 """Auditoria editorial das rotas públicas. Executar na raiz do repositório."""
 import json
+from http.client import HTTPException
 import os
 import sys
 from pathlib import Path
@@ -124,7 +125,10 @@ def fetch_models(url):
 def main():
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     issues, manual = audit(catalog, fetch_models(SOURCE))
-    issues.extend(audit_speech(catalog["exposures"], fetch_models(SPEECH_SOURCE)))
+    try:
+        issues.extend(audit_speech(catalog["exposures"], fetch_models(SPEECH_SOURCE)))
+    except (HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        issues.append(f"OpenRouter / síntese: falha ao consultar ou interpretar a listagem: {error}")
     # An indented Markdown block treats provider metadata as text in Actions.
     lines = [f"## Catálogo {catalog['catalog_version']}", "", "### Divergências", ""]
     lines.extend("    " + line for entry in issues or ["Nenhuma nos campos comparados."] for line in entry.splitlines())
