@@ -218,6 +218,8 @@ describe('ProfileChatSection', () => {
       parameterContract={{ reasoning_effort: { support: 'supported', choices: ['medium', 'xhigh'], default: 'medium' } }} />);
     const select = screen.getByLabelText('Raciocínio (Reasoning)');
     expect(select).toHaveValue('xhigh');
+    await user.selectOptions(select, screen.getByRole('option', { name: 'Médio (medium)' }));
+    expect(onChange).toHaveBeenLastCalledWith('reasoning_effort', 'medium');
     expect(screen.queryByRole('option', { name: 'Baixo (low)' })).not.toBeInTheDocument();
     await user.selectOptions(select, 'model-default');
     expect(onChange).toHaveBeenCalledWith('reasoning_effort', null);
