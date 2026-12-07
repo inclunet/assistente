@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+from openrouter_catalogo import chat_models, reasoning_default, records, route_metadata, route_model_id
+
 SOURCE = "https://openrouter.ai/api/v1/models"
 CATALOG = Path("docs/static/json/assistente-catalog.json")
 
@@ -26,7 +28,7 @@ def compare_route(model, route, remote):
     caps = model.get("capabilities", {}) | route.get("capability_overrides", {})
     effort = params.get("reasoning_effort", {})
     reasoning = remote.get("reasoning") or {}
-    supported = remote.get("supported_parameters")
+    supported = remote.get("supported_parameters") or None
     tools = None if supported is None else ("supported" if "tools" in supported else "unsupported")
     checks = [
         ("context_tokens", limits.get("context_tokens"), remote.get("context_length")),
@@ -35,7 +37,7 @@ def compare_route(model, route, remote):
         ("tools.function_calling", caps.get("tools.function_calling"), tools),
         ("reasoning_effort.choices", sorted(effort.get("choices", [])),
          sorted(reasoning["supported_efforts"]) if reasoning.get("supported_efforts") is not None else None),
-        ("reasoning_effort.default", effort.get("default"), reasoning.get("default_effort")),
+        ("reasoning_effort.default", effort.get("default"), reasoning_default(reasoning)),
     ]
     if effort:
         accepts_effort = None if supported is None else ("supported" if "reasoning_effort" in supported else "unsupported")
@@ -50,16 +52,37 @@ def compare_route(model, route, remote):
 
 def audit(catalog, upstream):
     models = {m["id"]: m for m in catalog["models"]}
-    remote = {m["id"]: m for m in upstream}
+    remote = chat_models(upstream)
     routes = catalog["exposures"]
     issues, manual = [], []
+    tracked = {r["exposed_model_id"] for r in routes if r["server_profile_id"] == "openrouter"}
+    for name in sorted(remote.keys() - tracked):
+        issues.append(f"OpenRouter / {name}: rota de chat sem associação")
     for route in routes:
         server, name = route["server_profile_id"], route["exposed_model_id"]
         if server != "openrouter":
             manual.append(f"{server} / {name}")
         elif name not in remote:
             issues.append(f"OpenRouter / {name}: ID ausente na listagem pública")
+        elif route["canonical_model_id"] == route_model_id(name):
+            expected_model, expected_route = records(remote[name])
+            for subject, local, expected in (("modelo", models[route["canonical_model_id"]], expected_model),
+                                             ("rota", route, expected_route)):
+                for key in sorted(local.keys() | expected.keys()):
+                    if local.get(key) != expected.get(key):
+                        issues.append(f"OpenRouter / {name}: {subject}.{key}: catálogo {local.get(key)!r}, fonte {expected.get(key)!r}")
         else:
+            caps, params = route_metadata(remote[name])
+            effective_caps = models[route["canonical_model_id"]].get("capabilities", {}) | route.get("capability_overrides", {})
+            for key, value in effective_caps.items():
+                if key.startswith(("input.", "output.")) and key != "output.structured" and value == "supported" and key not in caps:
+                    issues.append(f"OpenRouter / {name}: modalidade {key} deixou de ser anunciada")
+            for key, value in caps.items():
+                if effective_caps.get(key) != value:
+                    issues.append(f"OpenRouter / {name}: capacidade {key} deve ser {value}")
+            for key in ("temperature", "top_p"):
+                if key in params and route.get("parameter_overrides", {}).get(key) != params[key]:
+                    issues.append(f"OpenRouter / {name}: conferir {key} com {params[key]!r}")
             for detail in compare_route(models[route["canonical_model_id"]], route, remote[name]):
                 issues.append(f"OpenRouter / {name}: {detail}")
     for server in catalog["servers"]:
