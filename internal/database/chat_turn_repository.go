@@ -210,7 +210,19 @@ func (r *ChatTurnRepository) BeginExecution(ctx context.Context, conversationID,
 			}
 		}
 		if mode != TurnModeNew {
-			if err := tx.Model(&Conversation{}).Where("id=? AND user_id=?", conversationID, userID).Updates(map[string]any{"summary": "", "summary_up_to_message_id": ""}).Error; err != nil {
+			// Preserve apenas o prefixo vigente estritamente anterior à pergunta.
+			// Importações podem conter respostas datadas antes da própria pergunta.
+			safeBoundary := tx.Table("chat_messages AS m").Select("1").
+				Where("m.id = conversations.summary_up_to_message_id AND m.conversation_id = conversations.id AND m.parent_id IS NULL").
+				Where(CurrentChatMessageSQL("m")).
+				Where("(m.created_at, m.id) < (SELECT q.created_at, q.id FROM chat_messages q WHERE q.id = ?)", question.ID).
+				Where(`NOT EXISTS (SELECT 1 FROM chat_messages affected
+					WHERE affected.conversation_id = m.conversation_id AND affected.turn_id = ?
+					AND affected.parent_id IS NULL AND (affected.created_at IS NULL
+					OR (affected.created_at, affected.id) <= (m.created_at, m.id)))`, turnID)
+			if err := tx.Model(&Conversation{}).Where("id=? AND user_id=?", conversationID, userID).
+				Where("NOT EXISTS (?)", safeBoundary).
+				Updates(map[string]any{"summary": "", "summary_up_to_message_id": ""}).Error; err != nil {
 				return err
 			}
 		}

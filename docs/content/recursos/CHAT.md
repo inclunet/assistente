@@ -421,7 +421,8 @@ na interface ainda será integrada. Isso não altera a recomendação de preserv
 conteúdo importante antes de reiniciar após uma falha de gravação.
 
 Ao repetir ou continuar, resumos antigos que poderiam conter a resposta
-substituída são invalidados. Um resumo que já estava sendo gerado não deve
+substituída são invalidados. Se o trecho resumido termina antes da pergunta e
+permanece intacto, o Assistente reutiliza o resumo nas próximas tentativas. Um resumo que já estava sendo gerado não deve
 restaurar esse conteúdo depois. A integração da identidade lógica da resposta
 com todos os consumidores visuais ainda está em andamento.
 
