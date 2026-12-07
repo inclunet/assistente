@@ -81,7 +81,7 @@ def audit(catalog, upstream):
             for key, value in caps.items():
                 if effective_caps.get(key) != value:
                     issues.append(f"OpenRouter / {name}: capacidade {key} deve ser {value}")
-            for key in ("temperature", "top_p"):
+            for key in ("temperature", "top_p", "max_output_tokens"):
                 if key in params and route.get("parameter_overrides", {}).get(key) != params[key]:
                     issues.append(f"OpenRouter / {name}: conferir {key} com {params[key]!r}")
             for detail in compare_route(models[route["canonical_model_id"]], route, remote[name]):

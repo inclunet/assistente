@@ -1391,6 +1391,10 @@
         },
         "top_p": {
           "support": "unsupported"
+        },
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 128000
         }
       }
     },
@@ -1416,6 +1420,10 @@
         },
         "top_p": {
           "support": "unsupported"
+        },
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 128000
         }
       },
       "capability_overrides": {
@@ -1446,6 +1454,10 @@
         },
         "top_p": {
           "support": "unsupported"
+        },
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 128000
         }
       },
       "capability_overrides": {
@@ -1507,6 +1519,10 @@
         },
         "top_p": {
           "support": "supported"
+        },
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 65536
         }
       }
     },
@@ -1533,6 +1549,10 @@
         },
         "top_p": {
           "support": "unsupported"
+        },
+        "max_output_tokens": {
+          "support": "supported",
+          "maximum": 128000
         }
       },
       "capability_overrides": {

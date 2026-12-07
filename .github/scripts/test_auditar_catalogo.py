@@ -59,6 +59,8 @@ class CatalogAuditTest(unittest.TestCase):
         model["id"] = route["canonical_model_id"] = "shared"
         model["capabilities"]["input.audio"] = "supported"
         self.assertTrue(any("input.audio" in issue for issue in audit(catalog, [remote])[0]))
+        fields["max_output_tokens"]["support"] = "supported"
+        self.assertTrue(any("conferir max_output_tokens" in issue for issue in audit(catalog, [remote])[0]))
         remote.pop("reasoning")
         del route["parameter_overrides"]["reasoning_effort"]
         self.assertTrue(any("reasoning_effort.support" in issue for issue in audit(catalog, [remote])[0]))

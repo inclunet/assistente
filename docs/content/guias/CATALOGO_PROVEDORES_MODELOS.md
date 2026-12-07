@@ -35,7 +35,7 @@ Na Perplexity, Sonar aparece como descontinuado. O provedor documenta a continui
 Ao revisar uma rota OpenRouter, confira modalidades, suporte a ferramentas e
 saída estruturada, limites de contexto e saída, temperatura, Top P e esforço.
 Opções de esforço e padrões numéricos aparecem quando publicados para o campo
-aceito. O esforço padrão só é preenchido quando o raciocínio é obrigatório ou vem ativado por padrão. Uma listagem sem parâmetros conhecidos conserva a configuração manual.
+aceito. O esforço padrão só é preenchido quando o raciocínio é obrigatório ou vem ativado por padrão. Uma listagem sem parâmetros conhecidos conserva a entrada manual no perfil do usuário. A auditoria compara apenas dados do arquivo público; ela não lê configurações de usuários.
 Os dados específicos do gateway pertencem à exposição; o registro de modelo
 com prefixo `openrouter/` identifica a oferta quando sua janela de contexto
 só foi verificada ali. O ID enviado ao provedor permanece literal.
