@@ -149,6 +149,17 @@ function perfilCom(provider: string) {
 /* ── Testes ─────────────────────────────────────────────── */
 
 describe('ProfileEditorTabs', () => {
+  it.each([
+    ['', '', '$default', '$default'],
+    ['$default', 'openai/gpt-6-luna', '$default', 'openai/gpt-6-luna'],
+    ['deepseek', '', 'deepseek', '$default'],
+  ])('consulta a rota herdada ao editar provedor "%s" e modelo "%s"', async (provider, model, expectedProvider, expectedModel) => {
+    compatibilitySpy.mockResolvedValue({ temperature: { support: 'unsupported' } });
+    render(<ProfileEditorTabs {...propsCom({ chat: { ...defaultProfile.chat, llm_provider: provider, model } })} />);
+    await waitFor(() => expect(compatibilitySpy).toHaveBeenCalledWith(expectedProvider, expectedModel));
+    await waitFor(() => expect(screen.queryByTestId('temperature-field')).not.toBeInTheDocument());
+  });
+
   it('preserva o foco durante revalidação e o recupera quando o campo deixa de existir', async () => {
     const user = userEvent.setup();
     render(<ProfileEditorTabs {...propsCom({ chat: { ...defaultProfile.chat, llm_provider: 'openai', model: 'model' } })} />);

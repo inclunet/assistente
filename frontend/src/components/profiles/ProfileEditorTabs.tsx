@@ -75,8 +75,8 @@ export function ProfileEditorTabs({
   const [activeTab, setActiveTab] = useState<EditorTabId>(
     initialTab === 'voice' ? 'audio' : 'general',
   );
-  const chatProviderID = editingProfile.chat?.llm_provider || '';
-  const chatModelID = editingProfile.chat?.model || '';
+  const chatProviderID = editingProfile.chat?.llm_provider || '$default';
+  const chatModelID = editingProfile.chat?.model || '$default';
   const [catalogRevision, setCatalogRevision] = useState(0);
   useEffect(() => EventsOn('llm_catalog:changed', () => setCatalogRevision((revision) => revision + 1)), []);
   const compatibilityKey = `${chatProviderID}\u0000${chatModelID}`;
@@ -85,14 +85,14 @@ export function ProfileEditorTabs({
     setUnsupportedChatFields({
       key: compatibilityKey,
       fields: {},
-      loading: Boolean(chatProviderID && chatModelID),
+      loading: true,
     });
   }
   const containerRef = useRef<HTMLDivElement>(null);
   const contractFocusRef = useRef<{ element: HTMLElement; group: HTMLElement | null } | null>(null);
   const pendingShortcutFocusRef = useRef<EditorTabId | null>(null);
   const { isAgent: agentProvider, resolved: agentProviderResolved } = useAgentProvider(
-    editingProfile.chat?.llm_provider || '',
+    chatProviderID,
   );
   const visibleTabs = agentProvider
     ? EDITOR_TABS.filter((id) => !AGENT_HIDDEN_TABS.includes(id))
@@ -106,7 +106,6 @@ export function ProfileEditorTabs({
 
   useEffect(() => {
     let current = true;
-    if (!chatProviderID || !chatModelID) return () => { current = false; };
 
     GetProfileChatParameterContract(chatProviderID, chatModelID)
       .then((fields) => {
@@ -129,9 +128,7 @@ export function ProfileEditorTabs({
     ? unsupportedChatFields.fields
     : {};
   const unsupportedFields = Object.keys(parameterContract).filter((field) => parameterContract[field].support === 'unsupported');
-  const compatibilityLoading = Boolean(chatProviderID && chatModelID && (
-    unsupportedChatFields.key !== compatibilityKey || unsupportedChatFields.loading
-  ));
+  const compatibilityLoading = unsupportedChatFields.key !== compatibilityKey || unsupportedChatFields.loading;
 
   useLayoutEffect(() => {
     if (initialTab === 'voice') {
@@ -322,8 +319,8 @@ export function ProfileEditorTabs({
         <TabPanel value="models" className="profile-editor-tabs__panel">
           <ProfileChatSection
             onAccountModelsLoaded={() => setCatalogRevision((revision) => revision + 1)}
-            llmProvider={editingProfile.chat?.llm_provider || ''}
-            model={editingProfile.chat?.model || ''}
+            llmProvider={chatProviderID}
+            model={chatModelID}
             unsupportedFields={unsupportedFields}
             parameterContract={parameterContract}
             compatibilityLoading={compatibilityLoading}

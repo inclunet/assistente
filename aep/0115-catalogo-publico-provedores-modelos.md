@@ -161,7 +161,7 @@ de rotas diferentes. Os quatro campos são `temperature`, `top_p`,
 restringe o contrato canônico, mesmo quando este declara um default.
 
 `Service.ChatParameterContract` resolve o contrato usado pelo editor e por
-`ApplyChatParameterContract` no envio. Valores opcionais usam ponteiros até o
+`ApplyChatParameterContract` no envio. Durante a edição, rota e modelo herdados são consultados como `$default`, inclusive quando a troca de provedor esvazia o modelo no rascunho (teste em `ProfileEditorTabs.test.tsx`). Valores opcionais usam ponteiros até o
 transporte, distinguindo ausência e zero sem flags paralelas. O limite conhecido
 de contexto limita a configuração da janela; zero continua desativando o
 gerenciamento automático. O orçamento efetivo de saída acompanha a resposta
