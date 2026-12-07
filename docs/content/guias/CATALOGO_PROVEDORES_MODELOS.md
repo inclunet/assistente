@@ -40,6 +40,25 @@ Os dados específicos do gateway pertencem à exposição; o registro de modelo
 com prefixo `openrouter/` identifica a oferta quando sua janela de contexto
 só foi verificada ali. O ID enviado ao provedor permanece literal.
 
+### Síntese de voz por provedor
+
+A auditoria mensal consulta também o [diretório público de síntese OpenRouter](https://openrouter.ai/api/v1/audio/speech/models).
+O cliente envia texto, uma voz e áudio MP3. O catálogo sugere as vozes enumeradas
+nos endpoints que anunciam essa combinação. A lista é parcial para preservar
+vozes adicionais da conta. Uma rota que exige diálogo estruturado, referência
+de áudio ou outro formato precisa de validação própria antes de ser recomendada.
+Na Together, Kokoro usa o ID `hexgrad/Kokoro-82M`; a capitalização pertence à
+API. A velocidade personalizada e as opções de idioma dependem da rota.
+
+A OpenAI programa para **6 de janeiro de 2027** a retirada de `tts-1`,
+`tts-1-hd` e `gpt-4o-mini-tts`. As listas publicadas permitem usar as
+configurações atuais até essa data. A migração é acompanhada na
+[issue de suporte a Realtime](https://github.com/inclunet/assistente/issues/1328).
+O chat por texto e a seleção de voz para leitura são configurações independentes.
+[Referência da OpenAI](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create).
+
+### Publicação
+
 Cada atualização é um PR pequeno. Prefira revisar um provedor ou família de
 modelos por vez. Não é necessário esperar a revisão de todos os provedores para
 publicar uma correção confirmada.
