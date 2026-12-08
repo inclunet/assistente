@@ -267,7 +267,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
   });
   it('menu real alterna raciocínio somente do nó capturado', async () => {
     useChatStore.setState(state => ({ conversationInfoById: { [id]: withFixtureProjection({ ...state.conversationInfoById[id] }, { nodes: fixtureProjection(state.conversationInfoById[id]).nodes!.map(item => nodeFixture({ ...item,
-        message: messageFixture({ ...item.message, role: 'assistant', reasoning: 'raciocínio ' + item.message.id }) })) }) } }));
+        message: messageFixture({ ...item.message, role: 'assistant', turnSegments: [{ type: 'reasoning', content: 'raciocínio ' + item.message.id }] }) })) }) } }));
     mount(); act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
     await userEvent.click(await screen.findByRole('menuitem', { name: /Ver raciocínio do modelo/ }));
     expect(useChatStore.getState().isConversationReasoningExpanded(id, firstID, surface.sessionKey)).toBe(true);

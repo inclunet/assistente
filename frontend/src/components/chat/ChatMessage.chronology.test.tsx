@@ -159,6 +159,53 @@ const assertChronologicalOrder = (content: HTMLElement) => {
 };
 
 describe('cronologia de ChatMessage', () => {
+  it('mantém cada raciocínio junto da sua etapa durante o streaming e na leitura final', () => {
+    const message = messageFor('steps', { isStreaming: true, turnSegments: [
+      { segmentId: 'r1', type: 'reasoning', content: 'pensamento inicial' },
+      { segmentId: 'c1', type: 'text', content: 'comentário intermediário' },
+      { segmentId: 't1', type: 'tool_calls', toolInvocations: [invocation('one', 'buscar')] },
+      { segmentId: 'r2', type: 'reasoning', content: 'pensamento seguinte' },
+    ] });
+    const view = (current: Message) => <ChatMessage message={current} isReasoningExpanded isThinking={current.isStreaming} isReading />;
+    const { rerender } = render(view(message));
+    const first = screen.getByText('pensamento inicial');
+    const comment = screen.getByText('comentário intermediário');
+    const tool = messageContent().querySelector('.tool-calls-section')!;
+    const last = screen.getByText('pensamento seguinte');
+    for (const [a, b] of [[first, comment], [comment, tool], [tool, last]]) {
+      expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(messageContent().querySelectorAll('.reasoning-section--streaming')).toHaveLength(1);
+    rerender(view({ ...message, isStreaming: false }));
+    expect(screen.getByText('pensamento inicial')).toBe(first);
+    expect(messageContent().querySelectorAll('.reasoning-section--streaming')).toHaveLength(0);
+    rerender(<ChatMessage message={{ ...message, isStreaming: false }} isReasoningExpanded />);
+    expect(messageContent().closest('[aria-label]')).toHaveAccessibleName(/pensamento inicial[\s\S]*pensamento seguinte/);
+  });
+  it.each(['terminal', 'sair da leitura'])('preserva a página e o foco ao adiar atividade pesada em %s', transition => {
+    const message = messageFor('heavy', { content: 'c'.repeat(9000), turnSegments: [
+      { type: 'reasoning', segmentId: 'r', content: 'a'.repeat(8192) + 'segunda página' },
+      { type: 'text', segmentId: 'c', content: 'c'.repeat(9000) },
+    ] });
+    const view = (before: boolean) => <ChatMessage
+      message={{ ...message, isStreaming: before && transition === 'terminal' }}
+      isReading={before && transition === 'sair da leitura'} isReasoningExpanded />;
+    const { rerender } = render(view(true));
+    const next = screen.getByRole('button', { name: 'chat.nextPage' });
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByText('segunda página')).toBeInTheDocument();
+    rerender(view(false));
+    expect(next).toHaveFocus();
+    expect(screen.getByText('segunda página')).toBeInTheDocument();
+  });
+  it('oferece só o controle de raciocínio quando a resposta termina sem outra atividade', () => {
+    render(<ChatMessage message={messageFor('only-reasoning', {
+      turnSegments: [{ type: 'reasoning', segmentId: 'r1', content: 'pensamento' }],
+    })} />);
+    expect(document.querySelector('.reasoning-section__header')).toBeInTheDocument();
+    expect(document.querySelector('.chat-message__chain-toggle')).toBeNull();
+  });
   it('preserva a origem de um diálogo de ferramenta ao concluir streaming', async () => {
     const message = messageFor('assistant-tool-dialog-stream', {
       isStreaming: true,

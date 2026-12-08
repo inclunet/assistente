@@ -47,7 +47,7 @@ function dispatch(event: Event) {
   finally { lease?.dispose(); }
 }
 function node(id = mid, internal = false): ChatMessageNode {
-  return nodeFixture({ message: messageFixture({ id, conversationId: cid, role: 'assistant', content: '**Mensagem** [link](https://example.org)', reasoning: 'Raciocínio', internal, isStreaming: false }), children: [], childCount: 0 });
+  return nodeFixture({ message: messageFixture({ id, conversationId: cid, role: 'assistant', content: '**Mensagem** [link](https://example.org)', turnSegments: [{type: 'reasoning', content: 'Raciocínio'}, {type: 'text', content: '**Mensagem** [link](https://example.org)'}], internal, isStreaming: false }), children: [], childCount: 0 });
 }
 function seed(nodes: ChatMessageNode[]) {
   const conversation = withFixtureProjection({ id: cid, title: 'Chat' }, { nodes: nodes });
@@ -79,7 +79,7 @@ function publishSurfaceProjection(content: string, isStreaming: boolean) {
   const projected = node();
   projected.message.content = content;
   projected.message.isStreaming = isStreaming;
-  projected.message.reasoning = '';
+  projected.message.turnSegments = [];
   act(() => useChatStore.setState(state => ({ surfaceSessionsByKey: { ...state.surfaceSessionsByKey,
     [surface.sessionKey]: withFixtureProjection(
       { ...state.surfaceSessionsByKey[surface.sessionKey] },
@@ -503,7 +503,7 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(false);
   });
   it('permite abrir o raciocínio pelo botão da própria mensagem em leitura', () => {
-    const message = node(); message.message.reasoning = 'x'.repeat(10000); seed([message]); mount();
+    const message = node(); message.message.turnSegments = [{type: 'reasoning', content: 'x'.repeat(10000)}]; seed([message]); mount();
     root().focus();
     fireEvent.keyDown(root(), { key: 'Enter' });
     expect(root()).toHaveAttribute('aria-modal', 'true');
@@ -516,10 +516,10 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(request('chat.message.menu.open')).toBe(false);
   });
   it('botão reasoning em streaming usa conteúdo transitório da sessão antes de persistir', () => {
-    const message = node(); message.message.reasoning = ''; message.message.isStreaming = true; seed([message]); mount();
+    const message = node(); message.message.turnSegments = []; message.message.isStreaming = true; seed([message]); mount();
     act(() => useChatStore.setState(state => ({ surfaceSessionsByKey: { ...state.surfaceSessionsByKey,
       [surface.sessionKey]: { ...state.surfaceSessionsByKey[surface.sessionKey], streamingMessageId: mid, streamingReasoning: 'Raciocínio em progresso' } } })));
-    act(() => useChatStore.setState(state => patchChatConversation(state, cid, conversation => (withFixtureProjection({ ...conversation }, { nodes: fixtureProjection(conversation).nodes!.map(node => ({ ...node, message: messageFixture({ ...node.message, reasoning: 'Raciocínio em progresso' }) })) })))));
+    act(() => useChatStore.setState(state => patchChatConversation(state, cid, conversation => (withFixtureProjection({ ...conversation }, { nodes: fixtureProjection(conversation).nodes!.map(node => ({ ...node, message: messageFixture({ ...node.message, turnSegments: [{type: 'reasoning', content: 'Raciocínio em progresso'}] }) })) })))));
     const button = root().querySelector<HTMLButtonElement>('.reasoning-section__header')!;
     expect(button).not.toBeNull(); fireEvent.click(button);
     expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(true);

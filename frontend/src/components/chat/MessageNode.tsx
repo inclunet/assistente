@@ -1,5 +1,6 @@
 import { Button } from '../ui/Button';
 import { logger } from '../../utils/logger';
+import { hasMessageReasoning } from '../../lib/chatMessageTree';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatMessage } from './ChatMessage';
@@ -258,7 +259,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
         if (id === 'chat.message.read.open') return !message.internal;
         if (id === 'chat.message.menu.open') return !message.internal && !!live.onContextMenu;
         if (id === 'chat.message.reasoning.toggle') return message.role === 'assistant' &&
-          (!!message.reasoning);
+          (hasMessageReasoning(message));
         if (id === 'chat.message.thread.expand') return !expanded && !loadingRef.current && ((live.node.children?.length ?? 0) > 0 || live.node.childCount > 0 && !!live.onLoadChildren);
         if (id === 'chat.message.thread.collapse') return expanded;
         return false;
@@ -450,7 +451,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
     }
 
     // R keeps its native node ingress but delegates the effect to the registry.
-    if ((key === 'r' || key === 'R') && !e.ctrlKey && !e.altKey && !e.metaKey && node.message.role === 'assistant' && node.message.reasoning) {
+    if ((key === 'r' || key === 'R') && !e.ctrlKey && !e.altKey && !e.metaKey && node.message.role === 'assistant' && hasMessageReasoning(node.message)) {
       e.preventDefault();
       e.stopPropagation();
       requestNavigation('chat.message.reasoning.toggle');
