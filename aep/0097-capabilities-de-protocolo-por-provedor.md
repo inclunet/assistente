@@ -50,6 +50,12 @@ protocolo.
 7. Testes arquiteturais devem falhar se a decisão de replay voltar a depender de
    URL, tipo de provedor ou modelo.
 
+Na apresentação de Chat Completions, cada delta pode trazer texto público em
+`reasoning` ou blocos `reasoning.text` e `reasoning.summary` em
+`reasoning_details`. O backend exibe uma representação por delta e ignora
+blocos cifrados. O replay usa exclusivamente a extensão `reasoning_content`
+recebida com a capacidade habilitada.
+
 ## Fases
 
 1. Adicionar o enum/campo ao domínio, banco, DTOs, store e CRUD.

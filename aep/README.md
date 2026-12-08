@@ -1291,7 +1291,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0094](0094-navegacao-em-conteudo-renderizado.md) | Navegação em conteúdo renderizado | ✅ Done |
 | [0095](0095-mermaid-acessivel-e-resiliente.md) | Mermaid acessível e resiliente | ✅ Done |
 | [0096](0096-baseline-operacional-de-tools-por-perfil.md) | Baseline operacional de tools por perfil, incluindo administração sob demanda | ✅ Done |
-| [0097](0097-capabilities-de-protocolo-por-provedor.md) | Capabilities de protocolo configuráveis por provedor | 🚧 In Progress |
+| [0097](0097-capabilities-de-protocolo-por-provedor.md) | Capabilities de protocolo configuráveis por provedor | 🚧 In Progress — leitura de raciocínio público no streaming de Chat Completions |
 | [0098](0098-limite-de-saida-e-tool-calls-truncadas.md) | Limite de saída e tool calls truncadas (inclui diagnóstico do esforço enviado em Chat Completions) | ✅ Done |
 | [0099](0099-patch-canonico-multi-hunk.md) | Patch canônico multi-hunk | ✅ Done |
 | [0100](0100-progresso-unificado-por-conversa.md) | Progresso unificado por conversa | ✅ Done |

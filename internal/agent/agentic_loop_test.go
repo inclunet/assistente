@@ -136,8 +136,9 @@ func TestBuildAgenticInvocationContext(t *testing.T) {
 
 func TestAssistantMessageForToolIterationPreservesReasoningContent(t *testing.T) {
 	result := AgenticResult{
-		FullResponse: "vou consultar",
-		Reasoning:    "preciso usar a ferramenta",
+		FullResponse:           "vou consultar",
+		Reasoning:              "raciocínio exibido",
+		ReplayReasoningContent: "preciso usar a ferramenta",
 		ToolCalls: []llm.ToolCall{{
 			ID:       "call-1",
 			Type:     "function",
@@ -146,8 +147,8 @@ func TestAssistantMessageForToolIterationPreservesReasoningContent(t *testing.T)
 	}
 
 	msg := assistantMessageForToolIteration(result)
-	if msg.ReasoningContent != result.Reasoning {
-		t.Fatalf("reasoning_content = %q, want %q", msg.ReasoningContent, result.Reasoning)
+	if msg.ReasoningContent != result.ReplayReasoningContent {
+		t.Fatalf("reasoning_content = %q, want %q", msg.ReasoningContent, result.ReplayReasoningContent)
 	}
 	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].ID != "call-1" {
 		t.Fatalf("tool calls não preservadas: %#v", msg.ToolCalls)

@@ -469,7 +469,10 @@ responseEvents:
 			ev := event.AsResponseOutputTextDelta()
 			if ev.Delta != "" {
 				reasoningLength := fullReasoning.Len()
-				content := processThinkingTags(ev.Delta, &isThinking, &thinkingBuffer, &fullReasoning, handler)
+				content := processThinkingTags(ev.Delta, &isThinking, &thinkingBuffer, func(text string) {
+					fullReasoning.WriteString(text)
+					handler.OnThinking(text)
+				})
 				if fullReasoning.Len() > reasoningLength {
 					chatParams.Compatibility.MarkNonRetryableEffect()
 					emittedNonRetryableEffect = true
