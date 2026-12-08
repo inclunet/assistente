@@ -107,6 +107,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   // Segmentos permanecem na mesma posição e com a mesma identidade ao finalizar.
   const chainSegments = rawTurnSegments;
   const hasCollapsibleActivity = chainSegments.some(segment => segment.type !== 'reasoning');
+  const showActivity = isAgenticStreaming || isChainExpanded;
   const expandedConclusionContent = conclusionContent;
   const showConclusionAfterChain = !effectiveIsStreaming && (!isChainExpanded || isToolOnlyTurn) && !!conclusionContent;
 
@@ -483,7 +484,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
               aria-label={isAgenticStreaming ? t('chat.progressLabel') : undefined}
               className="chat-message__segments-log"
             >
-              {canRenderHeavyContent ? chainSegments.map((seg, idx) => (
+              {chainSegments.map((seg, idx) => (
                 <React.Fragment key={seg.segmentId ?? idx}>
                   {seg.type === 'reasoning' && seg.content && (
                     <ReasoningSection reasoning={seg.content}
@@ -491,7 +492,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
                       isExpanded={isReasoningExpanded} tabNavigationEnabled={isReading}
                       onToggle={onToggleReasoning} />
                   )}
-                  {(isAgenticStreaming || isChainExpanded) && seg.type === 'text' && seg.content && (
+                  {showActivity && canRenderHeavyContent && seg.type === 'text' && seg.content && (
                     <div className="chat-message__text chat-message__text--segment">
                       <MarkdownRenderer
                         content={message.role === 'assistant' ? translateBackendErrorDiagnostic(seg.content) : seg.content}
@@ -503,14 +504,15 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
                       />
                     </div>
                   )}
-                  {(isAgenticStreaming || isChainExpanded) && seg.type === 'tool_calls' && (seg.toolInvocations?.length) && (
+                  {showActivity && canRenderHeavyContent && seg.type === 'tool_calls' && (seg.toolInvocations?.length) && (
                     <ToolCallsSection
                       toolInvocations={seg.toolInvocations}
                       tabNavigationEnabled={isReading}
                     />
                   )}
                 </React.Fragment>
-              )) : (isAgenticStreaming || isChainExpanded) && (
+              ))}
+              {showActivity && !canRenderHeavyContent && (
                 <div className="chat-message__text chat-message__text--segment">
                   {t('chat.largeMessageDeferred')}
                 </div>

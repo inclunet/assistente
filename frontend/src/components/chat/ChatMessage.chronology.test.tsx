@@ -182,6 +182,23 @@ describe('cronologia de ChatMessage', () => {
     rerender(<ChatMessage message={{ ...message, isStreaming: false }} isReasoningExpanded />);
     expect(messageContent().closest('[aria-label]')).toHaveAccessibleName(/pensamento inicial[\s\S]*pensamento seguinte/);
   });
+  it.each(['terminal', 'sair da leitura'])('preserva a página e o foco ao adiar atividade pesada em %s', transition => {
+    const message = messageFor('heavy', { content: 'c'.repeat(9000), turnSegments: [
+      { type: 'reasoning', segmentId: 'r', content: 'a'.repeat(8192) + 'segunda página' },
+      { type: 'text', segmentId: 'c', content: 'c'.repeat(9000) },
+    ] });
+    const view = (before: boolean) => <ChatMessage
+      message={{ ...message, isStreaming: before && transition === 'terminal' }}
+      isReading={before && transition === 'sair da leitura'} isReasoningExpanded />;
+    const { rerender } = render(view(true));
+    const next = screen.getByRole('button', { name: 'chat.nextPage' });
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByText('segunda página')).toBeInTheDocument();
+    rerender(view(false));
+    expect(next).toHaveFocus();
+    expect(screen.getByText('segunda página')).toBeInTheDocument();
+  });
   it('oferece só o controle de raciocínio quando a resposta termina sem outra atividade', () => {
     render(<ChatMessage message={messageFor('only-reasoning', {
       turnSegments: [{ type: 'reasoning', segmentId: 'r1', content: 'pensamento' }],
