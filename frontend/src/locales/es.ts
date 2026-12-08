@@ -745,6 +745,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       step: 'Paso',
       editPlaceholder: 'Edita tu mensaje...',
       editMessage: 'Editar mensaje',
+      reasoningPage: 'Parte {{page}} de {{total}}',
       reasoningContent: 'Contenido del razonamiento',
       manageProfiles: 'Gestionar perfiles',
       editActiveProfile: 'Editar perfil activo',

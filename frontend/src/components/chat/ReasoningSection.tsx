@@ -1,8 +1,19 @@
 import React from 'react';
 import { BulbOutlined, DownOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { announce } from '../../hooks/useAnnouncer';
+import { Button } from '../ui/Button';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import './ReasoningSection.css';
+
+// Cada página mantém offsets estáveis enquanto o provedor acrescenta texto.
+// Um par substituto UTF-16 pertence à página onde começa.
+const PAGE_SIZE = 8192;
+function pageBoundary(text: string, offset: number) {
+  if (offset > 0 && offset < text.length && /[\uDC00-\uDFFF]/.test(text[offset]) &&
+      /[\uD800-\uDBFF]/.test(text[offset - 1])) return offset + 1;
+  return offset;
+}
 
 export interface ReasoningSectionProps {
   reasoning: string;
@@ -20,7 +31,32 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
   tabNavigationEnabled = false,
 }) {
   const { t } = useTranslation();
+  const regionId = React.useId();
+  const header = React.useRef<HTMLButtonElement>(null);
+  const region = React.useRef<HTMLDivElement | null>(null);
+  const bindRegion = React.useCallback((element: HTMLDivElement | null) => {
+    if (!element && region.current?.contains(document.activeElement)) {
+      header.current?.focus({ preventScroll: true });
+    }
+    region.current = element;
+  }, []);
+  const [requestedPage, setPage] = React.useState(0);
+  const lastStart = Math.floor(Math.max(0, reasoning.length - 1) / PAGE_SIZE) * PAGE_SIZE;
+  const pageCount = Math.max(1, lastStart / PAGE_SIZE + (pageBoundary(reasoning, lastStart) < reasoning.length ? 1 : 0));
+  const page = Math.min(requestedPage, pageCount - 1);
+  if (requestedPage !== page) setPage(page);
+  const paged = pageCount > 1;
+  const summaryText = React.useMemo(() => {
+    if (isStreaming) return t('chat.thinking');
+    return `${reasoning.length} ${t('chat.characters')}, ${(reasoning.match(/\n/g) || []).length + 1} ${t('chat.lines')}`;
+  }, [isStreaming, reasoning, t]);
   if (!reasoning && !isStreaming) return null;
+
+  const goToPage = (next: number) => {
+    if (next < 0 || next >= pageCount || next === page) return;
+    setPage(next);
+    announce(t('chat.reasoningPage', { page: next + 1, total: pageCount }));
+  };
 
   const handleToggle = () => {
     onToggle?.();
@@ -33,13 +69,6 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
     }
   };
 
-  // Conta caracteres e linhas para resumo
-  const charCount = reasoning.length;
-  const lineCount = (reasoning.match(/\n/g) || []).length + 1;
-  const summaryText = isStreaming 
-    ? t('chat.thinking') 
-    : `${charCount} ${t('chat.characters')}, ${lineCount} ${t('chat.lines')}`;
-
   return (
     <div 
       className={`reasoning-section ${isExpanded ? 'reasoning-section--expanded' : ''} ${isStreaming ? 'reasoning-section--streaming' : ''}`}
@@ -47,11 +76,12 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
       tabIndex={-1}
     >
       <button
+        ref={header}
         className="reasoning-section__header"
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
         aria-expanded={isExpanded}
-        aria-controls="reasoning-content"
+        aria-controls={isExpanded ? regionId : undefined}
         type="button"
         tabIndex={tabNavigationEnabled ? 0 : -1}
       >
@@ -74,12 +104,26 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
       
       {isExpanded && (
         <div 
-          id="reasoning-content"
+          key={paged ? 'pages' : isStreaming ? 'stream' : 'formatted'}
+          ref={bindRegion}
+          id={regionId}
           className="reasoning-section__content"
           role="region"
           aria-label={t('chat.reasoningContent')}
         >
-          {reasoning ? (
+          {paged && (
+            <div>
+              <Button type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}
+                aria-disabled={page === 0} onClick={() => goToPage(page - 1)}>{t('chat.previousPage')}</Button>
+              <span>{t('chat.reasoningPage', { page: page + 1, total: pageCount })}</span>
+              <Button type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}
+                aria-disabled={page === pageCount - 1} onClick={() => goToPage(page + 1)}>{t('chat.nextPage')}</Button>
+            </div>
+          )}
+          {reasoning && (isStreaming || paged) ? (
+            <div className="reasoning-section__text">{reasoning.slice(pageBoundary(reasoning, page * PAGE_SIZE),
+              pageBoundary(reasoning, (page + 1) * PAGE_SIZE))}</div>
+          ) : reasoning ? (
             <MarkdownRenderer
               content={reasoning}
               tabNavigation={tabNavigationEnabled ? 'enabled' : 'disabled'}

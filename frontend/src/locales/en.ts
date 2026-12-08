@@ -746,6 +746,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       step: 'Step',
       editPlaceholder: 'Edit your message...',
       editMessage: 'Edit message',
+      reasoningPage: 'Part {{page}} of {{total}}',
       reasoningContent: 'Reasoning content',
       manageProfiles: 'Manage profiles',
       editActiveProfile: 'Edit active profile',

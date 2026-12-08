@@ -71,7 +71,10 @@ function contextValid(source: ChatNavigationSurface, context: ChatNavigationCont
   const modal = useWorkspaceChatModalStore.getState();
   const stack = getModalRegistrySnapshot();
   const tab = ws?.tabs.find(item => item.id === context.tabId);
-  return !document.querySelector('.message-node[aria-modal="true"]') &&
+  const reading = document.querySelector('.message-node[aria-modal="true"]');
+  const reasoningControl = document.activeElement?.closest('.reasoning-section__header');
+  return (!reading || (reading === source.root && commandID === 'chat.message.reasoning.toggle' &&
+    reasoningControl?.closest('.message-node') === reading)) &&
     !!context.ownerId && !!context.sessionId && !!context.conversationId && auth.isAuthenticated &&
     auth.user?.userId === context.ownerId && auth.user.sessionId === context.sessionId &&
     ws?.id === context.workspaceId && ws.activeTabId === context.tabId &&

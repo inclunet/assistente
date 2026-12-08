@@ -544,7 +544,7 @@ func snapshotLiveTurn(c *projectionConversation, t *liveTurn) *LiveTurnSnapshot 
 				identity += ":replacement"
 			}
 			if part.reasoning.Len() != 0 {
-				target.Segments = append(target.Segments, ResponseSegment{SegmentID: identity + ":reasoning", Kind: "reasoning", Text: strings.Clone(part.reasoning.String())})
+				target.Segments = append(target.Segments, ResponseSegment{SegmentID: identity + ":reasoning", Kind: "reasoning", Text: part.reasoning.String()})
 			}
 			if part.text.Len() != 0 {
 				target.Segments = append(target.Segments, ResponseSegment{SegmentID: identity + ":text", Kind: "text", Text: strings.Clone(part.text.String())})

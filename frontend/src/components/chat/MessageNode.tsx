@@ -252,7 +252,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       canOpen(id, target) {
         const live = navigationLive.current;
         const message = live.node.message;
-        if (!current(id) || live.isReading || live.isEditing ||
+        if (!current(id) || (live.isReading && id !== 'chat.message.reasoning.toggle') || live.isEditing ||
           target instanceof Element && target !== root && !!target.closest('input,textarea,select,[contenteditable="true"]')) return false;
         const expanded = useChatStore.getState().isConversationThreadExpanded(conversationId, message.id, sessionKey);
         if (id === 'chat.message.read.open') return !message.internal;

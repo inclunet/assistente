@@ -91,6 +91,16 @@ describe('buildChatMessageAriaLabel', () => {
     expect(s).toContain('Raciocínio: passo 1');
   });
 
+  it('anuncia o rótulo localizado quando a prévia termina dentro de um bloco', () => {
+    const label = buildChatMessageAriaLabel({
+      roleLabel: 'Assistente', role: 'assistant', displayContent: 'Ok', isStreaming: false,
+      reasoning: 'antes\n```js\n' + 'x'.repeat(2000) + '\n```',
+      isReasoningExpanded: true, timePrefix: 'recebido', relativeTime: 'agora',
+      codeBlockLabel: 'Código', localized,
+    });
+    expect(label).toContain('Código');
+    expect(label).not.toContain('xxx');
+  });
   it('inclui dica de áudio apenas para assistant quando não está streaming', () => {
     const a = buildChatMessageAriaLabel({
       roleLabel: 'Assistente',

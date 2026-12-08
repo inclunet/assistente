@@ -209,7 +209,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       isStreaming: effectiveIsStreaming,
       timePrefix,
       relativeTime,
-      isReasoningExpanded,
+      isReasoningExpanded: isReasoningExpanded && !isThinking,
       reasoning: effectiveReasoning,
       streamingReasoning,
       toolLabels,
@@ -453,7 +453,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
           <ReasoningSection 
             reasoning={streamingReasoning || effectiveReasoning || ''} 
             isStreaming={isThinking}
-            isExpanded={isThinking || isReasoningExpanded}
+            isExpanded={isReasoningExpanded}
             tabNavigationEnabled={isReading}
             onToggle={onToggleReasoning}
           />
