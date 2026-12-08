@@ -8,6 +8,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// Compara as chaves persistidas sem reformatar datas legadas ao passar por time.Time.
+const storedChatOrderKey = "(SELECT created_at, id FROM chat_messages WHERE id = ?)"
+const throughStoredChatKey = "(created_at, id) <= " + storedChatOrderKey
+
 // LoadHistoryWindowThroughMessageWithContext lê o contexto de retry sem
 // materializar as mensagens posteriores nem todo o prefixo da conversa.
 // As duas primeiras mensagens e a cauda limitada preservam a política do
@@ -27,8 +31,12 @@ func (r *MessageRepository) LoadHistoryWindowThroughMessageWithContext(ctx conte
 			First(&conv, "id = ?", conversationID).Error; err != nil {
 			return err
 		}
-		var target ChatMessage
-		if err := tx.Select("id", "created_at").
+		var target struct {
+			ID         string
+			Undated    bool
+			HasUndated bool
+		}
+		if err := tx.Model(&ChatMessage{}).Select(`id, created_at IS NULL AS undated, EXISTS (SELECT 1 FROM chat_messages u WHERE u.conversation_id=? AND u.parent_id IS NULL AND u.created_at IS NULL) AS has_undated`, conv.ID).
 			Where("id = ? AND conversation_id = ? AND parent_id IS NULL AND role = ?", messageID, conv.ID, "user").
 			First(&target).Error; err != nil {
 			return err
@@ -36,15 +44,21 @@ func (r *MessageRepository) LoadHistoryWindowThroughMessageWithContext(ctx conte
 		// A comparação composta usa o mesmo desempate da ordenação canônica,
 		// inclusive para mensagens com o mesmo timestamp.
 		query := tx.Model(&ChatMessage{}).Where(CurrentChatMessageSQL("chat_messages")).
-			Where("conversation_id = ? AND parent_id IS NULL", conv.ID).
-			Where("(created_at, id) <= (?, ?)", target.CreatedAt, target.ID)
+			Where("conversation_id = ? AND parent_id IS NULL", conv.ID)
+		if target.Undated {
+			query = query.Where("created_at IS NULL AND id <= ?", target.ID)
+		} else if target.HasUndated {
+			query = query.Where("(created_at IS NULL OR "+throughStoredChatKey+")", target.ID)
+		} else {
+			query = query.Where(throughStoredChatKey, target.ID)
+		}
 		summary := ""
 		boundaryAvailable := false
 		if conv.SummaryUpToMessageID != "" {
 			var boundary ChatMessage
-			found := tx.Where(CurrentChatMessageSQL("chat_messages")).Select("id", "created_at").
+			found := tx.Where(CurrentChatMessageSQL("chat_messages")).Select("id").
 				Where("id = ? AND conversation_id = ? AND parent_id IS NULL", conv.SummaryUpToMessageID, conv.ID).
-				Where("(created_at, id) < (?, ?)", target.CreatedAt, target.ID).
+				Where("(created_at, id) < "+storedChatOrderKey, target.ID).
 				Limit(1).Find(&boundary)
 			if found.Error != nil {
 				return found.Error
@@ -52,7 +66,7 @@ func (r *MessageRepository) LoadHistoryWindowThroughMessageWithContext(ctx conte
 			if found.RowsAffected > 0 {
 				boundaryAvailable = true
 				summary = conv.Summary
-				query = query.Where("(created_at, id) > (?, ?)", boundary.CreatedAt, boundary.ID)
+				query = query.Where("(created_at, id) > "+storedChatOrderKey, boundary.ID)
 			}
 		}
 		var first, recent []ChatMessage

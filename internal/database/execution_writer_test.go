@@ -10,6 +10,10 @@ func TestExecutionWritersPreserveRetryHistoryAndRejectStaleSummary(t *testing.T)
 	db := newChatTurnTestDB(t, false)
 	seedChatTurnTestMessages(t, db, "conv", "turn", "")
 	seedChatTurnTestMessages(t, db, "conv", "later", "later-response")
+	// O teste exige que o segundo turno venha depois, inclusive em relógios de baixa resolução.
+	if err := db.Exec("UPDATE chat_messages SET created_at='2000-01-01' WHERE id='turn'").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := MigrateChatTurns(db); err != nil {
 		t.Fatal(err)
 	}

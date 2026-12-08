@@ -3579,8 +3579,9 @@ Tentativas de ferramenta e tagging de assistant_message_id são isolados por
 execução; concluir uma ferramenta já registrada pode atualizar o resultado
 anterior, mas não admite outra chamada daquela execução depois do terminal.
 
-Retry/continue invalidam o resumo da conversa na admissão, inclusive quando seu
-boundary está em outro turno. O commit assíncrono compara o resumo anterior e
+Retry/continue preservam o resumo na admissão se o marco vigente na raiz precede
+a pergunta na ordem (created_at, id) e nenhuma mensagem raiz vinculada ao turno
+integra esse prefixo. Nos demais casos, invalidam o resumo na mesma transação. O commit assíncrono compara o resumo anterior e
 confirma que suas mensagens-fonte continuam selecionadas, sob o writer lock.
 Resumo obsoleto é descartado sem anúncio falso de conclusão; não há contador
 paralelo nem coluna nova para resolver essa corrida.
