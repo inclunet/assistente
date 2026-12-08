@@ -4,7 +4,7 @@ import {
   RobotOutlined, SendOutlined, LockOutlined,
   MessageOutlined, MobileOutlined, SoundOutlined, PauseCircleOutlined,
 } from '@ant-design/icons';
-import type { Message, TurnSegment } from '../../store/chatStore';
+import type { Message } from '../../store/chatStore';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ThreadIndicator } from './ThreadIndicator';
 import { ReasoningSection } from './ReasoningSection';
@@ -43,7 +43,6 @@ export interface ChatMessageProps {
   onSaveEdit?: () => void;
   onCancelEdit?: () => void;
   // Reasoning/Thinking props
-  streamingReasoning?: string; // Reasoning durante streaming
   isThinking?: boolean; // Se está recebendo reasoning
   isReasoningExpanded?: boolean; // Se o reasoning está expandido
   onToggleReasoning?: () => void; // Callback para toggle do reasoning
@@ -70,7 +69,6 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   onEditContentChange,
   onSaveEdit,
   onCancelEdit,
-  streamingReasoning,
   isThinking = false,
   isReasoningExpanded = false,
   onToggleReasoning,
@@ -79,7 +77,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   onSendToEditor,
 }) => {
   const { t } = useTranslation();
-  const { role, content, timestamp, isStreaming, reasoning } = message;
+  const { role, content, timestamp, isStreaming } = message;
   const sourceMessageId = message.id;
   const sendBlockToEditor = useMemo(() => onSendToEditor
     ? (payload: SendToEditorPayload) => onSendToEditor({
@@ -98,9 +96,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   const effectiveContent = content;
   const localizedEffectiveContent = message.role === 'assistant' ? translateBackendErrorDiagnostic(content) : content;
   const effectiveIsStreaming = isStreaming;
-  const effectiveReasoning = reasoning;
   const renderedTabNavigation = isReading ? 'enabled' : 'disabled';
-  const rawTurnSegments = (message.turnSegments ?? []) as TurnSegment[];
+  const rawTurnSegments = message.turnSegments ?? [];
   const dialogCalls = useMemo(() => (message.turnSegments ?? []).flatMap(segment => segment.toolInvocations ?? []), [message.turnSegments]);
   const hasAgenticSegments = rawTurnSegments.length > 0;
   const isAgenticStreaming = effectiveIsStreaming && hasAgenticSegments;
@@ -109,6 +106,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   const conclusionContent = message.role === 'assistant' ? translateBackendErrorDiagnostic(content || placeholderContent) : content;
   // Segmentos permanecem na mesma posição e com a mesma identidade ao finalizar.
   const chainSegments = rawTurnSegments;
+  const hasCollapsibleActivity = chainSegments.some(segment => segment.type !== 'reasoning');
   const expandedConclusionContent = conclusionContent;
   const showConclusionAfterChain = !effectiveIsStreaming && (!isChainExpanded || isToolOnlyTurn) && !!conclusionContent;
 
@@ -202,6 +200,17 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       });
     }
 
+    let reasoningPreview = '';
+    if (isReasoningExpanded && !isThinking) {
+      // Um caractere extra sinaliza o corte ao normalizador Markdown.
+      const limit = HEAVY_ARIA_CONTENT_PREVIEW_LENGTH + 1;
+      for (const segment of rawTurnSegments) {
+        if (segment.type !== 'reasoning' || !segment.content) continue;
+        if (reasoningPreview) reasoningPreview += '\n';
+        reasoningPreview += segment.content.slice(0, limit - reasoningPreview.length);
+        if (reasoningPreview.length >= limit) break;
+      }
+    }
     return buildChatMessageAriaLabel({
       roleLabel,
       role,
@@ -210,8 +219,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       timePrefix,
       relativeTime,
       isReasoningExpanded: isReasoningExpanded && !isThinking,
-      reasoning: effectiveReasoning,
-      streamingReasoning,
+      reasoning: reasoningPreview,
       toolLabels,
       toolCallsHasTextEdit,
       codeBlockLabel: t('chat.codeBlockSpeechLabel'),
@@ -448,24 +456,13 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
             message.timelineItem?.metadata.terminalReason === 'limit_reached' ? 'chat.timelineLimitReached' : 'chat.timelineInterrupted')}</p>
         )}
 
-        {/* Seção de Reasoning/Thinking - exibe cadeia de pensamento do modelo */}
-        {role === 'assistant' && (streamingReasoning || effectiveReasoning) && (
-          <ReasoningSection 
-            reasoning={streamingReasoning || effectiveReasoning || ''} 
-            isStreaming={isThinking}
-            isExpanded={isReasoningExpanded}
-            tabNavigationEnabled={isReading}
-            onToggle={onToggleReasoning}
-          />
-        )}
-
         {/* Interleaved segments: text → tools → text → tools → final answer */}
         {role === 'assistant' && hasAgenticSegments && !isEditing ? (
           <>
             {/* Issue #163: turnos concluídos expõem um controle acessível para
                 contrair/expandir a cadeia inteira (segmentos + tool calls). Durante
                 o streaming a cadeia permanece sempre visível (log ao vivo). */}
-            {!isAgenticStreaming && (
+            {!isAgenticStreaming && hasCollapsibleActivity && (
               <button
                 type="button"
                 className={`chat-message__chain-toggle${isChainExpanded ? ' chat-message__chain-toggle--expanded' : ''}`}
@@ -486,9 +483,15 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
               aria-label={isAgenticStreaming ? t('chat.progressLabel') : undefined}
               className="chat-message__segments-log"
             >
-              {(isAgenticStreaming || isChainExpanded) && (canRenderHeavyContent ? chainSegments.map((seg, idx) => (
-                <React.Fragment key={message.timelineItem?.segments.filter(segment => segment.kind !== 'reasoning')[idx]?.segmentId}>
-                  {seg.type === 'text' && seg.content && (
+              {canRenderHeavyContent ? chainSegments.map((seg, idx) => (
+                <React.Fragment key={seg.segmentId ?? idx}>
+                  {seg.type === 'reasoning' && seg.content && (
+                    <ReasoningSection reasoning={seg.content}
+                      isStreaming={isThinking && idx === chainSegments.length - 1}
+                      isExpanded={isReasoningExpanded} tabNavigationEnabled={isReading}
+                      onToggle={onToggleReasoning} />
+                  )}
+                  {(isAgenticStreaming || isChainExpanded) && seg.type === 'text' && seg.content && (
                     <div className="chat-message__text chat-message__text--segment">
                       <MarkdownRenderer
                         content={message.role === 'assistant' ? translateBackendErrorDiagnostic(seg.content) : seg.content}
@@ -500,18 +503,18 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
                       />
                     </div>
                   )}
-                  {seg.type === 'tool_calls' && (seg.toolInvocations?.length) && (
+                  {(isAgenticStreaming || isChainExpanded) && seg.type === 'tool_calls' && (seg.toolInvocations?.length) && (
                     <ToolCallsSection
                       toolInvocations={seg.toolInvocations}
                       tabNavigationEnabled={isReading}
                     />
                   )}
                 </React.Fragment>
-              )) : (
+              )) : (isAgenticStreaming || isChainExpanded) && (
                 <div className="chat-message__text chat-message__text--segment">
                   {t('chat.largeMessageDeferred')}
                 </div>
-              ))}
+              )}
             </div>
 
             {isAgenticStreaming && rawTurnSegments[rawTurnSegments.length - 1]?.type === 'tool_calls' &&

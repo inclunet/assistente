@@ -2121,7 +2121,7 @@ describe('chatEventController', () => {
       content: 'raciocínio descartado',
     });
     view.publish([{ segmentId: 'reasoning', kind: 'reasoning', text: 'raciocínio já salvo' }]);
-    expect(view.presentation.getMessage('response')?.reasoning).toBe('raciocínio já salvo');
+    expect(view.presentation.getMessage('response')?.turnSegments).toEqual([expect.objectContaining({type: 'reasoning', content: 'raciocínio já salvo'})]);
     emitEvent('chat:thinking', {
       conversationId: 'conversation-1',
       assistantMessageId: 'a1',
@@ -2132,7 +2132,7 @@ describe('chatEventController', () => {
 
     view.publish([], { metadata: { ...canonicalTestItem('response').metadata, thinking: false } });
     expect(view.presentation.getMessage('response')?.timelineItem?.metadata.thinking).toBe(false);
-    expect(view.presentation.getMessage('response')?.reasoning).toBe('');
+    expect(view.presentation.getMessage('response')?.turnSegments).toEqual([]);
     await view.presentation.close();
   });
 
@@ -2170,7 +2170,7 @@ describe('chatEventController', () => {
     expect(messages.map((node) => node.message.id)).toEqual(['assistant-antigo']);
     expect(messages[0].message.content).toBe('resposta persistida');
     expect(messages[0].message.isStreaming).toBe(false);
-    expect(messages[0].message.reasoning).toBeUndefined();
+    expect(messages[0].message.turnSegments?.some(segment => segment.type === 'reasoning')).toBeFalsy();
     emitEvent('chat:done', { conversationId: 'conversation-1', turnId: 'turn-antigo' });
     expect(sessions['conversation-1'].isLoading).toBe(true);
     emitEvent('chat:done', { conversationId: 'conversation-1', turnId: 'turn-novo' });

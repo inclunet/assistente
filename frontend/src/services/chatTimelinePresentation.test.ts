@@ -37,6 +37,25 @@ function fixture() {
 }
 
 describe('canonical presentation', () => {
+  it('conserva a identidade e a ordem dos raciocínios entre comentário e ferramenta ao reabrir', async () => {
+    const f = fixture();
+    const response = item('response');
+    response.metadata.role = 'assistant';
+    response.segments = [
+      { segmentId: 'r1', kind: 'reasoning', text: 'primeiro' },
+      { segmentId: 'c1', kind: 'text', text: 'comentário' },
+      { segmentId: 'tool', kind: 'tool_invocations' },
+      { segmentId: 'r2', kind: 'reasoning', text: 'segundo' },
+    ];
+    f.setItems([response]);
+    await f.presentation.open();
+    const expected = [['r1', 'reasoning'], ['c1', 'text'], ['tool', 'tool_calls'], ['r2', 'reasoning']];
+    const order = () => f.presentation.getMessage('response')?.turnSegments?.map(s => [s.segmentId, s.type]);
+    expect(order()).toEqual(expected);
+    await f.presentation.refresh();
+    expect(order()).toEqual(expected);
+    await f.presentation.close();
+  });
   it('permite recuperar nas recentes após liberar interação de janela desconectada', async () => {
     const f = fixture();
     await f.presentation.open();

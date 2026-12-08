@@ -156,7 +156,7 @@ vi.mock('../../lib/commandContextReact', () => ({ useCommandContextScope: () => 
 
 function message(id: string, content: string, childID: string) {
   return nodeFixture({
-    message: messageFixture({ id, conversationId: conversationID, role: 'assistant', content, reasoning: `reasoning-${id}` }),
+    message: messageFixture({ id, conversationId: conversationID, role: 'assistant', content, turnSegments: [{ type: 'reasoning', content: `reasoning-${id}` }, {type: 'text', content}] }),
     children: [nodeFixture({
       message: messageFixture({ id: childID, conversationId: conversationID, parentId: id, role: 'user', content: `child-${id}`, internal: true }),
       children: [], childCount: 0, hasChildren: false,

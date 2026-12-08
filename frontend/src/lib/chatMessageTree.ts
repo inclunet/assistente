@@ -3,10 +3,15 @@ import type { TimelineItem, TimelineToolSummary } from '../types/chatTimelineEve
 export type ToolInvocationSummary = TimelineToolSummary;
 
 export interface TurnSegment {
-  type: 'text' | 'tool_calls';
+  type: 'text' | 'reasoning' | 'tool_calls';
+  segmentId?: string;
   content?: string;
   /** Resumos canônicos do ledger, inclusive durante streaming; detalhes sob demanda. */
   toolInvocations?: ToolInvocationSummary[];
+}
+
+export function hasMessageReasoning(message: Message): boolean {
+  return !!message.turnSegments?.some(segment => segment.type === 'reasoning' && segment.content);
 }
 
 export interface MessageNode {
@@ -24,7 +29,6 @@ export interface Message {
   turnId?: string;
   role: string;
   content: string;
-  reasoning?: string;
   media?: string;
   promptTokens?: number;
   completionTokens?: number;

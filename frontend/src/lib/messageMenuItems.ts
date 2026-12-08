@@ -1,3 +1,4 @@
+import { hasMessageReasoning } from './chatMessageTree';
 import { logger } from '../utils/logger';
 import { Message } from '../store/chatStore';
 import { MenuItem } from '../components/menu';
@@ -375,9 +376,7 @@ export function getMessageMenuItems(
   }
 
   // 1.5 Ver/Ocultar Raciocínio (se a mensagem tem reasoning)
-  type MessageFlags = Message & { reasoning?: string; pinned?: boolean };
-  const messageFlags = message as MessageFlags;
-  const hasReasoning = !!messageFlags.reasoning;
+  const hasReasoning = hasMessageReasoning(message);
   if (hasReasoning && onToggleReasoning) {
     items.push({
       id: 'toggle-reasoning',
@@ -507,7 +506,7 @@ export function getMessageMenuItems(
 
   // 5. Fixar/Desafixar
   if (onPin && isBackendId(message.timelineItem?.representativeMessageId ?? message.id)) {
-    const isPinned = messageFlags.pinned || false;
+    const isPinned = message.pinned || false;
     items.push({
       id: 'pin',
       label: isPinned ? i18next.t('chat.unpinMessage') : i18next.t('chat.pinMessage'),

@@ -1141,12 +1141,15 @@ describe('ChatMessage', () => {
 });
 
 it('preserva o mesmo link focado entre streaming, confirmação, terminal e novo snapshot', () => {
-  const frame = (isStreaming: boolean, durability: string, firstId = 'part-1'): Message => Object.assign(messageFixture({
+  const frame = (isStreaming: boolean, durability: string, firstId = 'part-1'): Message => messageFixture({
     id: 'turn:question', conversationId, role: 'assistant', content: '[focus]final', timestamp: 1, isStreaming,
-    turnSegments: [{ type: 'text', content: '[focus]' }, { type: 'tool_calls', toolInvocations: [toolInvocation('call', 'search')] }, { type: 'text', content: 'final' }],
-  }), { timelineItem: { itemId: 'turn:question', durability, segments: [
-    { segmentId: firstId, kind: 'text', text: '[focus]' }, { segmentId: 'tools-1', kind: 'tool_invocations' }, { segmentId: 'part-2', kind: 'text', text: 'final' },
-  ] } as TimelineItem });
+    turnSegments: [
+      { segmentId: firstId, type: 'text', content: '[focus]' },
+      { segmentId: 'tools-1', type: 'tool_calls', toolInvocations: [toolInvocation('call', 'search')] },
+      { segmentId: 'part-2', type: 'text', content: 'final' },
+    ],
+    timelineItem: { itemId: 'turn:question', durability },
+  });
   const { rerender } = render(<ChatMessage message={frame(true, 'volatile')} isReading />);
   const link = screen.getByRole('link', { name: 'foco preservado' });
   link.focus();

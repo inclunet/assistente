@@ -248,14 +248,13 @@ export class ChatTimelinePresentation implements ChatMessageSource {
   private message(item: TimelineItem): Message {
     const existing = this.messages.get(item);
     if (existing) return existing;
-    const segments: TurnSegment[] = item.segments.filter(segment => segment.kind !== 'reasoning').map(segment => ({
-      type: segment.kind === 'tool_invocations' ? 'tool_calls' : 'text', content: segment.text,
+    const segments: TurnSegment[] = item.segments.map(segment => ({
+      segmentId: segment.segmentId, type: segment.kind === 'tool_invocations' ? 'tool_calls' : segment.kind === 'reasoning' ? 'reasoning' : 'text', content: segment.text,
       toolInvocations: segment.invocations,
     }));
     const message = {
       ...item.metadata, timestamp: Date.parse(item.metadata.createdAt), id: item.itemId, conversationId: this.conversationId, parentId: item.scopeParentId ?? undefined,
       turnId: item.turnId ?? undefined, content: item.segments.filter(segment => segment.conclusion).map(segment => segment.text ?? '').join(''),
-      reasoning: item.segments.filter(segment => segment.kind === 'reasoning').map(segment => segment.text ?? '').join('\n'),
       isStreaming: item.state === 'preparing' || item.state === 'streaming', internal: false,
       turnSegments: segments,
     timelineItem: item } satisfies Message;

@@ -46,7 +46,7 @@ describe('regressões da árvore migradas para a apresentação canônica', () =
     f.publish('surface', item('root', 'edited'));
     const message = f.view.getMessage('root')!;
     expect(message.content).toBe('edited');
-    expect(message.turnSegments).toEqual([{ type: 'text', content: 'edited' }]);
+    expect(message.turnSegments).toEqual([{ segmentId: 'text', type: 'text', content: 'edited' }]);
     expect(message).not.toHaveProperty('_turnSegments');
     expect(message).not.toHaveProperty('_resumableContent');
     expect(f.view.nodes()[0].children?.[0]).toBe(child);
@@ -62,14 +62,14 @@ describe('regressões da árvore migradas para a apresentação canônica', () =
     expect(f.view.getMessage('response')?.content).toBe('');
     f.publish('surface', { ...item('response', 'Novo'), executionId: 'retry' });
     expect(f.view.getMessage('response')?.content).toBe('Novo');
-    expect(f.view.getMessage('response')?.turnSegments).toEqual([{ type: 'text', content: 'Novo' }]);
+    expect(f.view.getMessage('response')?.turnSegments).toEqual([{ segmentId: 'text', type: 'text', content: 'Novo' }]);
   });
 
   it('projeta edição sem ferramentas diretamente dos segmentos do backend', async () => {
     const original = item('root', 'old');
     const f = fixture([original]); await f.view.open();
     f.publish('surface', item('root', 'new'));
-    expect(f.view.getMessage('root')?.turnSegments).toEqual([{ type: 'text', content: 'new' }]);
+    expect(f.view.getMessage('root')?.turnSegments).toEqual([{ segmentId: 'text', type: 'text', content: 'new' }]);
     expect(original.segments[0].text).toBe('old');
   });
 
