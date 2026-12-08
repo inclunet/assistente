@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { ReasoningSection } from './ReasoningSection';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-vi.mock('../ui/MarkdownRenderer', () => ({
-  MarkdownRenderer: ({ content }: { content: string }) => <div>{content}</div>,
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "pt-BR" } }),
 }));
 
 describe('ReasoningSection', () => {
@@ -63,5 +61,17 @@ describe('ReasoningSection', () => {
     expect(next).toHaveFocus();
     expect(screen.getByText('b'.repeat(8191))).toBeInTheDocument();
     expect(screen.getByRole('region').textContent!.length).toBeLessThan(8500);
+  });
+  it('preserva o foco na seção ao retomar o stream depois de uma ferramenta', () => {
+    const view = (streaming: boolean) => (
+      <ReasoningSection reasoning="[referência](https://example.com)" isStreaming={streaming} isExpanded tabNavigationEnabled />
+    );
+    const { rerender } = render(view(false), { wrapper: MemoryRouter });
+    const link = screen.getByRole('link');
+    link.focus();
+    expect(link).toHaveFocus();
+    rerender(view(true));
+    expect(screen.getByRole('button')).toHaveFocus();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

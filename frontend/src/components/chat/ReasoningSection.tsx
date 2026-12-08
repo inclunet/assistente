@@ -32,6 +32,14 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
 }) {
   const { t } = useTranslation();
   const regionId = React.useId();
+  const header = React.useRef<HTMLButtonElement>(null);
+  const region = React.useRef<HTMLDivElement | null>(null);
+  const bindRegion = React.useCallback((element: HTMLDivElement | null) => {
+    if (!element && region.current?.contains(document.activeElement)) {
+      header.current?.focus({ preventScroll: true });
+    }
+    region.current = element;
+  }, []);
   const [requestedPage, setPage] = React.useState(0);
   const lastStart = Math.floor(Math.max(0, reasoning.length - 1) / PAGE_SIZE) * PAGE_SIZE;
   const pageCount = Math.max(1, lastStart / PAGE_SIZE + (pageBoundary(reasoning, lastStart) < reasoning.length ? 1 : 0));
@@ -67,6 +75,7 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
       tabIndex={-1}
     >
       <button
+        ref={header}
         className="reasoning-section__header"
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
@@ -94,6 +103,8 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
       
       {isExpanded && (
         <div 
+          key={paged ? 'pages' : isStreaming ? 'stream' : 'formatted'}
+          ref={bindRegion}
           id={regionId}
           className="reasoning-section__content"
           role="region"
