@@ -135,22 +135,27 @@ func TestBuildAgenticInvocationContext(t *testing.T) {
 }
 
 func TestAssistantMessageForToolIterationPreservesReasoningContent(t *testing.T) {
-	result := AgenticResult{
-		FullResponse: "vou consultar",
-		Reasoning:    "preciso usar a ferramenta",
-		ToolCalls: []llm.ToolCall{{
-			ID:       "call-1",
-			Type:     "function",
-			Function: llm.FunctionCall{Name: "ok_tool", Arguments: `{}`},
-		}},
-	}
-
-	msg := assistantMessageForToolIteration(result)
-	if msg.ReasoningContent != result.Reasoning {
-		t.Fatalf("reasoning_content = %q, want %q", msg.ReasoningContent, result.Reasoning)
-	}
-	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].ID != "call-1" {
-		t.Fatalf("tool calls não preservadas: %#v", msg.ToolCalls)
+	calls := []llm.ToolCall{{ID: "call-1", Type: "function", Function: llm.FunctionCall{Name: "ok_tool", Arguments: "{}"}}}
+	for _, replay := range []string{"", "estado de protocolo"} {
+		t.Run("replay="+replay, func(t *testing.T) {
+			handler := NewAgenticStreamHandler(&captureEmitter{}, "conversa", 0, nil, "turno")
+			const displayed = "texto exibido"
+			handler.OnThinking(displayed)
+			handler.OnThinkingDone(displayed)
+			if replay == "" {
+				handler.OnToolCalls(calls, "vou consultar", llm.Usage{}, "modelo")
+			} else {
+				handler.OnToolCallsWithReasoning(calls, "vou consultar", llm.Usage{}, "modelo", replay)
+			}
+			result := handler.Result()
+			if result.Reasoning != displayed || result.ReplayReasoningContent != replay {
+				t.Fatalf("raciocínio exibido=%q, replay=%q", result.Reasoning, result.ReplayReasoningContent)
+			}
+			msg := assistantMessageForToolIteration(result)
+			if msg.ReasoningContent != replay || msg.Content != "vou consultar" || len(msg.ToolCalls) != 1 || msg.ToolCalls[0].ID != "call-1" {
+				t.Fatalf("mensagem da próxima iteração: %+v", msg)
+			}
+		})
 	}
 }
 

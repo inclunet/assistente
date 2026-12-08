@@ -263,6 +263,11 @@ func reportUsage(handler StreamHandler, usage Usage) {
 	}
 }
 
+// ToolCallsWithReasoningSink distingue o estado de protocolo do texto exibido.
+type ToolCallsWithReasoningSink interface {
+	OnToolCallsWithReasoning(calls []ToolCall, fullResponse string, usage Usage, model, replay string)
+}
+
 // StreamHandler é a interface para lidar com eventos de streaming de LLM.
 type StreamHandler interface {
 	OnChunk(content string)
@@ -304,7 +309,7 @@ func sleepWithJitter(ctx context.Context, base time.Duration) {
 
 // processThinkingTags detecta e extrai conteúdo de tags <thinking> do streaming.
 // Retorna o conteúdo que NÃO é thinking para ser processado normalmente.
-func processThinkingTags(content string, isThinking *bool, thinkingBuffer, fullReasoning *strings.Builder, handler StreamHandler) string {
+func processThinkingTags(content string, isThinking *bool, thinkingBuffer *strings.Builder, onThinking func(string)) string {
 	var result strings.Builder
 	i := 0
 
@@ -314,16 +319,14 @@ func processThinkingTags(content string, isThinking *bool, thinkingBuffer, fullR
 			if endIdx != -1 {
 				thinkingContent := content[i : i+endIdx]
 				thinkingBuffer.WriteString(thinkingContent)
-				fullReasoning.WriteString(thinkingContent)
-				handler.OnThinking(thinkingContent)
+				onThinking(thinkingContent)
 
 				*isThinking = false
 				i += endIdx + len("</thinking>")
 			} else {
 				thinkingContent := content[i:]
 				thinkingBuffer.WriteString(thinkingContent)
-				fullReasoning.WriteString(thinkingContent)
-				handler.OnThinking(thinkingContent)
+				onThinking(thinkingContent)
 				return result.String()
 			}
 		} else {

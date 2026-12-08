@@ -175,6 +175,15 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 	var emittedVisibleContent bool
 	var emittedNonRetryableEffect bool
 	captureReasoningContent := p.ReplaysReasoningContent()
+	var replayContent strings.Builder
+	emitThinking := func(text string) {
+		fullReasoning.WriteString(text)
+		if text != "" {
+			emittedNonRetryableEffect = true
+			chatParams.Compatibility.MarkNonRetryableEffect()
+		}
+		handler.OnThinking(text)
+	}
 	thinkingFinished := false
 	finishThinking := func() {
 		if thinkingFinished || fullReasoning.Len() == 0 {
@@ -285,28 +294,24 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 
 		delta := chunk.Choices[0].Delta
 
-		if captureReasoningContent {
-			if reasoning := chatCompletionReasoningContent(delta); reasoning != "" {
-				fullReasoning.WriteString(reasoning)
-				emittedNonRetryableEffect = true
-				chatParams.Compatibility.MarkNonRetryableEffect()
-				handler.OnThinking(reasoning)
-				if ctx.Err() != nil {
-					finishThinking()
-					return chatStreamAttempt{done: true}
-				}
+		thinking, replay := chatCompletionReasoningContent(delta, captureReasoningContent)
+		replayContent.WriteString(replay)
+		if thinking != "" {
+			emitThinking(thinking)
+			if ctx.Err() != nil {
+				finishThinking()
+				return chatStreamAttempt{done: true}
 			}
 		}
 
 		if delta.Content != "" {
 			content := delta.Content
 
-			reasoningLength := fullReasoning.Len()
-			content = processThinkingTags(content, &isThinking, &thinkingBuffer, &fullReasoning, handler)
-			if fullReasoning.Len() > reasoningLength {
-				emittedNonRetryableEffect = true
-				chatParams.Compatibility.MarkNonRetryableEffect()
-			}
+			content = processThinkingTags(content, &isThinking, &thinkingBuffer, func(tagged string) {
+				if thinking == "" {
+					emitThinking(tagged)
+				}
+			})
 
 			if content != "" {
 				select {
@@ -539,7 +544,11 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 
 	if len(finishedToolCalls) > 0 {
 		chatParams.Compatibility.MarkNonRetryableEffect()
-		handler.OnToolCalls(finishedToolCalls, fullResponse.String(), usage, model)
+		if sink, ok := handler.(ToolCallsWithReasoningSink); ok {
+			sink.OnToolCallsWithReasoning(finishedToolCalls, fullResponse.String(), usage, model, replayContent.String())
+		} else {
+			handler.OnToolCalls(finishedToolCalls, fullResponse.String(), usage, model)
+		}
 		return chatStreamAttempt{done: true}
 	}
 
@@ -606,19 +615,44 @@ func clearOpenAIChatField(params *openai.ChatCompletionNewParams, field llmcapab
 	}
 }
 
-// chatCompletionReasoningContent lê a extensão reasoning_content do JSON bruto.
-// O SDK OpenAI não a tipa. Capturar e reenviar são coisas separadas: a captura
-// só ocorre quando reasoning_content_mode habilita a extensão e alimenta o
-// thinking na UI; o replay no histórico do turno só ocorre quando a requisição
-// carrega tools, onde preservar os fragmentos exatos vira parte do protocolo.
-func chatCompletionReasoningContent(delta openai.ChatCompletionChunkChoiceDelta) string {
-	var raw struct {
-		ReasoningContent string `json:"reasoning_content"`
+// Campos alternativos de apresentação podem espelhar o mesmo fragmento.
+// Apenas reasoning_content explícito pode integrar a próxima chamada com tools.
+func chatCompletionReasoningContent(delta openai.ChatCompletionChunkChoiceDelta, replayEnabled bool) (display, replay string) {
+	fields := delta.JSON.ExtraFields
+	if field, ok := fields["reasoning_content"]; ok && replayEnabled {
+		_ = json.Unmarshal([]byte(field.Raw()), &replay)
 	}
-	if err := json.Unmarshal([]byte(delta.RawJSON()), &raw); err != nil {
-		return ""
+	if replay != "" {
+		return replay, replay
 	}
-	return raw.ReasoningContent
+	if field, ok := fields["reasoning"]; ok {
+		_ = json.Unmarshal([]byte(field.Raw()), &display)
+		if display != "" {
+			return display, ""
+		}
+	}
+	field, ok := fields["reasoning_details"]
+	if !ok {
+		return "", ""
+	}
+	var details []struct {
+		Type    string
+		Text    string
+		Summary string
+	}
+	if json.Unmarshal([]byte(field.Raw()), &details) != nil {
+		return "", ""
+	}
+	var readable strings.Builder
+	for _, detail := range details {
+		switch detail.Type {
+		case "reasoning.text":
+			readable.WriteString(detail.Text)
+		case "reasoning.summary":
+			readable.WriteString(detail.Summary)
+		}
+	}
+	return readable.String(), ""
 }
 
 func accumulateChatCompletionStreamUsageExtras(promptTokensDetails *openai.CompletionUsagePromptTokensDetails, chunk openai.ChatCompletionChunk, usageRawJSON *string) {

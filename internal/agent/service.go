@@ -29,15 +29,16 @@ import (
 // AgenticResult captura o resultado de uma iteração do streaming LLM.
 // Preenchido pelos callbacks OnDone/OnToolCalls/OnError do IterationHandler.
 type AgenticResult struct {
-	FullResponse    string
-	Reasoning       string
-	ToolCalls       []llm.ToolCall
-	NativeMCPEvents []llm.MCPToolEvent
-	Usage           llm.Usage
-	Model           string
-	Error           string
-	IsDone          bool
-	Finish          llm.FinishInfo
+	ReplayReasoningContent string `json:"-"`
+	FullResponse           string
+	Reasoning              string
+	ToolCalls              []llm.ToolCall
+	NativeMCPEvents        []llm.MCPToolEvent
+	Usage                  llm.Usage
+	Model                  string
+	Error                  string
+	IsDone                 bool
+	Finish                 llm.FinishInfo
 
 	// ReadInSegments diz que a resposta já foi lida em voz alta em blocos ao
 	// longo do turno (AEP-0084 D13). A leitura final passa a ser só

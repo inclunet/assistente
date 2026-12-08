@@ -575,8 +575,8 @@ func TestChatCompletionReasoningContentReadsProviderExtension(t *testing.T) {
 		t.Fatalf("json.Unmarshal chunk: %v", err)
 	}
 
-	got := chatCompletionReasoningContent(chunk.Choices[0].Delta)
-	if got != "preciso consultar a ferramenta" {
+	got, replay := chatCompletionReasoningContent(chunk.Choices[0].Delta, true)
+	if got != "preciso consultar a ferramenta" || replay != got {
 		t.Fatalf("reasoning_content = %q, want %q", got, "preciso consultar a ferramenta")
 	}
 }

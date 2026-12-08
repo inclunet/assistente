@@ -387,7 +387,7 @@ func assistantMessageForToolIteration(result AgenticResult) llm.Message {
 	return llm.Message{
 		Role:             "assistant",
 		Content:          result.FullResponse,
-		ReasoningContent: result.Reasoning,
+		ReasoningContent: result.ReplayReasoningContent,
 		ToolCalls:        result.ToolCalls,
 	}
 }

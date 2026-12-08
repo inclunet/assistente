@@ -181,6 +181,8 @@ recebido antes de sair: a continuação não usa uma versão antiga e incompleta
 banco. Ao continuar várias vezes, o texto anterior aparece uma única vez, mesmo
 quando a nova etapa começa com uma ferramenta ou é cancelada durante sua execução.
 
+Durante o streaming via OpenRouter, o chat exibe o texto ou resumo de raciocínio que o provedor disponibiliza. Se o provedor devolver somente a contagem de tokens ou dados cifrados, não há texto de raciocínio para ler.
+
 Quando a geração atinge o limite de saída, **Continuar resposta** também funciona
 com a conclusão vazia. O modelo recebe o progresso salvo e os registros recentes
 das ferramentas para consultar o que aconteceu antes de prosseguir com as ações

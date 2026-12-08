@@ -79,6 +79,10 @@ func (h *AgenticStreamHandler) ResetStreamAttempt() {
 }
 
 func (h *AgenticStreamHandler) OnToolCalls(calls []llm.ToolCall, fullResponse string, usage llm.Usage, model string) {
+	h.OnToolCallsWithReasoning(calls, fullResponse, usage, model, "")
+}
+
+func (h *AgenticStreamHandler) OnToolCallsWithReasoning(calls []llm.ToolCall, fullResponse string, usage llm.Usage, model, replay string) {
 	if h.textContinuation {
 		h.OnError("streaming_interrupted")
 		return
@@ -96,14 +100,15 @@ func (h *AgenticStreamHandler) OnToolCalls(calls []llm.ToolCall, fullResponse st
 		return
 	}
 	h.result = AgenticResult{
-		FullResponse:    finalContent,
-		Reasoning:       reasoning,
-		ToolCalls:       calls,
-		NativeMCPEvents: mcpEvents,
-		Usage:           usage,
-		Model:           model,
-		IsDone:          false,
-		Finish:          finish,
+		FullResponse:           finalContent,
+		Reasoning:              reasoning,
+		ToolCalls:              calls,
+		ReplayReasoningContent: replay,
+		NativeMCPEvents:        mcpEvents,
+		Usage:                  usage,
+		Model:                  model,
+		IsDone:                 false,
+		Finish:                 finish,
 	}
 }
 
