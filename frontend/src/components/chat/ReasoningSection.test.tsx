@@ -62,6 +62,18 @@ describe('ReasoningSection', () => {
     expect(screen.getByText('b'.repeat(8191))).toBeInTheDocument();
     expect(screen.getByRole('region').textContent!.length).toBeLessThan(8500);
   });
+  it('mantém a página acessível depois de substituir e voltar a ampliar o texto', () => {
+    const view = (text: string) => <ReasoningSection reasoning={text} isStreaming isExpanded />;
+    const { rerender } = render(view('a'.repeat(18000)));
+    const next = screen.getByRole('button', { name: 'chat.nextPage' });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    rerender(view('a'.repeat(9000)));
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    rerender(view('a'.repeat(18000)));
+    expect(next).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByText('a'.repeat(8192))).toBeInTheDocument();
+  });
   it('preserva o foco na seção ao retomar o stream depois de uma ferramenta', () => {
     const view = (streaming: boolean) => (
       <ReasoningSection reasoning="[referência](https://example.com)" isStreaming={streaming} isExpanded tabNavigationEnabled />

@@ -44,6 +44,7 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
   const lastStart = Math.floor(Math.max(0, reasoning.length - 1) / PAGE_SIZE) * PAGE_SIZE;
   const pageCount = Math.max(1, lastStart / PAGE_SIZE + (pageBoundary(reasoning, lastStart) < reasoning.length ? 1 : 0));
   const page = Math.min(requestedPage, pageCount - 1);
+  if (requestedPage !== page) setPage(page);
   const paged = pageCount > 1;
   const summaryText = React.useMemo(() => {
     if (isStreaming) return t('chat.thinking');

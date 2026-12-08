@@ -4917,4 +4917,4 @@ recursos sem proprietário mesmo sem estado de ledger. A fixture publicada 0.1.9
 prova bloqueio sem atribuição nem perda de output; o runbook descreve reconciliação
 offline com evidência de propriedade.
 
-Na superfície do chat, a projeção é a fonte dos fragmentos de raciocínio. O handler do agente anuncia início e fechamento por `chat:thinking` e evita transmitir novamente o prefixo durante o stream. A janela conserva a escolha de expansão e limita a leitura de cadeias extensas a uma página por vez.
+Na superfície do chat, a projeção é a fonte dos fragmentos de raciocínio. O handler do agente anuncia início e fechamento por `chat:thinking` e evita transmitir novamente o prefixo durante o stream. A janela conserva a escolha de expansão e limita a leitura de cadeias extensas a uma página por vez. Os testes `TestLongReasoningPublishesOnlyLifecycleEvents` e `TestReasoningSnapshotsKeepTheirPrefixAfterAppendAndReset` verificam os eventos e a imutabilidade dos snapshots. O teste de paginação em `frontend/src/components/chat/ReasoningSection.test.tsx` cobre Unicode, foco e novos fragmentos.
