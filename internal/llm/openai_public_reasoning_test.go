@@ -37,7 +37,7 @@ func TestChatCompletionsPublicReasoning(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				chunk := func(delta, finish string) {
-					fmt.Fprintf(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%s}]}\n\n", delta, finish)
+					_, _ = fmt.Fprintf(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%s}]}\n\n", delta, finish)
 				}
 				chunk(`{"reasoning_content":"nativo","reasoning":"A","content":"<thinking>A</thinking>","reasoning_details":[{"type":"reasoning.text","text":"A"}]}`, "null")
 				chunk(`{"reasoning_details":[{"type":"reasoning.encrypted","data":"segredo"},{"type":"reasoning.text","text":"B"}]}`, "null")
@@ -46,7 +46,7 @@ func TestChatCompletionsPublicReasoning(t *testing.T) {
 					chunk(`{"tool_calls":[{"index":0,"type":"function","id":"t","function":{"name":"ler","arguments":"{}"}}]}`, "null")
 				}
 				chunk("{}", fmt.Sprintf("%q", tc.finish))
-				fmt.Fprint(w, "data: [DONE]\n\n")
+				_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
 			p := NewOpenAIProvider(&ProviderConfig{ID: "proxy", BaseURL: server.URL + "/v1", AuthMode: AuthModeNone, ReasoningContentMode: tc.mode}, credentials.NewManager(nil))
