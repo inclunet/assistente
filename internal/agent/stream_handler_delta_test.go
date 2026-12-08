@@ -6,6 +6,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -422,5 +423,25 @@ func TestThinkingDonePreservesPublishedCutsThroughHandler(t *testing.T) {
 	replaced, _ := projection.Snapshot(ctx, "conversation", "question")
 	if reflect.DeepEqual(after.Streams[0].Segments, replaced.Streams[0].Segments) {
 		t.Fatal("changed reasoning was not replaced")
+	}
+}
+
+func TestLongReasoningPublishesOnlyLifecycleEvents(t *testing.T) {
+	emitter := &captureEmitter{}
+	h := NewAgenticStreamHandler(emitter, "conversation", 0, nil, "turn")
+	chunk := strings.Repeat("r", 256)
+	const fragments = 2048
+	for i := 0; i < fragments; i++ {
+		h.OnThinking(chunk)
+	}
+	events := emitter.find("chat:thinking")
+	if len(events) != 1 || !events[0].data.(ports.ThinkingEvent).Started {
+		t.Fatalf("eventos intermediários: %d", len(events))
+	}
+	h.FinishThinkingIfActive()
+	_, full := h.Finalize()
+	events = emitter.find("chat:thinking")
+	if len(events) != 2 || !events[1].data.(ports.ThinkingEvent).Done || events[1].data.(ports.ThinkingEvent).Content != full || full != strings.Repeat(chunk, fragments) {
+		t.Fatal("fechamento não preservou a cadeia completa")
 	}
 }

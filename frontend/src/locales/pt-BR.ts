@@ -746,6 +746,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       step: 'Passo',
       editPlaceholder: 'Edite sua mensagem...',
       editMessage: 'Editar mensagem',
+      reasoningPage: 'Parte {{page}} de {{total}}',
       reasoningContent: 'Conteúdo do raciocínio',
       manageProfiles: 'Gerenciar perfis',
       editActiveProfile: 'Editar perfil ativo',

@@ -46,4 +46,22 @@ describe('ReasoningSection', () => {
     );
     expect(screen.getByRole('button')).toHaveAttribute('tabindex', '0');
   });
+  it('mantém uma página estável com Unicode, foco e novos fragmentos', () => {
+    const first = 'a'.repeat(8191) + '💡';
+    const text = first + 'b'.repeat(8191) + 'fim';
+    const view = (value: string, expanded: boolean) =>
+      <ReasoningSection reasoning={value} isStreaming isExpanded={expanded} tabNavigationEnabled />;
+    const { rerender } = render(view(text, false));
+    expect(screen.queryByRole('region')).toBeNull();
+    rerender(view(text, true));
+    expect(screen.getByText(first)).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'chat.nextPage' });
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByText('b'.repeat(8191))).toBeInTheDocument();
+    rerender(view(text + 'x'.repeat(512 * 1024), true));
+    expect(next).toHaveFocus();
+    expect(screen.getByText('b'.repeat(8191))).toBeInTheDocument();
+    expect(screen.getByRole('region').textContent!.length).toBeLessThan(8500);
+  });
 });

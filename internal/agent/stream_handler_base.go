@@ -13,8 +13,8 @@ import (
 
 // BaseStreamHandler contém os campos e métodos compartilhados entre
 // os stream handlers do pacote agent (SimpleStreamHandler e AgenticStreamHandler).
-// Agrupa deltas de chat:stream em janelas curtas e mantém chat:thinking
-// throttled separadamente.
+// Agrupa deltas de chat:stream em janelas curtas e emite o início e o fim do raciocínio.
+// O conteúdo ao vivo é publicado pela projeção canônica.
 // Emitter e ConversationID são exportados para permitir construção fora do pacote.
 const StreamCoalesceInterval = 24 * time.Millisecond
 
@@ -35,17 +35,13 @@ type BaseStreamHandler struct {
 	initialReasoning     string
 	streamSequence       uint64
 	streamStarted        bool
-	accumulatedReasoning string
+	accumulatedReasoning strings.Builder
 	isThinking           bool
 	errorNotRetryable    bool
 
 	mu            sync.Mutex
 	throttleTimer *time.Timer
 	pendingEmit   bool
-
-	lastThinkingEmitTime time.Time
-	thinkingTimer        *time.Timer
-	pendingThinkingEmit  bool
 }
 
 // BindProjection é chamado uma vez, antes de entregar o handler ao provider.
@@ -70,7 +66,8 @@ func (h *BaseStreamHandler) SetInitialResponse(content, reasoning string) {
 	}
 	h.projection.Reasoning(reasoning, true)
 	h.initialReasoning = reasoning
-	h.accumulatedReasoning = reasoning
+	h.accumulatedReasoning.Reset()
+	h.accumulatedReasoning.WriteString(reasoning)
 	h.completionBase = content
 	h.initialContent = content
 	h.accumulatedContent.Reset()
@@ -205,49 +202,7 @@ func (h *BaseStreamHandler) OnThinking(content string) {
 		})
 	}
 
-	h.accumulatedReasoning += content
-
-	const throttleInterval = 50 * time.Millisecond
-	now := time.Now()
-
-	if now.Sub(h.lastThinkingEmitTime) >= throttleInterval {
-		h.emitThinkingEvent()
-		h.lastThinkingEmitTime = now
-		h.pendingThinkingEmit = false
-		if h.thinkingTimer != nil {
-			h.thinkingTimer.Stop()
-			h.thinkingTimer = nil
-		}
-		return
-	}
-
-	if !h.pendingThinkingEmit {
-		h.pendingThinkingEmit = true
-		remainingTime := throttleInterval - now.Sub(h.lastThinkingEmitTime)
-		h.thinkingTimer = time.AfterFunc(remainingTime, func() {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if h.pendingThinkingEmit {
-				h.emitThinkingEvent()
-				h.lastThinkingEmitTime = time.Now()
-				h.pendingThinkingEmit = false
-			}
-		})
-	}
-}
-
-func (h *BaseStreamHandler) emitThinkingEvent() {
-	if !h.projection.Current() {
-		return
-	}
-	h.Emitter.Emit("chat:thinking", ports.ThinkingEvent{
-		ConversationID:     h.ConversationID,
-		TurnID:             h.TurnID,
-		AssistantMessageID: h.AssistantMessageID,
-		Content:            h.accumulatedReasoning,
-		Done:               false,
-		SurfaceOrigin:      h.SurfaceOrigin,
-	})
+	h.accumulatedReasoning.WriteString(content)
 }
 
 func (h *BaseStreamHandler) OnThinkingDone(fullReasoning string) {
@@ -257,12 +212,8 @@ func (h *BaseStreamHandler) OnThinkingDone(fullReasoning string) {
 		h.mu.Unlock()
 		return
 	}
-	h.accumulatedReasoning = fullReasoning
-	if h.thinkingTimer != nil {
-		h.thinkingTimer.Stop()
-		h.thinkingTimer = nil
-	}
-	h.pendingThinkingEmit = false
+	h.accumulatedReasoning.Reset()
+	h.accumulatedReasoning.WriteString(fullReasoning)
 	h.isThinking = false
 	h.mu.Unlock()
 
@@ -277,21 +228,16 @@ func (h *BaseStreamHandler) OnThinkingDone(fullReasoning string) {
 }
 
 // FinishThinkingIfActive encerra/cancela thinking pendente antes de uma tentativa
-// abortada, evitando timers e estado "pensando" vazarem entre retries.
+// abortada, evitando que o estado "pensando" vaze entre retries.
 func (h *BaseStreamHandler) FinishThinkingIfActive() {
 	h.projection.StopThinking()
 	h.mu.Lock()
-	if !h.isThinking && !h.pendingThinkingEmit && h.thinkingTimer == nil {
+	if !h.isThinking {
 		h.mu.Unlock()
 		return
 	}
-	if h.thinkingTimer != nil {
-		h.thinkingTimer.Stop()
-		h.thinkingTimer = nil
-	}
-	h.pendingThinkingEmit = false
 	h.isThinking = false
-	reasoning := h.accumulatedReasoning
+	reasoning := h.accumulatedReasoning.String()
 	h.mu.Unlock()
 
 	h.Emitter.Emit("chat:thinking", ports.ThinkingEvent{
@@ -320,16 +266,11 @@ func (h *BaseStreamHandler) ResetStreamAttempt() {
 // permanecem intactos para o erro terminal.
 func (h *BaseStreamHandler) DiscardStreamReasoning() {
 	h.mu.Lock()
-	active := h.isThinking || h.pendingThinkingEmit || h.thinkingTimer != nil
-	hadReasoning := h.accumulatedReasoning != h.initialReasoning
-	if h.thinkingTimer != nil {
-		h.thinkingTimer.Stop()
-		h.thinkingTimer = nil
-	}
-	h.pendingThinkingEmit = false
+	active := h.isThinking
+	hadReasoning := h.accumulatedReasoning.String() != h.initialReasoning
 	h.isThinking = false
-	h.accumulatedReasoning = h.initialReasoning
-	h.lastThinkingEmitTime = time.Time{}
+	h.accumulatedReasoning.Reset()
+	h.accumulatedReasoning.WriteString(h.initialReasoning)
 	h.mu.Unlock()
 
 	if !h.projection.Reasoning(h.initialReasoning, true, false) {
@@ -365,7 +306,7 @@ func (h *BaseStreamHandler) Finalize() (content, reasoning string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.flushPendingDeltaLocked()
-	return h.promotedContent.String() + h.accumulatedContent.String(), h.accumulatedReasoning
+	return h.promotedContent.String() + h.accumulatedContent.String(), h.accumulatedReasoning.String()
 }
 
 // finalResponse distingue a conclusão desta chamada do prefixo armazenado pelo

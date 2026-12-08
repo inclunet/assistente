@@ -68,6 +68,19 @@ func TestLiveProjectionIterationAndTransportIdentity(t *testing.T) {
 	}
 }
 
+func TestReasoningSnapshotsKeepTheirPrefixAfterAppendAndReset(t *testing.T) {
+	p, ctx, execution := liveFixture(t)
+	stream := execution.StartStream(0)
+	stream.Reasoning("primeiro", false)
+	first, _ := p.Snapshot(ctx, "conversation", "question")
+	stream.Reasoning(" segundo", false)
+	second, _ := p.Snapshot(ctx, "conversation", "question")
+	stream.Reasoning("novo", true)
+	if testLiveSegment(first.Streams[0], "reasoning", 0).Text != "primeiro" || testLiveSegment(second.Streams[0], "reasoning", 0).Text != "primeiro segundo" {
+		t.Fatal("a atualização alterou snapshots já publicados")
+	}
+}
+
 func TestLiveProjectionTerminalPreservesUncommittedContent(t *testing.T) {
 	for _, committed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "storage_failure", true: "metadata_only"}[committed], func(t *testing.T) {

@@ -96,3 +96,8 @@
   color: var(--accent);
 }
 
+
+.reasoning-section__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

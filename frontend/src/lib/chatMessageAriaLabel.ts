@@ -50,7 +50,9 @@ export function buildChatMessageAriaLabel(args: ChatMessageAriaLabelArgs): strin
     }
   }
 
-  const reasoningText = (args.reasoning || args.streamingReasoning || '').trim();
+  const reasoningText = args.isReasoningExpanded
+    ? (args.reasoning || args.streamingReasoning || '').slice(0, 1200).trim()
+    : '';
   const reasoningLabel = args.isReasoningExpanded && reasoningText
     ? ` ${args.localized.reasoning}: ${stripMarkdown(reasoningText, stripOptions)}.`
     : '';
