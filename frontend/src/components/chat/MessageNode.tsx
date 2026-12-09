@@ -612,6 +612,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       onKeyUp={handleKeyUp}
       tabIndex={-1}
       role="listitem"
+      aria-labelledby={isEditing || isReading ? undefined : navigationInstanceId}
       aria-posinset={ariaPosition}
       aria-setsize={ariaSetSize}
       aria-expanded={hasChildren ? isExpanded : undefined}
@@ -619,6 +620,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       <div className="message-node__content">
         <ChatMessage
           message={node.message}
+          navigationLabelId={navigationInstanceId}
           hasThreadIndicator={hasChildren}
           threadChildCount={node.childCount || children.length}
           isThreadExpanded={isExpanded}

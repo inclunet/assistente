@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import MarkdownIt from 'markdown-it';
+import type { MarkdownReferences } from '../../lib/markdownToHtml';
 import DOMPurify from 'dompurify';
 import type { editor as MonacoEditorNamespace } from 'monaco-editor';
 import { Menu, type MenuItem } from '../menu';
@@ -27,32 +28,37 @@ import './MarkdownRenderer.css';
 type MonacoModule = typeof import('monaco-editor');
 type MonacoEditor = MonacoEditorNamespace.IStandaloneCodeEditor;
 
+type MarkdownFocus = { href: string; label: string } | 'fallback' | null;
+
 interface MarkdownContentProps {
+  fallbackFocusRef?: React.RefObject<HTMLElement>;
   containerRef: React.RefObject<HTMLDivElement>;
   className: string;
   html: string;
 }
 
 /** Preserva um link inequívoco que continua existindo após atualizar o HTML. */
-class MarkdownContent extends React.Component<MarkdownContentProps, object, { href: string; label: string } | null> {
-  getSnapshotBeforeUpdate(previous: MarkdownContentProps): { href: string; label: string } | null {
+class MarkdownContent extends React.Component<MarkdownContentProps, object, MarkdownFocus> {
+  getSnapshotBeforeUpdate(previous: MarkdownContentProps): MarkdownFocus {
     if (previous.html === this.props.html) return null;
     const container = this.props.containerRef.current;
     const active = document.activeElement;
-    if (!container || !(active instanceof HTMLAnchorElement) || !container.contains(active)) return null;
+    if (!container || !active || !container.contains(active)) return null;
+    if (!(active instanceof HTMLAnchorElement)) return 'fallback';
     const href = active.getAttribute('href');
-    if (!href) return null;
+    if (!href) return 'fallback';
     const label = active.textContent ?? '';
     const matches = [...container.querySelectorAll('a[href]')].filter(link => link.getAttribute('href') === href && link.textContent === label);
-    return matches.length === 1 ? { href, label } : null;
+    return matches.length === 1 ? { href, label } : 'fallback';
   }
 
-  componentDidUpdate(_previous: MarkdownContentProps, _state: object, snapshot: { href: string; label: string } | null) {
+  componentDidUpdate(_previous: MarkdownContentProps, _state: object, snapshot: MarkdownFocus) {
     if (!snapshot || document.activeElement !== document.body ||
         this.props.containerRef.current?.closest('[hidden], [inert], [aria-hidden="true"]')) return;
-    const matches = [...this.props.containerRef.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []]
+    const matches = snapshot === 'fallback' ? [] : [...this.props.containerRef.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []]
       .filter(link => link.getAttribute('href') === snapshot.href && link.textContent === snapshot.label);
-    if (matches.length === 1) matches[0].focus({ preventScroll: true });
+    const target = matches.length === 1 ? matches[0] : this.props.fallbackFocusRef?.current;
+    target?.focus({ preventScroll: true });
   }
 
   render() {
@@ -63,6 +69,8 @@ class MarkdownContent extends React.Component<MarkdownContentProps, object, { hr
 export type RenderedContentTabNavigation = 'disabled' | 'enabled';
 
 interface MarkdownRendererProps {
+  references?: MarkdownReferences;
+  fallbackFocusRef?: React.RefObject<HTMLElement>;
   content: string;
   className?: string;
   interactiveButtons?: boolean;
@@ -142,6 +150,8 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   className = '',
   interactiveButtons = false,
   tabNavigation = 'disabled',
+  fallbackFocusRef,
+  references,
   enableSendToEditorButtons = false,
   editorTargets = [],
   onSendToEditor,
@@ -1031,9 +1041,9 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   );
 
   const html = useMemo(() => {
-    const rendered = md.render(content || '');
+    const rendered = md.render(content || '', references ? { references: Object.create(references) } : {});
     return DOMPurify.sanitize(rendered, purifyConfig);
-  }, [content]);
+  }, [content, references]);
 
   useEffect(() => {
     const cleanups: Array<() => void> = [];
@@ -1075,7 +1085,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
 
   return (
     <>
-      <MarkdownContent containerRef={containerRef} className={`markdown-content ${className}`} html={html} />
+      <MarkdownContent fallbackFocusRef={fallbackFocusRef} containerRef={containerRef} className={`markdown-content ${className}`} html={html} />
       <Menu
         items={menuState.items}
         x={menuState.x}
