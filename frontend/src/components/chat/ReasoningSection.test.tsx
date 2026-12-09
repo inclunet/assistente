@@ -129,8 +129,24 @@ describe('ReasoningSection', () => {
     );
     const { rerender } = render(view(''), { wrapper: MemoryRouter });
     screen.getByRole('link').focus();
-    rerender(view('x'.repeat(9000)));
-    expect(screen.getByRole('link')).toHaveFocus();
+    for (const size of [9000, 20000]) {
+      rerender(view('x'.repeat(size)));
+      expect(screen.getByRole('link')).toHaveFocus();
+    }
+  });
+  it('preserva o primeiro destino e o foco enquanto indexa o segmento concluído', async () => {
+    const text = '[ir][id]\n\n' + 'x'.repeat(8200) + '\n\n[id]: https://example.org/primeiro\n\n'
+      + ('x'.repeat(400) + '\n\n').repeat(80) + '[id]: https://example.org/outro\n\n## Fim';
+    const view = (streaming: boolean) => <ReasoningSection reasoning={text} isExpanded tabNavigationEnabled isStreaming={streaming} />;
+    const { rerender } = render(view(true), { wrapper: MemoryRouter });
+    const link = screen.getByRole('link', { name: 'ir' });
+    link.focus();
+    rerender(view(false));
+    expect(link).toHaveFocus();
+    expect(link).toHaveAttribute('href', 'https://example.org/primeiro');
+    await screen.findByRole('heading', { name: 'Fim' });
+    expect(screen.getByRole('link', { name: 'ir' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'ir' })).toHaveAttribute('href', 'https://example.org/primeiro');
   });
   it('preserva o foco na seção ao retomar o stream depois de uma ferramenta', () => {
     const view = (streaming: boolean) => (

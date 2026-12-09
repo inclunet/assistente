@@ -23,15 +23,19 @@ function ContinuousReading({ text, streaming, tabNavigationEnabled, header }: {
 }) {
   // Durante a geração o índice do prefixo é imutável. A cauda fica disponível
   // desde o primeiro render sem reprocessar toda a cadeia a cada fragmento.
-  const truncated = streaming && text.length > BATCH * 2;
+  const truncated = text.length > BATCH * 2;
   const head = truncated ? text.slice(0, BATCH * 2) : text;
   // Uma linha incompleta pode conter o destino de um link por referência.
-  const prefix = truncated ? head.slice(0, head.lastIndexOf('\n') + 1) : head;
-  const index = React.useMemo(() => markdownBlockBoundaries(prefix), [prefix]);
+  const initialPrefix = truncated ? head.slice(0, head.lastIndexOf('\n') + 1) : head;
+  const initialIndex = React.useMemo(() => markdownBlockBoundaries(initialPrefix), [initialPrefix]);
+  const fullText = !streaming && truncated ? text : null;
+  const finalIndex = React.useMemo(() => fullText === null ? null : markdownBlockBoundaries(fullText), [fullText]);
+  const ready = !finalIndex || finalIndex.covers(text.length);
+  const index = ready && finalIndex ? finalIndex : initialIndex;
+  const prefix = ready && finalIndex ? text : initialPrefix;
   const [visible, setVisible] = React.useState(BATCH * 2);
   const target = Math.min(text.length, visible);
   const [revision, advance] = React.useReducer(n => n + 1, 0);
-  const ready = index.covers(prefix.length);
   const [formatted, setFormatted] = React.useState({ index, end: BATCH * 2 });
   const formattedEnd = formatted.index === index ? formatted.end : BATCH * 2;
   React.useEffect(() => {
@@ -42,11 +46,11 @@ function ContinuousReading({ text, streaming, tabNavigationEnabled, header }: {
   React.useEffect(() => {
     if (ready && target >= text.length) return;
     const timer = window.setTimeout(() => {
-      if (!ready) { index.advance(); advance(); }
+      if (!ready && finalIndex) { finalIndex.advance(); advance(); }
       if (target < text.length) setVisible(n => n + BATCH * 2);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [index, ready, target, text.length, visible, revision]);
+  }, [finalIndex, ready, target, text.length, visible, revision]);
   const blocks = [];
   for (let start = 0; start < target;) {
     let end = Math.min(start < prefix.length ? prefix.length : text.length, start + BATCH);
@@ -58,12 +62,12 @@ function ContinuousReading({ text, streaming, tabNavigationEnabled, header }: {
         else if (crossing.end - start <= 2 * BATCH) end = crossing.end;
         else literal = true;
       }
-      if (index.crossing(start) || (streaming && end === prefix.length && end < text.length)) literal = true;
+      if (index.crossing(start)) literal = true;
     }
     if (end < text.length && /[\uDC00-\uDFFF]/.test(text[end]) && /[\uD800-\uDBFF]/.test(text[end - 1])) end++;
     const content = text.slice(start, end);
     blocks.push(<ReadingBlock key={start} content={content} literal={literal}
-      references={ready && !literal ? index.references : undefined}
+      references={literal ? undefined : index.references}
       tabNavigationEnabled={tabNavigationEnabled} header={header} />);
     start = end;
   }
