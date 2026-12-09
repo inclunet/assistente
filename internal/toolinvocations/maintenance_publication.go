@@ -17,32 +17,38 @@ var errMaintenanceScopeChanged = errors.New("conversas afetadas pela manutençã
 // Nenhum mutex SQLite é mantido enquanto se adquire a barreira do projetor.
 func (r *DBRepository) mutateChatMaintenance(ctx context.Context, operation string, childLimit int, target func(*gorm.DB) *gorm.DB, write func(*gorm.DB) error) error {
 	return database.WithSQLiteMaintenance(ctx, func() error {
-		if r.maintenanceCoordinator == nil {
-			return database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, r.db, "toolinvocations."+operation, write)
-		}
-		for attempt := 0; attempt < 8; attempt++ {
-			ids, err := maintenanceConversationIDs(ctx, r.db, target, childLimit)
-			if err != nil {
-				return err
-			}
-			err = r.maintenanceCoordinator(ctx, ids, func() error {
-				return database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, r.db, "toolinvocations."+operation, func(tx *gorm.DB) error {
-					current, err := maintenanceConversationIDs(ctx, tx, target, childLimit)
-					if err != nil {
-						return err
-					}
-					if !slices.Equal(ids, current) {
-						return errMaintenanceScopeChanged
-					}
-					return write(tx)
-				})
-			})
-			if !errors.Is(err, errMaintenanceScopeChanged) {
-				return err
-			}
-		}
-		return errMaintenanceScopeChanged
+		return r.publishChatMaintenance(ctx, operation, childLimit, target, write)
 	})
+}
+
+// Chamado dentro de WithSQLiteMaintenance, inclusive quando a leitura da página
+// de órfãos já adquiriu o gate.
+func (r *DBRepository) publishChatMaintenance(ctx context.Context, operation string, childLimit int, target func(*gorm.DB) *gorm.DB, write func(*gorm.DB) error) error {
+	if r.maintenanceCoordinator == nil {
+		return database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, r.db, "toolinvocations."+operation, write)
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		ids, err := maintenanceConversationIDs(ctx, r.db, target, childLimit)
+		if err != nil {
+			return err
+		}
+		err = r.maintenanceCoordinator(ctx, ids, func() error {
+			return database.WithSQLiteImmediateTransactionOnce(ctx, time.Time{}, r.db, "toolinvocations."+operation, func(tx *gorm.DB) error {
+				current, err := maintenanceConversationIDs(ctx, tx, target, childLimit)
+				if err != nil {
+					return err
+				}
+				if !slices.Equal(ids, current) {
+					return errMaintenanceScopeChanged
+				}
+				return write(tx)
+			})
+		})
+		if !errors.Is(err, errMaintenanceScopeChanged) {
+			return err
+		}
+	}
+	return errMaintenanceScopeChanged
 }
 
 func maintenanceConversationIDs(ctx context.Context, db *gorm.DB, target func(*gorm.DB) *gorm.DB, childLimit int) ([]string, error) {
