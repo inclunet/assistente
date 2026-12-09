@@ -2,18 +2,72 @@ import React from 'react';
 import { BulbOutlined, DownOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { markdownBlockBoundaries } from '../../lib/markdownToHtml';
-import { announce } from '../../hooks/useAnnouncer';
-import { Button } from '../ui/Button';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import './ReasoningSection.css';
 
-// Cada página mantém offsets estáveis enquanto o provedor acrescenta texto.
-// Um par substituto UTF-16 pertence à página onde começa.
-const PAGE_SIZE = 8192;
-function pageBoundary(text: string, offset: number) {
-  if (offset > 0 && offset < text.length && /[\uDC00-\uDFFF]/.test(text[offset]) &&
-      /[\uD800-\uDBFF]/.test(text[offset - 1])) return offset + 1;
-  return offset;
+// O tamanho do lote limita o trabalho de Markdown por atualização da leitura.
+const BATCH = 8192;
+const ReadingBlock = React.memo(function ReadingBlock({ content, literal, tabNavigationEnabled, header, references }: {
+  content: string; literal: boolean; tabNavigationEnabled: boolean;
+  header: React.RefObject<HTMLButtonElement>;
+  references?: ReturnType<typeof markdownBlockBoundaries>['references'];
+}) {
+  const bindMarkdown = useReturnFocus(header);
+  if (literal) return <div className="reasoning-section__text">{content}</div>;
+  return <div ref={bindMarkdown}><MarkdownRenderer content={content} fallbackFocusRef={header} references={references}
+    tabNavigation={tabNavigationEnabled ? 'enabled' : 'disabled'} /></div>;
+});
+
+function ContinuousReading({ text, streaming, tabNavigationEnabled, header }: {
+  text: string; streaming: boolean; tabNavigationEnabled: boolean; header: React.RefObject<HTMLButtonElement>;
+}) {
+  // Durante a geração o índice do prefixo é imutável. A cauda fica disponível
+  // desde o primeiro render sem reprocessar toda a cadeia a cada fragmento.
+  const truncated = streaming && text.length > BATCH * 2;
+  const head = truncated ? text.slice(0, BATCH * 2) : text;
+  // Uma linha incompleta pode conter o destino de um link por referência.
+  const prefix = truncated ? head.slice(0, head.lastIndexOf('\n') + 1) : head;
+  const index = React.useMemo(() => markdownBlockBoundaries(prefix), [prefix]);
+  const [visible, setVisible] = React.useState(BATCH * 2);
+  const target = Math.min(text.length, visible);
+  const [revision, advance] = React.useReducer(n => n + 1, 0);
+  const ready = index.covers(prefix.length);
+  const [formatted, setFormatted] = React.useState({ index, end: BATCH * 2 });
+  const formattedEnd = formatted.index === index ? formatted.end : BATCH * 2;
+  React.useEffect(() => {
+    if (!ready || formattedEnd >= prefix.length) return;
+    const timer = window.setTimeout(() => setFormatted({ index, end: formattedEnd + BATCH * 2 }), 0);
+    return () => window.clearTimeout(timer);
+  }, [ready, index, formattedEnd, prefix.length]);
+  React.useEffect(() => {
+    if (ready && target >= text.length) return;
+    const timer = window.setTimeout(() => {
+      if (!ready) { index.advance(); advance(); }
+      if (target < text.length) setVisible(n => n + BATCH * 2);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [index, ready, target, text.length, visible, revision]);
+  const blocks = [];
+  for (let start = 0; start < target;) {
+    let end = Math.min(start < prefix.length ? prefix.length : text.length, start + BATCH);
+    let literal = start >= prefix.length || end > formattedEnd || !index.covers(end);
+    if (!literal) {
+      const crossing = index.crossing(end);
+      if (crossing) {
+        if (crossing.start > start) end = crossing.start;
+        else if (crossing.end - start <= 2 * BATCH) end = crossing.end;
+        else literal = true;
+      }
+      if (index.crossing(start) || (streaming && end === prefix.length && end < text.length)) literal = true;
+    }
+    if (end < text.length && /[\uDC00-\uDFFF]/.test(text[end]) && /[\uD800-\uDBFF]/.test(text[end - 1])) end++;
+    const content = text.slice(start, end);
+    blocks.push(<ReadingBlock key={start} content={content} literal={literal}
+      references={ready && !literal ? index.references : undefined}
+      tabNavigationEnabled={tabNavigationEnabled} header={header} />);
+    start = end;
+  }
+  return <>{blocks}</>;
 }
 
 function useReturnFocus(header: React.RefObject<HTMLButtonElement>) {
@@ -43,54 +97,11 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
   const regionId = React.useId();
   const header = React.useRef<HTMLButtonElement>(null);
   const bindRegion = useReturnFocus(header);
-  const bindMarkdown = useReturnFocus(header);
-  const bindPager = useReturnFocus(header);
-  const [requestedPage, setPage] = React.useState(0);
-  const lastStart = Math.floor(Math.max(0, reasoning.length - 1) / PAGE_SIZE) * PAGE_SIZE;
-  const pageCount = Math.max(1, lastStart / PAGE_SIZE + (pageBoundary(reasoning, lastStart) < reasoning.length ? 1 : 0));
-  const page = Math.min(requestedPage, pageCount - 1);
-  if (requestedPage !== page) setPage(page);
-  const paged = pageCount > 1;
   const summaryText = React.useMemo(() => {
     if (isStreaming) return t('chat.thinking');
     return `${reasoning.length} ${t('chat.characters')}, ${(reasoning.match(/\n/g) || []).length + 1} ${t('chat.lines')}`;
   }, [isStreaming, reasoning, t]);
-  // A primeira página tem contexto Markdown conhecido. Enquanto o segmento
-  // ainda cresce, uma página posterior pode começar no meio de um bloco.
-  const formatted = !isStreaming || (tabNavigationEnabled && page === 0);
-  const start = pageBoundary(reasoning, page * PAGE_SIZE);
-  const end = pageBoundary(reasoning, (page + 1) * PAGE_SIZE);
-  const indexed = isExpanded && !isStreaming && paged ? reasoning : '';
-  const index = React.useMemo(() => markdownBlockBoundaries(indexed), [indexed]);
-  const pageText = isExpanded ? reasoning.slice(start, end) : '';
-  const target = indexed && pageText.includes('[') ? indexed.length : end;
-  const [, refresh] = React.useReducer(count => count + 1, 0);
-  React.useEffect(() => {
-    if (index.covers(target)) return;
-    // Se a geração terminou numa página avançada, repartir a indexação
-    // entre tarefas e permitir que a navegação cancele o trabalho.
-    const advance = () => {
-      index.advance();
-      if (index.covers(target)) refresh();
-      else timer = window.setTimeout(advance, 0);
-    };
-    let timer = window.setTimeout(advance, 0);
-    return () => window.clearTimeout(timer);
-  }, [index, target]);
-  // Blocos que atravessam o corte permanecem literais. Somente o miolo
-  // constituído por blocos completos passa pelo renderer.
-  const from = Math.min(end, index.covers(target) ? index.crossing(start)?.end ?? start : end);
-  const to = Math.max(from, index.crossing(end)?.start ?? end);
-  const leading = indexed ? reasoning.slice(start, from) : '';
-  const trailing = indexed ? reasoning.slice(to, end) : '';
-  const markdown = indexed ? reasoning.slice(from, to) : pageText;
   if (!reasoning && !isStreaming) return null;
-
-  const goToPage = (next: number) => {
-    if (next < 0 || next >= pageCount || next === page) return;
-    setPage(next);
-    announce(t('chat.reasoningPage', { page: next + 1, total: pageCount }));
-  };
 
   const handleToggle = () => {
     onToggle?.();
@@ -144,27 +155,9 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
           role="region"
           aria-label={t('chat.reasoningContent')}
         >
-          {paged && (
-            <div ref={bindPager}>
-              <Button type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}
-                aria-disabled={page === 0} onClick={() => goToPage(page - 1)}>{t('chat.previousPage')}</Button>
-              <span>{t('chat.reasoningPage', { page: page + 1, total: pageCount })}</span>
-              <Button type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}
-                aria-disabled={page === pageCount - 1} onClick={() => goToPage(page + 1)}>{t('chat.nextPage')}</Button>
-            </div>
-          )}
-          {leading && <div className="reasoning-section__text">{leading}</div>}
-          {markdown && formatted ? (
-            <div key="markdown" ref={bindMarkdown}>
-              <MarkdownRenderer fallbackFocusRef={header} references={indexed ? index.references : undefined}
-              content={markdown}
-              tabNavigation={tabNavigationEnabled ? 'enabled' : 'disabled'}
-              />
-            </div>
-          ) : markdown ? (
-            <div className="reasoning-section__text">{markdown}</div>
-          ) : !pageText && <span className="reasoning-section__cursor">▋</span>}
-          {trailing && <div className="reasoning-section__text">{trailing}</div>}
+          {reasoning ? <ContinuousReading text={reasoning} streaming={isStreaming}
+            tabNavigationEnabled={tabNavigationEnabled} header={header} /> :
+            <span className="reasoning-section__cursor">▋</span>}
         </div>
       )}
     </div>

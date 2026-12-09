@@ -77,8 +77,6 @@
   padding: 12px;
   padding-top: 0;
   color: var(--text-secondary);
-  max-height: 400px;
-  overflow-y: auto;
   border-top: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
 }
