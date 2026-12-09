@@ -74,6 +74,7 @@
 }
 
 .reasoning-section__content {
+  overflow-x: auto;
   padding: 12px;
   padding-top: 0;
   color: var(--text-secondary);

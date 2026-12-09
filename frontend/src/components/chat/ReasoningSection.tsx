@@ -13,7 +13,7 @@ const ReadingBlock = React.memo(function ReadingBlock({ content, literal, tabNav
   references?: ReturnType<typeof markdownBlockBoundaries>['references'];
 }) {
   const bindMarkdown = useReturnFocus(header);
-  if (literal) return <div className="reasoning-section__text">{content}</div>;
+  if (literal) return <span className="reasoning-section__text">{content}</span>;
   return <div ref={bindMarkdown}><MarkdownRenderer content={content} fallbackFocusRef={header} references={references}
     tabNavigation={tabNavigationEnabled ? 'enabled' : 'disabled'} /></div>;
 });

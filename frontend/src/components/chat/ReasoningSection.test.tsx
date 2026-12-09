@@ -56,6 +56,14 @@ describe('ReasoningSection', () => {
     expect(screen.getByRole('region').textContent).toContain('💡');
     expect(button).toHaveFocus();
   });
+  it('mantém uma palavra contínua na fronteira entre lotes literais', () => {
+    const text = 'x'.repeat(8189) + 'palavra ' + 'y'.repeat(10000);
+    render(<ReasoningSection reasoning={text} isExpanded isStreaming />, { wrapper: MemoryRouter });
+    const spans = screen.getByRole('region').querySelectorAll('span.reasoning-section__text');
+    expect(spans[0].textContent?.endsWith('pal')).toBe(true);
+    expect(spans[0].nextSibling).toBe(spans[1]);
+    expect(spans[1].textContent?.startsWith('avra ')).toBe(true);
+  });
   it('substitui o conteúdo visível ao reduzir ou ampliar o texto', () => {
     const view = (text: string) => <ReasoningSection reasoning={text} isStreaming isExpanded />;
     const { rerender } = render(view('a'.repeat(18000)), { wrapper: MemoryRouter });
