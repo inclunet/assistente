@@ -191,13 +191,12 @@ describe('cronologia de ChatMessage', () => {
       message={{ ...message, isStreaming: before && transition === 'terminal' }}
       isReading={before && transition === 'sair da leitura'} isReasoningExpanded />;
     const { rerender } = render(view(true));
-    const next = screen.getByRole('button', { name: 'chat.nextPage' });
-    next.focus();
-    fireEvent.click(next);
-    expect(screen.getByText('segunda página')).toBeInTheDocument();
+    const header = document.querySelector<HTMLButtonElement>('.reasoning-section__header')!;
+    header.focus();
+    expect(screen.getByRole('region', { name: 'chat.reasoningContent' })).toHaveTextContent('segunda página');
     rerender(view(false));
-    expect(next).toHaveFocus();
-    expect(screen.getByText('segunda página')).toBeInTheDocument();
+    expect(header).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'chat.reasoningContent' })).toHaveTextContent('segunda página');
   });
   it('oferece só o controle de raciocínio quando a resposta termina sem outra atividade', () => {
     render(<ChatMessage message={messageFor('only-reasoning', {
