@@ -91,6 +91,17 @@ describe('buildChatMessageAriaLabel', () => {
     expect(s).toContain('Raciocínio: passo 1');
   });
 
+  it('omite o delimitador de negrito quando a prévia corta seu fechamento', () => {
+    const label = buildChatMessageAriaLabel({
+      roleLabel: 'Assistente', role: 'assistant', displayContent: 'Ok', isStreaming: false,
+      reasoning: 'Edite _config e leia *.json.'.padEnd(1194, 'a') + ' **novo**', isReasoningExpanded: true,
+      timePrefix: 'recebido', relativeTime: 'agora', localized,
+    });
+    expect(label).toContain('Edite _config e leia *.json.');
+    expect(label).toContain(' novo');
+    expect(label).not.toContain('**');
+  });
+
   it('anuncia o rótulo localizado quando a prévia termina dentro de um bloco', () => {
     const label = buildChatMessageAriaLabel({
       roleLabel: 'Assistente', role: 'assistant', displayContent: 'Ok', isStreaming: false,

@@ -9,7 +9,10 @@ const md = new MarkdownIt({
 });
 
 // A live region e o nome da linha usam apenas uma prévia do texto público.
-export const REASONING_PREVIEW_LENGTH = 1200;
+const REASONING_PREVIEW_LENGTH = 1200;
+// Uma pequena margem permite interpretar o fechamento da marcação antes de
+// cortar o texto falado. O tamanho da cadeia completa não afeta o custo.
+export const REASONING_PREVIEW_SOURCE_LENGTH = REASONING_PREVIEW_LENGTH + 128;
 export function reasoningSpeechPreview(markdown: string, codeLabel: string): string {
   const words: string[] = [];
   function collect(tokens: ReturnType<typeof md.parse>) {
@@ -20,8 +23,8 @@ export function reasoningSpeechPreview(markdown: string, codeLabel: string): str
       if (token.block && token.nesting !== 1 || token.type === 'softbreak' || token.type === 'hardbreak') words.push(' ');
     }
   }
-  collect(md.parse(markdown.slice(0, REASONING_PREVIEW_LENGTH), {}));
-  return words.join('').replace(/\s+/g, ' ').trim();
+  collect(md.parse(markdown.slice(0, REASONING_PREVIEW_SOURCE_LENGTH), {}));
+  return words.join('').replace(/\s+/g, ' ').trim().slice(0, REASONING_PREVIEW_LENGTH);
 }
 
 // O parser de blocos identifica inclusive listas e citações aninhadas.

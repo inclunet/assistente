@@ -13,7 +13,7 @@ import { ToolInvocationDialogsProvider, displayToolStatus } from './ToolInvocati
 import { useMessageInteractionsActive } from './MessageInteractionContext';
 import { isAgentMessage } from '../../lib/chatUtils';
 import { formatRelativeTime } from '../../lib/dateUtils';
-import { REASONING_PREVIEW_LENGTH } from '../../lib/markdownToHtml';
+import { REASONING_PREVIEW_SOURCE_LENGTH } from '../../lib/markdownToHtml';
 import { buildChatMessageAriaLabel } from '../../lib/chatMessageAriaLabel';
 import type { ChatSendToEditorPayload, EditorSendTargetOption, SendToEditorPayload } from '../../lib/editorSendMenu';
 import { formatToolPresentation, presentTool } from '../../lib/toolPresentation';
@@ -206,7 +206,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
 
     let reasoningPreview = '';
     if (isReasoningExpanded && !isThinking) {
-      const limit = REASONING_PREVIEW_LENGTH;
+      const limit = REASONING_PREVIEW_SOURCE_LENGTH;
       for (const segment of rawTurnSegments) {
         if (segment.type !== 'reasoning' || !segment.content) continue;
         if (reasoningPreview) reasoningPreview += '\n';
@@ -397,7 +397,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       onFocus={handleFocus}
       tabIndex={-1}
     >
-      {navigationLabelId && navigationLabel && <span id={navigationLabelId} hidden>{navigationLabel}</span>}
+      {navigationLabelId && navigationLabel && <span id={navigationLabelId} role="group" aria-label={navigationLabel} hidden />}
       {isReading && (
         <div className="chat-message__reading-badge">
           {t('chat.reading')}
