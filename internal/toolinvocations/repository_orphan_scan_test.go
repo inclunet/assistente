@@ -32,6 +32,11 @@ func TestOrphanScanBoundsHealthyPagesAndRevisitsEarlierIDs(t *testing.T) {
 	}
 	seed("user-a", "page-05", "missing")
 	seed("user-b", "other-orphan", "missing")
+	publications := 0
+	repo.maintenanceCoordinator = func(_ context.Context, _ []string, write func() error) error {
+		publications++
+		return write()
+	}
 	for pass := 0; pass < 2; pass++ {
 		deleted, more, err := repo.CleanOrphanChatBatch(userA, 2)
 		if err != nil || deleted != 0 || !more {
@@ -41,6 +46,9 @@ func TestOrphanScanBoundsHealthyPagesAndRevisitsEarlierIDs(t *testing.T) {
 		if repo.orphanScanAfter["user-a"] != want {
 			t.Fatalf("cursor=%q want %q", repo.orphanScanAfter["user-a"], want)
 		}
+	}
+	if publications != 0 {
+		t.Fatalf("páginas saudáveis entraram na publicação %d vezes", publications)
 	}
 	// Outra conta progride independentemente.
 	if n, more, err := repo.CleanOrphanChatBatch(userB, 2); err != nil || n != 1 || more {
@@ -71,6 +79,37 @@ func TestOrphanScanBoundsHealthyPagesAndRevisitsEarlierIDs(t *testing.T) {
 	restarted := NewDBRepository(repo.db)
 	if n, more, err := restarted.CleanOrphanChatBatch(userA, 2); err != nil || n != 0 || !more {
 		t.Fatalf("restart: %d %v %v", n, more, err)
+	}
+}
+
+// A seleção somente leitura não autoriza uma exclusão tardia.
+func TestOrphanScanRechecksCandidateRestoredBeforeWrite(t *testing.T) {
+	repo, ctx, _ := setupRepositoryTest(t)
+	toolID, err := repo.ResolveToolCatalogID(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := database.ToolInvocation{UUIDModel: database.UUIDModel{ID: "orphan"}, UserID: "user-a", ToolCatalogID: toolID,
+		OriginType: OriginChat, OriginID: "restored-message", ToolCallID: "call", Status: StatusSucceeded, QueuedAt: time.Now()}
+	if err := repo.db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	repo.maintenanceCoordinator = func(_ context.Context, _ []string, write func() error) error {
+		calls++
+		if calls == 1 {
+			msg := database.ChatMessage{UUIDModel: database.UUIDModel{ID: parent.OriginID}, ConversationID: "conv-a", Role: "assistant"}
+			if err := repo.db.Create(&msg).Error; err != nil {
+				return err
+			}
+		}
+		return write()
+	}
+	if n, more, err := repo.CleanOrphanChatBatch(ctx, 2); err != nil || n != 0 || more || calls == 0 {
+		t.Fatalf("restauração: deleted=%d more=%v calls=%d err=%v", n, more, calls, err)
+	}
+	if err := repo.db.First(&database.ToolInvocation{}, "id=?", parent.ID).Error; err != nil {
+		t.Fatalf("invocação restaurada ausente: %v", err)
 	}
 }
 

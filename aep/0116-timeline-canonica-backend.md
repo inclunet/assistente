@@ -2936,6 +2936,16 @@ antes de qualquer escrita. A consulta de schema também observa cancelamento.
 e limitada, rollback de detach, cursor preservado, filhos em conversas distintas,
 limite da descoberta por passagem e retirada do órfão da base publicada sem
 apagar mensagens. Testes anteriores de cursores/limites continuam presentes.
+
+A limpeza limitada classifica a página de IDs numa única leitura indexada. Quando
+a página é saudável, o cursor avança após a conclusão desse SELECT em autocommit,
+sem transação de escrita ou descoberta de leitores. Havendo candidatos, descoberta,
+revalidação e mutação usam os IDs da página e reaplicam o predicado de orfandade.
+`TestOrphanScanBoundsHealthyPagesAndRevisitsEarlierIDs` verifica progresso e
+ausência de publicação em páginas saudáveis; `TestOrphanScanRechecksCandidateRestoredBeforeWrite`
+cobre a restauração concorrente. A cadência da manutenção e os limites de detach
+permanecem os mesmos.
+
 Validação: 339 testes seguros de chat, 97 de toolinvocations, 382 de jobs e
 25 de App aprovados; build/vet/lint sem erros. Review_aep aprovou o código e
 solicitou precisão sobre retry de BEGIN IMMEDIATE, já corrigida neste texto.

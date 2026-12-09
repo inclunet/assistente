@@ -448,10 +448,8 @@ func (r *DBRepository) CleanOrphanChatBatch(ctx context.Context, limit int) (int
 	return r.cleanOrphanChat(ctx, limit)
 }
 
-func orphanChatTarget(ctx context.Context, tx *gorm.DB) *gorm.DB {
-	return database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-		Where("origin_type = ?", OriginChat).
-		Where(`(
+// Compartilhado entre a descoberta somente leitura e a revalidação sob writer lock.
+const orphanChatPredicate = `(
 				tool_invocations.conversation_id IS NOT NULL
 				AND (
 					NOT EXISTS (
@@ -474,7 +472,11 @@ func orphanChatTarget(ctx context.Context, tx *gorm.DB) *gorm.DB {
 					SELECT 1 FROM chat_messages
 					WHERE chat_messages.id = tool_invocations.origin_id
 				)
-			)`)
+			)`
+
+func orphanChatTarget(ctx context.Context, tx *gorm.DB) *gorm.DB {
+	return database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
+		Where("origin_type = ?", OriginChat).Where(orphanChatPredicate)
 }
 
 func (r *DBRepository) cleanOrphanChat(ctx context.Context, limit int) (int, bool, error) {
@@ -488,90 +490,98 @@ func (r *DBRepository) cleanOrphanChat(ctx context.Context, limit int) (int, boo
 		}
 		return 0, false, nil
 	}
-	// Vínculos canônicos usam conversation_id/turn_id. origin_id só permanece
-	// para linhas pré-v18 que ainda não receberam o backfill aditivo.
-	deleted := int64(0)
-	more := false
-	nextAfter := ""
-	target := func(tx *gorm.DB) *gorm.DB {
-		query := orphanChatTarget(ctx, tx)
-		if limit > 0 {
-			page := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-				Select("id").Where("origin_type = ? AND id > ?", OriginChat, r.orphanScanAfter[userID]).Order("id").Limit(limit)
-			query = query.Where("tool_invocations.id IN (?)", page)
+	if limit == 0 {
+		var count int64
+		target := func(tx *gorm.DB) *gorm.DB { return orphanChatTarget(ctx, tx) }
+		err := r.mutateChatMaintenance(ctx, "clean_orphan_chat", 0, target, func(tx *gorm.DB) error {
+			var err error
+			count, err = database.DeleteToolInvocationsWithChildrenDetachedTx(ctx, tx, target(tx))
+			return err
+		})
+		if err != nil {
+			return 0, false, err
 		}
-		return query
+		return int(count), false, nil
 	}
-	err = r.mutateChatMaintenance(ctx, "clean_orphan_chat", limit, target, func(tx *gorm.DB) error {
-		var examined []string
-		if limit > 0 {
-			page := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-				Where("origin_type = ? AND id > ?", OriginChat, r.orphanScanAfter[userID]).
-				Order("id").Limit(limit + 1)
-			if err := page.Pluck("id", &examined).Error; err != nil {
+
+	var deleted int64
+	var more bool
+	var nextAfter string
+	err = database.WithSQLiteMaintenance(ctx, func() error {
+		// Um único SELECT em autocommit percorre o índice (usuário, origem, ID).
+		// A linha extra indica se há outra página, sem entrar no lote de mutação.
+		var page []struct {
+			ID     string
+			Orphan bool
+		}
+		if err := database.ScopeByUser(ctx, r.db.WithContext(ctx).Model(&database.ToolInvocation{}), "user_id").
+			Select("id, ("+orphanChatPredicate+") AS orphan").
+			Where("origin_type = ? AND id > ?", OriginChat, r.orphanScanAfter[userID]).
+			Order("id").Limit(limit + 1).Scan(&page).Error; err != nil {
+			return err
+		}
+		more = len(page) > limit
+		if more {
+			page = page[:limit]
+			nextAfter = page[limit-1].ID
+		}
+		var candidates []string
+		for _, row := range page {
+			if row.Orphan {
+				candidates = append(candidates, row.ID)
+			}
+		}
+		if len(candidates) == 0 {
+			return ctx.Err()
+		}
+		// Uma referência pode ter sido restaurada desde o SELECT. A descoberta
+		// do escopo e a escrita reaplicam o mesmo predicado aos IDs candidatos.
+		target := func(tx *gorm.DB) *gorm.DB {
+			return orphanChatTarget(ctx, tx).Where("tool_invocations.id IN ?", candidates)
+		}
+		return r.publishChatMaintenance(ctx, "clean_orphan_chat", limit, target, func(tx *gorm.DB) error {
+			var ids []string
+			if err := target(tx).Pluck("tool_invocations.id", &ids).Error; err != nil {
 				return err
 			}
-			more = len(examined) > limit
-			if more {
-				examined = examined[:limit]
-				nextAfter = examined[len(examined)-1]
-			}
-			if len(examined) == 0 {
+			if len(ids) == 0 {
 				return nil
 			}
-		}
-		targetQuery := target(tx)
-		var err error
-		if limit == 0 {
-			deleted, err = database.DeleteToolInvocationsWithChildrenDetachedTx(ctx, tx, targetQuery.Session(&gorm.Session{}))
-			return err
-		}
-
-		var ids []string
-		// O predicado de orfandade só examina os IDs desta página.
-		candidates := targetQuery.Session(&gorm.Session{}).
-			Where("tool_invocations.id IN ?", examined)
-		if err := candidates.Pluck("tool_invocations.id", &ids).Error; err != nil {
-			return err
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		var childIDs []string
-		children := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-			Where("parent_invocation_id IN ?", ids).
-			Order("parent_invocation_id, rowid").Limit(limit + 1)
-		if err := children.Pluck("tool_invocations.id", &childIDs).Error; err != nil {
-			return err
-		}
-		if len(childIDs) > limit {
-			childIDs = childIDs[:limit]
-			if err := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-				Where("tool_invocations.id IN ?", childIDs).
-				Update("parent_invocation_id", nil).Error; err != nil {
+			var childIDs []string
+			children := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
+				Where("parent_invocation_id IN ?", ids).
+				Order("parent_invocation_id, rowid").Limit(limit + 1)
+			if err := children.Pluck("tool_invocations.id", &childIDs).Error; err != nil {
 				return err
 			}
-			more = true
-			nextAfter = r.orphanScanAfter[userID] // Retoma a mesma página até concluir os filhos.
-			return nil
-		}
-		selected := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
-			Where("tool_invocations.id IN ?", ids)
-		deleted, err = database.DeleteToolInvocationsWithChildrenDetachedTx(ctx, tx, selected)
-		return err
+			if len(childIDs) > limit {
+				childIDs = childIDs[:limit]
+				if err := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
+					Where("tool_invocations.id IN ?", childIDs).
+					Update("parent_invocation_id", nil).Error; err != nil {
+					return err
+				}
+				more = true
+				nextAfter = r.orphanScanAfter[userID] // Retoma a mesma página até concluir os filhos.
+				return nil
+			}
+			selected := database.ScopeByUser(ctx, tx.Model(&database.ToolInvocation{}), "user_id").
+				Where("tool_invocations.id IN ?", ids)
+			var err error
+			deleted, err = database.DeleteToolInvocationsWithChildrenDetachedTx(ctx, tx, selected)
+			return err
+		})
 	})
 	if err != nil {
 		return 0, false, err
 	}
-	if limit > 0 {
+	if nextAfter == "" {
+		delete(r.orphanScanAfter, userID)
+	} else {
 		if r.orphanScanAfter == nil {
 			r.orphanScanAfter = make(map[string]string)
 		}
-		if nextAfter == "" {
-			delete(r.orphanScanAfter, userID) // Próximo ciclo também revisita IDs anteriores.
-		} else {
-			r.orphanScanAfter[userID] = nextAfter
-		}
+		r.orphanScanAfter[userID] = nextAfter
 	}
 	return int(deleted), more, nil
 }
