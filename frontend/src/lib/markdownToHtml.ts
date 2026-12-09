@@ -13,6 +13,13 @@ const REASONING_PREVIEW_LENGTH = 1200;
 // Uma pequena margem permite interpretar o fechamento da marcação antes de
 // cortar o texto falado. O tamanho da cadeia completa não afeta o custo.
 export const REASONING_PREVIEW_SOURCE_LENGTH = REASONING_PREVIEW_LENGTH + 128;
+// O chamador também pode fornecer uma prévia já limitada na origem.
+function previewPrefix(text: string, limit: number): string {
+  const prefix = text.slice(0, limit);
+  const last = prefix.charCodeAt(prefix.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? prefix.slice(0, -1) : prefix;
+}
+
 export function reasoningSpeechPreview(markdown: string, codeLabel: string): string {
   const words: string[] = [];
   function collect(tokens: ReturnType<typeof md.parse>) {
@@ -23,8 +30,8 @@ export function reasoningSpeechPreview(markdown: string, codeLabel: string): str
       if (token.block && token.nesting !== 1 || token.type === 'softbreak' || token.type === 'hardbreak') words.push(' ');
     }
   }
-  collect(md.parse(markdown.slice(0, REASONING_PREVIEW_SOURCE_LENGTH), {}));
-  return words.join('').replace(/\s+/g, ' ').trim().slice(0, REASONING_PREVIEW_LENGTH);
+  collect(md.parse(previewPrefix(markdown, REASONING_PREVIEW_SOURCE_LENGTH), {}));
+  return previewPrefix(words.join('').replace(/\s+/g, ' ').trim(), REASONING_PREVIEW_LENGTH);
 }
 
 // O parser de blocos identifica inclusive listas e citações aninhadas.
