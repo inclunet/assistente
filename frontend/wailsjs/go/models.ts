@@ -6988,6 +6988,7 @@ export namespace llm {
 	    maxTokensMode?: string;
 	    temperature?: number;
 	    topP?: number;
+	    maxReasoningTokens?: number;
 	    reasoningEffort?: string;
 	    profileSlug?: string;
 	    maxContextMessages?: number;
@@ -7018,6 +7019,7 @@ export namespace llm {
 	        this.maxTokensMode = source["maxTokensMode"];
 	        this.temperature = source["temperature"];
 	        this.topP = source["topP"];
+	        this.maxReasoningTokens = source["maxReasoningTokens"];
 	        this.reasoningEffort = source["reasoningEffort"];
 	        this.profileSlug = source["profileSlug"];
 	        this.maxContextMessages = source["maxContextMessages"];
@@ -7289,6 +7291,7 @@ export namespace llmcatalog {
 	    exposed_model_id: string;
 	    canonical_model_id: string;
 	    capability_overrides?: Record<string, string>;
+	    supports_reasoning_budget?: boolean;
 	    parameter_overrides?: Record<string, Parameter>;
 	    selection_mode?: string;
 	    voices?: VoiceList;
@@ -7304,6 +7307,7 @@ export namespace llmcatalog {
 	        this.exposed_model_id = source["exposed_model_id"];
 	        this.canonical_model_id = source["canonical_model_id"];
 	        this.capability_overrides = source["capability_overrides"];
+	        this.supports_reasoning_budget = source["supports_reasoning_budget"];
 	        this.parameter_overrides = this.convertValues(source["parameter_overrides"], Parameter, true);
 	        this.selection_mode = source["selection_mode"];
 	        this.voices = this.convertValues(source["voices"], VoiceList);
@@ -9282,6 +9286,7 @@ export namespace profiles {
 	    min_context_messages?: number;
 	    top_p?: number;
 	    response_timeout: number;
+	    max_reasoning_tokens?: number;
 	    reasoning_effort?: string;
 	    enabled_tools: string[];
 	    tool_policy?: Record<string, string>;
@@ -9320,6 +9325,7 @@ export namespace profiles {
 	        this.min_context_messages = source["min_context_messages"];
 	        this.top_p = source["top_p"];
 	        this.response_timeout = source["response_timeout"];
+	        this.max_reasoning_tokens = source["max_reasoning_tokens"];
 	        this.reasoning_effort = source["reasoning_effort"];
 	        this.enabled_tools = source["enabled_tools"];
 	        this.tool_policy = source["tool_policy"];

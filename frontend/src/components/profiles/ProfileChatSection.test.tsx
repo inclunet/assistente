@@ -126,6 +126,18 @@ describe('ProfileChatSection', () => {
     onChange: vi.fn(),
   };
 
+  it('só oferece orçamento numérico quando a rota aceita e envia a edição ao perfil', () => {
+    const change = vi.fn();
+    const { rerender } = render(<ProfileChatSection {...defaultProps} onChange={change} parameterContract={{
+      max_reasoning_tokens: { support: 'supported', minimum: 1 },
+    }} />);
+    const budget = screen.getByLabelText('profiles.chatSection.reasoningBudget');
+    fireEvent.change(budget, { target: { value: '2048' } });
+    expect(change).toHaveBeenCalledWith('max_reasoning_tokens', 2048);
+    rerender(<ProfileChatSection {...defaultProps} maxReasoningTokens={2048} />);
+    expect(screen.queryByLabelText('profiles.chatSection.reasoningBudget')).toBeNull();
+  });
+
   it('renderiza a seção de chat', () => {
     render(<ProfileChatSection {...defaultProps} />);
     

@@ -41,6 +41,33 @@ func TestChatParameterContractExposesNumericDomainWithoutCatalog(t *testing.T) {
 	}
 }
 
+func TestReasoningBudgetEffectiveModel(t *testing.T) {
+	doc := llmcatalog.Document{Models: []llmcatalog.Model{{ID: "canonical", Limits: map[string]int64{"max_output_tokens": 1024}}}, Exposures: []llmcatalog.Exposure{{ServerProfileID: "openrouter", APIFormat: "openai", CanonicalModelID: "canonical", ExposedModelID: "model", SupportsReasoningBudget: true}}}
+	svc := NewService(ServiceConfig{CatalogSnapshot: func() llmcatalog.Snapshot { return llmcatalog.Snapshot{Document: doc} }})
+	route := &llm.ProviderConfig{ServerProfileID: "openrouter", APIFormat: llm.APIFormatOpenAI, DefaultModel: "model"}
+	budget, total, effort := 256, 512, "high"
+	params := llm.ChatParams{MaxReasoningTokens: &budget, MaxTokens: &total, ReasoningEffort: &effort}
+	resolved, err := svc.ApplyChatParameterContract(t.Context(), nil, route, params)
+	if err != nil || resolved.MaxReasoningTokens != &budget || resolved.ReasoningEffort != nil {
+		t.Fatalf("default model: %+v %v", resolved, err)
+	}
+	params.Model = "override"
+	resolved, err = svc.ApplyChatParameterContract(t.Context(), nil, route, params)
+	if err != nil || resolved.MaxReasoningTokens != nil || resolved.Reasoning() != effort {
+		t.Fatalf("model override: %+v %v", resolved, err)
+	}
+	params.Model = "model"
+	total = budget
+	if _, err := svc.ApplyChatParameterContract(t.Context(), nil, route, params); err == nil {
+		t.Fatal("accepted a reasoning budget exhausting the explicit total")
+	}
+	params.MaxTokens = nil
+	budget = 1024
+	if _, err := svc.ApplyChatParameterContract(t.Context(), nil, route, params); err == nil || err.Error() != "parameter_error:v1:max_reasoning_tokens:maximum:1023" {
+		t.Fatalf("expected physical limit, got %v", err)
+	}
+}
+
 func numericBound(value float64) *float64 { return &value }
 
 func TestChatParameterContractDefaultsExplicitZeroAndLocalSuppression(t *testing.T) {

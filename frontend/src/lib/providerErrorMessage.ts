@@ -35,7 +35,7 @@ export function translateProviderErrorMessage(message: string, language?: string
     const key = alias[1] === 'empty_id' ? 'emptyID' : alias[1] === 'invalid_id' ? 'invalidID' : 'missingTarget';
     return translationFunction(language)(`providerForm.aliases.${key}`, { id });
   }
-  const parameter = /^parameter_error:v1:(temperature|top_p|max_output_tokens|reasoning_effort|context_window):(choice|number|minimum|maximum|required)(?::(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?))?$/.exec(message);
+  const parameter = /^parameter_error:v1:(temperature|top_p|max_output_tokens|max_reasoning_tokens|reasoning_effort|context_window):(choice|number|minimum|maximum|required)(?::(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?))?$/.exec(message);
   if (parameter) {
     const [, field, code, limit] = parameter;
     if ((code === 'minimum' || code === 'maximum') !== (limit !== undefined)) return null;

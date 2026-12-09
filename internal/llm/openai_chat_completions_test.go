@@ -15,6 +15,25 @@ import (
 	"github.com/openai/openai-go"
 )
 
+func TestReasoningBudgetWire(t *testing.T) {
+	var sdk openai.ChatCompletionNewParams
+	value, effort := 2048, "high"
+	applyChatCompletionsParameters(&sdk, ChatParams{MaxReasoningTokens: &value, ReasoningEffort: &effort})
+	data, err := json.Marshal(sdk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Reasoning struct {
+			MaxTokens int `json:"max_tokens"`
+		} `json:"reasoning"`
+		Effort *string `json:"reasoning_effort"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil || body.Reasoning.MaxTokens != value || body.Effort != nil {
+		t.Fatalf("unexpected reasoning parameters: %s (%v)", data, err)
+	}
+}
+
 func TestChatCompletionsOutputLimitLogUsesEffectiveParameters(t *testing.T) {
 	for _, reject := range []bool{false, true} {
 		t.Run(map[bool]string{false: "custom", true: "omitido após rejeição"}[reject], func(t *testing.T) {

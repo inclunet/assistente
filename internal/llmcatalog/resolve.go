@@ -47,6 +47,13 @@ func (d Document) ResolveModels(serverProfileID, apiFormat string, ids []string,
 				model.Parameters[name] = field
 			}
 		}
+		if exposure.SupportsReasoningBudget && serverProfileID == "openrouter" && apiFormat == "openai" {
+			if model.Parameters == nil {
+				model.Parameters = make(map[string]Parameter)
+			}
+			minimum := 1.0
+			model.Parameters["max_reasoning_tokens"] = Parameter{Support: "supported", Minimum: &minimum}
+		}
 		resolved[exposure.ExposedModelID] = model
 	}
 	for remoteID, canonicalID := range aliases {

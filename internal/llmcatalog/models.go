@@ -160,14 +160,15 @@ type VoiceList struct {
 }
 
 type Exposure struct {
-	ServerProfileID     string               `json:"server_profile_id"`
-	APIFormat           string               `json:"api_format"`
-	ExposedModelID      string               `json:"exposed_model_id"`
-	CanonicalModelID    string               `json:"canonical_model_id"`
-	CapabilityOverrides map[string]string    `json:"capability_overrides,omitempty"`
-	ParameterOverrides  map[string]Parameter `json:"parameter_overrides,omitempty"`
-	SelectionMode       string               `json:"selection_mode,omitempty"`
-	Voices              *VoiceList           `json:"voices,omitempty"`
+	ServerProfileID         string               `json:"server_profile_id"`
+	APIFormat               string               `json:"api_format"`
+	ExposedModelID          string               `json:"exposed_model_id"`
+	CanonicalModelID        string               `json:"canonical_model_id"`
+	CapabilityOverrides     map[string]string    `json:"capability_overrides,omitempty"`
+	SupportsReasoningBudget bool                 `json:"supports_reasoning_budget,omitempty"`
+	ParameterOverrides      map[string]Parameter `json:"parameter_overrides,omitempty"`
+	SelectionMode           string               `json:"selection_mode,omitempty"`
+	Voices                  *VoiceList           `json:"voices,omitempty"`
 }
 
 // Clone returns an independent deep copy.

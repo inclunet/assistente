@@ -368,6 +368,7 @@ func (i *Interactor) PrepareContext(ctx context.Context, req PrepareContextReque
 		if activeProfile.Chat.MaxTokensMode != "" {
 			params.MaxTokensMode = activeProfile.Chat.MaxTokensMode
 		}
+		params.MaxReasoningTokens = activeProfile.Chat.MaxReasoningTokens
 		params.ReasoningEffort = activeProfile.Chat.ReasoningEffort
 		if activeProfile.Chat.MaxAgenticIterations > 0 {
 			params.MaxAgenticIterations = activeProfile.Chat.MaxAgenticIterations

@@ -194,6 +194,7 @@
         "exposed_model_id": {"type": "string", "minLength": 1, "maxLength": 200},
         "canonical_model_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._/-]{0,199}$"},
         "capability_overrides": {"$ref": "#/$defs/capabilities"},
+        "supports_reasoning_budget": {"type": "boolean"},
         "parameter_overrides": {"$ref": "#/$defs/parameters"},
         "selection_mode": {"type": "string", "enum": ["model_and_voice", "model_only"]},
         "voices": {

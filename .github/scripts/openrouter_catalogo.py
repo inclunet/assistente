@@ -74,4 +74,6 @@ def records(remote):
     route = {"server_profile_id": "openrouter", "api_format": "openai",
              "exposed_model_id": name, "canonical_model_id": canonical,
              "capability_overrides": caps, "parameter_overrides": params}
+    if (remote.get("reasoning") or {}).get("supports_max_tokens") is True:
+        route["supports_reasoning_budget"] = True
     return model, route

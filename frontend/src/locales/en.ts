@@ -2686,6 +2686,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         reasoningOllama: 'Enabled (Ollama)',
         reasoningCustom: 'Custom reasoning value',
         reasoningOff: 'Omit parameter',
+        reasoningBudget: 'Reasoning budget per request (tokens)',
         reasoningNone: 'Request no reasoning (none)',
         reasoningLow: 'Low (low)',
         reasoningMedium: 'Medium (medium)',
