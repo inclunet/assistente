@@ -512,7 +512,7 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(false);
   });
   it('permite abrir o raciocínio pelo botão da própria mensagem em leitura', () => {
-    const message = node(); message.message.turnSegments = [{type: 'reasoning', content: 'x'.repeat(10000)}]; seed([message]); mount();
+    const message = node(); message.message.turnSegments = [{type: 'reasoning', content: 'x'.repeat(10000) + '\n\n[fonte](https://example.org)'}]; seed([message]); mount();
     root().focus();
     fireEvent.keyDown(root(), { key: 'Enter' });
     expect(root()).toHaveAttribute('aria-modal', 'true');
@@ -521,7 +521,9 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     button.focus();
     fireEvent.keyDown(button, { key: 'Enter' });
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    expect(root().querySelector('.reasoning-section__content button')).toHaveAttribute('tabindex', '0');
+    expect(root().querySelector('.reasoning-section__content a')?.getAttribute('tabindex')).not.toBe('-1');
+    expect(root().querySelector('.reasoning-section__content a')).toHaveTextContent('fonte');
+    expect(button).toHaveFocus();
     expect(request('chat.message.menu.open')).toBe(false);
   });
   it('botão reasoning em streaming usa conteúdo transitório da sessão antes de persistir', () => {
