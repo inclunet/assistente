@@ -1,5 +1,6 @@
 import { DispatchSpeech } from '@wailsjs/go/wailsapi/Speech';
 import i18next from 'i18next';
+import { reasoningSpeechPreview } from '../../lib/markdownToHtml';
 
 import { messageAudioService } from '../messageAudio';
 import { ttsService } from '../tts';
@@ -119,9 +120,12 @@ export async function handleChatSpeak(event: ChatSpeakEvent): Promise<void> {
   };
 
   if (event.strategy === 'announce' || event.autoRead === false) {
-    if (text) {
+    const spokenText = event.origin === 'thinking'
+      ? reasoningSpeechPreview(text, i18next.t('chat.codeBlockSpeechLabel'))
+      : text;
+    if (spokenText) {
       announceWithOrigin({
-        message: `${getRolePrefix(role)}: ${text}`,
+        message: `${getRolePrefix(role)}: ${spokenText}`,
         origin: event.accessibilityOrigin,
         eventType: getAnnounceEventType(event.origin),
         protectsReading: isAssistantContentOrigin(event.origin),

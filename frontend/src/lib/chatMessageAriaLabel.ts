@@ -1,3 +1,4 @@
+import { reasoningSpeechPreview } from './markdownToHtml';
 import { stripMarkdown } from './stripMarkdown';
 
 export type ChatMessageAriaLabelArgs = {
@@ -51,15 +52,10 @@ export function buildChatMessageAriaLabel(args: ChatMessageAriaLabelArgs): strin
   }
 
   const reasoning = args.reasoning || args.streamingReasoning || '';
-  let reasoningText = args.isReasoningExpanded
-    ? reasoning.slice(0, 1200).trim()
+  const reasoningText = args.isReasoningExpanded && reasoning
+    ? reasoningSpeechPreview(reasoning, args.codeBlockLabel ?? 'bloco de código')
     : '';
-  if (reasoningText && reasoning.length > 1200 && (reasoningText.match(/```/g)?.length ?? 0) % 2 === 1) {
-    reasoningText += '\n```';
-  }
-  const reasoningLabel = args.isReasoningExpanded && reasoningText
-    ? ` ${args.localized.reasoning}: ${stripMarkdown(reasoningText, stripOptions)}.`
-    : '';
+  const reasoningLabel = reasoningText ? ` ${args.localized.reasoning}: ${reasoningText}.` : '';
 
   const playHint = args.role === 'assistant' && !args.isStreaming
     ? ` ${args.localized.playAudioHint}`

@@ -13,6 +13,7 @@ import { ToolInvocationDialogsProvider, displayToolStatus } from './ToolInvocati
 import { useMessageInteractionsActive } from './MessageInteractionContext';
 import { isAgentMessage } from '../../lib/chatUtils';
 import { formatRelativeTime } from '../../lib/dateUtils';
+import { REASONING_PREVIEW_LENGTH } from '../../lib/markdownToHtml';
 import { buildChatMessageAriaLabel } from '../../lib/chatMessageAriaLabel';
 import type { ChatSendToEditorPayload, EditorSendTargetOption, SendToEditorPayload } from '../../lib/editorSendMenu';
 import { formatToolPresentation, presentTool } from '../../lib/toolPresentation';
@@ -25,6 +26,7 @@ const HEAVY_AGENTIC_SEGMENT_COUNT = 8;
 
 export interface ChatMessageProps {
   message: Message;
+  navigationLabelId?: string;
   // Thread indicator props
   hasThreadIndicator?: boolean;
   threadChildCount?: number;
@@ -56,6 +58,7 @@ export interface ChatMessageProps {
 
 export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   message,
+  navigationLabelId,
   hasThreadIndicator = false,
   threadChildCount = 0,
   isThreadExpanded = false,
@@ -203,8 +206,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
 
     let reasoningPreview = '';
     if (isReasoningExpanded && !isThinking) {
-      // Um caractere extra sinaliza o corte ao normalizador Markdown.
-      const limit = HEAVY_ARIA_CONTENT_PREVIEW_LENGTH + 1;
+      const limit = REASONING_PREVIEW_LENGTH;
       for (const segment of rawTurnSegments) {
         if (segment.type !== 'reasoning' || !segment.content) continue;
         if (reasoningPreview) reasoningPreview += '\n';
@@ -227,6 +229,9 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       localized,
     });
   };
+
+  const navigationLabel = isEditing || isReading ? undefined
+    : `${message.pinned ? `${t('chat.pinnedMessage')}. ` : ''}${getAriaLabel()}`;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Se está editando, tratar teclas de edição
@@ -384,9 +389,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
     <div
       ref={messageRef}
       className={`chat-message chat-message--${role} ${isEditing ? 'chat-message--editing' : ''} ${isReading ? 'chat-message--reading' : ''}`}
-      aria-label={isEditing || isReading
-        ? undefined
-        : `${message.pinned ? `${t('chat.pinnedMessage')}. ` : ''}${getAriaLabel()}`}
+      aria-label={navigationLabelId ? undefined : navigationLabel}
       aria-busy={!isReading && effectiveIsStreaming && !isAgenticStreaming}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
@@ -394,6 +397,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       onFocus={handleFocus}
       tabIndex={-1}
     >
+      {navigationLabelId && navigationLabel && <span id={navigationLabelId} hidden>{navigationLabel}</span>}
       {isReading && (
         <div className="chat-message__reading-badge">
           {t('chat.reading')}

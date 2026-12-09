@@ -219,6 +219,15 @@ describe('chatSpeak service', () => {
     });
   });
 
+  it('anuncia uma prévia legível de raciocínio com tabela e bloco de código', async () => {
+    await handleChatSpeak({ role: 'assistant', origin: 'thinking', strategy: 'announce',
+      text: '| etapa | valor |\n|---|---|\n| ~~antigo~~ | **novo** |\n\n~~~js\n' + 'x'.repeat(3000) });
+    expect(announceWithOriginMock).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'chat.assistant: etapa valor antigo novo chat.codeBlockSpeechLabel',
+      eventType: 'progress',
+    }));
+  });
+
   it('backend_audio sem messageId ignora origins não verbalizáveis', async () => {
     await handleChatSpeak({
       role: 'assistant',
