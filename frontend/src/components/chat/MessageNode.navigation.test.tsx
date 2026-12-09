@@ -139,6 +139,15 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     fireEvent.keyDown(root(), { key: 'Enter' }); expect(root()).toHaveAttribute('aria-modal', 'true');
     expect(executed).toHaveBeenCalledExactlyOnceWith('chat.message.read.open', true);
   });
+  it('nomeia a linha focada com a prévia verbalizável do raciocínio', () => {
+    const message = node();
+    message.message.turnSegments = [{ type: 'reasoning', content: '~~antigo~~ e **novo**' }];
+    seed([message]); mount(); root().focus();
+    fireEvent.keyDown(root(), { key: 'r' });
+    expect(root()).toHaveAccessibleName(/antigo e novo/);
+    expect(root()).not.toHaveAccessibleName(/~~|\*\*/);
+  });
+
   it('R e botão reasoning usam toggle registrado sem abrir leitura', () => {
     mount(); root().focus();
     fireEvent.keyDown(root(), { key: 'r' });
