@@ -112,6 +112,28 @@ describe('ReasoningSection', () => {
     rerender(view(false));
     expect(next).toHaveFocus();
   });
+  it('restaura o foco ao reduzir duas páginas a uma', () => {
+    const view = (size: number) => <ReasoningSection reasoning={'a'.repeat(size)} isStreaming isExpanded />;
+    const { rerender } = render(view(9000));
+    screen.getByRole('button', { name: 'chat.nextPage' }).focus();
+    rerender(view(8000));
+    expect(screen.getByRole('button')).toHaveFocus();
+  });
+  it('resolve links por referência com a primeira definição do segmento', () => {
+    const text = '[id]: https://example.org/original\n\n' + 'a'.repeat(8192) +
+      '\n\n[fonte][id]\n\n[id]: https://example.org/outro';
+    render(<ReasoningSection reasoning={text} isExpanded tabNavigationEnabled />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole('button', { name: 'chat.nextPage' }));
+    expect(screen.getByRole('link', { name: 'fonte' })).toHaveAttribute('href', 'https://example.org/original');
+  });
+  it.each([16300, 16375])('continua a formatação após cerca fechada no limite de análise (%i)', async size => {
+    const text = '```\n' + 'a'.repeat(size) + '\n```\n' + '\n'.repeat(100) + '## Conclusão';
+    render(<ReasoningSection reasoning={text} isExpanded tabNavigationEnabled />, { wrapper: MemoryRouter });
+    const next = screen.getByRole('button', { name: 'chat.nextPage' });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    expect(await screen.findByRole('heading', { name: 'Conclusão' })).toBeVisible();
+  });
   it.each([true, false])('reconhece um delimitador dividido entre páginas (abertura=%s)', opening => {
     const prefix = opening ? '' : '```\n';
     const text = prefix + 'a'.repeat(8190 - prefix.length) + '\n```\n[exemplo](https://example.org)';

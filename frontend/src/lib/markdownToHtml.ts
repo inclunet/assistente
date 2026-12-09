@@ -36,7 +36,9 @@ export function reasoningSpeechPreview(markdown: string, codeLabel: string): str
 
 // O parser de blocos identifica inclusive listas e citações aninhadas.
 // Não renderiza HTML nem analisa os elementos inline do documento inteiro.
+export type MarkdownReferences = Record<string, { href: string; title: string }>;
 export function markdownBlockBoundaries(text: string) {
+  const references: MarkdownReferences = Object.create(null);
   const blocks: { start: number; end: number }[] = [];
   let through = 0;
   function advance() {
@@ -46,21 +48,43 @@ export function markdownBlockBoundaries(text: string) {
     const offsets = [0];
     const tokens: ReturnType<typeof md.parse> = [];
     for (const match of window.matchAll(/\r\n|[\n\r]/g)) offsets.push(match.index + match[0].length);
-    md.block.parse(window.replace(/\r\n?/g, '\n'), md, {}, tokens);
+    const env: { references?: MarkdownReferences } = {};
+    md.block.parse(window.replace(/\r\n?/g, '\n'), md, env, tokens);
     const parsed = tokens.flatMap(token => token.level === 0 && token.map
-      ? [{ start: base + offsets[token.map[0]], end: base + (offsets[token.map[1]] ?? window.length) }]
+      ? [{ closedFence: token.type === 'fence' &&
+          // O mapa inclui as duas linhas delimitadoras. O conteúdo inclui só as internas.
+          token.map[1] - token.map[0] === 2 + (token.content.match(/\n/g)?.length ?? 0) +
+            (token.content && !token.content.endsWith('\n') ? 1 : 0),
+        start: base + offsets[token.map[0]], end: base + (offsets[token.map[1]] ?? window.length) }]
       : []);
     through = base + window.length;
+    let verified = window.length;
     if (through < text.length) {
       // O último bloco pode continuar após a janela. Retomar da sua origem.
-      const tail = parsed.pop();
-      through = tail?.start ?? base + offsets[offsets.length - 1];
+      const tail = parsed[parsed.length - 1];
+      const completeLine = /[\r\n]/.test(text[through - 1]) || /[\r\n]/.test(text[through]);
+      if (tail?.closedFence && (tail.end < through || completeLine)) {
+        through = tail.end;
+      } else {
+        parsed.pop();
+        through = tail?.start ?? base + offsets[offsets.length - 1];
+      }
+      verified = through - base;
       if (through === base) {
         // Um bloco maior que a janela não tem fim comprovado. Preservar a
         // partir dele como texto em vez de reanalisar um prefixo crescente.
-        parsed.push({ start: base, end: text.length });
+        parsed.push({ closedFence: false, start: base, end: text.length });
         through = text.length;
       }
+    }
+    if (env.references && verified > 0) {
+      // Publicar só definições do prefixo confirmado. A primeira definição
+      // no documento prevalece, inclusive em uma página que tente redefini-la.
+      if (verified < window.length) {
+        delete env.references;
+        md.block.parse(window.slice(0, verified).replace(/\r\n?/g, '\n'), md, env, []);
+      }
+      for (const [key, value] of Object.entries(env.references ?? {})) references[key] ??= value;
     }
     blocks.push(...parsed);
   }
@@ -75,7 +99,7 @@ export function markdownBlockBoundaries(text: string) {
     const block = blocks[low - 1];
     return block && offset < block.end ? block : undefined;
   }
-  return { advance, crossing, covers: (end: number) => through >= Math.min(end, text.length) };
+  return { advance, crossing, references, covers: (end: number) => through >= Math.min(end, text.length) };
 }
 
 export function markdownToHtml(markdown: string): string {

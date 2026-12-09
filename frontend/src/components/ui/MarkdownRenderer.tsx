@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import MarkdownIt from 'markdown-it';
+import type { MarkdownReferences } from '../../lib/markdownToHtml';
 import DOMPurify from 'dompurify';
 import type { editor as MonacoEditorNamespace } from 'monaco-editor';
 import { Menu, type MenuItem } from '../menu';
@@ -68,6 +69,7 @@ class MarkdownContent extends React.Component<MarkdownContentProps, object, Mark
 export type RenderedContentTabNavigation = 'disabled' | 'enabled';
 
 interface MarkdownRendererProps {
+  references?: MarkdownReferences;
   fallbackFocusRef?: React.RefObject<HTMLElement>;
   content: string;
   className?: string;
@@ -149,6 +151,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   interactiveButtons = false,
   tabNavigation = 'disabled',
   fallbackFocusRef,
+  references,
   enableSendToEditorButtons = false,
   editorTargets = [],
   onSendToEditor,
@@ -1038,9 +1041,9 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   );
 
   const html = useMemo(() => {
-    const rendered = md.render(content || '');
+    const rendered = md.render(content || '', references ? { references: Object.create(references) } : {});
     return DOMPurify.sanitize(rendered, purifyConfig);
-  }, [content]);
+  }, [content, references]);
 
   useEffect(() => {
     const cleanups: Array<() => void> = [];
