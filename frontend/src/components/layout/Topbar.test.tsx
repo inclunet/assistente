@@ -1,8 +1,10 @@
 import { useChatStore } from '../../store/chatStore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { StrictMode, useEffect, useLayoutEffect, useRef } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import userEvent from '@testing-library/user-event';
+import { useVirtualModal } from '../../hooks/useVirtualModal';
+import { WorkspacePanelProvider } from '../workspace/WorkspacePanelContext';
 import { Topbar } from './Topbar';
 
 // This fixture has no native hotkeys. The shared ownership bridge is exercised
@@ -2209,6 +2211,57 @@ describe('Topbar', () => {
       expect(executionState.port.beginUICommand).not.toHaveBeenCalled();
     } finally { view.unmount(); }
   });
+
+  it.each([['Tab', false], ['Tab', true], ['PageDown', false], ['PageUp', false]] as const)(
+    'troca o painel durante a leitura por Ctrl+%s (Shift=%s) e entrega foco', async (code, shift) => {
+      setupNavigationTabs();
+      workspaceState.workspace.tabs = workspaceState.workspace.tabs.slice(0, 2);
+      locationState.pathname = '/';
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      keyboardState.loadMap.mockResolvedValue({ generation: 'reading', bindings: [{
+        shortcut: { version: 1, code, modifiers: shift ? ['Control', 'Shift'] : ['Control'] },
+        commandId: shift || code === 'PageUp' ? 'workspace.tab.previous' : 'workspace.tab.next', handler: 'local_ui',
+      }] });
+      function Reading() {
+        const ref = useRef<HTMLDivElement>(null);
+        const [reading, setReading] = useState(true);
+        useVirtualModal({ elementRef: ref, isActive: reading, onClose: () => setReading(false),
+          dialogLabel: 'Mensagem', openAnnouncement: '', closeAnnouncement: '', contentSelector: 'article' });
+        return <div ref={ref}><article>Texto</article></div>;
+      }
+      function Panels() {
+        const active = useSyncExternalStore(listener => {
+          workspaceState.listeners.add(listener);
+          return () => { workspaceState.listeners.delete(listener); };
+        }, () => workspaceState.workspace.activeTabId);
+        const destination = useRef<HTMLButtonElement>(null);
+        useLayoutEffect(() => {
+          const focus = () => { destination.current?.focus(); return destination.current === document.activeElement; };
+          return registerWorkspacePanelFocus('nav-2', focus, focus);
+        }, []);
+        return <div className="workspace-layout">
+          {workspaceState.workspace.tabs.map((tab, position) => <div key={tab.id} className="ws-content__panel" data-tab-id={tab.id} hidden={active !== tab.id}>
+            <WorkspacePanelProvider value={{ tab: { ...tab, position, title: tab.id }, isActive: active === tab.id }}>
+              {tab.id === 'tab-a' ? <Reading /> : <button ref={destination}>Destino</button>}
+            </WorkspacePanelProvider>
+          </div>)}
+        </div>;
+      }
+      const view = render(<CommandContextProvider><Topbar /><Panels /></CommandContextProvider>);
+      try {
+        await waitFor(() => expect(keyboardState.loadMap).toHaveBeenCalled());
+        const article = screen.getByRole('document');
+        expect(article).toHaveFocus();
+        expect(document.querySelector('[data-rendered-content-inert]')).toBeTruthy();
+        fireEvent.keyDown(article, { key: code, code, ctrlKey: true, shiftKey: shift });
+        fireEvent.keyUp(article, { key: code, code });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Destino' })).toHaveFocus());
+        expect(workspaceState.workspace.activeTabId).toBe('nav-2');
+        expect(article).toBeInTheDocument();
+        expect(document.querySelector('[data-rendered-content-inert]')).toBeNull();
+      } finally { view.unmount(); }
+    },
+  );
 
   it('mantém Deck e Ctrl+Tab operantes entre abas quando o painel anterior perde o foco', async () => {
     setupNavigationTabs();
