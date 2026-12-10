@@ -943,6 +943,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       toolActivity: 'Atividade de ferramentas',
       toolDetails: 'Detalhes das ferramentas',
       technicalDetails: 'Detalhes técnicos',
+      toolOpenFile: 'Abrir arquivo',
+      toolOpenURL: 'Abrir link',
       toolTargetOpenFailed: 'Não foi possível abrir este destino.',
       toolStatusRunning: 'Em execução',
       toolStatusSucceeded: 'Concluída',

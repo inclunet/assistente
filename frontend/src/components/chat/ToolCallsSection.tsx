@@ -16,59 +16,62 @@ export interface ToolCallsSectionProps {
 }
 
 
-const ToolCallsSectionContent = React.memo<ToolCallsSectionProps>(function ToolCallsSection({
-  toolInvocations,
-  tabNavigationEnabled = false,
+const ToolCallItem = React.memo(function ToolCallItem({ call, tabNavigationEnabled }: {
+  call: ToolInvocationSummary;
+  tabNavigationEnabled: boolean;
 }) {
   const { t } = useTranslation();
   const dialogs = useToolInvocationDialogs();
-  const calls = toolInvocations;
-  const presentations = useMemo(() => (calls ?? []).map((call) => presentTool(
-    call.name, call.origin, call.serverLabel, call.inputPreview,
-  )), [calls]);
-
-  if (!calls?.length) return null;
-
+  const [expanded, setExpanded] = React.useState(false);
+  const header = React.useRef<HTMLButtonElement>(null);
+  const actionsId = React.useId();
+  const tabIndex = tabNavigationEnabled ? 0 : -1;
+  const presentation = useMemo(() => presentTool(call.name, call.origin, call.serverLabel, call.inputPreview),
+    [call.name, call.origin, call.serverLabel, call.inputPreview]);
+  const status = displayToolStatus(call.status);
+  const label = formatToolPresentation(presentation, (key, values) => t(key, values), status === 'succeeded');
+  const active = status === 'running';
+  const target = presentation.target;
+  const openTarget = async () => {
+    if (!target) return;
+    try {
+      await openToolNavigationTarget(target);
+    } catch {
+      announce(t('chat.toolTargetOpenFailed'), 'assertive');
+    }
+  };
   return (
-    <div className="tool-calls-section" role="list" aria-label={t('chat.toolActivity')}>
-          {calls.map((call, index) => {
-            const presentation = presentations[index];
-            const callStatus = displayToolStatus(call.status);
-            const friendlyLabel = formatToolPresentation(presentation, (key, values) => t(key, values), callStatus === 'succeeded');
-            const isActive = callStatus === 'running';
-            const preview = call.outputPreview;
-            const hasPartialOutput = isActive && !!preview;
-            const invocation = call;
-            const target = presentation.target;
-            const openTarget = async () => {
-              if (!target) return;
-              try {
-                await openToolNavigationTarget(target);
-              } catch {
-                announce(t('chat.toolTargetOpenFailed'), 'assertive');
-              }
-            };
-            return <div role="listitem" key={call.invocationId} className={`tool-calls-section__item tool-calls-section__item--${callStatus}`} onContextMenu={(event) => {
-              event.preventDefault();
-              dialogs?.openDetails(invocation, event.currentTarget.querySelector<HTMLElement>('button.tool-calls-section__result-toggle:last-of-type') ?? undefined);
-            }}>
-              <div className="tool-calls-section__item-header">
-                <span className="tool-calls-section__status-icon" aria-hidden="true">{isActive ? <LoadingOutlined spin /> : callStatus === 'failed' || callStatus === 'cancelled' ? <CloseCircleOutlined /> : callStatus === 'succeeded' ? <CheckCircleOutlined /> : <ToolOutlined />}</span>
-                {target
-                  ? <button type="button" className="tool-calls-section__intent tool-calls-section__intent--target" onClick={() => void openTarget()} tabIndex={tabNavigationEnabled ? 0 : -1}>{friendlyLabel}</button>
-                  : <span className="tool-calls-section__intent">{friendlyLabel}</span>}
-                <span className={`tool-calls-section__state tool-calls-section__state--${callStatus}`}>{t(`chat.toolStatus${callStatus.charAt(0).toUpperCase()}${callStatus.slice(1)}`)}</span>
-                {(invocation.securityOutcome === 'approved' || invocation.securityOutcome === 'blocked') && <span className={`tool-calls-section__security tool-calls-section__security--${invocation.securityOutcome}`}>{t(invocation.securityOutcome === 'approved' ? 'chat.toolSecurityApproved' : 'chat.toolSecurityBlocked')}</span>}
-                {!!call.durationMs && <span className="tool-calls-section__duration">{formatDuration(call.durationMs!)}</span>}
-              </div>
-              {hasPartialOutput && <p className="tool-calls-section__result-summary">{t('chat.partialOutputAvailable')}</p>}
-              {invocation.hasSearchResults && <Button className="tool-calls-section__result-toggle" onClick={(event) => void dialogs?.openSearchResults(invocation, event.currentTarget)} type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}>{t('chat.viewSearchResults', { count: invocation.searchResultCount ?? 0 })}</Button>}
-              <Button className="tool-calls-section__result-toggle" onClick={(event) => void dialogs?.openDetails(invocation, event.currentTarget)} type="button" variant="ghost" size="sm" tabIndex={tabNavigationEnabled ? 0 : -1}>{t('chat.technicalDetails')}</Button>
-            </div>;
-          })}
+    <div role="listitem" className={`tool-calls-section__item tool-calls-section__item--${status}`} onContextMenu={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      dialogs?.openDetails(call, header.current ?? undefined);
+    }}>
+      <button ref={header} type="button" className="tool-calls-section__item-header" tabIndex={tabIndex}
+        aria-expanded={expanded} aria-controls={expanded ? actionsId : undefined} onClick={() => setExpanded(value => !value)}>
+        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+        <span className="tool-calls-section__status-icon" aria-hidden="true">{active ? <LoadingOutlined spin /> : status === 'failed' || status === 'cancelled' ? <CloseCircleOutlined /> : status === 'succeeded' ? <CheckCircleOutlined /> : <ToolOutlined />}</span>
+        <span className="tool-calls-section__intent">{label}</span>
+        <span className={`tool-calls-section__state tool-calls-section__state--${status}`}>{t(`chat.toolStatus${status.charAt(0).toUpperCase()}${status.slice(1)}`)}</span>
+        {(call.securityOutcome === 'approved' || call.securityOutcome === 'blocked') && <span className={`tool-calls-section__security tool-calls-section__security--${call.securityOutcome}`}>{t(call.securityOutcome === 'approved' ? 'chat.toolSecurityApproved' : 'chat.toolSecurityBlocked')}</span>}
+        {!!call.durationMs && <span className="tool-calls-section__duration">{formatDuration(call.durationMs)}</span>}
+        {active && !!call.outputPreview && <span className="tool-calls-section__result-summary">{t('chat.partialOutputAvailable')}</span>}
+      </button>
+      {expanded && <div id={actionsId}>
+        {target && <Button type="button" variant="ghost" size="sm" tabIndex={tabIndex} onClick={() => void openTarget()}>{t(target.kind === 'file' ? 'chat.toolOpenFile' : 'chat.toolOpenURL')}</Button>}
+        {call.hasSearchResults && <Button type="button" variant="ghost" size="sm" tabIndex={tabIndex} onClick={event => void dialogs?.openSearchResults(call, event.currentTarget)}>{t('chat.viewSearchResults', { count: call.searchResultCount ?? 0 })}</Button>}
+        <Button type="button" variant="ghost" size="sm" tabIndex={tabIndex} onClick={event => void dialogs?.openDetails(call, event.currentTarget)}>{t('chat.technicalDetails')}</Button>
+      </div>}
     </div>
   );
 });
+
+function ToolCallsSectionContent({ toolInvocations, tabNavigationEnabled = false }: ToolCallsSectionProps) {
+  const { t } = useTranslation();
+  if (!toolInvocations?.length) return null;
+  return <div className="tool-calls-section" role="list" aria-label={t('chat.toolActivity')}>
+    {toolInvocations.map(call => <ToolCallItem key={call.invocationId} call={call} tabNavigationEnabled={tabNavigationEnabled} />)}
+  </div>;
+}
 
 export function ToolCallsSection(props: ToolCallsSectionProps) {
   const existingDialogs = useToolInvocationDialogs();

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { canReceiveModalFocus } from '../lib/modalRegistry';
 import { announce } from './useAnnouncer';
 
 export type RenderedContentNavigationProfile = 'modal' | 'scoped';
@@ -196,6 +197,7 @@ export function useRenderedContentNavigation({
     const handleKeyDown = (event: KeyboardEvent) => {
       const element = elementRef.current;
       if (!element) return;
+      if (profileRef.current === 'modal' && (event.key === 'Escape' || event.key === 'Tab') && !canReceiveModalFocus(element)) return;
 
       if (event.key === 'Escape') {
         if (!handleEscapeRef.current) return;

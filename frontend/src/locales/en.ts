@@ -943,6 +943,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       toolActivity: 'Tool activity',
       toolDetails: 'Tool details',
       technicalDetails: 'Technical details',
+      toolOpenFile: 'Open file',
+      toolOpenURL: 'Open link',
       toolTargetOpenFailed: 'Could not open this destination.',
       toolStatusRunning: 'Running',
       toolStatusSucceeded: 'Completed',

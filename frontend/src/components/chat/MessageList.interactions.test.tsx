@@ -104,6 +104,7 @@ describe('portais pertencentes à mensagem', () => {
     const initial = nodes(40);
     const view = render(<Surface items={initial} />);
     const row = screen.getByTestId('item-39');
+    if (kind === 'details') fireEvent.click(within(row).getByRole('button', { expanded: false, name: /chat\.tool/ }));
     const trigger = within(row).getByRole('button', { name: kind === 'menu' ? 'Menu' : 'chat.technicalDetails' });
     act(() => trigger.focus());
     fireEvent.click(trigger);

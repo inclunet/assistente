@@ -79,7 +79,7 @@ type DisplayTarget =
   | { kind: 'url'; url: string };
 ```
 
-Para `file`, o clique no rótulo abre o arquivo no editor pelo contrato de deep link existente. Para `url`, o clique abre o navegador externo pelo mecanismo seguro já adotado pela aplicação. Paths precisam pertencer ao escopo permitido da invocação e URLs precisam passar pela política normal de abertura externa.
+O cabeçalho é um único botão recolhível que reúne intenção, estado e avisos. Ativar o cabeçalho expande as ações daquela invocação. Para `file`, **Abrir arquivo** abre o editor pelo contrato de deep link existente. Para `url`, **Abrir link** usa o navegador externo pelo mecanismo seguro já adotado pela aplicação. Paths precisam pertencer ao escopo permitido da invocação e URLs precisam passar pela política normal de abertura externa.
 
 Se não existir um destino resolvível, o rótulo não é link. A UI não deve criar links decorativos ou que possam falhar silenciosamente.
 
@@ -101,7 +101,7 @@ type SearchResultPresentation = {
 };
 ```
 
-Depois de concluir, o resumo `12 resultados encontrados` torna-se a ação que abre um modal de resultados; ele não abre automaticamente. Itens `file` abrem no editor, itens `url` no navegador externo e itens `text` são somente leitura. O modal mostra título, caminho relativo ou domínio, trecho e ação disponível.
+Depois de concluir, a chamada expandida oferece o resumo `12 resultados encontrados` como ação que abre um modal de resultados; ele não abre automaticamente. Itens `file` abrem no editor, itens `url` no navegador externo e itens `text` são somente leitura. O modal mostra título, caminho relativo ou domínio, trecho e ação disponível.
 
 A primeira fase adapta apenas tools nativas com resultados tipados. Uma saída MCP só é elegível quando for decodificada e validada contra esse contrato; a UI nunca extrai resultados de JSON ou Markdown arbitrários por heurística. Itens grandes, paginação e conteúdo técnico continuam sujeitos às regras de tamanho, proveniência e carregamento lazy do AEP-0102 e do AEP-0104.
 

@@ -77,6 +77,7 @@ describe('ChatMessage tool dialog host', () => {
       turnSegments: [{ type: 'tool_calls', toolInvocations: invocations }],
     });
     const { rerender } = render(<ChatMessage message={frame()} isReading />);
+    for (const call of screen.getAllByRole('button', { name: /chat\.tool/, expanded: false })) fireEvent.click(call);
     const buttons = screen.getAllByRole('button', { name: 'chat.technicalDetails' });
     fireEvent.click(buttons[index]);
     expect(await screen.findByText(`detalhes de ${calls[index].invocationId}`)).toBeInTheDocument();
@@ -92,6 +93,7 @@ describe('ChatMessage tool dialog host', () => {
     const selected = invocationFixture({ invocationId: 'previous', callId: 'reused', outputPreview: 'prévia anterior' });
     const replacement = invocationFixture({ invocationId: 'next', callId: 'reused', status: 'succeeded', outputPreview: 'outra execução' });
     const { rerender } = render(<ToolCallsSection toolInvocations={[selected]} tabNavigationEnabled />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     rerender(<ToolCallsSection toolInvocations={[replacement]} tabNavigationEnabled />);
     expect(screen.getByRole('dialog')).toHaveTextContent('prévia anterior');
@@ -105,6 +107,7 @@ describe('ChatMessage tool dialog host', () => {
     const replacement = invocationFixture({ invocationId: 'next', callId: 'reused', outputPreview: 'outra execução' });
     loadDetails.mockResolvedValue(new Map([['previous', { invocationId: 'previous', output: 'resultado completo', metadata: '{}' }]]));
     const { rerender } = render(<ToolCallsSection toolInvocations={[initial]} tabNavigationEnabled />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('chat.toolStatusRunning');
     rerender(<ToolCallsSection toolInvocations={[completed]} tabNavigationEnabled />);
@@ -149,6 +152,7 @@ describe('ChatMessage tool dialog host', () => {
           <ToolCallsSection tabNavigationEnabled toolInvocations={[call]} />
         </ToolInvocationDialogsProvider>
       );
+      fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
       fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
       expect(await screen.findByText('Contrato MCP incompatível')).toBeInTheDocument();
       const errorSection = screen.getByRole('heading', { name: 'common.error' }).closest('section');
@@ -167,6 +171,7 @@ describe('ChatMessage tool dialog host', () => {
       }] }],
     });
     const { rerender } = render(<ChatMessage message={frame('running', 'parcial')} />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('chat.toolStatusRunning');
     rerender(<ChatMessage message={frame('succeeded', 'segment result')} />);
@@ -242,6 +247,7 @@ describe('ChatMessage tool dialog host', () => {
         />
       </ToolInvocationDialogsProvider>
     );
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     expect(await screen.findByText('segredo')).toBeInTheDocument();
     currentUser.id = 'user-b';
@@ -317,6 +323,7 @@ describe('ChatMessage tool dialog host', () => {
         />
       </ToolInvocationDialogsProvider>
     );
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.viewSearchResults' }));
     currentUser.id = 'user-c';
     await act(async () => {

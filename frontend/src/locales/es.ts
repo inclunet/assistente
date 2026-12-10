@@ -942,6 +942,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       toolActivity: 'Actividad de herramientas',
       toolDetails: 'Detalles de las herramientas',
       technicalDetails: 'Detalles técnicos',
+      toolOpenFile: 'Abrir archivo',
+      toolOpenURL: 'Abrir enlace',
       toolTargetOpenFailed: 'No se pudo abrir este destino.',
       toolStatusRunning: 'En ejecución',
       toolStatusSucceeded: 'Completada',

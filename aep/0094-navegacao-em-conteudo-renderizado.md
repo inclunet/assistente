@@ -61,6 +61,8 @@ Enter em uma mensagem não interna:
 6. deixa eventos dos controles internos seguirem seu comportamento nativo;
 7. Esc fecha o isolamento e restaura o foco à mensagem.
 
+Quando a mensagem abre um modal de detalhes ou de resultados, o modal do topo recebe Escape e Tab. Ao fechar esse modal, o foco volta ao acionador dentro da leitura. Outro Escape, agora na mensagem, encerra a leitura. O teste de Escape em `ToolCallsSection.test.tsx` verifica as duas etapas.
+
 Ao desativar um painel mantido na árvore, suas leituras modais liberam o isolamento no commit e encerram a leitura. A troca de painel preserva o foco do destino. A contenção de Tab e Shift+Tab deixa as combinações de comandos do workspace seguirem para o resolvedor. A regressão em `MessageNode.navigation.test.tsx` alterna um painel mantido montado e verifica a remoção de `inert` e a preservação do foco.
 
 ### D4 — Editor usa isolamento escopado

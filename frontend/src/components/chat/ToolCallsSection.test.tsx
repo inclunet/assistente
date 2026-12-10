@@ -1,3 +1,7 @@
+import { useRef, useState } from 'react';
+import userEvent from '@testing-library/user-event';
+import { Modal } from '../ui/Modal';
+import { useVirtualModal } from '../../hooks/useVirtualModal';
 import { invocationFixture } from '../../test/chatPresentationFixture';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -39,6 +43,37 @@ describe('ToolCallsSection', () => {
     openToolNavigationTarget.mockReset();
     openToolNavigationTarget.mockResolvedValue(undefined);
     announce.mockReset();
+  });
+
+  it.each([false, true])('Tab fica nos detalhes e Escape retorna à leitura (chat em modal: %s)', async inModal => {
+    const user = userEvent.setup();
+    function Message() {
+      const ref = useRef<HTMLDivElement>(null);
+      const [reading, setReading] = useState(true);
+      useVirtualModal({ elementRef: ref, isActive: reading, onClose: () => setReading(false),
+        dialogLabel: 'Mensagem', openAnnouncement: '', closeAnnouncement: '' });
+      return <div ref={ref} data-testid="message"><div className="chat-message__content">
+        <ToolCallsSection tabNavigationEnabled={reading} toolInvocations={[invocationFixture({ callId: '1', name: 'search' })]} />
+      </div></div>;
+    }
+    render(inModal ? <Modal isOpen title="Chat" onClose={() => {}}><Message /></Modal> : <Message />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    const details = screen.getByRole('button', { name: 'chat.technicalDetails' });
+    details.focus();
+    fireEvent.click(details);
+    const dialog = await screen.findByRole('dialog', { name: /chat\.technicalDetails/ });
+    const close = dialog.querySelector<HTMLButtonElement>('button.modal-close')!;
+    close.focus();
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(details).toHaveFocus());
+    expect(close).not.toBeInTheDocument();
+    expect(screen.getByTestId('message')).toHaveAttribute('aria-modal', 'true');
+    fireEvent.keyDown(details, { key: 'Escape' });
+    expect(screen.getByTestId('message')).not.toHaveAttribute('aria-modal');
   });
 
   it('renderiza tool calls ativos', () => {
@@ -88,6 +123,7 @@ describe('ToolCallsSection', () => {
 
     expect(loadDetails).not.toHaveBeenCalled();
     expect(screen.queryByText('prévia')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     const detailsButton = screen.getByRole('button', { name: 'chat.technicalDetails' });
     expect(detailsButton).toHaveAttribute('tabindex', '0');
     fireEvent.click(detailsButton);
@@ -109,6 +145,7 @@ describe('ToolCallsSection', () => {
       hasDetails: true, resultAvailability: 'available', hasSearchResults: true, searchResultCount: 1,
     })]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.viewSearchResults' }));
 
     expect(await screen.findByText('arquivo.ts')).toBeInTheDocument();
@@ -122,7 +159,12 @@ describe('ToolCallsSection', () => {
       name: 'read_file', callId: 'read-1', status: 'running', inputPreview: '{"path":"C:/repo/arquivo.ts"}',
     })]} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /chat\.toolReadFile/ }));
+    const disclosure = screen.getByRole('button', { name: /chat\.toolReadFile/, expanded: false });
+    expect(screen.getAllByRole('button')).toEqual([disclosure]);
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(openToolNavigationTarget).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'chat.toolOpenFile' }));
 
     await waitFor(() => expect(announce).toHaveBeenCalledWith('chat.toolTargetOpenFailed', 'assertive'));
   });
@@ -139,6 +181,7 @@ describe('ToolCallsSection', () => {
       hasDetails: true, resultAvailability: 'available', hasSearchResults: true, searchResultCount: 1,
     })]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.viewSearchResults' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Resultado' }));
 
@@ -157,6 +200,7 @@ describe('ToolCallsSection', () => {
       hasDetails: true, resultAvailability: 'available', hasSearchResults: true, searchResultCount: 21,
     })]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.viewSearchResults' }));
     expect(await screen.findByText('arquivo-20.ts')).toBeInTheDocument();
     expect(screen.queryByText('arquivo-21.ts')).not.toBeInTheDocument();
@@ -182,6 +226,7 @@ describe('ToolCallsSection', () => {
         })]}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -228,6 +273,7 @@ describe('ToolCallsSection', () => {
     })]} />);
     expect(screen.getByText('chat.toolReadFileDone')).toBeInTheDocument();
     expect(screen.queryByText('{"bytes":42}')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('{"bytes":42}');
   });
@@ -287,6 +333,7 @@ describe('ToolCallsSection', () => {
   it('sanitiza o fallback de argumentos no modal e acompanha a transição do ativo', async () => {
     const props = { toolInvocations: [invocationFixture({ invocationId: 'inv-transition', name: 'search', callId: 'same', status: 'running' as const, inputPreview: '{"password":"secret"}', outputPreview: 'parcial' })] };
     const { rerender } = render(<ToolCallsSection {...props} tabNavigationEnabled />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     expect(screen.getByRole('dialog').querySelector('.tool-calls-section__args')).toHaveTextContent('[redacted]');
     expect(screen.getByRole('dialog')).toHaveTextContent('chat.toolStatusRunning');
@@ -309,6 +356,7 @@ describe('ToolCallsSection', () => {
     const { container } = render(<ToolCallsSection tabNavigationEnabled toolInvocations={[invocationFixture({
       invocationId: 'inv-modal', callId: 'modal', name: 'search', status: 'succeeded', hasDetails: true, resultAvailability: 'available',
     })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     const details = screen.getByRole('button', { name: 'chat.technicalDetails' });
     details.focus();
     fireEvent.click(details);
@@ -328,11 +376,13 @@ describe('ToolCallsSection', () => {
     const { rerender } = render(<ToolCallsSection tabNavigationEnabled toolInvocations={[invocationFixture({
       invocationId: 'first', callId: 'first', name: 'search', status: 'succeeded', hasDetails: true, resultAvailability: 'available',
     })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     fireEvent.click(screen.getByRole('button', { name: 'ui.modal.close' }));
     rerender(<ToolCallsSection tabNavigationEnabled toolInvocations={[invocationFixture({
       invocationId: 'second', callId: 'second', name: 'search', status: 'succeeded', hasDetails: true, resultAvailability: 'available',
     })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.technicalDetails' }));
     resolveFirst(new Map([['first', { invocationId: 'first', input: '{}', output: '{"content":"primeiro"}', metadata: '{}' }]]));
     expect(await screen.findByText('segundo')).toBeInTheDocument();
@@ -345,6 +395,7 @@ describe('ToolCallsSection', () => {
     render(<ToolCallsSection tabNavigationEnabled toolInvocations={[invocationFixture({
       invocationId: 'inv-limit', callId: 'limit', name: 'search_files', status: 'succeeded', hasDetails: true, hasSearchResults: true, searchResultCount: 150, resultAvailability: 'available',
     })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     fireEvent.click(screen.getByRole('button', { name: 'chat.viewSearchResults' }));
     expect(await screen.findByText(/resultado-20/)).toBeInTheDocument();
     expect(screen.queryByText('resultado-101')).not.toBeInTheDocument();
