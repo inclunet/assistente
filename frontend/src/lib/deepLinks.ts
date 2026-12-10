@@ -23,8 +23,8 @@ import { buildChatSurfaceParams } from './chatSurface';
 import { createChatSurfaceIdentity, createChatSurfaceOrigin } from '../services/chatSessionRegistry';
 
 // ─── Protocol ────────────────────────────────────────────────────────
-export const DEEP_LINK_PROTOCOL = 'assistente';
-export const DEEP_LINK_PREFIX = `${DEEP_LINK_PROTOCOL}://`;
+import { contentLinkKind, DEEP_LINK_PREFIX, isDeepLink } from './contentLinkKind';
+export { DEEP_LINK_PREFIX, DEEP_LINK_PROTOCOL, isDeepLink } from './contentLinkKind';
 
 // ─── Action types ────────────────────────────────────────────────────
 export type TabType = 'tasklist' | 'editor' | 'terminal';
@@ -140,9 +140,6 @@ const ROUTE_I18N_KEYS: Record<string, string> = {
 
 // ─── Detection ───────────────────────────────────────────────────────
 
-export function isDeepLink(href: string): boolean {
-  return href.startsWith(DEEP_LINK_PREFIX);
-}
 
 // ─── Parser ──────────────────────────────────────────────────────────
 
@@ -373,6 +370,7 @@ export function getDeepLinkTypeClass(action: DeepLinkAction): string {
 export interface DeepLinkDeps {
   navigate: NavigateFunction;
   caller?: WorkspaceNavigationCaller;
+  focusTab?: (tabId: string) => void;
 }
 
 export async function executeDeepLink(
@@ -445,9 +443,10 @@ export async function executeDeepLink(
 
   switch (action.type) {
     case 'conversation:open': {
-      await openOrCreateChatTab(action.conversationId, action.title);
+      const tab = await openOrCreateChatTab(action.conversationId, action.title);
       await applyConversationProfile(action.conversationId, action.profile);
       deps.navigate('/');
+      deps.focusTab?.(tab.id);
       announce(t('deepLink.announcedOpen', { id: action.conversationId }));
       break;
     }
@@ -458,6 +457,7 @@ export async function executeDeepLink(
       const tabId = await wsStore.addTab('chat', title, { conversationId });
       const appliedProfile = await applyConversationProfile(conversationId, action.profile);
       deps.navigate('/');
+      deps.focusTab?.(tabId);
       if (action.message) {
         const tab: WorkspaceTab = {
           id: tabId,
@@ -477,6 +477,7 @@ export async function executeDeepLink(
       const tab = await openOrCreateChatTab(action.conversationId);
       const appliedProfile = await applyConversationProfile(action.conversationId, action.profile);
       deps.navigate('/');
+      deps.focusTab?.(tab.id);
       await useChatStore.getState().loadConversationSession(action.conversationId);
       const { origin, params } = buildChatTabSendContext(tab, action.conversationId, appliedProfile);
       await useChatStore.getState().sendMessageToConversation(action.conversationId, action.message, undefined, params, { origin });
@@ -566,24 +567,28 @@ export async function executeDeepLink(
         if (action.tabType === 'terminal') return tab.state?.sessionId === action.contentId;
         return false;
       });
+      let tabId: string;
       if (existing) {
-        await wsStore.setActiveTab(existing.id);
+        tabId = existing.id;
+        await wsStore.setActiveTab(tabId);
       } else {
         const title = action.title || `${action.tabType} ${action.contentId}`;
         if (action.tabType === 'tasklist') {
-          await wsStore.addTab(action.tabType, title, { tasklistId: action.contentId });
+          tabId = await wsStore.addTab(action.tabType, title, { tasklistId: action.contentId });
         } else if (action.tabType === 'terminal') {
-          await wsStore.addTab(action.tabType, title, { sessionId: action.contentId });
+          tabId = await wsStore.addTab(action.tabType, title, { sessionId: action.contentId });
         } else {
-          await wsStore.addTab(action.tabType, title);
+          tabId = await wsStore.addTab(action.tabType, title);
         }
       }
       deps.navigate('/');
+      deps.focusTab?.(tabId);
       announce(t('deepLink.announcedOpenTab', { type: action.tabType, id: action.contentId }));
       break;
     }
 
     case 'tab:new': {
+      let tabId: string;
       if (action.file && action.tabType === 'editor') {
         let loaded: ReturnType<typeof normalizeEditorDocumentResult>;
         try {
@@ -598,7 +603,7 @@ export async function executeDeepLink(
         }
         const fileName = action.file.split(/[/\\]/).pop() || i18n.t('editor.prompts.file');
         const title = action.title || fileName;
-        const tabId = await wsStore.addTab('editor', title, { filePath: action.file });
+        tabId = await wsStore.addTab('editor', title, { filePath: action.file });
         useEditorStore.getState().createDocument({
           id: tabId,
           title,
@@ -618,7 +623,7 @@ export async function executeDeepLink(
           announce(message);
           break;
         }
-        await wsStore.addTab(
+        tabId = await wsStore.addTab(
           'terminal',
           action.title || i18n.t('terminal.pageTitle'),
           { sessionId },
@@ -627,27 +632,25 @@ export async function executeDeepLink(
           await RunTerminalCommand(sessionId, action.cmd);
         }
       } else {
-        await wsStore.addTab(action.tabType, action.title || defaultTitleForNewTab(action.tabType));
+        tabId = await wsStore.addTab(action.tabType, action.title || defaultTitleForNewTab(action.tabType));
       }
       deps.navigate('/');
+      deps.focusTab?.(tabId);
       announce(t('deepLink.announcedNewTab', { type: action.tabType }));
       break;
     }
   }
 }
 
-/**
- * Abre um link associado a uma task.
- * - Deep links internos (assistente://) são executados via parseDeepLink + executeDeepLink.
- * - URLs externas (http/https) são abertas no navegador do sistema.
- */
-export function openTaskLink(url: string, deps: DeepLinkDeps): void {
-  if (url.startsWith('assistente://')) {
+/** Encaminha links internos ao roteador e URLs web ao navegador do sistema. */
+export function openContentLink(url: string, deps: DeepLinkDeps, beforeNavigate?: () => boolean): void {
+  const kind = contentLinkKind(url);
+  if (kind === 'internal') {
     const action = parseDeepLink(url);
-    if (action) {
-      void executeDeepLink(action, deps);
-    }
-  } else if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (action && (!beforeNavigate || beforeNavigate())) void executeDeepLink(action, deps);
+  } else if (kind === 'web') {
     BrowserOpenURL(url);
   }
 }
+
+export const openTaskLink = openContentLink;

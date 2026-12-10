@@ -40,6 +40,17 @@ vi.mock('../services/tts', () => ({
 }));
 
 describe('messageMenuItems', () => {
+  it('encaminha os URLs internos e web ao abridor da superfície e preserva a cópia', () => {
+    const urls = ['assistente://navigate/history', 'https://example.com'];
+    const message = messageFixture({ content: urls.map(url => `[Abrir](${url})`).join(' ') });
+    const onOpenLink = vi.fn();
+    const links = getMessageMenuItems(message, { onOpenLink }).find(item => item.id === 'links')!.submenu!;
+    links.forEach((item, i) => {
+      item.submenu!.find(action => action.id === `link-${i}-open`)!.action?.();
+      expect(item.submenu!.find(action => action.id === `link-${i}-copy`)).toBeDefined();
+    });
+    expect(onOpenLink.mock.calls).toEqual(urls.map(url => [url]));
+  });
   it('revalida a sincronização ao selecionar uma ação do menu já aberto', () => {
     let readOnly = false;
     const onCopy = vi.fn();

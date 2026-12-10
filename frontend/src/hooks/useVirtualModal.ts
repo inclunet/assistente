@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+import { useOptionalWorkspacePanel } from '../components/workspace/WorkspacePanelContext';
 import type { UseRenderedContentNavigationOptions } from './useRenderedContentNavigation';
 import { useRenderedContentNavigation } from './useRenderedContentNavigation';
 
@@ -31,9 +33,16 @@ export function useVirtualModal({
   dialogLabel,
   contentSelector,
 }: UseVirtualModalOptions) {
+  const panel = useOptionalWorkspacePanel();
+  const panelVisible = panel?.isActive !== false;
+  useLayoutEffect(() => {
+    if (isActive && !panelVisible) onClose();
+  }, [isActive, panelVisible, onClose]);
+
   const options: UseRenderedContentNavigationOptions = {
     elementRef,
-    isActive,
+    isActive: isActive && panelVisible,
+    restoreFocusOnDeactivate: panelVisible,
     profile: 'modal',
     onEscape: onClose,
     openAnnouncement,

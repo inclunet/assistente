@@ -69,7 +69,7 @@ function useNodeKeyboard(
   onStartReading: () => void,
 ) {
   return useCallback((e: React.KeyboardEvent) => {
-    if (isReading) return;
+    if (isReading || e.ctrlKey || e.altKey || e.metaKey) return;
 
     switch (e.key) {
       case 'Enter':

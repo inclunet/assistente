@@ -462,6 +462,7 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
   );
 
   const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (interactions.current.size > 0) return;
     if (e.ctrlKey && e.key === 'Home' && onJumpToStart) {
       e.preventDefault();
       void jumpToBoundary('start');

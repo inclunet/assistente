@@ -1,3 +1,4 @@
+import { contentLinkKind } from './contentLinkKind';
 import { hasMessageReasoning } from './chatMessageTree';
 import { logger } from '../utils/logger';
 import { Message } from '../store/chatStore';
@@ -24,6 +25,7 @@ export interface MenuItemsOptions {
   sessionKey?: string;
   isReadOnly?: () => boolean;
   onCopy?: (message: Message, asMarkdown: boolean) => void;
+  onOpenLink?: (url: string) => void;
   onReadMessage?: (message: Message) => void;
   onSpeak?: (message: Message) => void;
   onEdit?: (message: Message) => void;
@@ -728,13 +730,13 @@ export function getMessageMenuItems(
         icon: '🔗',
         ariaLabel: link.text,
         submenu: [
-          {
+          ...(options.onOpenLink && contentLinkKind(link.url) ? [{
             id: `link-${i}-open`,
-            label: 'Abrir no navegador',
+            label: i18next.t('common.open'),
             icon: '🌐',
-            ariaLabel: 'Abrir no navegador',
-            action: () => window.open(link.url, '_blank'),
-          },
+            ariaLabel: i18next.t('common.open'),
+            action: () => options.onOpenLink?.(link.url),
+          }] : []),
           {
             id: `link-${i}-copy`,
             label: 'Copiar URL',
