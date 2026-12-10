@@ -102,7 +102,7 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
   const header = React.useRef<HTMLButtonElement>(null);
   const bindRegion = useReturnFocus(header);
   const summaryText = React.useMemo(() => {
-    if (isStreaming) return t('chat.thinking');
+    if (isStreaming) return '';
     return `${reasoning.length} ${t('chat.characters')}, ${(reasoning.match(/\n/g) || []).length + 1} ${t('chat.lines')}`;
   }, [isStreaming, reasoning, t]);
   if (!reasoning && !isStreaming) return null;
@@ -121,8 +121,6 @@ export const ReasoningSection = React.memo<ReasoningSectionProps>(function Reaso
   return (
     <div 
       className={`reasoning-section ${isExpanded ? 'reasoning-section--expanded' : ''} ${isStreaming ? 'reasoning-section--streaming' : ''}`}
-      aria-label={isStreaming ? t('chat.modelThinking') : t('chat.modelReasoning')}
-      tabIndex={-1}
     >
       <button
         ref={header}

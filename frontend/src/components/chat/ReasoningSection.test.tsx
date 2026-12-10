@@ -14,6 +14,12 @@ describe('ReasoningSection', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('apresenta uma única identificação de raciocínio em andamento', () => {
+    render(<ReasoningSection reasoning="" isStreaming tabNavigationEnabled />);
+    const button = screen.getByRole('button', { name: 'chat.thinking', expanded: false });
+    expect(button.parentElement).not.toHaveAttribute('aria-label');
+  });
+
   it('dispara toggle ao clicar', () => {
     const onToggle = vi.fn();
 

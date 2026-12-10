@@ -1288,7 +1288,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0091](0091-dialogos-de-decisao-unificados.md) | Diálogos de decisão unificados e ilhas documentais (Windows + NVDA) | ✅ Done |
 | [0092](0092-filesystem-path-trust-allowlist.md) | Allowlist escopável de paths fora do sandbox (filesystem trust) | ✅ Done |
 | [0093](0093-leitura-documentos-como-markdown.md) | Leitura unificada de documentos como Markdown (`read_file` / busca) | ✅ Done |
-| [0094](0094-navegacao-em-conteudo-renderizado.md) | Navegação em conteúdo renderizado | ✅ Done — isolamento da leitura vinculado ao painel ativo |
+| [0094](0094-navegacao-em-conteudo-renderizado.md) | Navegação em conteúdo renderizado | ✅ Done — isolamento da leitura vinculado ao painel ativo e ao modal do topo |
 | [0095](0095-mermaid-acessivel-e-resiliente.md) | Mermaid acessível e resiliente | ✅ Done |
 | [0096](0096-baseline-operacional-de-tools-por-perfil.md) | Baseline operacional de tools por perfil, incluindo administração sob demanda | ✅ Done |
 | [0097](0097-capabilities-de-protocolo-por-provedor.md) | Capabilities de protocolo configuráveis por provedor | 🚧 In Progress — leitura de raciocínio público no streaming de Chat Completions |
@@ -1301,7 +1301,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0104](0104-tool-invocations-como-ledger-canonico.md) | Tool invocations como ledger canônico; vínculos, índices de histórico e medição reproduzível da projeção (#776) | In Progress — ledger concluído; isolamento por execução do chat em implementação (AEP-0116) |
 | [0105](0105-reautorizacao-oauth-mcp-nativo.md) | Reautorização OAuth interativa para MCP nativo | 🚧 In Progress — recuperação interativa implementada; confirmação com servidor real e NVDA pendente; legado exige migração explícita |
 | [0106](0106-contencao-do-pipeline-de-jobs.md) | Contenção do pipeline de jobs (limite de concorrência + cache por slug) | 🚧 In Progress |
-| [0107](0107-tool-execution-ux.md) | Experiência de execução de tools: estado, contexto e resultados acionáveis | ✅ Done |
+| [0107](0107-tool-execution-ux.md) | Experiência de execução de tools: estado, contexto e resultados acionáveis | ✅ Done — ações reunidas na chamada expansível |
 | [0108](0108-sessao-acp-presa-diagnostico-e-recuperacao.md) | Sessão ACP presa: diagnóstico e recuperação | 🚧 In Progress |
 | [0109](0109-concorrencia-na-configuracao-da-tasklist.md) | Controle de concorrência na configuração da tasklist (workflow e custom actions) | ✅ Done |
 | [0110](0110-fontes-explicitas-de-credenciais.md) | Fontes explícitas de credenciais | ✅ Done |

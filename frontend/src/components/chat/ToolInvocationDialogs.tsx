@@ -21,10 +21,19 @@ import { announce } from '../../hooks/useAnnouncer';
 import { loadToolInvocationDetails } from '../../services/toolInvocationDetailsCache';
 import { useAuthStore } from '../../store/authStore';
 import { Button } from '../ui/Button';
+import { canReceiveModalFocus } from '../../lib/modalRegistry';
 import { isModalOpen, Modal } from '../ui/Modal';
 import { restoreDefaultFocus } from '../../hooks/useDefaultFocus';
 import './ToolCallsSection.css';
 import { useMessageInteraction } from './MessageInteractionContext';
+
+function restoreOriginAfterClose(origin: HTMLElement | null, release: (() => void) | null) {
+  requestAnimationFrame(() => {
+    if (origin?.isConnected && canReceiveModalFocus(origin) && !origin.closest('[inert], [hidden], [aria-hidden="true"]')) origin.focus();
+    else if (!isModalOpen() && document.activeElement === document.body) restoreDefaultFocus();
+    release?.();
+  });
+}
 
 const SEARCH_RESULTS_PAGE_SIZE = 20;
 type ToolDisplayStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
@@ -252,13 +261,7 @@ export function ToolInvocationDialogsProvider({
     const origin = detailOriginRef.current;
     const release = detailRetention.current;
     detailRetention.current = null;
-    requestAnimationFrame(() => {
-      if (!isModalOpen()) {
-        if (origin?.isConnected) origin.focus();
-        else restoreDefaultFocus();
-      }
-      release?.();
-    });
+    restoreOriginAfterClose(origin, release);
     detailOriginRef.current = null;
   };
   const closeSearchResults = () => {
@@ -267,13 +270,7 @@ export function ToolInvocationDialogsProvider({
     const origin = searchOriginRef.current;
     const release = searchRetention.current;
     searchRetention.current = null;
-    requestAnimationFrame(() => {
-      if (!isModalOpen()) {
-        if (origin?.isConnected) origin.focus();
-        else restoreDefaultFocus();
-      }
-      release?.();
-    });
+    restoreOriginAfterClose(origin, release);
     searchOriginRef.current = null;
   };
   const context = useMemo(

@@ -354,6 +354,12 @@ export function unregisterOpenModal(id: string) {
  * Indica se o modal informado é o que está no topo da stack — único autorizado a
  * tratar Escape/Tab/click-outside quando há múltiplos modais abertos.
  */
+/** Uma superfície recebe teclado ou foco apenas dentro do modal atual, quando houver. */
+export function canReceiveModalFocus(element: HTMLElement): boolean {
+  const owner = element.closest<HTMLElement>('[data-modal-id]')?.dataset.modalId;
+  return owner ? isTopmostModal(owner) : !isModalOpen();
+}
+
 export function isTopmostModal(id: string): boolean {
   return OPEN_MODAL_STACK.length > 0 && OPEN_MODAL_STACK[OPEN_MODAL_STACK.length - 1] === id;
 }

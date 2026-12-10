@@ -219,6 +219,7 @@ describe('cronologia de ChatMessage', () => {
       </ChatSessionProvider>
     );
     const { rerender } = render(view(message));
+    fireEvent.click(screen.getByRole('button', { name: /chat\.tool/, expanded: false }));
     const origin = screen.getByRole('button', { name: 'chat.technicalDetails' });
     origin.focus();
     fireEvent.click(origin);

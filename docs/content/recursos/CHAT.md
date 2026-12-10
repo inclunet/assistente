@@ -330,9 +330,7 @@ integrações MCP mantêm o texto “Consultando [nome do provedor]” mesmo dep
 concluídas, pois o chat não deduz a ação a partir do nome da integração. Durante
 a execução, um resultado ainda incompleto é identificado sem mostrar dados
 técnicos no card.
-Use **Detalhes técnicos** para consultar os parâmetros e a saída quando precisar;
-resultados de busca estruturados continuam disponíveis no botão que informa a
-quantidade de resultados.
+Na leitura, cada chamada começa recolhida. O botão anuncia a operação e seu estado. Pressione Enter ou Espaço para expandir a chamada. Dentro dela, **Detalhes técnicos** mostra os parâmetros e a saída. Quando disponíveis, as outras ações abrem o arquivo, o link ou a lista de resultados. Escape fecha os detalhes ou resultados e devolve o foco ao botão que os abriu. Outro Escape sai da leitura da mensagem.
 
 Alguns modelos enviam poucas mensagens intermediárias. Nesses casos, o chat
 continua mostrando o estado real das ferramentas e os avisos de progresso,
