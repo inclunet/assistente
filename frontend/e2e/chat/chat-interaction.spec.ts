@@ -1,6 +1,79 @@
 import { test, expect } from '../fixtures';
 
 test.describe('Chat — navegação por teclado', () => {
+  test('edita e seleciona o rascunho antes de subir ao histórico pela primeira linha visual', async ({ page, wails }) => {
+    const messageId = '01926b90-0000-7000-8000-000000000011';
+    await wails.setTimelineRows([{ message: { id: messageId,
+      conversationId: '01926b90-0000-7000-8000-000000000001', role: 'assistant', content: 'Histórico',
+      createdAt: new Date().toISOString() }, children: [] }]);
+    await wails.waitForApp();
+    const input = page.locator('.chat-input').getByRole('textbox');
+    const last = page.locator(`[data-message-id="${messageId}"]`);
+    await expect(last).toBeVisible();
+    const draft = 'início ' + 'palavra '.repeat(150) + '\núltima linha';
+    await input.fill(draft);
+    await input.press('Control+a');
+    await input.press('Backspace');
+    await expect(input).toHaveValue('');
+    await input.fill(draft);
+    await input.press('Control+End');
+    await input.press('ArrowUp');
+    await expect(input).toBeFocused();
+    const caret = () => input.evaluate(el => (el as HTMLTextAreaElement).selectionStart);
+    const wrapped = await caret();
+    expect(wrapped).toBeGreaterThan(10);
+    expect(wrapped).toBeLessThan(draft.indexOf('\n'));
+    await input.press('ArrowUp');
+    await expect(input).toBeFocused();
+    expect(await caret()).toBeLessThan(wrapped);
+    await input.press('Control+Home');
+    await input.press('Shift+ArrowUp');
+    await expect(input).toBeFocused();
+    await input.press('ArrowRight');
+    expect(await caret()).toBe(1);
+    await input.press('End');
+    const firstLineEnd = await caret();
+    expect(firstLineEnd).toBeGreaterThan(1);
+    expect(firstLineEnd).toBeLessThan(draft.indexOf('\n'));
+    await input.press('ArrowDown');
+    await input.press('Home');
+    expect(await caret()).toBe(firstLineEnd);
+    await input.press('ArrowUp');
+    await expect(input).toBeFocused();
+    await input.press('End');
+    expect(await caret()).toBe(firstLineEnd);
+    await input.press('ArrowUp');
+    await expect(last).toBeFocused();
+    await expect(input).toHaveValue(draft);
+  });
+
+  test('sem histórico, preserva a coluna nativa na quebra visual', async ({ page, wails }) => {
+    await wails.setTimelineRows([]);
+    await wails.waitForApp();
+    const input = page.locator('.chat-input').getByRole('textbox');
+    await input.fill('abcdefghij'.repeat(150));
+    const move = async () => {
+      await input.press('Control+Home');
+      await input.press('End');
+      await input.press('ArrowUp');
+      await input.press('ArrowDown');
+      return input.evaluate(el => (el as HTMLTextAreaElement).selectionStart);
+    };
+    // Na primeira passagem, só o navegador trata a seta para cima.
+    await input.evaluate(el => {
+      const nativeArrow = (event: Event) => {
+        if ((event as KeyboardEvent).key !== 'ArrowUp') return;
+        event.stopPropagation();
+        el.removeEventListener('keydown', nativeArrow);
+      };
+      el.addEventListener('keydown', nativeArrow);
+    });
+    const expected = await move();
+    expect(expected).toBeGreaterThan(1);
+    expect(await move()).toBe(expected);
+    await expect(input).toBeFocused();
+  });
+
   test('Enter envia a mensagem', async ({ page, wails }) => {
     await wails.setResponse('SendMessage', '01926b90-0000-7000-8000-100000000001');
     await wails.waitForApp();

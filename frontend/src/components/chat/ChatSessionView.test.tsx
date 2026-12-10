@@ -327,14 +327,14 @@ vi.mock('./MessageList', async (importOriginal) => {
 vi.mock('./ChatInput', async () => {
   const React = await import('react');
   return {
-    ChatInput: React.forwardRef<HTMLTextAreaElement, { onSend: (value: string) => void; disabled?: boolean; onArrowUp?: () => boolean }>(
+    ChatInput: React.forwardRef<HTMLTextAreaElement, { onSend: (value: string) => void; disabled?: boolean; onArrowUp?: (input: HTMLTextAreaElement) => boolean }>(
       ({ onSend, disabled, onArrowUp }, ref) => (
         <button
           ref={ref as React.RefObject<HTMLButtonElement>}
           type="button"
           disabled={disabled}
           onKeyDown={(event) => {
-            if (event.key === 'ArrowUp' && onArrowUp?.()) event.preventDefault();
+            if (event.key === 'ArrowUp' && onArrowUp?.(document.createElement('textarea'))) event.preventDefault();
           }}
           onClick={() => onSend('oi')}
         >

@@ -177,7 +177,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
 
   it.each(['button', 'keyboard'])('preserva rascunho e explica conversa indisponível via %s', async source => {
     begin.mockRejectedValue('chat_conversation_unavailable');
-    mount(); const input = screen.getByRole('combobox');
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'rascunho preservado' } });
     if (source === 'button') fireEvent.click(screen.getByRole('button', { name: 'chat.send' }));
     else fireEvent.keyDown(input, { key: 'Enter' });
@@ -195,7 +195,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
       [surface.sessionKey]: { ...state.surfaceSessionsByKey[surface.sessionKey], sendFailureMessage: 'falha anterior',
         sendFailureRetryable: true, sendFailureRetryContent: 'texto anterior', sendFailureRetryMediaFiles: [] },
     } })));
-    const input = screen.getByRole('combobox');
+    const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'rascunho atual' } });
     fireEvent.click(screen.getByRole('button', { name: 'chat.send' }));
     await act(async () => { await Promise.all(runs); });
@@ -207,7 +207,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
 
   it('não leva o aviso de conversa indisponível para outra conversa na mesma aba', async () => {
     begin.mockRejectedValueOnce('chat_conversation_unavailable');
-    const view = mount(); const input = screen.getByRole('combobox');
+    const view = mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'rascunho da origem' } });
     fireEvent.click(screen.getByRole('button', { name: 'chat.send' }));
     await act(async () => { await Promise.all(runs); });
@@ -229,8 +229,8 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
     view.rerender(<MemoryRouter><ChatSessionView surface={nextSurface} onSend={(content, media, origin, command) => sendChatSurfaceMessage(nextID, content, media, undefined, origin, command)} /></MemoryRouter>);
     expect(screen.queryByText('chat.conversationUnavailable')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'chat.retryAriaLabel' })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox')).toHaveValue('');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'mensagem da nova conversa' } });
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveValue('');
+    fireEvent.change(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { target: { value: 'mensagem da nova conversa' } });
     fireEvent.click(screen.getByRole('button', { name: 'chat.send' }));
     await act(async () => { await Promise.all(runs); });
     expect(send).toHaveBeenCalledOnce();
@@ -239,7 +239,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   it('trocar a tradução durante envio não abandona o recibo nem mantém rascunho já enviado', async () => {
     let release!: () => void;
     send.mockImplementation(() => new Promise(resolve => { release = () => resolve(id); }));
-    const view = mount(); const input = screen.getByRole('combobox');
+    const view = mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'enviado uma vez' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(send).toHaveBeenCalledOnce());
@@ -251,7 +251,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   });
   it('Enter envia uma vez com recibo fora de origin e limpa após resultado confirmado', async () => {
     mount();
-    const input = screen.getByRole('combobox');
+    const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'rascunho' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(input).toHaveValue('rascunho');
@@ -266,7 +266,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   it('rascunho alterado durante Take invalida captura e não chega a Wails', async () => {
     let release!: () => void;
     take.mockImplementation(async () => { await new Promise<void>(resolve => { release = resolve; }); return { ticket: 'ticket', invocationId: 'invocation', commandId: 'chat.message.send', handoffId: 'handoff' }; });
-    mount(); const input = screen.getByRole('combobox');
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'primeiro' } }); fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(take).toHaveBeenCalledOnce());
     fireEvent.change(input, { target: { value: 'segundo' } });
@@ -275,7 +275,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
     expect(complete).toHaveBeenCalledWith('ticket', 'handoff', 'cancelled');
   });
   it('denied preserva draft e falha de transporte não habilita retry como mensagem nova', async () => {
-    status = 'denied'; mount(); const input = screen.getByRole('combobox');
+    status = 'denied'; mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'preservar' } }); fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => { await Promise.all(runs); });
     expect(input).toHaveValue('preservar');
@@ -285,7 +285,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   it('outcome_unknown após rejeição Wails apresenta erro, preserva draft e não oferece replay', async () => {
     send.mockRejectedValue(new Error('transport lost'));
     status = 'outcome_unknown';
-    mount(); const input = screen.getByRole('combobox');
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'incerto' } }); fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => { await Promise.all(runs); });
     const session = useChatStore.getState().surfaceSessionsByKey[surface.sessionKey];
@@ -302,7 +302,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   it('resultado indisponível após rejeição Wails também preserva draft sem replay', async () => {
     send.mockRejectedValue(new Error('transport lost'));
     getResult.mockRejectedValue(new Error('result unavailable'));
-    mount(); const input = screen.getByRole('combobox');
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'incerto sem consulta' } }); fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => { await Promise.all(runs); });
     const session = useChatStore.getState().surfaceSessionsByKey[surface.sessionKey];
@@ -327,7 +327,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
       await executeChatMessaging({ beginUICommand: begin, takeUICommand: take, completeUICommand: complete, commitBackendCommand: commit, cancelUICommand: vi.fn(), getUICommandResult: getResult }, target!);
     });
     expect(send.mock.calls[0][1]).toBe('atual síncrono');
-    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveValue('');
   });
   it('captura anexos atuais mesmo quando o callback ainda tem props antigas', async () => {
     const onSend = vi.fn(async () => {});
@@ -348,7 +348,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   });
   it('reconcilia resposta Wails perdida com sucesso autoritativo sem reenviar', async () => {
     send.mockRejectedValue(new Error('transport lost'));
-    mount(); const input = screen.getByRole('combobox');
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ });
     fireEvent.change(input, { target: { value: 'confirmado' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => { await Promise.all(runs); });
@@ -358,8 +358,8 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   });
   it('cancel recusado não limpa pipeline nem loading', async () => {
     mount();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ativo' } });
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    fireEvent.change(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { target: { value: 'ativo' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { key: 'Enter' });
     await act(async () => { await Promise.all(runs); });
     const revision = useChatStore.getState().getMessagingPipelineRevision(id);
     const finish = vi.spyOn(useChatStore.getState(), 'finishCommandCancellation');
@@ -374,7 +374,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
   });
   it('falha antes de iniciar pipeline não limpa turno anterior', async () => {
     mount();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'rascunho' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { target: { value: 'rascunho' } });
     const target = captureChatMessagingTarget(() => '/', 'chat.message.send');
     expect(target).toBeDefined();
     const finish = vi.spyOn(useChatStore.getState(), 'finishCommandCancellation');
@@ -384,12 +384,12 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
     });
     expect(finish).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox')).toHaveValue('rascunho');
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveValue('rascunho');
   });
   it('modal com binding antigo recusa lease quando conversa da aba muda', async () => {
     useWorkspaceChatModalStore.setState({ isOpen: true, boundTabId: 'tab', boundConversationId: id });
     render(<MemoryRouter><Modal isOpen title="chat" onClose={() => {}}><ChatSessionView surface={surface} onSend={(content, media, origin, command) => sendChatSurfaceMessage(id, content, media, undefined, origin, command)} /></Modal></MemoryRouter>);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'original' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { target: { value: 'original' } });
     const target = captureChatMessagingTarget(() => '/', 'chat.message.send');
     expect(target).toBeDefined();
     act(() => useWorkspaceStore.setState(state => ({ workspace: { ...state.workspace!, tabs: state.workspace!.tabs.map(tab => ({ ...tab, conversationId: '01926b90-7a5a-7c4e-8d3f-000000000002' })) } })));
@@ -409,7 +409,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
     expect(begin).toHaveBeenCalledExactlyOnceWith('chat.message.send');
     expect(send.mock.calls[0][1]).toBe('falha anterior');
     expect(retry).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox')).toHaveValue('novo rascunho');
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveValue('novo rascunho');
   });
   it('cancel durante serialização não envia depois de liberar leitura e preserva draft', async () => {
     let reader: FileReader | undefined;
@@ -417,7 +417,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
     mount();
     const media: MediaFile = { id: 'media', file: new File(['payload'], 'note.txt', { type: 'text/plain' }), category: MediaCategory.DOCUMENT, mimeType: 'text/plain', extension: 'txt', fileName: 'note.txt', fileSize: 7, fileSizeFormatted: '7 B', icon: '' };
     act(() => { useChatStore.getState().setConversationDraftMessage(id, 'com mídia', surface.sessionKey); useChatStore.getState().setConversationDraftMediaFiles(id, [media], surface.sessionKey); });
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /chat\.messageLabel/ }), { key: 'Enter' });
     await waitFor(() => expect(reader).toBeDefined());
     expect(send).not.toHaveBeenCalled();
     take.mockResolvedValue({ ticket: 'ticket', invocationId: 'invocation', commandId: 'chat.response.cancel', handoffId: 'handoff' });
@@ -430,7 +430,7 @@ describe('ChatSessionView + ChatInput + pipeline reais', () => {
       await Promise.all(runs);
     });
     expect(send).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox')).toHaveValue('com mídia');
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveValue('com mídia');
     expect(useChatStore.getState().surfaceSessionsByKey[surface.sessionKey].isLoading).toBe(false);
   });
 });

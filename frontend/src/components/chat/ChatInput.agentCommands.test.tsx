@@ -139,7 +139,7 @@ describe('ChatInput com comandos do agente', () => {
     expect(selecionado?.textContent).toContain('/plan');
   });
 
-  it('expõe combobox e relaciona a opção ativa ao listbox com IDs estáveis', async () => {
+  it('preserva o campo editável e relaciona a opção ativa ao listbox com IDs estáveis', async () => {
     render(<CampoControlado />);
     await waitFor(() => expect(getSkillsForProfileSpy).toHaveBeenCalled());
 
@@ -147,8 +147,8 @@ describe('ChatInput com comandos do agente', () => {
     const listbox = await screen.findByRole('listbox');
     const activeOption = screen.getAllByRole('option')[0];
 
-    expect(textarea).toHaveAttribute('role', 'combobox');
-    expect(textarea).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox')).toBe(textarea);
+    expect(textarea).toHaveAttribute('aria-haspopup', 'listbox');
     expect(textarea).toHaveAttribute('aria-controls', listbox.id);
     expect(textarea).toHaveAttribute('aria-activedescendant', activeOption.id);
     expect(activeOption).toHaveAttribute('aria-selected', 'true');
@@ -156,13 +156,13 @@ describe('ChatInput com comandos do agente', () => {
     fireEvent.keyDown(textarea, { key: 'Escape' });
 
     expect(textarea).toHaveFocus();
-    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-haspopup');
     expect(textarea).not.toHaveAttribute('aria-controls');
     expect(textarea).not.toHaveAttribute('aria-activedescendant');
     expect(announceSpy).toHaveBeenCalledWith('chat.slashMenuClosed', 'polite');
   });
 
-  it('recolhe o combobox se as opções disponíveis desaparecerem', async () => {
+  it('recolhe as sugestões se as opções disponíveis desaparecerem', async () => {
     const { rerender } = render(<CampoControlado />);
     await waitFor(() => expect(getSkillsForProfileSpy).toHaveBeenCalled());
 
@@ -172,7 +172,7 @@ describe('ChatInput com comandos do agente', () => {
     rerender(<CampoControlado agentCommands={[]} />);
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-haspopup');
     expect(textarea).not.toHaveAttribute('aria-controls');
     expect(textarea).not.toHaveAttribute('aria-activedescendant');
   });
@@ -242,7 +242,7 @@ describe('ChatInput com comandos do agente', () => {
     rerender(<ChatInput {...props} message="/" />);
 
     expect(await screen.findByRole('listbox')).toBeInTheDocument();
-    expect(screen.getByLabelText('chat.messageLabel')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: 'chat.messageLabel' })).toHaveAttribute('aria-haspopup', 'listbox');
   });
 
   it('anuncia o fechamento quando o campo perde o foco', async () => {

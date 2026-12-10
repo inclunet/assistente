@@ -1,4 +1,4 @@
-import { useEffect, useRef, RefObject } from 'react';
+import { useEffect, RefObject } from 'react';
 import { announce } from './useAnnouncer';
 
 export interface UseChatKeyboardNavProps {
@@ -48,34 +48,12 @@ export const useChatKeyboardNav = ({
   inputRef,
   messagesContainerRef,
 }: UseChatKeyboardNavProps) => {
-  const focusedMessageIndex = useRef<number>(-1);
-
   useEffect(() => {
     if (!enabled) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const container = messagesContainerRef.current;
       if (!container) return;
-
-      const messages = Array.from(
-        container.querySelectorAll('.message-node')
-      ) as HTMLElement[];
-
-      // Escape is handled by useLandmarkNavigation (→ default area)
-
-      // If focus is on input and user presses ArrowUp, start navigating messages
-      if (
-        document.activeElement === inputRef.current &&
-        e.key === 'ArrowUp' &&
-        messages.length > 0
-      ) {
-        e.preventDefault();
-        focusedMessageIndex.current = messages.length - 1;
-        const lastMessage = messages[focusedMessageIndex.current];
-        lastMessage?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        lastMessage?.focus();
-        return;
-      }
 
       // Type-ahead: when browsing messages and a printable character is typed,
       // redirect focus to the input and insert the character there.
@@ -101,5 +79,4 @@ export const useChatKeyboardNav = ({
     };
   }, [enabled, inputRef, messagesContainerRef]);
 
-  return { focusedMessageIndex };
 };

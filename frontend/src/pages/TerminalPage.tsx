@@ -365,7 +365,8 @@ export default function TerminalPage({ sessionId: explicitSessionId }: TerminalP
     }));
   }, [panelTab.id, panelTab.state, t]);
 
-  const handleArrowUp = useCallback((): boolean => {
+  const handleArrowUp = useCallback((input: HTMLTextAreaElement): boolean => {
+    if (input.selectionStart !== 0) return false;
     const container = historyContainerRef.current;
     const nodes = container?.querySelectorAll<HTMLElement>('.terminal-node');
     const lastNode = nodes?.[nodes.length - 1];

@@ -257,6 +257,6 @@ describe('salvar edição: MessageNode, fonte draft, store e executor reais', ()
     const editor = await openEditor();
     const accepted = captureChatMessagingTarget(() => '/', saveID, undefined, editor);
     expect(accepted).toBeDefined(); accepted?.dispose();
-    expect(captureChatMessagingTarget(() => '/', saveID, undefined, screen.getByRole('combobox'))).toBeUndefined();
+    expect(captureChatMessagingTarget(() => '/', saveID, undefined, screen.getByRole('textbox', { name: /chat\.messageLabel/ }))).toBeUndefined();
   });
 });

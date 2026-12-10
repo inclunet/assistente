@@ -40,6 +40,20 @@ test.describe('Chat — Slash Commands', () => {
     await expect(options).toHaveCount(3);
   });
 
+  test('com sugestões abertas continua editável e aceita seleção nativa', async ({ page, wails }) => {
+    await wails.waitForApp();
+    const { textarea, menu } = await openSlashMenu(page, '/sum');
+    await expect(textarea).toHaveRole('textbox');
+    await textarea.press('Shift+ArrowLeft');
+    await textarea.press('Backspace');
+    await expect(textarea).toHaveValue('/su');
+    await textarea.press('Control+a');
+    await textarea.press('Delete');
+    await expect(textarea).toHaveValue('');
+    await expect(menu).toBeHidden();
+    await expect(textarea).toBeFocused();
+  });
+
   test('texto após / filtra os comandos', async ({ page, wails }) => {
     await wails.waitForApp();
 
