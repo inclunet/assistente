@@ -226,7 +226,7 @@ test.describe('Chat — cronologia canônica de tools', () => {
     const liveToggle = assistant.locator('.chat-message__chain-toggle');
     await expect(liveToggle).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => readChronology(assistant)).toMatchObject({
-      children: ['reasoning'],
+      children: [],
       finalCount: 1,
       finalOutsideRegion: true,
       finalAfterRegion: true,
@@ -256,7 +256,7 @@ test.describe('Chat — cronologia canônica de tools', () => {
     const toggle = reloadedAssistant.locator('.chat-message__chain-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => readChronology(reloadedAssistant)).toMatchObject({
-      children: ['reasoning'],
+      children: [],
       finalCount: 1,
       finalOutsideRegion: true,
     });
@@ -297,7 +297,7 @@ test.describe('Chat — cronologia canônica de tools', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(reloadedAssistant.getByText(finalContent, { exact: true })).toHaveCount(1);
     await expect.poll(() => readChronology(reloadedAssistant)).toMatchObject({
-      children: ['reasoning'],
+      children: [],
       finalCount: 1,
       finalOutsideRegion: true,
     });

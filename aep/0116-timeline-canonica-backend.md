@@ -94,7 +94,7 @@ cobrem época nova, remontagem, corridas e conteúdo protegido. Status **Done** 
 
 ### Recolhimento acessível ao concluir (14/11/2026)
 
-A cadeia de etapas e ferramentas de mensagens salvas inicia recolhida, inclusive
+A cadeia de comentários, ferramentas e segmentos de raciocínio de mensagens salvas inicia recolhida. Seus controles de raciocínio ficam acessíveis ao expandir a cadeia. Quando só há raciocínio, seu próprio botão continua disponível sem um segundo controle de cadeia. A regra vale inclusive
 no modo de leitura; sua expansão é uma escolha explícita e é mantida ao sair da
 leitura. Ela também é recolhida ao fim do streaming, exceto durante
 leitura da mensagem, foco em elemento da cadeia ou interação retida por diálogo,
