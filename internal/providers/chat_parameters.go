@@ -45,6 +45,14 @@ func (s *Service) ChatParameterContract(ctx context.Context, client llm.ChatProv
 		}
 		fields[name] = field.WithDomain(name)
 	}
+	if budget, ok := fields["max_reasoning_tokens"]; ok && budget.Support == "supported" {
+		budget = budget.WithDomain("max_reasoning_tokens")
+		if output := fields["max_output_tokens"].Maximum; output != nil {
+			limit := *output - 1
+			budget.Maximum = &limit
+		}
+		fields["max_reasoning_tokens"] = budget
+	}
 	return fields
 }
 
@@ -64,7 +72,7 @@ func (s *Service) ApplyChatParameterContract(ctx context.Context, client llm.Cha
 		}
 	}
 	var unsupported []string
-	for _, name := range []llmcapabilities.FieldKey{llmcapabilities.FieldTemperature, llmcapabilities.FieldTopP, llmcapabilities.FieldMaxOutputTokens, llmcapabilities.FieldReasoningEffort} {
+	for _, name := range []llmcapabilities.FieldKey{llmcapabilities.FieldTemperature, llmcapabilities.FieldTopP, llmcapabilities.FieldMaxOutputTokens, llmcapabilities.FieldReasoningEffort, llmcapabilities.FieldMaxReasoningTokens} {
 		if params.Compatibility.IsUnsupported(operation, name) {
 			unsupported = append(unsupported, string(name))
 		}
@@ -116,6 +124,22 @@ func (s *Service) ApplyChatParameterContract(ctx context.Context, client llm.Cha
 				return params, err
 			}
 		}
+	}
+	if fields["max_reasoning_tokens"].Support != "supported" {
+		params.MaxReasoningTokens = nil
+	} else if budget := params.MaxReasoningTokens; budget != nil {
+		field := fields["max_reasoning_tokens"]
+		if params.MaxTokens != nil {
+			limit := float64(*params.MaxTokens) - 1
+			if field.Maximum == nil || limit < *field.Maximum {
+				field.Maximum = &limit
+			}
+		}
+		if err := field.ValidateValue("max_reasoning_tokens", *budget); err != nil {
+			return params, err
+		}
+		params.ReasoningEffort = nil
+		return params, nil
 	}
 	reasoning := fields["reasoning_effort"]
 	if reasoning.Support == "unsupported" {

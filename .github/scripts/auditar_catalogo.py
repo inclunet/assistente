@@ -86,6 +86,8 @@ def audit(catalog, upstream):
                     if local.get(key) != expected.get(key):
                         issues.append(f"OpenRouter / {name}: {subject}.{key}: catálogo {local.get(key)!r}, fonte {expected.get(key)!r}")
         else:
+            if bool(route.get("supports_reasoning_budget")) != ((remote[name].get("reasoning") or {}).get("supports_max_tokens") is True):
+                issues.append(f"OpenRouter / {name}: conferir orçamento numérico de raciocínio")
             caps, params = route_metadata(remote[name])
             effective_caps = models[route["canonical_model_id"]].get("capabilities", {}) | route.get("capability_overrides", {})
             for key, value in effective_caps.items():

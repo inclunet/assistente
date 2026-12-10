@@ -486,3 +486,5 @@ Uma falha de consulta do contrato de parâmetros deve ser visível no editor, co
   contra o schema e o runtime, e o deploy repete a validação antes de publicar.
   Evidências: guia de manutenção, `TestDecodePublishedCatalogAsset` e workflow
   `Deploy Docs`. Dados podem ser corrigidos sem nova versão do aplicativo.
+
+A exposição OpenRouter pode declarar `supports_reasoning_budget` quando a fonte pública informa `reasoning.supports_max_tokens=true`. O contrato da rota efetiva expõe `max_reasoning_tokens` ao perfil e traduz o valor para `reasoning.max_tokens` em cada chamada. O controle numérico tem prioridade sobre esforço. Rotas sem essa evidência omitem o campo. Regressões em `TestReasoningBudgetEffectiveModel` e `TestReasoningBudgetWire`.

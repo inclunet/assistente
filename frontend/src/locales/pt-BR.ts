@@ -2687,6 +2687,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         reasoningOllama: 'Ativado (Ollama)',
         reasoningCustom: 'Valor personalizado de raciocínio',
         reasoningOff: 'Omitir parâmetro',
+        reasoningBudget: 'Orçamento de raciocínio por chamada (tokens)',
         reasoningNone: 'Solicitar desativação (none)',
         reasoningLow: 'Baixo (low)',
         reasoningMedium: 'Médio (medium)',

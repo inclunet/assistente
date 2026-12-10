@@ -42,6 +42,7 @@ export interface ProfileChatSectionProps {
   rateLimitEnabled?: boolean;
   rateLimitRpm?: number;
   rateLimitBurst?: number;
+  maxReasoningTokens?: number | null;
   reasoningEffort: string | null;
   onAccountModelsLoaded?: () => void;
   promptCache?: PromptCacheValue;
@@ -64,6 +65,7 @@ export interface ProfileChatSectionProps {
       | 'rate_limit_enabled'
       | 'rate_limit_rpm'
       | 'rate_limit_burst'
+      | 'max_reasoning_tokens'
       | 'reasoning_effort'
       | 'prompt_cache.enabled'
       | 'prompt_cache.provider_hints'
@@ -123,6 +125,7 @@ export function ProfileChatSection({
   rateLimitEnabled,
   rateLimitRpm,
   rateLimitBurst,
+  maxReasoningTokens,
   reasoningEffort,
   onAccountModelsLoaded,
   promptCache,
@@ -155,7 +158,8 @@ export function ProfileChatSection({
       const label = effortLabels.get(value);
       return <option key={value} value={value}>{label ? t(label) : value}</option>;
     });
-  const reasoningInvalid = reasoningEffort != null && reasoningValue !== 'off'
+  const budgetActive = maxReasoningTokens != null && parameterContract.max_reasoning_tokens?.support === 'supported' && !unsupportedFields.includes('max_reasoning_tokens');
+  const reasoningInvalid = !budgetActive && reasoningEffort != null && reasoningValue !== 'off'
     && reasoningChoices != null && !reasoningChoices.includes(reasoningValue);
   const promptCacheEnabledValue = promptCache?.enabled ?? false;
   const promptCacheProviderHintsValue = promptCache?.provider_hints ?? false;
@@ -172,7 +176,8 @@ export function ProfileChatSection({
   const showTopP = !unsupported.has('top_p');
   const showReasoning = !unsupported.has('reasoning_effort');
   const showMaxOutputTokens = !unsupported.has('max_output_tokens');
-  const showGenerationFields = showTemperature || showTopP || showReasoning || showMaxOutputTokens;
+  const showBudget = parameterContract.max_reasoning_tokens?.support === 'supported' && !unsupported.has('max_reasoning_tokens');
+  const showGenerationFields = showBudget || showTemperature || showTopP || showReasoning || showMaxOutputTokens;
   const generationDisabled = disabled || compatibilityLoading;
 
   const handlePromptCacheEnabledChange = (enabled: boolean) => {
@@ -272,13 +277,20 @@ export function ProfileChatSection({
           onChange={(value) => onChange('top_p', value)} disabled={generationDisabled}
         />}
 
+        {showBudget && <ProfileNumberParameter id="chat-max-reasoning-tokens"
+          label={t('profiles.chatSection.reasoningBudget')} value={maxReasoningTokens ?? null}
+          contract={{ ...parameterContract.max_reasoning_tokens, maximum: Math.min(
+            parameterContract.max_reasoning_tokens.maximum ?? Infinity,
+            (maxTokens ?? Number(parameterContract.max_output_tokens?.default ?? Infinity)) - 1,
+          ) }} integer disabled={generationDisabled}
+          onChange={value => onChange('max_reasoning_tokens', value)} />}
         {showReasoning && <div className="profiles-field">
           <label htmlFor="chat-reasoning" className="profiles-field__label">
             {t('profiles.chatSection.reasoning')}
           </label>
           <select
             id="chat-reasoning" className="profiles-field__select"
-            value={reasoningValue} disabled={generationDisabled}
+            value={reasoningValue} disabled={generationDisabled || budgetActive}
             aria-invalid={reasoningInvalid || undefined}
             aria-describedby={reasoningInvalid ? 'chat-reasoning-error' : undefined}
             onChange={(e) => onChange('reasoning_effort', e.target.value === 'model-default' ? null : e.target.value === 'off' ? '' : e.target.value)}
@@ -290,7 +302,7 @@ export function ProfileChatSection({
           </select>
           {!reasoningChoices && <Input
             id="chat-reasoning-custom" label={t('profiles.chatSection.reasoningCustom')}
-            value={reasoningEffort === 'off' ? '' : reasoningEffort ?? ''} disabled={generationDisabled}
+            value={reasoningEffort === 'off' ? '' : reasoningEffort ?? ''} disabled={generationDisabled || budgetActive}
             onChange={(e) => onChange('reasoning_effort', e.target.value)}
           />}
           {reasoningInvalid && <span id="chat-reasoning-error">{t('profiles.chatSection.parameterInvalid')}</span>}

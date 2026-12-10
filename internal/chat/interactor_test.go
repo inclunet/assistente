@@ -650,6 +650,7 @@ func TestPrepareContext_ProfileSlugDoesNotInheritFromGlobalActiveProfile(t *test
 	active := profiles.DefaultProfile()
 	active.Name = "Padrão Ativo"
 	active.Active = true
+	active.Chat.MaxReasoningTokens = testParameterPointer(2048)
 	active.Chat.LLMProvider = "provider-global"
 	active.Chat.Model = "model-global"
 	active.Voice.Assistant.LLMProviderID = "voice-global"
@@ -722,6 +723,18 @@ func TestPrepareContext_ProfileSlugDoesNotInheritFromGlobalActiveProfile(t *test
 		t.Fatalf("Input.LLMProviderID = %q, want %q (cross-profile leak detected)", resp.ActiveProfile.Input.LLMProviderID, profiles.DefaultProviderSentinel)
 	}
 
+	if resp.Params.MaxReasoningTokens != nil {
+		t.Fatalf("perfil sem orçamento herdou %d", *resp.Params.MaxReasoningTokens)
+	}
+	selected, err := inter.PrepareContext(t.Context(), PrepareContextRequest{
+		ConversationID: "1", UserContent: "oi", Params: ChatParams{ProfileSlug: activeSlug},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget := selected.Params.MaxReasoningTokens; budget == nil || *budget != 2048 {
+		t.Fatalf("orçamento do perfil selecionado não chegou à chamada: %v", budget)
+	}
 	if resp.Params.ResponseTimeout != 180 {
 		t.Fatalf("timeout na chamada = %d, esperado 180", resp.Params.ResponseTimeout)
 	}

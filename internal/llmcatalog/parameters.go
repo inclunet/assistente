@@ -45,7 +45,7 @@ func (p Parameter) WithDomain(name string) Parameter {
 		minimum, maximum = 0, math.Inf(1)
 	case "top_p":
 		minimum, maximum = 0, 1
-	case "max_output_tokens":
+	case "max_output_tokens", "max_reasoning_tokens":
 		minimum, maximum = 1, math.MaxInt32
 	default:
 		return p
@@ -197,7 +197,7 @@ func (p Parameter) ValidateValue(name string, value any) error {
 	default:
 		return &ParameterValueError{Field: name, Code: "number"}
 	}
-	if math.IsNaN(number) || math.IsInf(number, 0) || ((name == "max_output_tokens" || name == "context_window") && math.Trunc(number) != number) {
+	if math.IsNaN(number) || math.IsInf(number, 0) || ((name == "max_output_tokens" || name == "max_reasoning_tokens" || name == "context_window") && math.Trunc(number) != number) {
 		return &ParameterValueError{Field: name, Code: "number"}
 	}
 	p = p.WithDomain(name)

@@ -498,7 +498,13 @@ func (p *OpenAIProvider) doStream(ctx context.Context, params openai.ChatComplet
 		if params.MaxCompletionTokens.Valid() || params.MaxTokens.Valid() {
 			limit = fmt.Sprint(finish.OutputLimit)
 		}
-		logging.Infof(ctx, "llm.openai-chat-completions", "limite de geração na requisição: output_limit=%s reasoning_effort_sent=%s", limit, effort)
+		budget := "omitted"
+		if reasoning, ok := params.ExtraFields()["reasoning"].(map[string]any); ok {
+			if n, ok := reasoning["max_tokens"].(int); ok {
+				budget = fmt.Sprint(n)
+			}
+		}
+		logging.Infof(ctx, "llm.openai-chat-completions", "limite de geração na requisição: output_limit=%s reasoning_effort_sent=%s reasoning_budget_sent=%s", limit, effort, budget)
 	}
 
 	if finish.Reason == FinishReasonMaxTokens && len(acc.Choices) > 0 && len(acc.Choices[0].Message.ToolCalls) > 0 {
@@ -704,7 +710,9 @@ func applyChatCompletionsParameters(sdkParams *openai.ChatCompletionNewParams, p
 		sdkParams.TopP = param.NewOpt(*params.TopP)
 	}
 
-	if params.Reasoning() != "" && params.Reasoning() != "off" {
+	if budget := params.MaxReasoningTokens; budget != nil && !params.Compatibility.IsUnsupported(llmcapabilities.CapabilityChatCompletions, llmcapabilities.FieldMaxReasoningTokens) {
+		sdkParams.SetExtraFields(map[string]any{"reasoning": map[string]any{"max_tokens": *budget}})
+	} else if params.Reasoning() != "" && params.Reasoning() != "off" {
 		if !params.Compatibility.IsUnsupported(llmcapabilities.CapabilityChatCompletions, llmcapabilities.FieldReasoningEffort) {
 			sdkParams.ReasoningEffort = shared.ReasoningEffort(params.Reasoning())
 		}

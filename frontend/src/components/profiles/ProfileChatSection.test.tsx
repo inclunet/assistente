@@ -126,6 +126,33 @@ describe('ProfileChatSection', () => {
     onChange: vi.fn(),
   };
 
+  it('só oferece orçamento numérico quando a rota aceita e envia a edição ao perfil', () => {
+    const change = vi.fn();
+    const { rerender } = render(<ProfileChatSection {...defaultProps} onChange={change} parameterContract={{
+      max_reasoning_tokens: { support: 'supported', minimum: 1 },
+    }} />);
+    const budget = screen.getByLabelText('profiles.chatSection.reasoningBudget');
+    fireEvent.change(budget, { target: { value: '2048' } });
+    expect(change).toHaveBeenCalledWith('max_reasoning_tokens', 2048);
+    const view = (value: number | null) => <ProfileChatSection {...defaultProps} onChange={change}
+      parameterContract={{ max_reasoning_tokens: { support: 'supported', minimum: 1 } }}
+      maxReasoningTokens={value} reasoningEffort="high" />;
+    rerender(view(2048));
+    const effort = screen.getByLabelText('Raciocínio (Reasoning)');
+    const custom = screen.getByLabelText('profiles.chatSection.reasoningCustom');
+    expect(effort).toBeDisabled();
+    expect(custom).toBeDisabled();
+    fireEvent.change(budget, { target: { value: '' } });
+    expect(change).toHaveBeenLastCalledWith('max_reasoning_tokens', null);
+    rerender(view(null));
+    expect(effort).toBeEnabled();
+    expect(effort).toHaveValue('high');
+    expect(custom).toBeEnabled();
+    expect(custom).toHaveValue('high');
+    rerender(<ProfileChatSection {...defaultProps} maxReasoningTokens={2048} />);
+    expect(screen.queryByLabelText('profiles.chatSection.reasoningBudget')).toBeNull();
+  });
+
   it('renderiza a seção de chat', () => {
     render(<ProfileChatSection {...defaultProps} />);
     

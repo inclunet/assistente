@@ -2689,6 +2689,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         reasoningOllama: 'Activado (Ollama)',
         reasoningCustom: 'Valor personalizado de razonamiento',
         reasoningOff: 'Omitir parámetro',
+        reasoningBudget: 'Presupuesto de razonamiento por solicitud (tokens)',
         reasoningNone: 'Solicitar desactivación (none)',
         reasoningLow: 'Bajo (low)',
         reasoningMedium: 'Medio (medium)',

@@ -68,10 +68,11 @@ type ChatConfig struct {
 	MinContextMessages int               `json:"min_context_messages,omitempty"` // Mín de mensagens preservadas após sumarização (0 = padrão 10)
 	TopP               *float64          `json:"top_p"`                          // 0.0 a 1.0
 	ResponseTimeout    int               `json:"response_timeout"`               // Inatividade SSE em segundos; zero herda o provedor.
-	ReasoningEffort    *string           `json:"reasoning_effort"`               // off, low, medium, high (vazio = off)
-	EnabledTools       []string          `json:"enabled_tools"`                  // Ferramentas habilitadas (nil = seleção dinâmica/catalogo quando disponível)
-	ToolPolicy         map[string]string `json:"tool_policy,omitempty"`          // Política tri-state por tool: disabled, on_demand, preloaded
-	ToolPolicyDefault  string            `json:"tool_policy_default,omitempty"`  // Estado de tools não listadas: disabled (default) ou on_demand
+	MaxReasoningTokens *int              `json:"max_reasoning_tokens,omitempty"`
+	ReasoningEffort    *string           `json:"reasoning_effort"`              // off, low, medium, high (vazio = off)
+	EnabledTools       []string          `json:"enabled_tools"`                 // Ferramentas habilitadas (nil = seleção dinâmica/catalogo quando disponível)
+	ToolPolicy         map[string]string `json:"tool_policy,omitempty"`         // Política tri-state por tool: disabled, on_demand, preloaded
+	ToolPolicyDefault  string            `json:"tool_policy_default,omitempty"` // Estado de tools não listadas: disabled (default) ou on_demand
 	// EnabledSkills é tri-state:
 	//   - nil: perfil legado, usa fallback por auto_load;
 	//   - []: seleção explícita vazia, todas as skills ficam disabled;
@@ -484,6 +485,9 @@ func (p *Profile) Validate() error {
 	}
 	if p.Chat.RateLimitBurst < 0 || p.Chat.RateLimitBurst > MaxLLMRateLimitValue {
 		return fmt.Errorf("chat.rate_limit_burst must be between 0 (default) and %d", MaxLLMRateLimitValue)
+	}
+	if p.Chat.MaxReasoningTokens != nil && *p.Chat.MaxReasoningTokens < 1 {
+		return fmt.Errorf("chat.max_reasoning_tokens must be positive")
 	}
 	if p.Chat.ReasoningEffort != nil && utf8.RuneCountInString(*p.Chat.ReasoningEffort) > 64 {
 		return fmt.Errorf("chat.reasoning_effort must contain at most 64 characters")

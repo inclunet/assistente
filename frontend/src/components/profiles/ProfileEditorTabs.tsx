@@ -354,6 +354,7 @@ export function ProfileEditorTabs({
             rateLimitEnabled={editingProfile.chat?.rate_limit_enabled ?? true}
             rateLimitRpm={editingProfile.chat?.rate_limit_rpm ?? 60}
             rateLimitBurst={editingProfile.chat?.rate_limit_burst ?? 30}
+            maxReasoningTokens={editingProfile.chat?.max_reasoning_tokens}
             reasoningEffort={editingProfile.chat?.reasoning_effort ?? null}
             promptCache={editingProfile.chat?.prompt_cache}
             debug={editingProfile.chat?.debug}
