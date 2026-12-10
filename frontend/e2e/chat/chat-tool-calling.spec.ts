@@ -106,7 +106,11 @@ test.describe('Chat — tool calls (histórico)', () => {
 
     await expect(page.locator('.tool-calls-section__result-summary')).toHaveCount(0);
     await expect(page.locator('.tool-calls-section__item')).not.toContainText('"bytes"');
-    await expect(page.getByRole('button', { name: /Detalhes técnicos|Technical details|Detalles técnicos/i })).toBeVisible();
+    const card = page.locator('.tool-calls-section__item');
+    await expect(card.getByRole('button')).toHaveCount(1);
+    const details = card.getByRole('button', { name: /Detalhes técnicos|Technical details|Detalles técnicos/i });
+    await card.getByRole('button', { expanded: false }).click();
+    await expect(details).toBeVisible();
   });
 
   test('card comunica o estado terminal da ferramenta', async ({ page, wails }) => {
@@ -138,10 +142,20 @@ test.describe('Chat — tool calls (histórico)', () => {
     }]);
     await wails.waitForApp();
     await expandHistoryChain(page);
-    await page.getByRole('button', { name: /Detalhes técnicos|Technical details|Detalles técnicos/i }).click();
+    const message = page.locator('[data-message-id="01926b90-0000-7000-8000-000000000011"]');
+    await message.press('Enter');
+    await expect(message).toHaveAttribute('aria-modal', 'true');
+    await message.locator('.tool-calls-section__item').getByRole('button', { expanded: false }).press('Enter');
+    const details = message.getByRole('button', { name: /Detalhes técnicos|Technical details|Detalles técnicos/i });
+    await details.press('Enter');
 
     await expect(page.locator('.tool-calls-section__args')).toContainText('clima hoje');
     await expect(page.locator('.tool-calls-section__result-content')).toContainText('Ensolarado');
+    await page.keyboard.press('Escape');
+    await expect(details).toBeFocused();
+    await expect(message).toHaveAttribute('aria-modal', 'true');
+    await page.keyboard.press('Escape');
+    await expect(message).not.toHaveAttribute('aria-modal', 'true');
   });
 
   test('conjunto e cards usam semântica de lista', async ({ page, wails }) => {
