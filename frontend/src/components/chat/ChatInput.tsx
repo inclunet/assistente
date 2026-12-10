@@ -35,7 +35,7 @@ export interface ChatInputProps {
   placeholder?: string;
   maxFiles?: number;
   /** Devolve true quando o handoff para a lista de mensagens foi realizado. */
-  onArrowUp?: () => boolean;
+  onArrowUp?: (input: HTMLTextAreaElement) => boolean;
   /** Se o controle de voz está habilitado */
   voiceEnabled?: boolean;
   message?: string;
@@ -455,6 +455,7 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>((
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229 ||
         (e.repeat && ['Enter', 'Escape', 'Tab'].includes(e.key))) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     // Navegação no menu slash
     if (isSlashMenuOpen) {
       const totalFiltered = filteredSlashItems.length;
@@ -489,7 +490,7 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>((
       }
       if (
         totalFiltered > 0
-        && ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey))
+        && (e.key === 'Tab' || e.key === 'Enter')
       ) {
         e.preventDefault();
         if (filteredSlashItems[activeSlashIndex]) {
@@ -505,8 +506,7 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>((
       }
     }
 
-    if (e.key === 'Enter' && !e.shiftKey) {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'Enter') {
       e.preventDefault();
       if (!disabled && !isStreaming && !isSendPending) {
         handleSend();
@@ -521,12 +521,8 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>((
       return;
     }
     
-    // ArrowUp no início do texto navega para a lista de mensagens
-    if (e.key === 'ArrowUp' && onArrowUp) {
-      const textarea = textareaRef.current;
-      if (textarea && textarea.selectionStart === 0 && textarea.selectionEnd === 0) {
-        if (onArrowUp()) e.preventDefault();
-      }
+    if (e.key === 'ArrowUp' && !isSlashMenuOpen && !e.repeat && onArrowUp && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+      if (onArrowUp(e.currentTarget)) e.preventDefault();
     }
   };
 
@@ -607,10 +603,9 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>((
           placeholder={editorReadOnly ? undefined : placeholder || t('chat.placeholder')}
           rows={1}
           aria-label={t('chat.messageLabel')}
-          role={slashMenuEnabled ? 'combobox' : undefined}
-          aria-autocomplete={slashMenuEnabled ? 'list' : undefined}
-          aria-expanded={slashMenuEnabled ? isSlashMenuOpen : undefined}
-          aria-controls={slashMenuEnabled && isSlashMenuOpen ? slashMenuId : undefined}
+          aria-autocomplete={isSlashMenuOpen ? 'list' : undefined}
+          aria-haspopup={isSlashMenuOpen ? 'listbox' : undefined}
+          aria-controls={isSlashMenuOpen ? slashMenuId : undefined}
           aria-activedescendant={activeSlashOptionId}
           onBlur={() => closeSlashMenu(true)}
         />

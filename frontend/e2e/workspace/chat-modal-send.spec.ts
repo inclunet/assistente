@@ -194,7 +194,7 @@ test('workspace.chat.open cria conversa para terminal, vincula e envia mensagem 
   await wails.clearResponse('GetUICommandResult');
   await wails.clearResponse('CommitWorkspaceTabCommand');
 
-  const textarea = chatModal.getByRole('combobox', { name: /message/i });
+  const textarea = chatModal.getByRole('textbox', { name: /message/i });
   await textarea.fill('teste terminal');
   await textarea.press('Enter');
 

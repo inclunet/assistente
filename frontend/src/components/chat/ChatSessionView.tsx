@@ -25,6 +25,7 @@ import { useShortcutsHelpStore } from '../../store/shortcutsHelpStore';
 import { isModalOpen, useModalId, useModalIsTopmost } from '../ui/Modal';
 import { useWorkspacePanel } from '../workspace/WorkspacePanelContext';
 import { registerWorkspacePanelFocus } from '../workspace/workspacePanelFocusRegistry';
+import { caretOnFirstVisualLine } from './caretOnFirstVisualLine';
 import { useChatKeyboardNav } from '../../hooks/useChatKeyboardNav';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { isBackendId } from '../../lib/idUtils';
@@ -1222,7 +1223,7 @@ function ChatSessionViewContent({
           onMediaFilesChange={setDraftMediaFiles}
           profileSlug={profileSlug || activeProfileSlug}
           agentCommands={agentCommands}
-          onArrowUp={() => {
+          onArrowUp={input => {
             const container = messagesContainerRef.current;
             if (!container) return false;
             // Durante o streaming a última mensagem de nível 0 é a que está em
@@ -1231,7 +1232,7 @@ function ChatSessionViewContent({
             // na lista de forma navegável. (Issue #178)
             const rootMessages = container.querySelectorAll<HTMLElement>('[data-message-node][data-level="0"]');
             const lastMessage = rootMessages[rootMessages.length - 1] ?? null;
-            if (!lastMessage) return false;
+            if (!lastMessage || !caretOnFirstVisualLine(input)) return false;
             lastMessage.focus();
             return document.activeElement === lastMessage;
           }}

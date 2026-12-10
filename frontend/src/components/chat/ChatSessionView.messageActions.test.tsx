@@ -52,7 +52,8 @@ vi.mock('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init() {
 vi.mock('@wailsjs/go/wailsapi/Chat', () => ({ SendMessage: send, RetryMessage: retry }));
 vi.mock('@wailsjs/runtime/runtime', () => ({ EventsOn: () => () => {} }));
 vi.mock('@wailsjs/go/wailsapi/Profiles', () => ({ GetActiveProfile: vi.fn(async () => ({})), GetActiveProfileSlug: vi.fn(async () => 'default') }));
-vi.mock('@wailsjs/go/wailsapi/Skills', () => ({ GetUserInvocableSkillsForProfile: vi.fn(async () => []) }));
+const getSkills = vi.hoisted(() => vi.fn<() => Promise<{ slug: string; name: string }[]>>(async () => []));
+vi.mock('@wailsjs/go/wailsapi/Skills', () => ({ GetUserInvocableSkillsForProfile: getSkills }));
 vi.mock('../../services/audioFeedback', () => ({ playSendSound: vi.fn(), playReceiveSound: vi.fn(), playChatErrorSound: vi.fn() }));
 vi.mock('../../hooks/useAnnouncer', () => ({ announce: announceMessage, useAnnouncer: () => ({ announce: announceMessage, announceRequest: vi.fn() }) }));
 vi.mock('../../services/tts', () => ({ ttsService: { isEnabled: () => false, hasVoiceConfig: vi.fn(() => true), getVolume: () => 1, isSpeaking: () => false, isEnabledForUser: () => false, shouldUseAriaLiveForUser: () => false, isAutoReadEnabled: () => false, stop: vi.fn(), on: vi.fn(), off: vi.fn(), getVoiceContext: vi.fn(() => null), shouldUseAriaLiveForAgent: () => false } }));
@@ -77,6 +78,7 @@ function mount() {
 }
 beforeEach(() => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  getSkills.mockReset().mockResolvedValue([]);
   send.mockReset().mockResolvedValue(id); retry.mockReset().mockResolvedValue(id);
   status = 'succeeded';
   vi.mocked(ttsService.hasVoiceConfig).mockReturnValue(true);
@@ -211,14 +213,17 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     expect(prepareMessage).not.toHaveBeenCalled();
   });
 
-  it('captura foco messages a partir do ChatInput fechado, mas não atravessa autocomplete aberto', () => {
-    mount(); const input = screen.getByRole('combobox'); act(() => input.focus());
-    expect(input).toHaveAttribute('aria-expanded', 'false');
+  it('captura foco messages a partir do ChatInput fechado, mas não atravessa autocomplete aberto', async () => {
+    getSkills.mockResolvedValue([{ slug: 'ajuda', name: 'Ajuda' }]);
+    mount(); const input = screen.getByRole('textbox', { name: /chat\.messageLabel/ }); act(() => input.focus());
+    expect(input).not.toHaveAttribute('aria-controls');
     const target = captureChatNavigationTarget(() => '/', 'chat.focus.messages');
     expect(target).toBeDefined();
     act(() => { expect(target!.open('chat.focus.messages')).toBe(true); });
     expect(screen.getByRole('list')).toHaveFocus();
-    act(() => input.focus()); input.setAttribute('aria-expanded', 'true');
+    act(() => input.focus());
+    await userEvent.type(input, '/ajuda');
+    await screen.findByRole('option');
     expect(captureChatNavigationTarget(() => '/', 'chat.focus.messages')).toBeUndefined();
     expect(input).toHaveFocus(); expect(begin).not.toHaveBeenCalled();
   });
@@ -230,7 +235,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     expect(screen.getByRole('list')).toHaveFocus(); expect(node(secondID)).not.toHaveFocus();
     const input = captureChatNavigationTarget(() => '/', 'chat.focus.input');
     act(() => { expect(input!.open('chat.focus.input')).toBe(true); });
-    expect(screen.getByRole('combobox')).toHaveFocus(); expect(begin).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveFocus(); expect(begin).not.toHaveBeenCalled();
   });
   it('foco messages funciona com região vazia', () => {
     useChatStore.setState(state => ({ conversationInfoById: { [id]: withFixtureProjection({ ...state.conversationInfoById[id] }, { nodes: [] }) } }));
@@ -242,8 +247,8 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
   });
   it('input desabilitado não admite comando de foco', () => {
     mount();
-    (screen.getByRole('combobox') as HTMLTextAreaElement).disabled = true;
-    expect(screen.getByRole('combobox')).toBeDisabled();
+    (screen.getByRole('textbox', { name: /chat\.messageLabel/ }) as HTMLTextAreaElement).disabled = true;
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toBeDisabled();
     expect(captureChatNavigationTarget(() => '/', 'chat.focus.input')).toBeUndefined();
     expect(begin).not.toHaveBeenCalled();
   });
@@ -304,7 +309,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     expect(screen.getByRole('list')).toHaveFocus();
     const input = captureChatNavigationTarget(() => '/', 'chat.focus.input');
     act(() => { expect(input!.open('chat.focus.input')).toBe(true); });
-    expect(screen.getByRole('combobox')).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: /chat\.messageLabel/ })).toHaveFocus();
     act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
     await userEvent.click(await screen.findByRole('menuitem', { name: `${i18next.t('chat.openMessageReadingMode')}, Enter` }));
     await waitFor(() => expect(node()).toHaveAttribute('aria-modal', 'true'));
@@ -342,7 +347,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     mount();
     expect(captureChatMessagingTarget(() => '/', 'chat.message.send_to_editor')).toBeUndefined();
     act(() => node().focus());
-    expect(captureChatMessagingTarget(() => '/', 'chat.message.send_to_editor', undefined, screen.getByRole('combobox'))).toBeUndefined();
+    expect(captureChatMessagingTarget(() => '/', 'chat.message.send_to_editor', undefined, screen.getByRole('textbox', { name: /chat\.messageLabel/ }))).toBeUndefined();
   });
   it.each(['chat.message.copy', 'chat.message.copy_markdown'])('%s prepara ID focado e copia uma vez', async commandID => {
     mount(); const target = capture(commandID); expect(target).toBeDefined();
@@ -361,7 +366,7 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
     mount();
     expect(captureChatMessagingTarget(() => '/', 'chat.message.copy')).toBeUndefined();
     act(() => node().focus());
-    expect(captureChatMessagingTarget(() => '/', 'chat.message.copy', undefined, screen.getByRole('combobox'))).toBeUndefined();
+    expect(captureChatMessagingTarget(() => '/', 'chat.message.copy', undefined, screen.getByRole('textbox', { name: /chat\.messageLabel/ }))).toBeUndefined();
   });
   it('seleção A-B-A durante Prepare invalida sem efeito', async () => {
     mount(); const target = capture('chat.message.copy');

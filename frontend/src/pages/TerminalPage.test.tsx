@@ -548,6 +548,13 @@ describe('TerminalPage', () => {
     const historyNode = document.querySelector<HTMLElement>('.terminal-node')!;
     const focusSpy = vi.spyOn(historyNode, 'focus').mockImplementation(() => {});
     input.focus();
+    fireEvent.change(input, { target: { value: 'echo' } });
+    input.setSelectionRange(2, 2);
+    const editing = createEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent(input, editing);
+    expect(editing.defaultPrevented).toBe(false);
+    expect(focusSpy).not.toHaveBeenCalled();
+    input.setSelectionRange(0, 0);
     const failedHandoff = createEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent(input, failedHandoff);
     expect(failedHandoff.defaultPrevented).toBe(false);

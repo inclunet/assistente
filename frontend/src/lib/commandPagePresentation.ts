@@ -127,7 +127,7 @@ function captureTarget(readPathname: () => string, commandID: string, instanceId
   if (!isPagePresentationCommand(commandID) || !document.hasFocus() || ReadFocusContext().composition === 'active') return;
   const path = readPathname();
   const origin = document.activeElement;
-  if (!instanceId && origin?.closest('[role="menu"],[role="listbox"],[role="combobox"]:not([aria-expanded="false"])')) return;
+  if (!instanceId && origin?.closest('[role="menu"],[role="listbox"],[role="combobox"]:not([aria-expanded="false"]),textarea[aria-autocomplete="list"][aria-controls]')) return;
   const candidates = [...sources].filter(source => {
     const options = source.options();
     return options.pathname === path && options.allowedCommands.includes(commandID) && identity(source) &&

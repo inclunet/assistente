@@ -37,11 +37,11 @@ describe('useChatKeyboardNav', () => {
     vi.clearAllMocks();
   });
 
-  it('move foco do input para a ultima mensagem com ArrowUp', () => {
+  it('deixa ArrowUp do compositor seguir a navegação nativa mesmo com histórico', () => {
     const inputRef = { current: input } as React.RefObject<HTMLTextAreaElement>;
     const messagesContainerRef = { current: container } as React.RefObject<HTMLDivElement>;
 
-    const { result } = renderHook(() =>
+    renderHook(() =>
       useChatKeyboardNav({ inputRef, messagesContainerRef })
     );
 
@@ -51,8 +51,7 @@ describe('useChatKeyboardNav', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     });
 
-    expect(document.activeElement).toBe(messages[messages.length - 1]);
-    expect(result.current.focusedMessageIndex.current).toBe(messages.length - 1);
+    expect(document.activeElement).toBe(input);
   });
 
   it('Escape NÃO é tratado pelo hook (delegado ao sistema de landmarks)', () => {

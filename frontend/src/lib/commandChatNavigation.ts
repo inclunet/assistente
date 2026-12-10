@@ -95,7 +95,7 @@ export function captureChatNavigationTarget(readPathname: () => string, commandI
     const path = readPathname();
     const messageCommand = commandID.startsWith('chat.message.');
     const origin = document.activeElement;
-    if (expectedInstanceId === undefined && origin?.closest('[role="menu"],[role="listbox"],[role="combobox"]:not([aria-expanded="false"])')) return;
+    if (expectedInstanceId === undefined && origin?.closest('[role="menu"],[role="listbox"],[role="combobox"]:not([aria-expanded="false"]),textarea[aria-autocomplete="list"][aria-controls]')) return;
     const candidates = [...records].filter(({ source }) => {
       const context = source.readContext();
       if (!source.allowedCommands.includes(commandID) || context.pathname !== path || !contextValid(source, context, commandID)) return false;
