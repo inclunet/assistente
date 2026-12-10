@@ -44,7 +44,7 @@ export interface MenuItemsOptions {
   onToggleReasoning?: (message: Message) => void; // Mostrar/ocultar reasoning
   isTTSDisabled?: boolean;
   isUser?: boolean;
-  isReasoningExpanded?: boolean | ((messageId: string) => boolean); // Estado atual ou função
+  isReasoningExpanded?: boolean;
 }
 
 function fenceCodeBlock(params: { code: string; language?: string }) {

@@ -158,6 +158,18 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(root()).not.toHaveAttribute('aria-modal');
     expect(executed).toHaveBeenCalledTimes(2);
   });
+  it('R revela a cadeia em uma única ativação após recolher raciocínio expandido', () => {
+    mount(); root().focus();
+    fireEvent.keyDown(root(), { key: 'r' });
+    expect(root().querySelector('.reasoning-section__content')).toBeInTheDocument();
+    fireEvent.click(root().querySelector('.chat-message__chain-toggle')!);
+    expect(root().querySelector('.reasoning-section')).toBeNull();
+    root().focus();
+    fireEvent.keyDown(root(), { key: 'r' });
+    expect(root().querySelector('.reasoning-section__content')).toBeVisible();
+    expect(root()).toHaveFocus();
+    expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(true);
+  });
   it('Enter de botão thread e link não é gesto da mensagem', () => {
     const parent = node(); parent.children = [node(childId, true)]; parent.childCount = 1; seed([parent]); mount();
     const button = root().querySelector<HTMLButtonElement>('.thread-indicator')!;

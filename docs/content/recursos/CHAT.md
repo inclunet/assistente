@@ -42,7 +42,7 @@ terminar, e o foco não é reiniciado a cada trecho. Escape devolve o foco à me
 mensagem; é possível entrar novamente enquanto a geração continua. Isso não
 ativa anúncios automáticos de cada trecho nem outra voz concorrente.
 
-No histórico, a cadeia de etapas e ferramentas começa recolhida, inclusive no
+No histórico, a cadeia de comentários, raciocínio e ferramentas começa recolhida, inclusive no
 modo de leitura, e pode ser expandida pelo botão da mensagem. Ao terminar uma
 resposta em andamento, a cadeia também é recolhida. Se você estiver lendo a mensagem, com
 foco em um elemento da cadeia ou com um diálogo de ferramenta aberto, ela
@@ -321,7 +321,7 @@ O turno é apresentado de cima para baixo: mensagens intermediárias, ferramenta
 da rodada, próximas etapas e resposta final. A conclusão fica depois da
 atividade, inclusive após reabrir a conversa. O controle de recolher a cadeia
 oculta os detalhes sem mover a conclusão para cima nem duplicá-la; a cadeia
-não é recolhida automaticamente ao terminar. Em turnos sem texto, o aviso de
+preserva a leitura em andamento ao terminar. Em turnos sem texto, o aviso de
 ausência de resposta aparece depois das ferramentas.
 
 Cada ferramenta mostra uma ação curta e seu estado. As ferramentas nativas

@@ -177,7 +177,6 @@ function ChatSessionViewContent({
     loadEndMessages,
     loadMessageChildren,
     loadConversationSession,
-    isConversationReasoningExpanded,
     origin,
     conversationId,
     draftMessage,
@@ -740,11 +739,6 @@ function ChatSessionViewContent({
       if (target?.canOpen('chat.message.reasoning.toggle')) requestChatNavigationCommand('chat.message.reasoning.toggle', target.instanceId);
       disposeMenuNavigation();
     },
-    isReasoningExpanded: (messageId: string) => (
-      conversation?.id
-        ? isConversationReasoningExpanded(conversation.id, messageId)
-        : false
-    ),
     isTTSDisabled,
   });
 
@@ -1114,7 +1108,7 @@ function ChatSessionViewContent({
   );
 
   const handleMessageContextMenu = useCallback(
-    (event: React.MouseEvent, message: Message, retain?: import('./MessageInteractionContext').RetainMessageInteraction) => {
+    (event: React.MouseEvent, message: Message, retain?: import('./MessageInteractionContext').RetainMessageInteraction, reasoningExpanded?: boolean) => {
       const capturedMessage = { ...message };
       const root = rootRef.current;
       const instance = root && getChatMessageNavigationInstanceId(root, message.id);
@@ -1126,7 +1120,7 @@ function ChatSessionViewContent({
         menuNavigationTargets.current.set(capturedMessage, { read, reasoning });
         menuNavigationLeases.current = [read, reasoning].filter((target): target is ChatNavigationTarget => !!target);
       }
-      showMenu(event, capturedMessage, message.role === 'user', retain);
+      showMenu(event, capturedMessage, message.role === 'user', retain, reasoningExpanded);
     },
     [disposeMenuNavigation, showMenu],
   );

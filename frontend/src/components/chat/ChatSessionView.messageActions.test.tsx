@@ -272,11 +272,21 @@ describe('ChatSessionView message actions — superfície/lista/registry reais',
   });
   it('menu real alterna raciocínio somente do nó capturado', async () => {
     useChatStore.setState(state => ({ conversationInfoById: { [id]: withFixtureProjection({ ...state.conversationInfoById[id] }, { nodes: fixtureProjection(state.conversationInfoById[id]).nodes!.map(item => nodeFixture({ ...item,
-        message: messageFixture({ ...item.message, role: 'assistant', turnSegments: [{ type: 'reasoning', content: 'raciocínio ' + item.message.id }] }) })) }) } }));
+        message: messageFixture({ ...item.message, role: 'assistant', turnSegments: [{ type: 'reasoning', content: 'raciocínio ' + item.message.id }, { type: 'text', content: 'progresso' }] }) })) }) } }));
     mount(); act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
     await userEvent.click(await screen.findByRole('menuitem', { name: /Ver raciocínio do modelo/ }));
     expect(useChatStore.getState().isConversationReasoningExpanded(id, firstID, surface.sessionKey)).toBe(true);
     expect(useChatStore.getState().isConversationReasoningExpanded(id, secondID, surface.sessionKey)).toBe(false);
+    const chain = node().querySelector<HTMLButtonElement>('.chat-message__chain-toggle')!;
+    expect(chain).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(chain);
+    expect(chain).toHaveAttribute('aria-expanded', 'false');
+    act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Ver raciocínio do modelo/ }));
+    expect(chain).toHaveAttribute('aria-expanded', 'true');
+    act(() => node().focus()); fireEvent.keyUp(node(), { key: 'ContextMenu' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Ocultar raciocínio do modelo/ }));
+    expect(useChatStore.getState().isConversationReasoningExpanded(id, firstID, surface.sessionKey)).toBe(false);
     expect(begin).not.toHaveBeenCalled();
   });
   it('comandos expand/collapse aplicam o estado à thread real sem escolher outro nó', () => {

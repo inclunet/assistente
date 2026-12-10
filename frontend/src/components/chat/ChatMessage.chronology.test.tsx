@@ -191,12 +191,28 @@ describe('cronologia de ChatMessage', () => {
       message={{ ...message, isStreaming: before && transition === 'terminal' }}
       isReading={before && transition === 'sair da leitura'} isReasoningExpanded />;
     const { rerender } = render(view(true));
+    if (transition === 'sair da leitura') fireEvent.click(screen.getByRole('button', { name: 'chat.expandChain' }));
     const header = document.querySelector<HTMLButtonElement>('.reasoning-section__header')!;
     header.focus();
     expect(screen.getByRole('region', { name: 'chat.reasoningContent' })).toHaveTextContent('segunda página');
     rerender(view(false));
     expect(header).toHaveFocus();
     expect(screen.getByRole('region', { name: 'chat.reasoningContent' })).toHaveTextContent('segunda página');
+  });
+  it('recolhe raciocínio e comentários juntos, mesmo com a preferência de raciocínio expandido', () => {
+    const message = messageFor('collapsed', { content: 'conclusão', turnSegments: [
+      { type: 'reasoning', content: 'primeira análise' }, { type: 'text', content: 'comentário' },
+      { type: 'reasoning', content: 'segunda análise' }, { type: 'text', content: 'conclusão' },
+    ] });
+    render(<ChatMessage message={message} isReading isReasoningExpanded />);
+    expect(document.querySelector('.reasoning-section')).toBeNull();
+    expect(screen.getByText('conclusão')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'chat.expandChain' }));
+    expect(screen.getByText('primeira análise')).toBeVisible();
+    expect(screen.getByText('segunda análise')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'chat.collapseChain' }));
+    expect(document.querySelector('.reasoning-section')).toBeNull();
+    expect(screen.getByText('conclusão')).toBeVisible();
   });
   it('oferece só o controle de raciocínio quando a resposta termina sem outra atividade', () => {
     render(<ChatMessage message={messageFor('only-reasoning', {
