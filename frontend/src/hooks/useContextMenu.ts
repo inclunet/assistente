@@ -16,7 +16,7 @@ export interface UseContextMenuResult {
   menuVisible: boolean;
   menuPosition: { x: number; y: number };
   menuItems: MenuItem[];
-  showMenu: (event: React.MouseEvent, message: Message, isUser: boolean, retain?: RetainMessageInteraction) => void;
+  showMenu: (event: React.MouseEvent, message: Message, isUser: boolean, retain?: RetainMessageInteraction, reasoningExpanded?: boolean) => void;
   hideMenu: () => void;
 }
 
@@ -42,7 +42,7 @@ export function useContextMenu(options: MenuItemsOptions): UseContextMenuResult 
     latestOptionsRef.current = options;
   }, [options]);
 
-  const showMenu = useCallback((event: React.MouseEvent, message: Message, isUser: boolean, retain?: RetainMessageInteraction) => {
+  const showMenu = useCallback((event: React.MouseEvent, message: Message, isUser: boolean, retain?: RetainMessageInteraction, reasoningExpanded?: boolean) => {
     event.preventDefault();
     if (restoreTimerRef.current !== null) clearTimeout(restoreTimerRef.current);
     const releasePrevious = releaseInteractionRef.current;
@@ -53,14 +53,7 @@ export function useContextMenu(options: MenuItemsOptions): UseContextMenuResult 
     triggerElementRef.current = (event.currentTarget as HTMLElement) || (event.target as HTMLElement);
     triggerConversationIdRef.current = String(message.conversationId || '') || null;
 
-    // Verifica estado de expansão do reasoning no momento de mostrar o menu
     const currentOptions = latestOptionsRef.current;
-    const reasoningExpanded = currentOptions.isReasoningExpanded
-      ? (typeof currentOptions.isReasoningExpanded === 'function'
-          ? currentOptions.isReasoningExpanded(message.id)
-          : currentOptions.isReasoningExpanded)
-      : false;
-
     const items = getMessageMenuItems(message, {
       ...currentOptions,
       isUser,

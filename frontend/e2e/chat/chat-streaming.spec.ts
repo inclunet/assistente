@@ -492,7 +492,10 @@ test.describe('Chat — thinking/reasoning', () => {
       hadToolCalls: false,
     });
 
-    // A seção de raciocínio deve continuar visível (colapsável)
+    const chain = page.locator('.chat-message__chain-toggle');
+    await expect(chain).toHaveAttribute('aria-expanded', 'false');
+    await expect(reasoning).toHaveCount(0);
+    await chain.click();
     await expect(reasoning).toBeVisible();
   });
 
@@ -514,7 +517,10 @@ test.describe('Chat — thinking/reasoning', () => {
     ]);
 
     await wails.waitForApp();
-    await page.waitForSelector('.reasoning-section', { timeout: 5_000 });
+    const chain = page.locator('.chat-message__chain-toggle');
+    await expect(chain).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.reasoning-section')).toHaveCount(0);
+    await chain.click();
 
     const header = page.locator('.reasoning-section__header');
     await expect(header).toBeVisible();

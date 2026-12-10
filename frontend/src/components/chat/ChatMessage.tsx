@@ -24,6 +24,11 @@ const HEAVY_MARKDOWN_CONTENT_LENGTH = 8_000;
 const HEAVY_ARIA_CONTENT_PREVIEW_LENGTH = 1_200;
 const HEAVY_AGENTIC_SEGMENT_COUNT = 8;
 
+export interface ReasoningDisclosure {
+  expanded: boolean;
+  revealChain(): boolean;
+}
+
 export interface ChatMessageProps {
   message: Message;
   navigationLabelId?: string;
@@ -47,6 +52,7 @@ export interface ChatMessageProps {
   // Reasoning/Thinking props
   isThinking?: boolean; // Se está recebendo reasoning
   isReasoningExpanded?: boolean; // Se o reasoning está expandido
+  reasoningDisclosureRef?: React.Ref<ReasoningDisclosure>;
   onToggleReasoning?: () => void; // Callback para toggle do reasoning
   // Audio playback
   isPlayingAudio?: boolean; // Se está reproduzindo áudio desta mensagem
@@ -75,6 +81,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   isThinking = false,
   isReasoningExpanded = false,
   onToggleReasoning,
+  reasoningDisclosureRef,
   isPlayingAudio = false,
   editorTargets,
   onSendToEditor,
@@ -111,6 +118,15 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   const chainSegments = rawTurnSegments;
   const hasCollapsibleActivity = chainSegments.some(segment => segment.type !== 'reasoning');
   const showActivity = isAgenticStreaming || isChainExpanded;
+  const showReasoning = !hasCollapsibleActivity || showActivity;
+  React.useImperativeHandle(reasoningDisclosureRef, () => ({
+    expanded: showReasoning && isReasoningExpanded,
+    revealChain() {
+      if (showReasoning) return false;
+      setIsChainExpanded(true);
+      return true;
+    },
+  }), [showReasoning, isReasoningExpanded]);
   const expandedConclusionContent = conclusionContent;
   const showConclusionAfterChain = !effectiveIsStreaming && (!isChainExpanded || isToolOnlyTurn) && !!conclusionContent;
 
@@ -205,7 +221,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
     }
 
     let reasoningPreview = '';
-    if (isReasoningExpanded && !isThinking) {
+    if (showReasoning && isReasoningExpanded && !isThinking) {
       const limit = REASONING_PREVIEW_SOURCE_LENGTH;
       for (const segment of rawTurnSegments) {
         if (segment.type !== 'reasoning' || !segment.content) continue;
@@ -221,7 +237,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       isStreaming: effectiveIsStreaming,
       timePrefix,
       relativeTime,
-      isReasoningExpanded: isReasoningExpanded && !isThinking,
+      isReasoningExpanded: showReasoning && isReasoningExpanded && !isThinking,
       reasoning: reasoningPreview,
       toolLabels,
       toolCallsHasTextEdit,
@@ -491,7 +507,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
             >
               {chainSegments.map((seg, idx) => (
                 <React.Fragment key={seg.segmentId ?? idx}>
-                  {seg.type === 'reasoning' && seg.content && (
+                  {showReasoning && seg.type === 'reasoning' && seg.content && (
                     <ReasoningSection reasoning={seg.content}
                       isStreaming={isThinking && idx === chainSegments.length - 1}
                       isExpanded={isReasoningExpanded} tabNavigationEnabled={isReading}

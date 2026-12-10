@@ -38,7 +38,7 @@ export interface MessageListProps {
   onJumpToStart?: () => Promise<void> | void;
   onJumpToEnd?: () => Promise<void> | void;
   // Callbacks de ações
-  onContextMenu?: (event: React.MouseEvent, message: Message, retain?: RetainMessageInteraction) => void;
+  onContextMenu?: (event: React.MouseEvent, message: Message, retain?: RetainMessageInteraction, reasoningExpanded?: boolean) => void;
   onSpeak?: (message: Message) => void;
   onCopy?: (message: Message, markdown: boolean) => void;
   onEdit?: (message: Message) => void;
