@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { announce } from './useAnnouncer';
 
 export type RenderedContentNavigationProfile = 'modal' | 'scoped';
@@ -115,7 +115,7 @@ export function useRenderedContentNavigation({
   handleEscapeOutsideRef.current = profile === 'scoped' && Boolean(handleEscapeOutside);
   handleEscapeRef.current = handleEscape;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !isActive) return;
 
@@ -184,7 +184,9 @@ export function useRenderedContentNavigation({
       }
       previousContentAttrs.current = null;
       previousElementAttrs.current = null;
-      if (restoreFocusRef.current) previousActiveElement.current?.focus();
+      const previous = previousActiveElement.current;
+      if (restoreFocusRef.current && previous?.isConnected && !previous.closest('[hidden], [inert], [aria-hidden="true"]') &&
+        (element.contains(document.activeElement) || document.activeElement === document.body)) previous.focus();
     };
   }, [elementRef, isActive]);
 
@@ -235,7 +237,7 @@ export function useRenderedContentNavigation({
         return;
       }
 
-      if (profileRef.current !== 'modal' || event.key !== 'Tab') return;
+      if (profileRef.current !== 'modal' || event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
 
       const focusableElements = Array.from(
         element.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),

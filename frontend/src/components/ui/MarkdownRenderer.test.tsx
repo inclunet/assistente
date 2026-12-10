@@ -13,8 +13,10 @@ const accessibleMermaidMocks = vi.hoisted(() => ({
   renderAccessibleMermaid: vi.fn(),
 }));
 
+const { navigate, browserOpen } = vi.hoisted(() => ({ navigate: vi.fn(), browserOpen: vi.fn() }));
+vi.mock('@wailsjs/runtime/runtime', async (original) => ({ ...await original<typeof import('@wailsjs/runtime/runtime')>(), BrowserOpenURL: browserOpen }));
 vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
 }));
 
 vi.mock('../../hooks/useAnchoredContextMenu', () => ({
@@ -69,13 +71,35 @@ describe('MarkdownRenderer', () => {
     );
   });
 
-  it('renderiza markdown e ajusta links para nova aba', () => {
+  it('abre o link web no navegador do sistema e cancela a navegação do WebView', () => {
     render(<MarkdownRenderer content="[Link](http://example.com)" />);
 
     const link = screen.getByRole('link', { name: 'Link' });
-    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).not.toHaveAttribute('target');
+    expect(fireEvent.click(link)).toBe(false);
+    expect(browserOpen).toHaveBeenCalledWith('http://example.com');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('ativa o deeplink pelo teclado sem enviá-lo ao navegador', () => {
+    render(<MarkdownRenderer content="[Histórico](assistente://navigate/history)" tabNavigation="enabled" />);
+    const link = screen.getByRole('link');
+    browserOpen.mockClear();
+    fireEvent.keyDown(link, { key: 'Enter' });
+    expect(navigate).toHaveBeenCalledWith('/history');
+    expect(browserOpen).not.toHaveBeenCalled();
+  });
+
+  it('abre HTTP(S) com o botão do meio e bloqueia ações internas nesse gesto', () => {
+    navigate.mockClear();
+    browserOpen.mockClear();
+    render(<MarkdownRenderer content="[Web](https://example.org) [Histórico](assistente://navigate/history)" />);
+    for (const link of screen.getAllByRole('link')) {
+      expect(fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
+    }
+    expect(browserOpen.mock.calls).toEqual([['https://example.org']]);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('habilita links na ordem de Tab somente quando a região está em leitura', () => {

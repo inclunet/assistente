@@ -283,6 +283,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
     // receber Enter/Espaço/Setas sem que os atalhos da mensagem os interceptem.
     // A propagação para aqui; o comportamento padrão do controle permanece.
     if (isReading) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       e.stopPropagation();
       return;
     }

@@ -1,7 +1,7 @@
 import { logger } from '../../utils/logger';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useOpenContentLink } from '../../hooks/useOpenContentLink';
 import MarkdownIt from 'markdown-it';
 import type { MarkdownReferences } from '../../lib/markdownToHtml';
 import DOMPurify from 'dompurify';
@@ -10,7 +10,8 @@ import { Menu, type MenuItem } from '../menu';
 import { useAnchoredContextMenu } from '../../hooks/useAnchoredContextMenu';
 import { loadMonacoLanguage } from '../../lib/monacoLanguageLoader';
 import { markdownItDeepLink } from '../../lib/markdownItDeepLink';
-import { isDeepLink, parseDeepLink, executeDeepLink } from '../../lib/deepLinks';
+import { contentLinkKind } from '../../lib/contentLinkKind';
+import { isDeepLink } from '../../lib/deepLinks';
 import {
   createMermaidErrorContent,
   loadMermaid,
@@ -166,7 +167,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   const editorsRef = useRef<Map<string, MonacoEditor>>(new Map());
   const monacoApiRef = useRef<MonacoModule | null>(null);
   const mermaidRenderRunRef = useRef(0);
-  const navigate = useNavigate();
+  const openLink = useOpenContentLink();
   const tabStopsEnabled = tabNavigation === 'enabled';
 
   const canSendToEditor = Boolean(enableSendToEditorButtons && onSendToEditor);
@@ -672,6 +673,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
     const root = containerRef.current;
     if (!root) return;
     root.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+      if (contentLinkKind(anchor.getAttribute('href') ?? '')) anchor.removeAttribute('target');
       anchor.tabIndex = tabStopsEnabled ? 0 : -1;
     });
   }, [tabStopsEnabled]);
@@ -1006,39 +1008,26 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
     ]
   );
 
-  const handleDeepLinkClick = useCallback(
-    (e: MouseEvent) => {
-      const target = (e.target as HTMLElement).closest('a.deep-link') as HTMLAnchorElement | null;
-      if (!target) return;
+  const handleLinkClick = useCallback((event: MouseEvent) => {
+    if (event.defaultPrevented || (event.type === 'auxclick' && event.button !== 1)) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!link) return;
+    const url = link.getAttribute('data-deep-link') ?? link.getAttribute('href') ?? '';
+    const kind = contentLinkKind(url);
+    if (!kind) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type !== 'auxclick' || kind === 'web') openLink(url);
+  }, [openLink]);
 
-      const uri = target.getAttribute('data-deep-link') || target.getAttribute('href') || '';
-      const action = parseDeepLink(uri);
-      if (!action) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      void executeDeepLink(action, { navigate });
-    },
-    [navigate],
-  );
-
-  const handleDeepLinkKeydown = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-
-      const target = e.target as HTMLElement;
-      if (!target.classList.contains('deep-link')) return;
-
-      const uri = target.getAttribute('data-deep-link') || (target as HTMLAnchorElement).href || '';
-      const action = parseDeepLink(uri);
-      if (!action) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      void executeDeepLink(action, { navigate });
-    },
-    [navigate],
-  );
+  const handleDeepLinkKeydown = useCallback((event: KeyboardEvent) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a.deep-link') : null;
+    if (!link) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) link.click();
+  }, []);
 
   const html = useMemo(() => {
     const rendered = md.render(content || '', references ? { references: Object.create(references) } : {});
@@ -1062,10 +1051,12 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
 
     const container = containerRef.current;
     if (container) {
-      container.addEventListener('click', handleDeepLinkClick as EventListener);
+      container.addEventListener('click', handleLinkClick as EventListener);
+      container.addEventListener('auxclick', handleLinkClick as EventListener);
       container.addEventListener('keydown', handleDeepLinkKeydown as EventListener);
       cleanups.push(() => {
-        container.removeEventListener('click', handleDeepLinkClick as EventListener);
+        container.removeEventListener('click', handleLinkClick as EventListener);
+        container.removeEventListener('auxclick', handleLinkClick as EventListener);
         container.removeEventListener('keydown', handleDeepLinkKeydown as EventListener);
       });
     }
@@ -1081,7 +1072,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
       });
       editorsRef.current.clear();
     };
-  }, [addContextMenus, closeMenu, configureLinkTabStops, handleDeepLinkClick, handleDeepLinkKeydown, html, renderMermaidDiagrams, setupImages]);
+  }, [addContextMenus, closeMenu, configureLinkTabStops, handleLinkClick, handleDeepLinkKeydown, html, renderMermaidDiagrams, setupImages]);
 
   return (
     <>

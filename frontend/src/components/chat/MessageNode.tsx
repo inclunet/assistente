@@ -1,5 +1,6 @@
 import { Button } from '../ui/Button';
 import { logger } from '../../utils/logger';
+import { parseDeepLink } from '../../lib/deepLinks';
 import { hasMessageReasoning } from '../../lib/chatMessageTree';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -158,9 +159,9 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
   const hasChildren = node.childCount > 0 || children.length > 0;
 
   const navigationInstanceId = useId();
-  const panel = useOptionalWorkspacePanel();
   const modalId = useModalId();
   const owner = useAuthStore(state => state.user);
+  const panel = useOptionalWorkspacePanel();
   const navigationLive = React.useRef({ node, conversationId, sessionKey, commandPathname, panel, isReading, isEditing, onContextMenu, onLoadChildren });
   navigationLive.current = { node, conversationId, sessionKey, commandPathname, panel, isReading, isEditing, onContextMenu, onLoadChildren };
   const navigationListeners = React.useRef(new Set<() => void>());
@@ -394,6 +395,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
     // lista: links, botões e o role=document precisam receber suas teclas
     // nativamente. Escape continua sob responsabilidade do useVirtualModal.
     if (isReading) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       e.stopPropagation();
       return;
     }
@@ -608,6 +610,10 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       data-chat-navigation-instance={navigationInstanceId}
       data-message-node
       data-message-id={node.message.id}
+      onClickCapture={isReading ? event => {
+        const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-deep-link]') : null;
+        if (link && !event.defaultPrevented && parseDeepLink(link.dataset.deepLink ?? '')) setIsReading(false);
+      } : undefined}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       tabIndex={-1}

@@ -1,0 +1,45 @@
+import { createContext, useCallback, useContext } from 'react';
+import { flushSync } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
+import { useModalId } from '../components/ui/Modal';
+import { queueWorkspacePanelFocus } from '../components/workspace/workspacePanelFocusRegistry';
+import { getModalRegistrySnapshot, isModalOpen } from '../lib/modalRegistry';
+import { openContentLink } from '../lib/deepLinks';
+import type { ChatSurfaceIdentity } from '../services/chatSessionRegistry';
+import { useWorkspaceChatModalStore } from '../store/workspaceChatModalStore';
+import { useWorkspaceStore } from '../store/workspaceStore';
+
+export const ChatLinkSource = createContext<ChatSurfaceIdentity | null>(null);
+
+export function useOpenContentLink() {
+  const source = useContext(ChatLinkSource);
+  const modalId = useModalId();
+  const navigate = useNavigate();
+  return useCallback((url: string) => {
+    const workspaceId = useWorkspaceStore.getState().workspace?.id;
+    let previousFocus = document.activeElement;
+    const sourceMessage = previousFocus?.closest('.message-node');
+    openContentLink(url, {
+      navigate,
+      focusTab: tabId => {
+        const current = () => {
+          const ws = useWorkspaceStore.getState().workspace;
+          return !!ws && ws.id === workspaceId && ws.activeTabId === tabId && !isModalOpen() &&
+            (window.location.hash === '' || window.location.hash.split('?')[0] === '#/') &&
+            (document.activeElement === previousFocus || document.activeElement === sourceMessage || document.activeElement === document.body);
+        };
+        if (useWorkspaceStore.getState().workspace?.activeTabId === tabId) queueWorkspacePanelFocus(tabId, current, undefined, undefined, undefined, true);
+      },
+    }, () => {
+      if (source?.surfaceType !== 'modal') return true;
+      const modal = useWorkspaceChatModalStore.getState();
+      const registry = getModalRegistrySnapshot();
+      if (!modal.isOpen || !modalId || registry.topID !== modalId || registry.ids.length !== 1 ||
+        modal.boundTabId !== source.tabId || modal.boundConversationId !== source.conversationId ||
+        modal.boundSurface?.sessionKey !== source.sessionKey) return false;
+      flushSync(() => modal.close());
+      previousFocus = document.activeElement;
+      return !isModalOpen();
+    });
+  }, [modalId, navigate, source]);
+}

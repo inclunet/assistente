@@ -78,6 +78,7 @@ export function useContextMenu(options: MenuItemsOptions): UseContextMenuResult 
     
     // Restaura foco ao elemento que abriu o menu (exceto se edição foi iniciada)
     if (restoreTimerRef.current !== null) clearTimeout(restoreTimerRef.current);
+    const focusAtDismiss = document.activeElement;
     restoreTimerRef.current = setTimeout(() => {
       restoreTimerRef.current = null;
       // Verifica se deve pular a restauração de foco (ex: edição iniciada)
@@ -99,7 +100,8 @@ export function useContextMenu(options: MenuItemsOptions): UseContextMenuResult 
         // terminar o timer de fechamento do menu que abriu essa leitura.
         const active = document.activeElement;
         const reading = active instanceof Element && active.closest('[role="document"],.message-node--reading');
-        if (!reading && !triggerElementRef.current.closest('[inert]')) triggerElementRef.current.focus();
+        if (!reading && triggerElementRef.current.isConnected && !triggerElementRef.current.closest('[hidden], [inert], [aria-hidden="true"]') &&
+          (!active || active === focusAtDismiss || active === document.body || active === triggerElementRef.current || active.closest('[role="menu"]'))) triggerElementRef.current.focus();
         triggerElementRef.current = null;
       }
       triggerConversationIdRef.current = null;

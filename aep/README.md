@@ -1218,7 +1218,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0020](0020-mcp-implementation.md) | Implementação do Model Context Protocol (MCP) — núcleo, extensões e política de execução local | 🚧 In Progress |
 | [0021](0021-mcp-native-mode.md) | MCP Modo Nativo (v9; plano estável, identidade MCP e diagnóstico sem ruído de rotina entregues; qualificação real pendente) | 🚧 In Progress |
 | [0022](0022-welcome-wizard.md) | Welcome Wizard — provas de conexão no serviço de provedores, com falha de transporte local (issue #1008) | ✅ Done |
-| [0023](0023-deep-links.md) | Deep Links Internos (`assistente://`) | ✅ Done |
+| [0023](0023-deep-links.md) | Deep Links Internos (`assistente://`) | ✅ Done — roteamento compartilhado na leitura e no menu de mensagens |
 | [0024](0024-speech-architecture.md) | Arquitetura de Voz (TTS/STT) | 🚧 In Progress |
 | [0025](0025-interaction-profiles.md) | Arquitetura de Perfis de Interação por Voz (v2) | 🗄️ Superseded |
 | [0026](0026-credential-fixes.md) | Correções no Sistema de Credenciais | ✅ Done |
@@ -1288,7 +1288,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0091](0091-dialogos-de-decisao-unificados.md) | Diálogos de decisão unificados e ilhas documentais (Windows + NVDA) | ✅ Done |
 | [0092](0092-filesystem-path-trust-allowlist.md) | Allowlist escopável de paths fora do sandbox (filesystem trust) | ✅ Done |
 | [0093](0093-leitura-documentos-como-markdown.md) | Leitura unificada de documentos como Markdown (`read_file` / busca) | ✅ Done |
-| [0094](0094-navegacao-em-conteudo-renderizado.md) | Navegação em conteúdo renderizado | ✅ Done |
+| [0094](0094-navegacao-em-conteudo-renderizado.md) | Navegação em conteúdo renderizado | ✅ Done — isolamento da leitura vinculado ao painel ativo |
 | [0095](0095-mermaid-acessivel-e-resiliente.md) | Mermaid acessível e resiliente | ✅ Done |
 | [0096](0096-baseline-operacional-de-tools-por-perfil.md) | Baseline operacional de tools por perfil, incluindo administração sob demanda | ✅ Done |
 | [0097](0097-capabilities-de-protocolo-por-provedor.md) | Capabilities de protocolo configuráveis por provedor | 🚧 In Progress — leitura de raciocínio público no streaming de Chat Completions |

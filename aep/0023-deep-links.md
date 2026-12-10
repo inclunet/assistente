@@ -15,6 +15,8 @@ Os links usam o protocolo customizado `assistente://` e são renderizados como *
 
 ---
 
+A área de leitura e o submenu de links da mensagem compartilham o mesmo roteamento. Endereços HTTP e HTTPS seguem para o navegador padrão pelo runtime Wails. O chat modal libera a própria instância antes da navegação interna. A abertura de uma aba encaminha o foco ao painel selecionado pelo registro do workspace. O parser do aplicativo valida os destinos `assistente://` antes da execução. Regressões em `MarkdownRenderer.test.tsx` e `messageMenuItems.test.ts`.
+
 ## Formato do Protocolo
 
 ```

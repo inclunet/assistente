@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Button } from 'antd';
 import { useChatStore, type Message } from '../../store/chatStore';
 import { requestConfirm } from '../../store/confirmStore';
+import { ChatLinkSource, useOpenContentLink } from '../../hooks/useOpenContentLink';
 import { executeDeepLink } from '../../lib/deepLinks';
 import { handleError, ErrorSeverity } from '../../utils/errorHandler';
 import { useWorkspaceStore } from '../../store/workspaceStore';
@@ -78,7 +79,7 @@ export function ChatSessionView({
   profileSlug,
 }: ChatSessionViewProps) {
   return (
-    <ChatSessionProvider surface={surface}>
+    <ChatLinkSource.Provider value={surface}><ChatSessionProvider surface={surface}>
       <ChatSessionViewControllerBridge
         variant={variant}
         surface={surface}
@@ -87,7 +88,7 @@ export function ChatSessionView({
         showShortcutsHelp={showShortcutsHelp}
         profileSlug={profileSlug}
       />
-    </ChatSessionProvider>
+    </ChatSessionProvider></ChatLinkSource.Provider>
   );
 }
 
@@ -388,6 +389,7 @@ function ChatSessionViewContent({
   const messagingInstance = useRef(`chat-messaging-${crypto.randomUUID()}`);
   const voiceSetupPromptPendingRef = useRef(false);
   const navigate = useNavigate();
+  const onOpenLink = useOpenContentLink();
   const messagingLive = useRef({ controller, conversationId, origin, draftMessage, draftMediaFiles, effectiveFailedMessage, isLoading, isInteractiveSurface, pathname, modalIsTopmost, showContinueEnabled, t });
   messagingLive.current = { controller, conversationId, origin, draftMessage, draftMediaFiles, effectiveFailedMessage, isLoading, isInteractiveSurface, pathname, modalIsTopmost, showContinueEnabled, t };
   const messagingUser = useAuthStore(state => state.user);
@@ -699,6 +701,7 @@ function ChatSessionViewContent({
   }, [requestMessaging]);
 
   const { menuVisible, menuPosition, menuItems, showMenu, hideMenu } = useContextMenu({
+    onOpenLink,
     isReadOnly: () => !!presentation?.readOnly,
     sessionKey: origin.sessionKey,
     onCopy: (message, markdown) => { requestMessaging(markdown ? 'chat.message.copy_markdown' : 'chat.message.copy', { messageId: message.id }); },

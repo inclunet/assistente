@@ -511,6 +511,61 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(lease.open('chat.message.reasoning.toggle')).toBe(false);
     expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(false);
   });
+  it('encerra a leitura ao seguir um link interno mesmo com a mensagem montada', () => {
+    const message = node();
+    const content = '[Histórico](assistente://navigate/history)';
+    message.message.content = content;
+    message.message.turnSegments = [{ type: 'text', content }];
+    seed([message]);
+    mount();
+    root().focus();
+    fireEvent.keyDown(root(), { key: 'Enter' });
+    expect(root()).toHaveAttribute('aria-modal', 'true');
+    const link = root().querySelector<HTMLAnchorElement>('a[data-deep-link]')!;
+    link.focus();
+    fireEvent.keyDown(link, { key: 'Enter' });
+    expect(root()).not.toHaveAttribute('aria-modal');
+    expect(document.querySelector('[data-rendered-content-inert]')).toBeNull();
+  });
+  it.each([['Tab', false], ['Tab', true], ['PageDown', false], ['PageUp', false]] as const)(
+    'permite ao resolvedor receber Ctrl+%s durante a leitura (Shift=%s)', (key, shiftKey) => {
+      seed([node()]);
+      mount();
+      root().focus();
+      fireEvent.keyDown(root(), { key: 'Enter' });
+      const link = root().querySelector('a')!;
+      link.focus();
+      const received = vi.fn();
+      window.addEventListener('keydown', received);
+      try {
+        const event = createEvent.keyDown(link, { key, ctrlKey: true, shiftKey });
+        fireEvent(link, event);
+        expect(received).toHaveBeenCalledOnce();
+        expect(event.defaultPrevented).toBe(false);
+      } finally {
+        window.removeEventListener('keydown', received);
+      }
+    },
+  );
+  it('libera o destino quando um painel em leitura fica oculto e não reabre ao voltar', () => {
+    seed([node()]);
+    const view = (active: boolean) => <MemoryRouter initialEntries={['/chat']}>
+      <button id="destino">Destino</button><div hidden={!active}>
+        <WorkspacePanelProvider value={{ tab, isActive: active }}><ChatSessionProvider surface={surface}><Tree /></ChatSessionProvider></WorkspacePanelProvider>
+      </div></MemoryRouter>;
+    const { rerender } = render(view(true));
+    root().focus();
+    fireEvent.keyDown(root(), { key: 'Enter' });
+    const destination = document.getElementById('destino')!;
+    expect(destination).toHaveAttribute('inert');
+    rerender(view(false));
+    expect(destination).not.toHaveAttribute('inert');
+    expect(root()).not.toHaveAttribute('aria-modal');
+    destination.focus();
+    rerender(view(true));
+    expect(destination).toHaveFocus();
+    expect(root()).not.toHaveAttribute('aria-modal');
+  });
   it('permite abrir o raciocínio pelo botão da própria mensagem em leitura', () => {
     const message = node(); message.message.turnSegments = [{type: 'reasoning', content: 'x'.repeat(10000) + '\n\n[fonte](https://example.org)'}]; seed([message]); mount();
     root().focus();
