@@ -28,7 +28,14 @@ export function useOpenContentLink() {
             (window.location.hash === '' || window.location.hash.split('?')[0] === '#/') &&
             (document.activeElement === previousFocus || document.activeElement === sourceMessage || document.activeElement === document.body);
         };
-        if (useWorkspaceStore.getState().workspace?.activeTabId === tabId) queueWorkspacePanelFocus(tabId, current, undefined, undefined, undefined, true);
+        const focusSelectedTab = () => {
+          if (!current()) return;
+          const selected = document.querySelector<HTMLButtonElement>('.ws-tabs button[role="tab"][aria-selected="true"]');
+          if (selected?.dataset.tabValue === tabId) selected.focus();
+        };
+        if (useWorkspaceStore.getState().workspace?.activeTabId === tabId) {
+          queueWorkspacePanelFocus(tabId, current, undefined, focusSelectedTab, undefined, true);
+        }
       },
     }, () => {
       if (source?.surfaceType !== 'modal') return true;

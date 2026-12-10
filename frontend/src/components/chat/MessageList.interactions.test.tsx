@@ -66,6 +66,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); restoreDimensions(); });
 
 describe('portais pertencentes à mensagem', () => {
+  it('preserva Ctrl+Home e Ctrl+End durante uma interação com a mensagem', () => {
+    const jump = vi.fn();
+    render(<Editing.Provider value="item-0"><MessageList threadedMessages={nodes(1)}
+      onJumpToStart={jump} onJumpToEnd={jump} /></Editing.Provider>);
+    const editor = screen.getByRole('textbox', { name: 'edição' });
+    for (const key of ['Home', 'End']) {
+      expect(fireEvent.keyDown(editor, { key, ctrlKey: true })).toBe(true);
+    }
+    expect(jump).not.toHaveBeenCalled();
+  });
   it('transfere menu para edição quando o timer termina antes do autofocus', async () => {
     const initial = nodes(40);
     const view = render(<Surface items={initial} />);

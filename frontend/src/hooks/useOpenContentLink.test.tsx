@@ -35,18 +35,18 @@ function Links() {
 }
 function Host() {
   const open = useWorkspaceChatModalStore(s => s.isOpen);
-  return <MemoryRouter><button id="destino">Destino</button><Modal isOpen={open} title="Mensagem" onClose={() => {}}>
+  return <MemoryRouter><div className="ws-tabs"><button role="tab" aria-selected="true" data-tab-value="chat">Aba de destino</button></div><button id="destino">Destino</button><Modal isOpen={open} title="Mensagem" onClose={() => {}}>
     <ChatLinkSource.Provider value={surface}><Links /></ChatLinkSource.Provider>
   </Modal></MemoryRouter>;
 }
 afterEach(cleanup);
-it('mantém o modal para web e libera o foco do chat já visitado ao seguir o deeplink', async () => {
+it.each([true, false])('libera o modal e foca o destino conforme a prontidão do painel (%s)', async ready => {
   await useWorkspaceStore.getState().initialize();
   useWorkspaceChatModalStore.setState({ isOpen: true, boundSurface: surface, boundTabId: 'editor', boundConversationId: 'origem' });
   render(<Host />);
   const dest = document.getElementById('destino')!;
   const deferredFocus = vi.fn(() => false);
-  const unregister = registerWorkspacePanelFocus('chat', deferredFocus, () => { dest.focus(); return document.activeElement === dest; });
+  const unregister = registerWorkspacePanelFocus('chat', deferredFocus, () => { dest.focus(); return document.activeElement === dest; }, () => ready);
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Web' }));
     expect(browserOpen).toHaveBeenCalledWith('https://example.org');
@@ -55,7 +55,7 @@ it('mantém o modal para web e libera o foco do chat já visitado ao seguir o de
     link.focus();
     fireEvent.click(link);
     await act(flushWorkspaceNavigation);
-    await waitFor(() => expect(dest).toHaveFocus());
+    await waitFor(() => expect(ready ? dest : screen.getByRole('tab')).toHaveFocus());
     expect(useWorkspaceChatModalStore.getState().isOpen).toBe(false);
     expect(useWorkspaceStore.getState().workspace?.activeTabId).toBe('chat');
     expect(deferredFocus).not.toHaveBeenCalled();
