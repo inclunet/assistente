@@ -43,7 +43,7 @@
 }
 
 .tool-calls-section__item-header:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--color-focus);
 }
 
 .tool-calls-section__item--failed .tool-calls-section__intent {
