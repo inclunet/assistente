@@ -24,6 +24,11 @@ const HEAVY_MARKDOWN_CONTENT_LENGTH = 8_000;
 const HEAVY_ARIA_CONTENT_PREVIEW_LENGTH = 1_200;
 const HEAVY_AGENTIC_SEGMENT_COUNT = 8;
 
+export interface ReasoningDisclosure {
+  expanded: boolean;
+  revealChain(): boolean;
+}
+
 export interface ChatMessageProps {
   message: Message;
   navigationLabelId?: string;
@@ -47,7 +52,7 @@ export interface ChatMessageProps {
   // Reasoning/Thinking props
   isThinking?: boolean; // Se está recebendo reasoning
   isReasoningExpanded?: boolean; // Se o reasoning está expandido
-  revealReasoningChainRef?: React.Ref<() => boolean>;
+  reasoningDisclosureRef?: React.Ref<ReasoningDisclosure>;
   onToggleReasoning?: () => void; // Callback para toggle do reasoning
   // Audio playback
   isPlayingAudio?: boolean; // Se está reproduzindo áudio desta mensagem
@@ -76,7 +81,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   isThinking = false,
   isReasoningExpanded = false,
   onToggleReasoning,
-  revealReasoningChainRef,
+  reasoningDisclosureRef,
   isPlayingAudio = false,
   editorTargets,
   onSendToEditor,
@@ -114,11 +119,14 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
   const hasCollapsibleActivity = chainSegments.some(segment => segment.type !== 'reasoning');
   const showActivity = isAgenticStreaming || isChainExpanded;
   const showReasoning = !hasCollapsibleActivity || showActivity;
-  React.useImperativeHandle(revealReasoningChainRef, () => () => {
-    if (showReasoning) return false;
-    setIsChainExpanded(true);
-    return true;
-  }, [showReasoning]);
+  React.useImperativeHandle(reasoningDisclosureRef, () => ({
+    expanded: showReasoning && isReasoningExpanded,
+    revealChain() {
+      if (showReasoning) return false;
+      setIsChainExpanded(true);
+      return true;
+    },
+  }), [showReasoning, isReasoningExpanded]);
   const expandedConclusionContent = conclusionContent;
   const showConclusionAfterChain = !effectiveIsStreaming && (!isChainExpanded || isToolOnlyTurn) && !!conclusionContent;
 

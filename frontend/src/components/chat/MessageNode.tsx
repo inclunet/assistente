@@ -4,7 +4,7 @@ import { ExitLinkReading } from '../../hooks/useOpenContentLink';
 import { hasMessageReasoning } from '../../lib/chatMessageTree';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChatMessage } from './ChatMessage';
+import { ChatMessage, type ReasoningDisclosure } from './ChatMessage';
 import { MessageNode as MessageNodeType, Message, useChatStore } from '../../store/chatStore';
 import { useChatNodeSessionState, useChatTimelineSource } from './ChatSessionContext';
 import { playBumpSound } from '../../services/audioFeedback';
@@ -40,7 +40,7 @@ export interface MessageNodeProps {
   onFocusSiblingIndex?: (index: number) => void;
   onJumpToStart?: () => void | Promise<void>;
   onJumpToEnd?: () => void | Promise<void>;
-  onContextMenu?: (e: React.MouseEvent, message: Message, retain?: RetainMessageInteraction) => void;
+  onContextMenu?: (e: React.MouseEvent, message: Message, retain?: RetainMessageInteraction, reasoningExpanded?: boolean) => void;
   onSpeak?: (message: Message) => void;
   onCopy?: (message: Message, markdown: boolean) => void;
   onEdit?: (message: Message) => void;
@@ -79,7 +79,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
   
   // IMPORTANTE: messageId deve ser definido primeiro, pois é usado em hooks abaixo
   const messageId = node.message.id;
-  const revealReasoningChainRef = React.useRef<() => boolean>(null);
+  const reasoningDisclosureRef = React.useRef<ReasoningDisclosure>(null);
   const {
     conversationId,
     sessionKey,
@@ -277,7 +277,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
         }
         if (id === 'chat.message.reasoning.toggle') {
           const wasExpanded = useChatStore.getState().isConversationReasoningExpanded(conversationId, live.node.message.id, sessionKey);
-          const openedChain = revealReasoningChainRef.current?.() ?? false;
+          const openedChain = reasoningDisclosureRef.current?.revealChain() ?? false;
           if (!openedChain || !wasExpanded) toggleConversationReasoningExpanded(conversationId, live.node.message.id);
           announce(t(wasExpanded && !openedChain ? 'chat.reasoningHidden' : 'chat.reasoningShown'));
           return true;
@@ -292,7 +292,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
         if (id === 'chat.message.menu.open' && live.onContextMenu) {
           const rect = root.getBoundingClientRect();
           live.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: rect.left + rect.width / 2,
-            clientY: rect.top + rect.height / 2, currentTarget: root, target: root } as unknown as React.MouseEvent, live.node.message, retainInteraction);
+            clientY: rect.top + rect.height / 2, currentTarget: root, target: root } as unknown as React.MouseEvent, live.node.message, retainInteraction, reasoningDisclosureRef.current?.expanded);
           return true;
         }
         return false;
@@ -644,7 +644,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
             onCancelEdit={handleCancelEdit}
             isThinking={node.message.timelineItem?.metadata.thinking ?? false}
             isReasoningExpanded={reasoningExpanded}
-            revealReasoningChainRef={revealReasoningChainRef}
+            reasoningDisclosureRef={reasoningDisclosureRef}
             onToggleReasoning={() => requestNavigation('chat.message.reasoning.toggle')}
             isPlayingAudio={isPlayingAudio}
           />
