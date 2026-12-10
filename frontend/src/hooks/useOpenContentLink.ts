@@ -11,8 +11,11 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 
 export const ChatLinkSource = createContext<ChatSurfaceIdentity | null>(null);
 
+export const ExitLinkReading = createContext<(() => void) | undefined>(undefined);
+
 export function useOpenContentLink() {
   const source = useContext(ChatLinkSource);
+  const exitReading = useContext(ExitLinkReading);
   const modalId = useModalId();
   const navigate = useNavigate();
   return useCallback((url: string) => {
@@ -38,7 +41,10 @@ export function useOpenContentLink() {
         }
       },
     }, () => {
-      if (source?.surfaceType !== 'modal') return true;
+      if (source?.surfaceType !== 'modal') {
+        exitReading?.();
+        return true;
+      }
       const modal = useWorkspaceChatModalStore.getState();
       const registry = getModalRegistrySnapshot();
       if (!modal.isOpen || !modalId || registry.topID !== modalId || registry.ids.length !== 1 ||
@@ -48,5 +54,5 @@ export function useOpenContentLink() {
       previousFocus = document.activeElement;
       return !isModalOpen();
     });
-  }, [modalId, navigate, source]);
+  }, [exitReading, modalId, navigate, source]);
 }

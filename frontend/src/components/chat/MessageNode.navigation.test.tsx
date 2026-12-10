@@ -7,7 +7,7 @@ import { setFixtureSourceUnavailable } from './canonicalPresentationFixture';
 vi.mock('./useChatTimelinePresentation', async () => import('./canonicalPresentationFixture'));
 import { act, cleanup, createEvent, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MessageNode, type MessageNodeProps } from './MessageNode';
 import { ChatSessionProvider } from './ChatSessionContext';
 import { WorkspacePanelProvider } from '../workspace/WorkspacePanelContext';
@@ -511,19 +511,23 @@ describe('MessageNode navigation — registry, Provider, store e leitura reais',
     expect(lease.open('chat.message.reasoning.toggle')).toBe(false);
     expect(useChatStore.getState().isConversationReasoningExpanded(cid, mid, surface.sessionKey)).toBe(false);
   });
-  it('encerra a leitura ao seguir um link interno mesmo com a mensagem montada', () => {
+  it.each(['teclado', 'clique'])('abre um link interno por %s e encerra a leitura de uma mensagem longa', modo => {
+    function Local() { return <output data-testid="rota">{useLocation().pathname}</output>; }
     const message = node();
-    const content = '[Histórico](assistente://navigate/history)';
+    const content = 'texto '.repeat(1500) + '[Histórico](assistente://navigate/history)';
     message.message.content = content;
     message.message.turnSegments = [{ type: 'text', content }];
     seed([message]);
-    mount();
+    const view = render(<MemoryRouter initialEntries={['/chat']}><Local /><WorkspacePanelProvider value={{ tab, isActive: true }}>
+      <ChatSessionProvider surface={surface}><Tree /></ChatSessionProvider></WorkspacePanelProvider></MemoryRouter>);
     root().focus();
     fireEvent.keyDown(root(), { key: 'Enter' });
     expect(root()).toHaveAttribute('aria-modal', 'true');
     const link = root().querySelector<HTMLAnchorElement>('a[data-deep-link]')!;
     link.focus();
-    fireEvent.keyDown(link, { key: 'Enter' });
+    if (modo === 'teclado') fireEvent.keyDown(link, { key: 'Enter' });
+    else fireEvent.click(link);
+    expect(view.getByTestId('rota')).toHaveTextContent('/history');
     expect(root()).not.toHaveAttribute('aria-modal');
     expect(document.querySelector('[data-rendered-content-inert]')).toBeNull();
   });

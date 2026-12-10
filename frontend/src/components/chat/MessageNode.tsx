@@ -1,6 +1,6 @@
 import { Button } from '../ui/Button';
 import { logger } from '../../utils/logger';
-import { parseDeepLink } from '../../lib/deepLinks';
+import { ExitLinkReading } from '../../hooks/useOpenContentLink';
 import { hasMessageReasoning } from '../../lib/chatMessageTree';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -95,6 +95,7 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
   const editDraft = useChatMessageEditDraft(nodeRef, node.message, conversationId, sessionKey, commandPathname, presentation);
   const { isEditing, editContent } = editDraft;
   const [isReading, setIsReading] = useState(false);
+  const exitReading = useCallback(() => setIsReading(false), []);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
   // Virtual modal: transforma a mensagem em "dialog" para leitores de tela
@@ -610,10 +611,6 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       data-chat-navigation-instance={navigationInstanceId}
       data-message-node
       data-message-id={node.message.id}
-      onClickCapture={isReading ? event => {
-        const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-deep-link]') : null;
-        if (link && !event.defaultPrevented && parseDeepLink(link.dataset.deepLink ?? '')) setIsReading(false);
-      } : undefined}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       tabIndex={-1}
@@ -624,29 +621,31 @@ export const MessageNode: React.FC<MessageNodeProps> = React.memo(({
       aria-expanded={hasChildren ? isExpanded : undefined}
     >
       <div className="message-node__content">
-        <ChatMessage
-          message={node.message}
-          navigationLabelId={navigationInstanceId}
-          hasThreadIndicator={hasChildren}
-          threadChildCount={node.childCount || children.length}
-          isThreadExpanded={isExpanded}
-          isThreadLoading={isLoading}
-          onThreadToggle={handleToggle}
-          onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); requestNavigation('chat.message.menu.open'); }}
-          onSpeak={handleSpeak}
-          editorTargets={editorTargets}
-          onSendToEditor={onSendToEditor}
-          isReading={isReading}
-          isEditing={isEditing}
-          editContent={editContent}
-          onEditContentChange={editDraft.change}
-          onSaveEdit={handleSaveEdit}
-          onCancelEdit={handleCancelEdit}
-          isThinking={node.message.timelineItem?.metadata.thinking ?? false}
-          isReasoningExpanded={reasoningExpanded}
-          onToggleReasoning={() => requestNavigation('chat.message.reasoning.toggle')}
-          isPlayingAudio={isPlayingAudio}
-        />
+        <ExitLinkReading.Provider value={isReading ? exitReading : undefined}>
+          <ChatMessage
+            message={node.message}
+            navigationLabelId={navigationInstanceId}
+            hasThreadIndicator={hasChildren}
+            threadChildCount={node.childCount || children.length}
+            isThreadExpanded={isExpanded}
+            isThreadLoading={isLoading}
+            onThreadToggle={handleToggle}
+            onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); requestNavigation('chat.message.menu.open'); }}
+            onSpeak={handleSpeak}
+            editorTargets={editorTargets}
+            onSendToEditor={onSendToEditor}
+            isReading={isReading}
+            isEditing={isEditing}
+            editContent={editContent}
+            onEditContentChange={editDraft.change}
+            onSaveEdit={handleSaveEdit}
+            onCancelEdit={handleCancelEdit}
+            isThinking={node.message.timelineItem?.metadata.thinking ?? false}
+            isReasoningExpanded={reasoningExpanded}
+            onToggleReasoning={() => requestNavigation('chat.message.reasoning.toggle')}
+            isPlayingAudio={isPlayingAudio}
+          />
+        </ExitLinkReading.Provider>
       </div>
 
       {isExpanded && threadWindow?.metadata.hasBefore && <Button disabled={presentation?.loading} onClick={() => navigateThread('older')}>{t('chat.loadOlderMessages')}</Button>}
