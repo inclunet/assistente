@@ -328,7 +328,11 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
 
   const loadPage = useCallback((direction: PageFocus['direction'], trigger: MessageWindowLoadTrigger, load?: (trigger: MessageWindowLoadTrigger) => Promise<void> | void) => {
     const previous = pendingPageFocus.current;
-    if (previous && !(direction === 'end' && previous.editing?.signal.aborted)) return Promise.resolve();
+    if (previous) {
+      if (direction !== 'end' || (previous.direction === 'end' && !previous.editing?.signal.aborted)) return Promise.resolve();
+      previous.editing?.abort();
+      setCompletedPageFocus(null);
+    }
     const { items, origin } = boundaryNavigation.current;
     const active = document.activeElement;
     const editing = direction === 'end' ? new AbortController() : undefined;
@@ -342,16 +346,18 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
         active.addEventListener(event, cancel, { signal: editing.signal });
       }
     }
-    const intent: PageFocus | null = trigger === 'navigation' ? {
+    const intent: PageFocus = {
       direction, active, origin, editing,
       previousEdge: direction === 'end' ? undefined : items[direction === 'older' ? 0 : items.length - 1]?.itemId,
-    } : null;
+    };
     pendingPageFocus.current = intent;
     let result: Promise<void> | void;
     try { result = load?.(trigger); }
     catch { editing?.abort(); if (pendingPageFocus.current === intent) pendingPageFocus.current = null; return Promise.resolve(); }
     return Promise.resolve(result).then(() => {
-      if (intent && pendingPageFocus.current === intent) setCompletedPageFocus(intent);
+      if (pendingPageFocus.current !== intent) return;
+      if (trigger === 'navigation') setCompletedPageFocus(intent);
+      else pendingPageFocus.current = null;
     }, () => {
       editing?.abort();
       if (pendingPageFocus.current === intent) pendingPageFocus.current = null;
@@ -365,9 +371,11 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     };
   }, [origin]);
   React.useImperativeHandle(focusLatestRef, () => needsTail => {
-    if (!displayMessages.length || interactions.current.size || (needsTail && !onJumpToEnd)) return false;
-    if (!needsTail && focusSiblingByIndex(displayMessages.length - 1)) return true;
-    void loadPage('end', 'navigation', needsTail ? onJumpToEnd : undefined);
+    const pending = pendingPageFocus.current;
+    const loadTail = needsTail || (!!pending && pending.direction !== 'end');
+    if (!displayMessages.length || interactions.current.size || (loadTail && !onJumpToEnd)) return false;
+    if (!pending && !loadTail && focusSiblingByIndex(displayMessages.length - 1)) return true;
+    void loadPage('end', 'navigation', loadTail ? onJumpToEnd : undefined);
     return true;
   }, [displayMessages.length, focusSiblingByIndex, loadPage, onJumpToEnd]);
   useLayoutEffect(() => {
@@ -375,6 +383,7 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     if (!pending || pendingPageFocus.current !== pending) return;
     const target = displayMessages[pageFocusIndex];
     const finish = () => {
+      if (pendingPageFocus.current !== pending) return;
       pending.editing?.abort();
       pendingPageFocus.current = null;
       setCompletedPageFocus(null);

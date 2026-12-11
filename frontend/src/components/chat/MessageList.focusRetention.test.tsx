@@ -2,6 +2,7 @@ import { windowFixture } from '../../test/chatWindowFixture';
 import { nodeFixture } from '../../test/chatPresentationFixture';
 import type { MessageNode } from '../../lib/chatMessageTree';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MessageList } from './MessageList';
 
@@ -178,6 +179,40 @@ it.each(['older', 'newer'])('foca a primeira mensagem nova em janela virtualizad
   view.rerender(<MessageList threadedMessages={direction === 'older' ? [...next, before[0]] : [before[2], ...next]} {...props} />);
   await waitFor(() => expect(view.getByTestId(direction === 'older' ? 'nova-79' : 'nova-0')).toHaveFocus());
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each(['teclado', 'rolagem'])('o salto do compositor ao fim substitui uma paginação pendente por %s', async trigger => {
+  const focusLatestRef = createRef<(needsTail: boolean) => boolean>();
+  let finishOlder!: () => void;
+  let finishEnd!: () => void;
+  const older = vi.fn(() => new Promise<void>(resolve => { finishOlder = resolve; }));
+  const end = vi.fn(() => new Promise<void>(resolve => { finishEnd = resolve; }));
+  const surface = (items: MessageNode[], hasAfter: boolean) => <>
+    <textarea aria-label="compositor" />
+    <MessageList threadedMessages={items} messageWindow={windowFixture({ hasBefore: true, hasAfter })}
+      focusLatestRef={focusLatestRef} onLoadOlder={older} onJumpToEnd={end} />
+  </>;
+  const view = render(surface(nodes(2), false));
+  const first = view.getByTestId('item-0');
+  const input = view.getByRole('textbox', { name: 'compositor' });
+  if (trigger === 'teclado') {
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: 'ArrowUp' });
+    act(() => input.focus());
+  } else {
+    act(() => input.focus());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fireEvent.scroll(view.container.querySelector('.message-list')!);
+  }
+  expect(older).toHaveBeenCalledOnce();
+  expect(focusLatestRef.current!(false)).toBe(true);
+  expect(end).toHaveBeenCalledOnce();
+  view.rerender(surface(nodes(2, 'antiga'), true));
+  await act(async () => finishOlder());
+  expect(input).toHaveFocus();
+  view.rerender(surface(nodes(2, 'fim'), false));
+  await act(async () => finishEnd());
+  expect(view.getByTestId('fim-1')).toHaveFocus();
 });
 
 it.each([false, true])('delta intermediário não consome foco de paginação; rejeitada=%s', async rejected => {

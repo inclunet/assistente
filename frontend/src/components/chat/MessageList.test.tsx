@@ -427,6 +427,7 @@ describe('MessageList', () => {
     Object.defineProperty(container, 'scrollTop', { configurable: true, value: 0 });
     fireEvent.scroll(container);
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    await act(async () => { await Promise.resolve(); });
 
     Object.defineProperty(container, 'scrollTop', { configurable: true, value: 800 });
     fireEvent.scroll(container);
