@@ -854,14 +854,24 @@ export function buildWailsMockScript(): string {
     const limit = window.limit || 80;
     const cursor = window.cursor ? rows.findIndex(row => (row.message || row).id === window.cursor) : -1;
     const end = cursor >= 0 && window.direction === 'before' ? cursor : rows.length;
-    const start = cursor >= 0 && window.direction === 'after' ? cursor + 1 :
+    let start = cursor >= 0 && window.direction === 'after' ? cursor + 1 :
       window.anchor === 'start' ? 0 : Math.max(0, end - limit);
-    const items = rows.slice(start, Math.min(start + limit, end)).map(row => ({ ...canonicalItem(row), scopeParentId: window.scopeParentId }));
+    const idOf = row => (row.message || row).id;
+    let selected = rows.slice(start, Math.min(start + limit, end));
+    const retained = window.retainedItemIds || [];
+    const retentionBlocked = window.mode === 'followTail' && retained.some(id =>
+      !selected.some(row => idOf(row) === id) && rows.some(row => idOf(row) === id));
+    if (retentionBlocked) {
+      const membership = new Set(window.ids);
+      selected = rows.filter(row => membership.has(idOf(row)));
+      start = rows.indexOf(selected[0]);
+    }
+    const items = selected.map(row => ({ ...canonicalItem(row), scopeParentId: window.scopeParentId }));
     const hasBefore = start > 0;
     const hasAfter = start + items.length < rows.length;
     return { ...window, epoch: 'e2e-epoch', windowRevision: String(window.revision),
       sequence: String(sequenceFor(window.conversationId)), items, orderedItemIds: items.map(item => item.itemId),
-      retainedItemIds: window.retainedItemIds || [], retentionBlocked: false,
+      retainedItemIds: retained.filter(id => selected.some(row => idOf(row) === id)), retentionBlocked,
       totalCount: rows.length, startIndex: start, endIndex: start + items.length - 1,
       hasBefore, hasAfter, beforeCursor: hasBefore ? items[0]?.itemId : '', afterCursor: hasAfter ? items[items.length - 1]?.itemId : '' };
   }
@@ -906,9 +916,11 @@ export function buildWailsMockScript(): string {
     const patches = windows.map(window => {
       const previousRevision = String(window.revision++);
       const snapshot = timelineSnapshot(window);
+      const replaceItems = contentChanged || window.ids.length !== snapshot.orderedItemIds.length ||
+        window.ids.some((id, index) => id !== snapshot.orderedItemIds[index]);
       const patch = { windowId: window.windowId, previousRevision, revision: String(window.revision),
-        splices: contentChanged ? [{ index: 0, deleteCount: window.ids.length, insertIds: snapshot.orderedItemIds }] : [],
-        items: contentChanged ? snapshot.items : [], metadata: snapshot };
+        splices: replaceItems ? [{ index: 0, deleteCount: window.ids.length, insertIds: snapshot.orderedItemIds }] : [],
+        items: replaceItems ? snapshot.items : [], metadata: snapshot };
       window.ids = snapshot.orderedItemIds;
       return patch;
     });
