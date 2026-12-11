@@ -21,6 +21,7 @@ import { MessageListViewportAnchor } from './MessageListViewportAnchor';
 export type MessageWindowLoadTrigger = 'scroll' | 'navigation';
 
 export interface MessageListProps {
+  focusLatestRef?: React.Ref<(needsTail: boolean) => boolean>;
   onRetainedItemsChange?: (itemIds: string[]) => void;
   isLoading?: boolean;
   loadingText?: string; // Optional custom loading text
@@ -64,6 +65,7 @@ const VIRTUAL_OVERSCAN = 6;
 
 export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProps>((
   {
+    focusLatestRef,
     onRetainedItemsChange,
     isLoading = false,
     loadingText,
@@ -170,9 +172,22 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     onRetainedItemsChange?.([...new Set([...interactionKeys, ...(focusedKey ? [focusedKey] : []), ...(focusedItem ? [focusedItem] : [])])]);
   }, [focusedKey, focusedItem, interactionKeys, onRetainedItemsChange]);
   const focusedIndex = focusedKey === null ? -1 : displayMessages.findIndex(node => node.itemId === focusedKey);
+  type PageFocus = {
+    direction: 'older' | 'newer' | 'end';
+    active: Element | null;
+    previousEdge?: string;
+    origin: typeof origin;
+    editing?: AbortController;
+  };
+  const pendingPageFocus = useRef<PageFocus | null>(null);
+  const [completedPageFocus, setCompletedPageFocus] = useState<PageFocus | null>(null);
+  const pageStep = completedPageFocus?.direction === 'newer' ? 1 : -1;
+  const previousEdgeIndex = completedPageFocus ? displayMessages.findIndex(node => node.itemId === completedPageFocus.previousEdge) : -1;
+  const pageFocusIndex = !completedPageFocus ? -1 : previousEdgeIndex >= 0 ? previousEdgeIndex + pageStep
+    : pageStep < 0 ? displayMessages.length - 1 : 0;
   const retainedIndexes = useMemo(() => displayMessages.flatMap((node, index) =>
-    index === focusedIndex || interactionKeys.includes(node.itemId) ? [index] : []
-  ), [displayMessages, focusedIndex, interactionKeys]);
+    index === pageFocusIndex || index === focusedIndex || interactionKeys.includes(node.itemId) ? [index] : []
+  ), [displayMessages, focusedIndex, interactionKeys, pageFocusIndex]);
   const rangeExtractor = useCallback((range: Range) => {
     const visible = defaultRangeExtractor(range);
     return [...new Set([...visible, ...retainedIndexes])].sort((a, b) => a - b);
@@ -219,10 +234,11 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     }
   }, [focusSiblingByIndex]);
 
-  const boundaryNavigation = useRef({ count: displayMessages.length, focus: focusMessageAtIndex });
+  const currentWindow = { count: displayMessages.length, focus: focusMessageAtIndex, items: displayMessages, origin };
+  const boundaryNavigation = useRef(currentWindow);
   useLayoutEffect(() => {
-    boundaryNavigation.current = { count: displayMessages.length, focus: focusMessageAtIndex };
-  }, [displayMessages.length, focusMessageAtIndex]);
+    boundaryNavigation.current = currentWindow;
+  });
   const jumpToBoundary = useCallback(async (edge: 'start' | 'end') => {
     if (interactions.current.size > 0) return;
     try { await (edge === 'start' ? onJumpToStart?.() : onJumpToEnd?.()); }
@@ -294,7 +310,7 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     // Atualização de conteúdo não deve afastar a mensagem em interação/leitura.
-    if (focusedKeyRef.current !== null || interactions.current.size > 0) return;
+    if (pendingPageFocus.current || focusedKeyRef.current !== null || interactions.current.size > 0) return;
     suppressNextScrollLoadRef.current = true;
     if (shouldVirtualize && displayMessages.length > 0) {
       // Garante que o último item esteja montado/medido antes do ajuste final.
@@ -310,36 +326,63 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     }, behavior === 'smooth' ? 500 : 0);
   };
 
-  type PageFocus = { direction: 'older' | 'newer'; active: Element | null };
-  const pendingPageFocus = useRef<PageFocus | null>(null);
-  const [completedPageFocus, setCompletedPageFocus] = useState<PageFocus | null>(null);
-  const loadPage = useCallback((direction: 'older' | 'newer', trigger: MessageWindowLoadTrigger, load?: (trigger: MessageWindowLoadTrigger) => Promise<void> | void) => {
-    const intent: PageFocus | null = trigger === 'navigation' ? { direction, active: document.activeElement } : null;
+  const loadPage = useCallback((direction: PageFocus['direction'], trigger: MessageWindowLoadTrigger, load?: (trigger: MessageWindowLoadTrigger) => Promise<void> | void) => {
+    if (pendingPageFocus.current) return Promise.resolve();
+    const { items, origin } = boundaryNavigation.current;
+    const active = document.activeElement;
+    const editing = direction === 'end' ? new AbortController() : undefined;
+    if (editing && active) {
+      const cancel = () => editing.abort();
+      for (const event of ['blur', 'input', 'keydown', 'pointerdown', 'select']) {
+        active.addEventListener(event, cancel, { signal: editing.signal });
+      }
+    }
+    const intent: PageFocus | null = trigger === 'navigation' ? {
+      direction, active, origin, editing,
+      previousEdge: direction === 'end' ? undefined : items[direction === 'older' ? 0 : items.length - 1]?.itemId,
+    } : null;
     pendingPageFocus.current = intent;
     let result: Promise<void> | void;
     try { result = load?.(trigger); }
-    catch { if (pendingPageFocus.current === intent) pendingPageFocus.current = null; return Promise.resolve(); }
+    catch { editing?.abort(); if (pendingPageFocus.current === intent) pendingPageFocus.current = null; return Promise.resolve(); }
     return Promise.resolve(result).then(() => {
       if (intent && pendingPageFocus.current === intent) setCompletedPageFocus(intent);
     }, () => {
+      editing?.abort();
       if (pendingPageFocus.current === intent) pendingPageFocus.current = null;
     });
   }, []);
+  useEffect(() => () => {
+    pendingPageFocus.current?.editing?.abort();
+    pendingPageFocus.current = null;
+  }, []);
+  React.useImperativeHandle(focusLatestRef, () => needsTail => {
+    if (!displayMessages.length || interactions.current.size || (needsTail && !onJumpToEnd)) return false;
+    if (!needsTail && focusSiblingByIndex(displayMessages.length - 1)) return true;
+    void loadPage('end', 'navigation', needsTail ? onJumpToEnd : undefined);
+    return true;
+  }, [displayMessages.length, focusSiblingByIndex, loadPage, onJumpToEnd]);
   useLayoutEffect(() => {
     const pending = completedPageFocus;
     if (!pending || pendingPageFocus.current !== pending) return;
-    const index = pending.direction === 'older' ? displayMessages.length - 1 : 0;
-    const target = displayMessages[index];
-    if (!target) { pendingPageFocus.current = null; return; }
-    if (shouldVirtualize) rowVirtualizer.scrollToIndex(index, { align: 'auto' });
-    const frame = requestAnimationFrame(() => {
+    const target = displayMessages[pageFocusIndex];
+    const finish = () => {
+      pending.editing?.abort();
       pendingPageFocus.current = null;
-      const active = document.activeElement;
-      if (active !== pending.active && !(active === document.body && !pending.active?.isConnected)) return;
-      innerContainerRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.message.id)}"][data-level="0"]`)?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [completedPageFocus, displayMessages, rowVirtualizer, shouldVirtualize]);
+      setCompletedPageFocus(null);
+    };
+    // Um carregamento sem mudança pode concluir antes do commit da janela.
+    if (!target || (pending.direction === 'end' && hasNewerMessages)) {
+      const frame = requestAnimationFrame(finish);
+      return () => cancelAnimationFrame(frame);
+    }
+    const active = document.activeElement;
+    if (origin === pending.origin && !pending.editing?.signal.aborted &&
+        (active === pending.active || (active === document.body && !pending.active?.isConnected))) {
+      focusSiblingByIndex(pageFocusIndex);
+    }
+    finish();
+  }, [completedPageFocus, displayMessages, pageFocusIndex, origin, hasNewerMessages, focusSiblingByIndex]);
 
   const handleLoadOlder = useCallback((trigger: MessageWindowLoadTrigger) => {
     if (interactions.current.size > 0 || trigger === 'scroll' && focusedKeyRef.current !== null) return;
@@ -378,8 +421,8 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
   );
 
   const handleReachEnd = useCallback(() => {
-    if (hasNewerMessages && onLoadNewer && !isLoadingMessageWindow && canLoadNewerFromDisplayEnd) {
-      handleLoadNewer('navigation');
+    if (hasNewerMessages && onLoadNewer && canLoadNewerFromDisplayEnd) {
+      if (!isLoadingMessageWindow) handleLoadNewer('navigation');
       return;
     }
     onReachEnd?.();
@@ -411,7 +454,7 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
     const container = innerContainerRef.current;
     if (!container) return;
     const handleScroll = () => {
-      if (suppressNextScrollLoadRef.current) {
+      if (pendingPageFocus.current || suppressNextScrollLoadRef.current) {
         return;
       }
       if (container.scrollTop < 48 && hasOlderMessages && !isLoadingMessageWindow) {

@@ -851,12 +851,19 @@ export function buildWailsMockScript(): string {
     const root = fixtureRows(window.conversationId);
     const rows = window.scopeParentId
       ? (timelineThreadRows.get(window.scopeParentId) || root.find(row => row.message?.id === window.scopeParentId)?.children || []) : root;
-    const items = rows.map(row => ({ ...canonicalItem(row), scopeParentId: window.scopeParentId }));
+    const limit = window.limit || 80;
+    const cursor = window.cursor ? rows.findIndex(row => (row.message || row).id === window.cursor) : -1;
+    const end = cursor >= 0 && window.direction === 'before' ? cursor : rows.length;
+    const start = cursor >= 0 && window.direction === 'after' ? cursor + 1 :
+      window.anchor === 'start' ? 0 : Math.max(0, end - limit);
+    const items = rows.slice(start, Math.min(start + limit, end)).map(row => ({ ...canonicalItem(row), scopeParentId: window.scopeParentId }));
+    const hasBefore = start > 0;
+    const hasAfter = start + items.length < rows.length;
     return { ...window, epoch: 'e2e-epoch', windowRevision: String(window.revision),
       sequence: String(sequenceFor(window.conversationId)), items, orderedItemIds: items.map(item => item.itemId),
       retainedItemIds: window.retainedItemIds || [], retentionBlocked: false,
-      totalCount: items.length, startIndex: 0, endIndex: items.length,
-      hasBefore: false, hasAfter: false, beforeCursor: '', afterCursor: '' };
+      totalCount: rows.length, startIndex: start, endIndex: start + items.length - 1,
+      hasBefore, hasAfter, beforeCursor: hasBefore ? items[0]?.itemId : '', afterCursor: hasAfter ? items[items.length - 1]?.itemId : '' };
   }
   function timelineRPC(name, args) {
     if (name === 'Open') {
@@ -884,9 +891,14 @@ export function buildWailsMockScript(): string {
       return { windowId: window.windowId, epoch: 'e2e-epoch', windowRevision: String(window.revision) };
     }
     window.revision++;
-    if (name === 'Navigate') window.mode = args[1].mode;
+    if (name === 'Navigate') {
+      const { mode, anchor, cursor, direction, limit } = args[1];
+      Object.assign(window, { mode, anchor, cursor, direction, limit });
+    }
     window.baseline = window.revision;
-    return timelineSnapshot(window);
+    const snapshot = timelineSnapshot(window);
+    window.ids = snapshot.orderedItemIds;
+    return snapshot;
   }
   function publishTimeline(conversationId, contentChanged = true) {
     timelineSequences.set(conversationId, sequenceFor(conversationId) + 1);

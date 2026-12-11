@@ -1652,7 +1652,7 @@ mensagem ou interação pertencente a ela. Saída intencional libera a retençã
 por foco. Foi removido o mecanismo que
 interpretava focusout sem destino como desmontagem e restaurava pelo índice:
 não há mais restauração por adivinhação nem frame tardio desse mecanismo capaz
-de focar outra mensagem. A navegação explícita por teclado permanece disponível.
+de focar outra mensagem. A navegação explícita por teclado permanece disponível. A entrada pelo compositor na primeira linha usa o fim da conversa. Uma janela histórica volta a seguir o fim antes da transferência de foco; a lista virtualizada monta a última mensagem pelo índice. Home e End sem modificadores continuam restritos à janela carregada. A cobertura inclui a saída e o retorno do último par de mensagens ao DOM em `chat-interaction.spec.ts`.
 
 Evidências: MessageList.focusRetention.test.tsx cobre 40→41→40 com foco real no
 item/editor/controle filho, conteúdo e seleção do editor, prepend com conclusão,

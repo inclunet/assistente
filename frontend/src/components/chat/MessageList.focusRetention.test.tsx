@@ -2,7 +2,7 @@ import { windowFixture } from '../../test/chatWindowFixture';
 import { nodeFixture } from '../../test/chatPresentationFixture';
 import type { MessageNode } from '../../lib/chatMessageTree';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MessageList } from './MessageList';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -157,6 +157,21 @@ it.each(['older', 'newer'])('restaura foco na borda da página %s solicitada por
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   expect(view.getByTestId(direction === 'older' ? 'page-2' : 'page-0')).toHaveFocus();
  } finally { vi.useRealTimers(); }
+});
+
+it.each(['older', 'newer'])('foca a primeira mensagem nova em janela virtualizada com sobreposição (%s)', async direction => {
+  const before = nodes(3);
+  const next = nodes(80, 'nova');
+  const oldIndex = direction === 'older' ? 0 : 2;
+  const load = vi.fn();
+  const props = { messageWindow: windowFixture({ hasBefore: true, hasAfter: true }), onLoadOlder: load, onLoadNewer: load };
+  const view = render(<MessageList threadedMessages={before} {...props} />);
+  const old = view.getByTestId('item-' + oldIndex);
+  act(() => old.focus());
+  fireEvent.keyDown(old, { key: direction === 'older' ? 'ArrowUp' : 'ArrowDown' });
+  view.rerender(<MessageList threadedMessages={direction === 'older' ? [...next, before[0]] : [before[2], ...next]} {...props} />);
+  await waitFor(() => expect(view.getByTestId(direction === 'older' ? 'nova-79' : 'nova-0')).toHaveFocus());
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])('delta intermediário não consome foco de paginação; rejeitada=%s', async rejected => {

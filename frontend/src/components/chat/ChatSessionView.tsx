@@ -130,6 +130,7 @@ function ChatSessionViewContent({
   const { announceRequest } = useAnnouncer();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusLatestRef = useRef<(needsTail: boolean) => boolean>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const scrollFrameRef = useRef<number | null>(null);
   const restoreScrollFrameRef = useRef<number | null>(null);
@@ -1150,6 +1151,7 @@ function ChatSessionViewContent({
       </div>
       <div className="ws-content-area">
         <MessageList
+          focusLatestRef={focusLatestRef}
           onRetainedItemsChange={retainItems}
           threadedMessages={threadedMessages}
           messageWindow={messageWindow}
@@ -1217,19 +1219,8 @@ function ChatSessionViewContent({
           onMediaFilesChange={setDraftMediaFiles}
           profileSlug={profileSlug || activeProfileSlug}
           agentCommands={agentCommands}
-          onArrowUp={input => {
-            const container = messagesContainerRef.current;
-            if (!container) return false;
-            // Durante o streaming a última mensagem de nível 0 é a que está em
-            // curso; focá-la diretamente (em vez de `:last-child`, frágil quando
-            // a lista é virtualizada ou há nós auxiliares no fim) garante entrar
-            // na lista de forma navegável. (Issue #178)
-            const rootMessages = container.querySelectorAll<HTMLElement>('[data-message-node][data-level="0"]');
-            const lastMessage = rootMessages[rootMessages.length - 1] ?? null;
-            if (!lastMessage || !caretOnFirstVisualLine(input)) return false;
-            lastMessage.focus();
-            return document.activeElement === lastMessage;
-          }}
+          onArrowUp={input => threadedMessages.length > 0 && caretOnFirstVisualLine(input) &&
+            (focusLatestRef.current?.(!!messageWindow?.hasAfter || presentation?.window?.mode === 'historical') ?? false)}
         />
       </div>
 

@@ -74,6 +74,57 @@ test.describe('Chat — navegação por teclado', () => {
     await expect(input).toBeFocused();
   });
 
+  test('volta do compositor à última resposta mesmo quando ela saiu do DOM', async ({ page, wails }) => {
+    const conversationId = '01926b90-0000-7000-8000-000000000001';
+    const ids = Array.from({ length: 80 }, (_, i) => '01926b90-0000-7000-8001-' + String(i + 1).padStart(12, '0'));
+    await wails.setTimelineRows(ids.map((id, i) => ({
+      message: { id, conversationId, role: i % 2 ? 'assistant' : 'user', content: 'Mensagem ' + i, createdAt: new Date(1730000000000 + i).toISOString() },
+      children: [],
+    })));
+    await wails.waitForApp();
+    const input = page.locator('.chat-input').getByRole('textbox');
+    const item = (index: number) => page.locator('[data-message-id="' + ids[index] + '"]');
+    await input.focus();
+    await input.press('ArrowUp');
+    await expect(item(79)).toBeFocused();
+    await item(79).press('Home');
+    await expect(item(0)).toBeFocused();
+    await expect(item(79)).toHaveCount(0);
+    await input.focus();
+    await input.press('ArrowUp');
+    await expect(item(79)).toBeFocused();
+    await item(79).press('ArrowUp');
+    await expect(item(78)).toBeFocused();
+    await item(78).press('End');
+    await expect(item(79)).toBeFocused();
+  });
+
+  test('da borda histórica avança ao último par e do compositor retorna ao fim real', async ({ page, wails }) => {
+    const conversationId = '01926b90-0000-7000-8000-000000000001';
+    const ids = Array.from({ length: 82 }, (_, i) => '01926b90-0000-7000-8002-' + String(i + 1).padStart(12, '0'));
+    await wails.setTimelineRows(ids.map((id, i) => ({
+      message: { id, conversationId, role: i % 2 ? 'assistant' : 'user', content: 'Mensagem ' + i, createdAt: new Date(1730000000000 + i).toISOString() },
+      children: [],
+    })));
+    await wails.waitForApp();
+    const input = page.locator('.chat-input').getByRole('textbox');
+    const item = (i: number) => page.locator('[data-message-id="' + ids[i] + '"]');
+    await input.press('ArrowUp');
+    await expect(item(81)).toBeFocused();
+    await item(81).press('Control+Home');
+    await expect(item(0)).toBeFocused();
+    await item(0).press('End');
+    await expect(item(79)).toBeFocused();
+    await item(79).press('ArrowDown');
+    await expect(item(80)).toBeFocused();
+    await item(80).press('ArrowDown');
+    await expect(item(81)).toBeFocused();
+    await item(81).press('Control+Home');
+    await expect(item(0)).toBeFocused();
+    await input.press('ArrowUp');
+    await expect(item(81)).toBeFocused();
+  });
+
   test('Enter envia a mensagem', async ({ page, wails }) => {
     await wails.setResponse('SendMessage', '01926b90-0000-7000-8000-100000000001');
     await wails.waitForApp();

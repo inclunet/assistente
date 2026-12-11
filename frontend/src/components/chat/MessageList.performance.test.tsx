@@ -127,7 +127,7 @@ describe('MessageList performance', () => {
     expect(renderMessageNode.mock.calls[0][0].node).toBe(changed);
   });
 
-  it('callbacks de fronteira usam a paginação e ações atuais', () => {
+  it('callbacks de fronteira usam a paginação e ações atuais', async () => {
     const nodes = [createNode()];
     const oldStart = vi.fn();
     const nextStart = vi.fn();
@@ -146,6 +146,10 @@ describe('MessageList performance', () => {
     props = renderMessageNode.mock.lastCall![0];
     act(() => { props.onReachStart(); props.onReachEnd(); });
     expect(onLoadOlder).toHaveBeenCalledWith('navigation');
+    expect(onLoadNewer).not.toHaveBeenCalled();
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    act(() => props.onReachEnd());
     expect(onLoadNewer).toHaveBeenCalledWith('navigation');
 
     onLoadOlder.mockClear();

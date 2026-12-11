@@ -69,6 +69,30 @@ describe('MessageList', () => {
     expect(region).toHaveFocus();
   });
 
+  it.each(['aguardar', 'sair', 'editar'])('ao sair do compositor espera pela janela final e respeita a interação seguinte (%s)', async action => {
+    const focusLatestRef = React.createRef<(needsTail: boolean) => boolean>();
+    let finish!: () => void;
+    const loadEnd = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const view = (atEnd: boolean) => <>
+      <textarea aria-label="compositor" />
+      <MessageList threadedMessages={atEnd ? [createNode('pergunta'), createNode('resposta')] : [createNode('antiga')]}
+        messageWindow={windowFixture({ hasAfter: !atEnd })} onJumpToEnd={loadEnd} focusLatestRef={focusLatestRef} />
+      <button>outra área</button>
+    </>;
+    const { rerender } = render(view(false));
+    const input = screen.getByRole('textbox');
+    input.focus();
+    expect(focusLatestRef.current!(true)).toBe(true);
+    expect(loadEnd).toHaveBeenCalledOnce();
+    expect(input).toHaveFocus();
+    const other = screen.getByRole('button', { name: 'outra área' });
+    if (action === 'sair') other.focus();
+    if (action === 'editar') fireEvent.input(input, { target: { value: 'novo rascunho' } });
+    rerender(view(true));
+    await act(async () => { finish(); await new Promise(requestAnimationFrame); });
+    expect(action === 'aguardar' ? screen.getAllByTestId('message-node')[1] : action === 'editar' ? input : other).toHaveFocus();
+  });
+
   it('renderiza mensagens e loading', () => {
     const node = createNode();
     render(

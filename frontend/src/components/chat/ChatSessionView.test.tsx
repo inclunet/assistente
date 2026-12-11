@@ -236,6 +236,7 @@ vi.mock('./MessageList', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./MessageList')>();
   return {
     MessageList: React.forwardRef<HTMLDivElement, {
+      focusLatestRef?: React.Ref<(needsTail: boolean) => boolean>;
       onContextMenu?: (event: MouseEvent, message: { id: string; role: string }) => void;
       onReachEnd?: () => void;
       onDelete?: (message: { id: string }) => Promise<void>;
@@ -256,6 +257,7 @@ vi.mock('./MessageList', async (importOriginal) => {
       onReachEnd,
       onDelete,
       threadedMessages = [],
+      focusLatestRef,
       shouldShowContinue,
       onJumpToStart,
       onJumpToEnd,
@@ -270,7 +272,7 @@ vi.mock('./MessageList', async (importOriginal) => {
     ref: React.Ref<HTMLDivElement>,
   ) => {
     messageListRenderMock({ onContextMenu, onReachEnd, onDelete, onCopy, onEdit, onSaveEdit, threadedMessages, isLoading, origin });
-    if (messageListMode.real) return <actual.MessageList ref={ref}
+    if (messageListMode.real) return <actual.MessageList ref={ref} focusLatestRef={focusLatestRef}
       threadedMessages={threadedMessages as MessageNode[]}
       onJumpToStart={onJumpToStart} onJumpToEnd={onJumpToEnd} />;
     return (
@@ -577,6 +579,7 @@ describe('ChatSessionView', () => {
   });
 
   it('ArrowUp entra na lista com mensagens e, após limpar, permanece no mesmo input', async () => {
+    messageListMode.real = true;
     withFixtureProjection(activeConversation, { nodes: [nodeFixture({ message: { id: 'message-before-clear', role: 'assistant', content: 'Conteúdo' } })] });
     const view = renderWithPanel(
       <ChatSessionView variant="page" surface={surface()} onSend={vi.fn()} showShortcutsHelp={false} />,
