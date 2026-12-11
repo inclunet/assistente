@@ -2,7 +2,8 @@ import { windowFixture } from '../../test/chatWindowFixture';
 import { nodeFixture } from '../../test/chatPresentationFixture';
 import type { MessageNode } from '../../lib/chatMessageTree';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { createRef } from 'react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MessageList } from './MessageList';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -11,7 +12,13 @@ vi.mock('../../hooks/useAnnouncer', () => ({ useAnnouncer: () => ({ announceRequ
 // Não simulamos focusout para induzir uma restauração que o navegador não faria.
 vi.mock('./MessageNode', () => ({
   MessageNode: ({ node, siblingIndex, onReachStart, onReachEnd }: { node: MessageNode; siblingIndex: number; onReachStart?: () => void; onReachEnd?: () => void }) => (
-    <div tabIndex={-1} data-message-id={node.message.id} onKeyDown={event => { if (event.key === "ArrowUp") onReachStart?.(); if (event.key === "ArrowDown") onReachEnd?.(); }} data-message-node="" data-level="0" data-sibling-index={siblingIndex} data-testid={node.message.id}>
+    <div tabIndex={-1} data-message-id={node.message.id} onKeyDown={event => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'ArrowUp') onReachStart?.();
+      else onReachEnd?.();
+    }} data-message-node="" data-level="0" data-sibling-index={siblingIndex} data-testid={node.message.id}>
       <span>{node.message.content}</span>
       <textarea aria-label={`edit-${node.message.id}`} defaultValue="rascunho local" />
       <div data-message-node="" data-level="1"><button type="button">{`tool-${node.message.id}`}</button></div>
@@ -157,6 +164,55 @@ it.each(['older', 'newer'])('restaura foco na borda da página %s solicitada por
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   expect(view.getByTestId(direction === 'older' ? 'page-2' : 'page-0')).toHaveFocus();
  } finally { vi.useRealTimers(); }
+});
+
+it.each(['older', 'newer'])('foca a primeira mensagem nova em janela virtualizada com sobreposição (%s)', async direction => {
+  const before = nodes(3);
+  const next = nodes(80, 'nova');
+  const oldIndex = direction === 'older' ? 0 : 2;
+  const load = vi.fn();
+  const props = { messageWindow: windowFixture({ hasBefore: true, hasAfter: true }), onLoadOlder: load, onLoadNewer: load };
+  const view = render(<MessageList threadedMessages={before} {...props} />);
+  const old = view.getByTestId('item-' + oldIndex);
+  act(() => old.focus());
+  fireEvent.keyDown(old, { key: direction === 'older' ? 'ArrowUp' : 'ArrowDown' });
+  view.rerender(<MessageList threadedMessages={direction === 'older' ? [...next, before[0]] : [before[2], ...next]} {...props} />);
+  await waitFor(() => expect(view.getByTestId(direction === 'older' ? 'nova-79' : 'nova-0')).toHaveFocus());
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each(['teclado', 'rolagem'])('o salto do compositor ao fim substitui uma paginação pendente por %s', async trigger => {
+  const focusLatestRef = createRef<(needsTail: boolean) => boolean>();
+  let finishOlder!: () => void;
+  let finishEnd!: () => void;
+  const older = vi.fn(() => new Promise<void>(resolve => { finishOlder = resolve; }));
+  const end = vi.fn(() => new Promise<void>(resolve => { finishEnd = resolve; }));
+  const surface = (items: MessageNode[], hasAfter: boolean) => <>
+    <textarea aria-label="compositor" />
+    <MessageList threadedMessages={items} messageWindow={windowFixture({ hasBefore: true, hasAfter })}
+      focusLatestRef={focusLatestRef} onLoadOlder={older} onJumpToEnd={end} />
+  </>;
+  const view = render(surface(nodes(2), false));
+  const first = view.getByTestId('item-0');
+  const input = view.getByRole('textbox', { name: 'compositor' });
+  if (trigger === 'teclado') {
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: 'ArrowUp' });
+    act(() => input.focus());
+  } else {
+    act(() => input.focus());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fireEvent.scroll(view.container.querySelector('.message-list')!);
+  }
+  expect(older).toHaveBeenCalledOnce();
+  expect(focusLatestRef.current!(false)).toBe(true);
+  expect(end).toHaveBeenCalledOnce();
+  view.rerender(surface(nodes(2, 'antiga'), true));
+  await act(async () => finishOlder());
+  expect(input).toHaveFocus();
+  view.rerender(surface(nodes(2, 'fim'), false));
+  await act(async () => finishEnd());
+  expect(view.getByTestId('fim-1')).toHaveFocus();
 });
 
 it.each([false, true])('delta intermediário não consome foco de paginação; rejeitada=%s', async rejected => {
