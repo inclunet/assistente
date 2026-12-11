@@ -327,13 +327,18 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
   };
 
   const loadPage = useCallback((direction: PageFocus['direction'], trigger: MessageWindowLoadTrigger, load?: (trigger: MessageWindowLoadTrigger) => Promise<void> | void) => {
-    if (pendingPageFocus.current) return Promise.resolve();
+    const previous = pendingPageFocus.current;
+    if (previous && !(direction === 'end' && previous.editing?.signal.aborted)) return Promise.resolve();
     const { items, origin } = boundaryNavigation.current;
     const active = document.activeElement;
     const editing = direction === 'end' ? new AbortController() : undefined;
     if (editing && active) {
-      const cancel = () => editing.abort();
-      for (const event of ['blur', 'input', 'keydown', 'pointerdown', 'select']) {
+      const cancel = (event: Event) => {
+        if (event instanceof KeyboardEvent && event.key === 'ArrowUp' &&
+            !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) return;
+        editing.abort();
+      };
+      for (const event of ['blur', 'input', 'keydown', 'pointerdown']) {
         active.addEventListener(event, cancel, { signal: editing.signal });
       }
     }
@@ -352,10 +357,13 @@ export const MessageList = React.memo(forwardRef<HTMLDivElement, MessageListProp
       if (pendingPageFocus.current === intent) pendingPageFocus.current = null;
     });
   }, []);
-  useEffect(() => () => {
-    pendingPageFocus.current?.editing?.abort();
-    pendingPageFocus.current = null;
-  }, []);
+  useLayoutEffect(() => {
+    setCompletedPageFocus(null);
+    return () => {
+      pendingPageFocus.current?.editing?.abort();
+      pendingPageFocus.current = null;
+    };
+  }, [origin]);
   React.useImperativeHandle(focusLatestRef, () => needsTail => {
     if (!displayMessages.length || interactions.current.size || (needsTail && !onJumpToEnd)) return false;
     if (!needsTail && focusSiblingByIndex(displayMessages.length - 1)) return true;

@@ -86,11 +86,41 @@ describe('MessageList', () => {
     expect(loadEnd).toHaveBeenCalledOnce();
     expect(input).toHaveFocus();
     const other = screen.getByRole('button', { name: 'outra área' });
+    fireEvent.keyDown(input, { key: 'ArrowUp', repeat: true });
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(focusLatestRef.current!(true)).toBe(true);
+    expect(loadEnd).toHaveBeenCalledOnce();
+    fireEvent.select(input);
     if (action === 'sair') other.focus();
     if (action === 'editar') fireEvent.input(input, { target: { value: 'novo rascunho' } });
     rerender(view(true));
     await act(async () => { finish(); await new Promise(requestAnimationFrame); });
     expect(action === 'aguardar' ? screen.getAllByTestId('message-node')[1] : action === 'editar' ? input : other).toHaveFocus();
+  });
+
+  it('trocar de conversa permite outro salto enquanto a janela anterior está pendente', async () => {
+    const focusLatestRef = React.createRef<(needsTail: boolean) => boolean>();
+    const requests: Array<() => void> = [];
+    const loadEnd = () => new Promise<void>(resolve => requests.push(resolve));
+    const first = { conversationId: 'primeira', sessionKey: 'tab', surfaceId: 'tab', surfaceType: 'chat' as const };
+    const second = { ...first, conversationId: 'segunda' };
+    const view = (origin: typeof first, hasAfter: boolean) => <>
+      <textarea aria-label="compositor" />
+      <MessageList origin={origin} focusLatestRef={focusLatestRef} onJumpToEnd={loadEnd}
+        threadedMessages={[createNode(origin.conversationId)]} messageWindow={windowFixture({ hasAfter })} />
+    </>;
+    const { rerender } = render(view(first, true));
+    const input = screen.getByRole('textbox');
+    input.focus();
+    expect(focusLatestRef.current!(true)).toBe(true);
+    rerender(view(second, true));
+    expect(focusLatestRef.current!(true)).toBe(true);
+    expect(requests).toHaveLength(2);
+    await act(async () => requests[0]());
+    expect(input).toHaveFocus();
+    rerender(view(second, false));
+    await act(async () => requests[1]());
+    expect(screen.getByTestId('message-node')).toHaveFocus();
   });
 
   it('renderiza mensagens e loading', () => {

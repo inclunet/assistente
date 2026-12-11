@@ -11,7 +11,13 @@ vi.mock('../../hooks/useAnnouncer', () => ({ useAnnouncer: () => ({ announceRequ
 // Não simulamos focusout para induzir uma restauração que o navegador não faria.
 vi.mock('./MessageNode', () => ({
   MessageNode: ({ node, siblingIndex, onReachStart, onReachEnd }: { node: MessageNode; siblingIndex: number; onReachStart?: () => void; onReachEnd?: () => void }) => (
-    <div tabIndex={-1} data-message-id={node.message.id} onKeyDown={event => { if (event.key === "ArrowUp") onReachStart?.(); if (event.key === "ArrowDown") onReachEnd?.(); }} data-message-node="" data-level="0" data-sibling-index={siblingIndex} data-testid={node.message.id}>
+    <div tabIndex={-1} data-message-id={node.message.id} onKeyDown={event => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'ArrowUp') onReachStart?.();
+      else onReachEnd?.();
+    }} data-message-node="" data-level="0" data-sibling-index={siblingIndex} data-testid={node.message.id}>
       <span>{node.message.content}</span>
       <textarea aria-label={`edit-${node.message.id}`} defaultValue="rascunho local" />
       <div data-message-node="" data-level="1"><button type="button">{`tool-${node.message.id}`}</button></div>
