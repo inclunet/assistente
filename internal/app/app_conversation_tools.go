@@ -6,6 +6,7 @@ import (
 
 	"assistente/internal/database"
 	"assistente/internal/tools/invocationctx"
+	"assistente/internal/workspace"
 	"github.com/google/uuid"
 )
 
@@ -38,6 +39,13 @@ func (a *App) renameToolConversation(ctx context.Context, id, title string) erro
 	return a.conversationsCtrl.RenameConversation(ctx, id, title)
 }
 
+type conversationTabClosedEvent struct {
+	Workspace *workspace.Workspace `json:"workspace"`
+	TabID     string               `json:"tabId"`
+	UserID    string               `json:"userId"`
+	SessionID string               `json:"sessionId"`
+}
+
 func (a *App) closeToolConversation(ctx context.Context, id string) error {
 	origin, ok := ctx.Value(chatToolOriginKey{}).(chatToolOrigin)
 	wsID := invocationctx.VerifiedWorkspaceID(ctx)
@@ -65,7 +73,7 @@ func (a *App) closeToolConversation(ctx context.Context, id string) error {
 		return err
 	}
 	if a.emitter != nil {
-		a.emitter.Emit("workspace:tab_removed", ws)
+		a.emitter.Emit("workspace:conversation_tab_closed", conversationTabClosedEvent{Workspace: ws, TabID: origin.tabID, UserID: owner, SessionID: origin.sessionID})
 	}
 	return nil
 }

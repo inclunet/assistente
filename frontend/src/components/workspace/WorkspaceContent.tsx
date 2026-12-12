@@ -26,6 +26,9 @@ function WorkspaceTabPanel({ tab, isActive }: { tab: WorkspaceTab; isActive: boo
       className="ws-content__panel"
       data-tab-id={tab.id}
       data-tab-type={tab.type}
+      role="group"
+      aria-label={tab.title}
+      tabIndex={-1}
       data-active={isActive ? 'true' : 'false'}
       hidden={!isActive}
       aria-hidden={!isActive}

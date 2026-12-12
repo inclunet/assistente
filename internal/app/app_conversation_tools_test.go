@@ -130,8 +130,12 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 	call(turn, names[0], `{"title":"renamed"}`, false)
 	var removed *workspace.Workspace
 	a.emitter = globalJobTestEmitter(func(event string, data any) {
-		if event == "workspace:tab_removed" {
-			removed, _ = data.(*workspace.Workspace)
+		if event == "workspace:conversation_tab_closed" {
+			closed := data.(conversationTabClosedEvent)
+			if closed.UserID != owner || closed.SessionID != a.currentAuthUser.SessionID || closed.TabID != src {
+				t.Fatalf("wrong event origin: %+v", closed)
+			}
+			removed = closed.Workspace
 		}
 	})
 	call(turn, names[1], `{}`, false)

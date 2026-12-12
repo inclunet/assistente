@@ -1002,7 +1002,7 @@ describe('EditorPage', () => {
 
     expect(anchor).toHaveFocus();
     await waitFor(() => {
-      expect(editorPageMocks.editorContentAreaProps?.renderedReadingRequest).toEqual({ nonce: 1 });
+      expect(editorPageMocks.editorContentAreaProps?.renderedReadingRequest).toEqual({ nonce: 1, fromFocusedAnchor: true });
     });
     anchor.remove();
   });

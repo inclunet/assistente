@@ -623,13 +623,13 @@ export default function EditorPage({ documentId, workspaceTab, isPanelActive = t
         // executa a mesma sequência assíncrona usada por Alt+3.
         readingAnchor.focus();
         if (document.activeElement !== readingAnchor) return false;
-        setWorkspaceFocusRequestNonce((nonce) => nonce + 1);
+        requestRenderedReadingFocus(true);
         return true;
       }
 
       return false;
     }, canFocusWorkspacePanelImmediately);
-  }, [canFocusWorkspacePanelImmediately, currentDocumentId]);
+  }, [canFocusWorkspacePanelImmediately, currentDocumentId, requestRenderedReadingFocus]);
 
   useEffect(() => {
     if (

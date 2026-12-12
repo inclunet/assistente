@@ -1,5 +1,7 @@
 import { logger } from '../utils/logger';
 import { create } from 'zustand';
+import { flushSync } from 'react-dom';
+import { captureWorkspaceTabCloseFocus } from '../lib/commandWorkspaceTabCloseFocus';
 import { useShallow } from 'zustand/shallow';
 import {
   GetActiveWorkspace,
@@ -499,6 +501,20 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
     unsubs.push(EventsOn('workspace:tab_removed', (bws: unknown) => {
       applyWorkspaceSnapshot(bws);
+    }));
+
+    unsubs.push(EventsOn('workspace:conversation_tab_closed', (event: {
+      userId: string; sessionId: string; tabId: string; workspace: BackendWorkspacePayload;
+    }) => {
+      const user = useAuthStore.getState().user;
+      if (!user || event?.userId !== user.userId || event.sessionId !== user.sessionId ||
+        !event.tabId || event.workspace?.id !== get().workspace?.id) return;
+      const focus = captureWorkspaceTabCloseFocus(() => window.location.hash.slice(1).split('?')[0], event.tabId);
+      if (!focus) { applyWorkspaceSnapshot(event.workspace); return; }
+      let accepted = false;
+      flushSync(() => { accepted = applyWorkspaceSnapshot(event.workspace); });
+      if (accepted) focus.focusDefaultArea();
+      else focus.dispose();
     }));
 
     // Binding a contextual conversation is not a profile change or navigation.
