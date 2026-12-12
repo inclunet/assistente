@@ -1,7 +1,11 @@
 import { test, expect } from '../fixtures';
+import { readFileSync } from 'node:fs';
 
 test.describe('Chat — navegação por teclado', () => {
   test('edita e seleciona o rascunho antes de subir ao histórico pela primeira linha visual', async ({ page, wails }) => {
+    const map = JSON.parse(readFileSync(new URL('../../src/lib/__fixtures__/commandKeyboardMap.json', import.meta.url), 'utf8'));
+    await wails.setResponse('GetLocalCommandKeyboardMap', { ...map, generation: 'e2e-local-command-map-v1',
+      ownerId: 'user-e2e', sessionId: 'session-e2e', workspaceId: 'ws-1' });
     const messageId = '01926b90-0000-7000-8000-000000000011';
     await wails.setTimelineRows([{ message: { id: messageId,
       conversationId: '01926b90-0000-7000-8000-000000000001', role: 'assistant', content: 'Histórico',
@@ -11,10 +15,13 @@ test.describe('Chat — navegação por teclado', () => {
     const last = page.locator(`[data-message-id="${messageId}"]`);
     await expect(last).toBeVisible();
     const draft = 'início ' + 'palavra '.repeat(150) + '\núltima linha';
-    await input.fill(draft);
-    await input.press('Control+a');
-    await input.press('Backspace');
-    await expect(input).toHaveValue('');
+    for (const key of ['Delete', 'Backspace']) {
+      await input.fill(draft);
+      await input.press('Control+a');
+      await input.press(key);
+      await expect(input).toHaveValue('');
+      await expect(input).toBeFocused();
+    }
     await input.fill(draft);
     await input.press('Control+End');
     await input.press('ArrowUp');

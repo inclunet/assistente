@@ -851,6 +851,8 @@ export function createLocalCommandKeyboard(options: LocalCommandKeyboardOptions)
     if (contextualLeaseInvalid || contextCommandDenied || contextualBarrier ||
         (contextual && !mapped && contextualSequenceCandidates.length === 0 && contextualSequenceEntries.length === 0 && !sequenceFallback) ||
         (contextualSequenceEntries.length > 0 && !mapped && allSequenceCandidates.length === 0)) {
+      // A binding on another surface must leave native deletion available in a text field.
+      if (shortcut.code === 'Delete' && shortcut.modifiers.length === 0 && isEditableTarget(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
