@@ -58,6 +58,23 @@ describe('commandLocalKeyboard', () => {
     }
   });
 
+  it('despacha Delete remapeado quando o campo permite explicitamente o comando', async () => {
+    const shortcut: CommandShortcut = { version: 1, code: 'Delete', modifiers: [] };
+    const { keyboard, onDown } = await controller({
+      loadMap: async () => ({ generation: 'remap', bindings: [{ shortcut, commandId: 'editor.file.save', handler: 'contextual' }] }),
+      canHandleEditable: id => id === 'editor.file.save',
+    });
+    const textarea = document.body.appendChild(document.createElement('textarea'));
+    try {
+      const key = new KeyboardEvent('keydown', { code: 'Delete', key: 'Delete', bubbles: true, cancelable: true });
+      expect(textarea.dispatchEvent(key)).toBe(false);
+      expect(onDown).toHaveBeenCalledWith(expect.objectContaining({ commandId: 'editor.file.save' }));
+    } finally {
+      keyboard.dispose();
+      textarea.remove();
+    }
+  });
+
   it('limita o backoff de recuperação a cinco segundos', async () => {
     vi.useFakeTimers();
     const loadMap = vi.fn(async (): Promise<LocalCommandKeyboardMap> => { throw new Error('transporte indisponível'); });
