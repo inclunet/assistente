@@ -91,6 +91,17 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	channelCtx := database.WithUserID(ctx, "another-user")
+	if err := database.UpdateConversationChannelWithContext(channelCtx, foreign.ID, "telegram", "test-contact"); err != nil {
+		t.Fatal(err)
+	}
+	channelTurn := invocationctx.With(channelCtx, invocationctx.InvocationContext{ConversationID: foreign.ID, TurnID: "channel-turn", Source: "telegram"})
+	a.chatInteractor = chat.NewInteractor(chat.InteractorConfig{ConvRepo: chat.NewDBConversationStore()})
+	call(channelTurn, names[0], `{"title":"renamed by channel"}`, false)
+	if got, err := database.GetConversationInfoWithContext(channelCtx, foreign.ID); err != nil || got.Title != "renamed by channel" {
+		t.Fatalf("channel rename: %+v %v", got, err)
+	}
+	call(channelTurn, names[1], `{}`, true)
 	other, err := database.CreateConversationWithContext(ctx, "other", "")
 	if err != nil {
 		t.Fatal(err)
