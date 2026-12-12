@@ -23,6 +23,33 @@ func commandWorkspaceWithTabs(t *testing.T) *Manager {
 	return manager
 }
 
+func TestCloseConversationTabValidatesBindingAndKeepsEmptyChat(t *testing.T) {
+	m := commandSnapshotManager(t)
+	ws := m.Active()
+	tabID := ws.Tabs.Active
+	ctx := t.Context()
+	if err := m.UpdateTab(tabID, map[string]any{"conversation_id": bindConversationID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CloseConversationTab(ctx, ws.ID, tabID, otherConversationID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
+		t.Fatal("accepted different conversation", err)
+	}
+	closed, err := m.CloseConversationTab(ctx, ws.ID, tabID, bindConversationID, replacementChatTabID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab := closed.ActiveTab()
+	if len(closed.Tabs.Items) != 1 || tab == nil || tab.ID != replacementChatTabID || tab.Type != TabTypeChat || tab.ConversationID != "" {
+		t.Fatalf("unexpected replacement: %+v", closed.Tabs)
+	}
+	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, ConversationID: bindConversationID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CloseConversationTab(ctx, ws.ID, tabID, bindConversationID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
+		t.Fatal("closed editor", err)
+	}
+}
+
 func TestCloseActiveTabForCommandPreservaPosicaoDaSucessora(t *testing.T) {
 	for _, position := range []int{0, 1, 2} {
 		t.Run([]string{"primeira", "meio", "ultima"}[position], func(t *testing.T) {

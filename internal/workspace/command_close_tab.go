@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	ErrCommandCloseTabNilContext          = errors.New("workspace command close tab: context nil")
+	ErrCommandCloseTabNilContext           = errors.New("workspace command close tab: context nil")
 	ErrCommandCloseTabInvalidReplacementID = errors.New("workspace command close tab: replacement tab id invalid")
 )
 
@@ -82,16 +82,37 @@ func (m *Manager) CloseActiveTabForCommand(
 		return nil, fmt.Errorf("tab not found: %s", expected.ActiveTabID)
 	}
 
+	return m.closeTabLocked(ctx, expected.ActiveTabID, replacementChatID)
+}
+
+// CloseConversationTab validates the original binding and removes it under the same lock.
+func (m *Manager) CloseConversationTab(ctx context.Context, workspaceID, tabID, conversationID, replacementChatID string) (*Workspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if workspaceID == "" || tabID == "" || conversationID == "" || m.active == nil || m.active.ID != workspaceID {
+		return nil, ErrCommandCreateTabStale
+	}
+	tab := m.active.FindTab(tabID)
+	if tab == nil || tab.Type != TabTypeChat || tab.ConversationID != conversationID {
+		return nil, ErrCommandCreateTabStale
+	}
+	return m.closeTabLocked(ctx, tabID, replacementChatID)
+}
+
+func (m *Manager) closeTabLocked(ctx context.Context, tabID, replacementChatID string) (*Workspace, error) {
 	previousActive := m.active
 	previousEpoch := m.commandEpoch
 	m.active = cloneWorkspace(previousActive)
-	if err := m.removeTabLocked(expected.ActiveTabID); err != nil {
+	if err := m.removeTabLocked(tabID); err != nil {
 		m.active = previousActive
 		m.commandEpoch = previousEpoch
 		return nil, err
 	}
 	if len(m.active.Tabs.Items) == 0 {
-		if !isValidUUIDv7(replacementChatID) || replacementChatID == expected.ActiveTabID {
+		if !isValidUUIDv7(replacementChatID) || replacementChatID == tabID {
 			m.active = previousActive
 			m.commandEpoch = previousEpoch
 			return nil, ErrCommandCloseTabInvalidReplacementID

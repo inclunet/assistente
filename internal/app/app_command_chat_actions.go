@@ -120,7 +120,11 @@ func (a *App) commitChatSubmission(turnCtx context.Context, metadata *llm.ChatCo
 			// Acceptance is the command effect. The existing pipeline owns the turn
 			// thereafter, using the Wails session lifetime, never the broker deadline.
 			var submitErr error
-			result, submitErr = next(invocationctx.WithVerifiedWorkspaceID(turnCtx, expected.WorkspaceID))
+			turnCtx = invocationctx.WithVerifiedWorkspaceID(turnCtx, expected.WorkspaceID)
+			if expected.Tab.Type == workspace.TabTypeChat {
+				turnCtx = context.WithValue(turnCtx, chatToolOriginKey{}, chatToolOrigin{sessionID: p.principal.SessionID, tabID: expected.Tab.ID, conversationID: conversationID})
+			}
+			result, submitErr = next(turnCtx)
 			if submitErr != nil {
 				return commandui.ErrOutcomeUnknown
 			} // The pipeline may already have persisted. Never persist its raw error.

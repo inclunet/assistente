@@ -11,6 +11,8 @@ As buscas locais por nome de arquivo e por conteúdo têm um orçamento de 30 se
 
 Na busca por nome, `src/**/*.go` encontra arquivos Go diretamente em `src` e em suas subpastas. Para procurar nomes que contenham “mid” ou “H1”, faça buscas separadas com `**/*mid*` e `**/*H1*`. A ferramenta explica esse formato ao receber alternativas entre chaves.
 
+Quando o perfil permite, peça ao chat para renomear a conversa atual (`rename_conversation`) ou fechar a aba que iniciou o turno (`close_conversation`). Fechar a aba preserva as mensagens e permite reabrir a conversa pelo histórico. A última aba é substituída por um chat vazio.
+
 ## Descoberta e carregamento
 
 Tools fora do baseline do perfil ficam disponíveis pelo `tool_catalog`. A busca
