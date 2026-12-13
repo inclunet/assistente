@@ -41,8 +41,9 @@ vi.mock('../services/tts', () => ({
 
 describe('messageMenuItems', () => {
   it('encaminha os URLs internos e web ao abridor da superfície e preserva a cópia', () => {
-    const urls = ['assistente://navigate/history', 'https://example.com'];
-    const message = messageFixture({ content: urls.map(url => `[Abrir](${url})`).join(' ') });
+    const base = `assistente://plugin-builder/export/01926b90-7a5a-7c4e-8d3f-00000000002a?digest=${'a'.repeat(64)}&revision=`;
+    const urls = ['assistente://navigate/history', 'https://example.com', base + '1', base + '2'];
+    const message = messageFixture({ content: urls.map((url, i) => `[Abrir ${i}](${url})`).join(' ') });
     const onOpenLink = vi.fn();
     const links = getMessageMenuItems(message, { onOpenLink }).find(item => item.id === 'links')!.submenu!;
     links.forEach((item, i) => {

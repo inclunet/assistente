@@ -31,6 +31,7 @@ var ErrPackageChanged = errors.New("o pacote mudou desde a prévia")
 var ErrInstallationChanged = errors.New("a instalação mudou desde a prévia")
 
 type Inventory struct {
+	repositoryRead          func(context.Context, string) (string, error)
 	builderProjectDirectory func() string
 	oauthBookings           *sync.Map
 	providerService         *providers.Service

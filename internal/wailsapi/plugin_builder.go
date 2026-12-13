@@ -5,8 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/google/uuid"
-	"os"
-	"path/filepath"
+	"gorm.io/gorm"
 	"sort"
 	"strings"
 	"unicode"
@@ -20,7 +19,7 @@ import (
 	"assistente/internal/userctx"
 )
 
-var errBuilderDestination = errors.New("PLUGIN_BUILDER_DESTINATION")
+var errBuilderDestination = plugins.ErrBuilderDestination
 
 type BuilderPreview struct {
 	Contents   map[string]string   `json:"contents"`
@@ -77,56 +76,50 @@ func (api *Plugins) PreviewBuilder(request plugins.BuilderRequest) (*BuilderPrev
 	return preview, err
 }
 
-func (api *Plugins) SaveBuilder(request plugins.BuilderRequest, expectedDigest string) (bool, error) {
-	saved := false
+func (api *Plugins) SaveBuilder(project plugins.BuilderProject, digest string) (bool, error) {
+	return api.exportBuilder(project, digest, false)
+}
+
+func (api *Plugins) SaveBuilderLink(id string, revision int, digest string) (bool, error) {
+	if id == "" || revision < 1 {
+		return false, plugins.ErrBuilderProjectChanged
+	}
+	return api.exportBuilder(plugins.BuilderProject{ID: id, Revision: revision}, digest, true)
+}
+
+func (api *Plugins) exportBuilder(project plugins.BuilderProject, digest string, loadSaved bool) (bool, error) {
+	var saved bool
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
-		data, snap, err := i.BuildPackageWithDistributions(ctx, request, api.builderDistributions(ctx, request))
-		if err != nil {
-			logBuilderFailure(ctx, "export", err)
-			return err
-		}
-		if expectedDigest == "" || snap.Digest != expectedDigest {
-			return errors.Join(plugins.ErrPackageChanged, errors.New("PLUGIN_BUILDER_CHANGED"))
+		if loadSaved {
+			current, err := i.Project(ctx, project.ID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return plugins.ErrBuilderProjectChanged
+			}
+			if err != nil {
+				return err
+			}
+			if current.Revision != project.Revision {
+				return plugins.ErrBuilderProjectChanged
+			}
+			project = current
 		}
 		api.mu.Lock()
-		saveDialog := api.savePackage
+		dialog := api.savePackage
 		api.mu.Unlock()
-		if saveDialog == nil {
+		if dialog == nil {
 			return errors.New("save dialog unavailable")
 		}
-		if err := admit.Check(); err != nil {
-			return err
-		}
-		file, err := saveDialog(ports.SaveFileOptions{DefaultFilename: snap.Manifest.Name + ".zip", Filters: []ports.FileFilter{{DisplayName: "ZIP", Pattern: "*.zip"}}})
-		if err != nil {
-			return errBuilderDestination
-		}
-		if file == "" {
-			return nil
-		}
-		if err := admit.Check(); err != nil {
-			return err
-		}
-		tmp, err := os.CreateTemp(filepath.Dir(file), ".assistente-plugin-*.tmp")
-		if err != nil {
-			return errBuilderDestination
-		}
-		defer func() { _ = os.Remove(tmp.Name()) }()
-		_, err = tmp.Write(data)
-		if err == nil {
-			err = tmp.Sync()
-		}
-		closeErr := tmp.Close()
-		if err != nil || closeErr != nil {
-			return errBuilderDestination
-		}
-		err = admit(nil, func() error {
-			if err := os.Rename(tmp.Name(), file); err != nil {
-				return errBuilderDestination
+		file, err := i.ExportBuilder(ctx, project, digest, api.builderDistributions(ctx, project.Selection), func(name string) (string, error) {
+			chosen, err := dialog(ports.SaveFileOptions{DefaultFilename: name, Filters: []ports.FileFilter{{DisplayName: "ZIP", Pattern: "*.zip"}}})
+			if err != nil {
+				return "", errBuilderDestination
 			}
-			return nil
-		})
-		saved = err == nil
+			return chosen, nil
+		}, nil, admit)
+		saved = file != ""
+		if err != nil {
+			logBuilderFailure(ctx, "export", err)
+		}
 		return err
 	})
 	return saved, err
@@ -155,7 +148,7 @@ func (api *Plugins) BuilderSourceComponents() (*plugins.BuilderSourceCatalog, er
 	var catalog *plugins.BuilderSourceCatalog
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		var err error
-		catalog, err = i.BuilderSourceComponents(ctx)
+		catalog, err = i.BuilderSourceComponents(ctx, true)
 		if err != nil {
 			return err
 		}

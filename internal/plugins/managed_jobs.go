@@ -30,19 +30,25 @@ func (i *Inventory) WithJobRefresh(refresh func(context.Context, string, command
 }
 
 func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admit commandsecurity.Admission) (string, error) {
+	slug, _, err := i.PrepareJobState(ctx, id, digest, key, admit)
+	return slug, err
+}
+
+// PrepareJobState returns the actual schedule state captured in the preparation transaction.
+func (i *Inventory) PrepareJobState(ctx context.Context, id, digest, key string, admit commandsecurity.Admission) (string, bool, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if admit == nil {
-		return "", database.ErrUserScopeRequired
+		return "", false, database.ErrUserScopeRequired
 	}
 	if i.refreshJob == nil {
-		return "", ErrComponentUnavailable
+		return "", false, ErrComponentUnavailable
 	}
 	snap, err := i.installedSnapshot(ctx, id, digest)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	components := DiscoverComponents(snap)
 	var result preparedJob
@@ -56,12 +62,12 @@ func (i *Inventory) PrepareJob(ctx context.Context, id, digest, key string, admi
 		return prepareJobTx(ctx, tx, owner, id, digest, key, snap, components, false, &result)
 	}, admit)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := i.syncPendingJob(ctx, result.slug, admit); err != nil {
-		return result.slug, errors.Join(ErrJobSyncPending, err)
+		return result.slug, result.enabled, errors.Join(ErrJobSyncPending, err)
 	}
-	return result.slug, nil
+	return result.slug, result.enabled, nil
 }
 
 // packagedJobProfile resolves only a literal dependency declared by this package.
@@ -106,6 +112,7 @@ func prepareJobTx(ctx context.Context, tx *gorm.DB, owner, id, digest, key strin
 	err := tx.Where("user_id=? AND ((plugin_installation_id=? AND plugin_digest=? AND plugin_component_key=?) OR id IN (?))", owner, id, digest, key, bound).Take(&current).Error
 	if err == nil {
 		result.slug = current.Slug
+		result.enabled = current.Enabled
 
 		saved, err := jobs.NewDBRepository(tx).GetJob(ctx, result.slug)
 		if err != nil {
@@ -168,6 +175,7 @@ func prepareJobTx(ctx context.Context, tx *gorm.DB, owner, id, digest, key strin
 			continue
 		}
 		result.slug = live.ID
+		result.enabled = live.Enabled
 		return tx.Create(&database.PluginJobBinding{
 			InstallationID: id, Digest: digest, ComponentKey: key, JobID: match.JobID,
 			RequestedDefinition: requested, SavedDefinition: saved,
@@ -197,6 +205,7 @@ func prepareJobTx(ctx context.Context, tx *gorm.DB, owner, id, digest, key strin
 			{InstallationID: id, Digest: digest, ComponentKey: key, JobID: previous.ID, RequestedDefinition: requested, SavedDefinition: got},
 		}
 		result.slug = live.ID
+		result.enabled = live.Enabled
 		return tx.Create(&bindings).Error
 	}
 	job.ID = jobs.NormalizeSlug("plugin-" + strings.TrimPrefix(key, "jobs/") + "-" + uuid.NewString())

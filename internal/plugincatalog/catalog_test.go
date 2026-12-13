@@ -42,7 +42,7 @@ func TestCatalogAdaptersReadLocalIndices(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	got, err := ReadSelectedRoot(root, "")
+	got, err := ReadSelectedRoot(root, "", nil)
 	if err != nil || len(got) != 4 {
 		t.Fatal(got, err)
 	}
@@ -196,10 +196,10 @@ func TestCopilotSelectedIndexAndSiblings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ReadSelectedRoot(root, ".plugin/marketplace.json"); err == nil || err.Error() != "PLUGIN_REPOSITORY_INDEX_SUPERSEDED" {
+	if _, err := ReadSelectedRoot(root, ".plugin/marketplace.json", nil); err == nil || err.Error() != "PLUGIN_REPOSITORY_INDEX_SUPERSEDED" {
 		t.Fatal(err)
 	}
-	got, err := ReadSelectedRoot(root, "marketplace.json")
+	got, err := ReadSelectedRoot(root, "marketplace.json", nil)
 	if err != nil || len(got) != 1 || got[0].Name != "primary" || len(got[0].Entries) != 4 {
 		t.Fatal(got, err)
 	}

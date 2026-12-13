@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"assistente/internal/allowlist"
+	"assistente/internal/authorization"
 	"assistente/internal/database"
 	"assistente/internal/docextract"
 	"assistente/internal/eventctx"
@@ -28,6 +29,7 @@ import (
 	feedtool "assistente/internal/tools/feed"
 	"assistente/internal/tools/filesystem"
 	"assistente/internal/tools/history"
+	httpclient "assistente/internal/tools/http"
 	"assistente/internal/tools/invocationctx"
 	jobtool "assistente/internal/tools/job"
 	mcpservertool "assistente/internal/tools/mcpserver"
@@ -433,7 +435,23 @@ func (a *App) initToolRegistry() {
 		}
 		return a.jobMgr
 	}
-	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.capturePluginInvocation))
+	// The tool's network prompts follow its calling conversation or channel.
+	repositoryInventory := func() *plugins.Inventory {
+		i := a.pluginInventory.Load()
+		if i == nil {
+			return nil
+		}
+		return i.WithRemoteClient(func(ref string) *httpclient.Client {
+			var guard httpclient.NetworkAuthorizer
+			if netAuthorizer != nil {
+				guard = netAuthorizer
+			}
+			return plugins.RepositoryHTTPClient(a.credMgr, ref, guard, withRepositoryInvocationGuard)
+		}, a.watchInvocationRepositorySession)
+	}
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewRepository(repositoryInventory, a.capturePluginInvocation, a.confirmRepositoryTool))
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewBuilder(a.pluginInventory.Load, a.capturePluginInvocation))
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(repositoryInventory, a.capturePluginInvocation).WithManagement(a.askOperationAuthorization, a.notifyPluginSkillsChanged))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewPipelineWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(mcpservertool.NewWithProvider(func() mcpservertool.Manager {
@@ -491,4 +509,39 @@ func (a *App) shellCommandPolicy(ctx context.Context) (*allowlist.Allowlist, err
 	inv.ProfileSlug = slug
 	ctx = invocationctx.With(ctx, inv)
 	return a.allowlistMgr.Get(ctx, policy)
+}
+
+func repositoryDecision(change plugintool.RepositoryChange, choices questionnaire.AuthorizationActions) questionnaire.RequestPayload {
+	title := questionnaire.Keyed("plugins.addRepo", "Adicionar loja")
+	if change.Action == "remove" {
+		title = questionnaire.Keyed("plugins.removeRepo", "Remover repositório")
+	}
+	payload := questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Title: title, Body: change.Origin, Actions: choices.Actions(), AllowCancel: true}
+	if change.Kind == "https" || change.Kind == "git" {
+		format := strings.ToUpper(change.Kind)
+		params := map[string]any{"format": format}
+		if change.Authenticated {
+			payload.Description = questionnaire.KeyedWith("plugins.repositoryUseCredential", params, format+" com a credencial da conta para este host e porta, inclusive nas atualizações.")
+		} else {
+			payload.Description = questionnaire.KeyedWith("plugins.repositoryAnonymous", params, format+" com acesso anônimo, inclusive nas atualizações.")
+		}
+	}
+	return payload
+}
+
+func (a *App) confirmRepositoryTool(ctx context.Context, change plugintool.RepositoryChange) error {
+	choices := questionnaire.AuthorizationActions{Scopes: []authorization.Scope{authorization.ScopeOnce}}
+	payload := repositoryDecision(change, choices)
+	answer, err := a.askOperationAuthorization(ctx, payload)
+	if err != nil {
+		return err
+	}
+	choice, err := choices.Parse(answer)
+	if err != nil {
+		return err
+	}
+	if choice.Effect != "allow" {
+		return errors.New("alteração da loja recusada")
+	}
+	return ctx.Err()
 }

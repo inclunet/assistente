@@ -420,3 +420,38 @@ func TestReadFileConfirmationTimeoutDoesNotRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestDelayedPublicationRechecksRememberedGrant(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(authorizationfixture.Options(t, dir, dir))
+	ctx := authorizationfixture.Context()
+	file, err := ResolvePath(filepath.Join(dir, "out.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := &spyPrompter{decision: PromptDecision{Approve: true, Scope: ScopeOnce}}
+	auth := NewAuthorizer(mgr, prompt)
+	if err := mgr.Add(ctx, AllowlistEntry{Path: file, Kind: KindFile, Operation: "write", Effect: EffectAllow, Scope: ScopeGlobal}); err != nil {
+		t.Fatal(err)
+	}
+	check, err := auth.AuthorizeForPublication(ctx, file, "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Remove(ctx, ScopeGlobal, file, KindFile, "write", EffectAllow); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err == nil {
+		t.Fatal("publicação após revogação")
+	}
+	check, err = auth.AuthorizeForPublication(ctx, file, "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err != nil || prompt.called != 1 {
+		t.Fatal(err, prompt.called)
+	}
+}

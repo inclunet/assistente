@@ -281,7 +281,29 @@ describe('PluginsPage', () => {
       await user.click(within(screen.getByRole('toolbar', {name:'plugins.builder'})).getByRole('button', {name:'plugins.exportZIP'}));
     }
     await user.click(await screen.findByRole('button', {name:'plugins.builderSave'}));
-    expect(mocks.saveBuilder).toHaveBeenCalledWith(expect.objectContaining({name:'Segundo'}), 'sha');
+    expect(mocks.saveBuilder).toHaveBeenCalledWith(expect.objectContaining({id:'Segundo', revision:1, selection:expect.objectContaining({name:'Segundo'})}), 'sha');
+  });
+
+  it('recarrega a revisão da grade se o projeto mudar durante a exportação', async () => {
+    const user = userEvent.setup();
+    const row = {id:'kit', revision:1, selection:{name:'Kit', providers:['equipe']}};
+    mocks.projects.mockResolvedValueOnce([row]).mockResolvedValue([{...row, revision:2}]);
+    mocks.previewBuilder.mockResolvedValue({name:'kit', digest:'sha', files:[], contents:{}});
+    mocks.saveBuilder.mockRejectedValueOnce('PLUGIN_PROJECT_CHANGED').mockResolvedValueOnce(true);
+    render(<PluginsPage />);
+    await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
+    for (const revision of [1, 2]) {
+      const cell = await screen.findByRole('gridcell', {name:'Kit'});
+      fireEvent.contextMenu(cell);
+      await user.click(await screen.findByRole('menuitem', {name:'plugins.exportZIP'}));
+      await user.click(await screen.findByRole('button', {name:'plugins.builderSave'}));
+      expect(mocks.saveBuilder).toHaveBeenLastCalledWith(expect.objectContaining({id:'kit', revision}), 'sha');
+      if (revision === 1) {
+        await screen.findByText('plugins.projectChanged');
+        await user.click(screen.getByRole('button',{name:'common.cancel'}));
+        await waitFor(() => expect(document.activeElement?.closest('[role="grid"]')).toBeTruthy());
+      }
+    }
   });
 
   it('mantém o rascunho quando a pessoa recusa descartar e fecha quando confirma', async () => {

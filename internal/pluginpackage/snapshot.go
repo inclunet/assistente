@@ -44,10 +44,15 @@ func FitsSnapshotLimits(fileCount int, totalBytes int64) bool {
 // InspectLocal captures package data without running it. Relative file names
 // and lengths are part of the content hash, so moves change the revision.
 func InspectLocal(dir string) (*LocalSnapshot, error) {
-	return inspectLocal(dir, maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes)
+	return InspectCheckedDirectory(dir, nil)
 }
 
-func inspectLocal(dir string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {
+// InspectCheckedDirectory admits each opened member and directory during inspection.
+func InspectCheckedDirectory(dir string, check ReadCheck) (*LocalSnapshot, error) {
+	return inspectLocal(dir, maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes, check)
+}
+
+func inspectLocal(dir string, entryLimit, depthLimit int, fileLimit, byteLimit int64, check ReadCheck) (*LocalSnapshot, error) {
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -57,13 +62,13 @@ func inspectLocal(dir string, entryLimit, depthLimit int, fileLimit, byteLimit i
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return inspectOpened(root, absolute, entryLimit, depthLimit, fileLimit, byteLimit)
+	return inspectOpened(root, absolute, entryLimit, depthLimit, fileLimit, byteLimit, check)
 }
 
 // InspectRepositoryPackage anchors both the package root and its members in
 // the selected marketplace. Reopening an unchecked joined path would allow a
 // concurrent directory replacement between preview and installation.
-func InspectRepositoryPackage(directory, expectedRoot, relative string) (*LocalSnapshot, error) {
+func InspectRepositoryPackage(directory, expectedRoot, relative string, check ReadCheck) (*LocalSnapshot, error) {
 	if !fs.ValidPath(relative) || relative == "." {
 		return nil, fs.ErrInvalid
 	}
@@ -88,19 +93,19 @@ func InspectRepositoryPackage(directory, expectedRoot, relative string) (*LocalS
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes)
+	return inspectOpened(root, filepath.Join(directory, local), maxEntries, maxDepth, MaxFileBytes, MaxPackageBytes, check)
 }
 
-func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, fileLimit, byteLimit int64) (*LocalSnapshot, error) {
+func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, fileLimit, byteLimit int64, check ReadCheck) (*LocalSnapshot, error) {
 	snapshot := &LocalSnapshot{Files: make(map[string][]byte)}
 	manifestPath, manifest, _, _, err := LocateManifest(func(name string) ([]byte, error) {
-		return ReadFile(root, name, min(int64(1<<20), byteLimit, fileLimit))
+		return ReadCheckedFile(root, name, min(int64(1<<20), byteLimit, fileLimit), check)
 	})
 	if err != nil {
 		return nil, err
 	}
 	snapshot.Files[manifestPath] = manifest
-	if err := collectFiles(root, snapshot, absolute, manifestPath, entryLimit, depthLimit, fileLimit, byteLimit-int64(len(manifest))); err != nil {
+	if err := collectFiles(root, snapshot, absolute, manifestPath, entryLimit, depthLimit, fileLimit, byteLimit-int64(len(manifest)), check); err != nil {
 		return nil, err
 	}
 	return finishSnapshot(snapshot, manifestPath)
@@ -110,11 +115,11 @@ func inspectOpened(root *os.Root, absolute string, entryLimit, depthLimit int, f
 // and root confinement as an installed package. No plugin manifest is required.
 func DistributionFiles(root *os.Root, budget int64) (map[string][]byte, error) {
 	snapshot := &LocalSnapshot{Files: make(map[string][]byte)}
-	err := collectFiles(root, snapshot, root.Name(), "", maxEntries, maxDepth, MaxFileBytes, min(budget, int64(MaxPackageBytes)))
+	err := collectFiles(root, snapshot, root.Name(), "", maxEntries, maxDepth, MaxFileBytes, min(budget, int64(MaxPackageBytes)), nil)
 	return snapshot.Files, err
 }
 
-func collectFiles(root *os.Root, snapshot *LocalSnapshot, absolute, manifestPath string, entryLimit, depthLimit int, fileLimit, byteLimit int64) error {
+func collectFiles(root *os.Root, snapshot *LocalSnapshot, absolute, manifestPath string, entryLimit, depthLimit int, fileLimit, byteLimit int64, check ReadCheck) error {
 	remaining := byteLimit
 	entriesLeft := entryLimit
 	foundManifest := false
@@ -128,6 +133,15 @@ func collectFiles(root *os.Root, snapshot *LocalSnapshot, absolute, manifestPath
 			return err
 		}
 		defer func() { _ = opened.Close() }()
+		if check != nil {
+			info, err := opened.Stat()
+			if err != nil {
+				return err
+			}
+			if err := check(filepath.Join(absolute, filepath.FromSlash(dir)), info); err != nil {
+				return err
+			}
+		}
 		if depth == 0 {
 			snapshot.Origin, err = packageOrigin(opened, absolute)
 			if err != nil {
@@ -175,7 +189,7 @@ func collectFiles(root *os.Root, snapshot *LocalSnapshot, absolute, manifestPath
 					}
 					continue
 				}
-				data, err := ReadFile(root, name, min(remaining, fileLimit))
+				data, err := ReadCheckedFile(root, name, min(remaining, fileLimit), check)
 				if err != nil {
 					return fmt.Errorf("read package file %q: %w", name, err)
 				}

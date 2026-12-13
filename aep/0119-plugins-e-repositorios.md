@@ -205,19 +205,27 @@ O builder identifica dependências e exibe a composição antes de gerar o pacot
 
 ### Gestão e autoria pela conversa
 
-O catálogo de ferramentas oferece três ferramentas administrativas por adesão do perfil, seguindo o mecanismo de descoberta do AEP-0077 e a seleção literal por perfil do AEP-0081 (D10). A tela e as ferramentas compartilham os serviços de inventário, autorização, catálogos e Builder. Cada chamada usa a conta e a sessão da invocação e preserva o cancelamento e as restrições de workspace e de filesystem. Um canal sem interlocutor recebe o motivo quando uma ação exigir uma decisão humana.
+O catálogo de ferramentas oferece três ferramentas administrativas por adesão do perfil, seguindo o mecanismo de descoberta do AEP-0077 e a seleção literal por perfil do AEP-0081 (D10). A tela e as ferramentas compartilham os serviços de inventário, autorização, catálogos e Builder. Cada chamada usa a conta e a sessão da invocação e preserva o cancelamento e as restrições de workspace e de filesystem. Um canal sem interlocutor recebe o motivo quando uma ação exigir uma decisão humana. O histórico e o leitor de telas identificam as três ferramentas pela apresentação de ferramentas nativas do AEP-0107.
 
 - `plugin` pesquisa as lojas (`search`), lista instalações (`list`), detalha componentes (`get`) e prepara uma prévia de uma entrada do catálogo, pasta ou ZIP (`preview`). Instalar ou atualizar usa a revisão examinada pelo fluxo nativo. A atualização parte da instalação e da origem registradas. Habilitar, desabilitar, desinstalar e gerir a ativação dos componentes seguem o ciclo de vida do inventário. Conectar um servidor ou executar um job continua a cargo da ferramenta do respectivo recurso.
 - `plugin_repository` lista e detalha lojas e permite adicionar, atualizar o catálogo e remover uma fonte. Aceita as origens suportadas pelo gerenciador. A credencial configurada para a origem é resolvida pelo cliente nativo. A atualização do catálogo preserva as revisões instaladas.
 - `plugin_builder` lista, abre, cria e edita os mesmos projetos de **Meus plugins**. Consulta recursos elegíveis e motivos da indisponibilidade, permite acrescentar ou retirar componentes preservando o restante da seleção, gera prévia e exporta o ZIP. A revisão do projeto protege edições concorrentes entre a tela e o chat. A criação ou edição de um job ou perfil usa a ferramenta nativa correspondente.
 
-A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita e a exportação permanecem nas próximas etapas.
+Projetos novos na tela admitem exportar um rascunho. Ao exportar alterações não salvas de um projeto existente, conferir sua revisão persistida. O link da conversa identifica sempre uma revisão salva.
+
+A ação `export` entrega um link para a revisão persistida ou grava no caminho autorizado. O diálogo e a ferramenta usam `ExportBuilder` para verificar a prévia, preparar a gravação e publicar o arquivo sob a sessão admitida.
+
+O gerenciador de lojas pela conversa reutiliza o catálogo, o controle de revisão e o cliente HTTPS do inventário, com o roteamento de decisões da invocação. Adicionar e remover uma loja pede confirmação.
+
+A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
+
+A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. A conversa e a interface usam `PrepareInstallation` para calcular o impacto, `InstallSource` para reler a origem e os mesmos métodos de ativação e remoção. A decisão de escrita passa pelo questionário da superfície da chamada.
 
 Uma solicitação de instalação pode percorrer descoberta, prévia e confirmação em uma única interação. As escolhas de variante, ativação, compartilhamento e remoção usam os diálogos e as políticas vigentes. A apresentação identifica o pacote, a origem, a revisão e o impacto real. Uma resposta do modelo não substitui uma concessão da pessoa. Se a revisão ou a conta mudar durante uma decisão, a operação precisa de uma prévia válida.
 
 A exportação oferece duas formas de entrega. Quando a pessoa pedir o pacote sem indicar um caminho, a conversa apresenta um link acessível **Salvar plugin … (.zip)** pelo roteamento do AEP-0023. Sua ativação abre o diálogo nativo de destino. A forma canônica é `assistente://plugin-builder/export/{id}?revision={revision}&digest={digest}`, com ID do projeto, revisão inteira positiva e digest da prévia. A área de leitura e o submenu de links da mensagem acionam o mesmo resolvedor. O link identifica o projeto e a revisão examinados, e o backend revalida a conta, a revisão do projeto e o digest do pacote. A mudança do conteúdo de uma skill após a prévia também exige uma prévia atualizada. O link não transporta arquivos, segredos nem caminhos de gravação.
 
-Quando a pessoa indicar um destino, a ferramenta usa a mesma geração e gravação do pacote com a autorização de escrita aplicável ao caminho. Cancelar a seleção do destino, perder a autorização ou detectar alteração do pacote preserva o arquivo de destino. A conversa recebe o caminho somente depois de concluída a gravação. Publicar em uma loja exige uma ação distinta.
+Quando a pessoa indicar um destino, a ferramenta usa a mesma geração e gravação do pacote com a autorização de escrita aplicável ao caminho. Cancelar a seleção do destino, perder a autorização ou detectar alteração do pacote preserva o arquivo de destino. A conversa recebe o caminho somente depois de concluída a gravação. Depois de autorizar a escrita, um timeout do executor pode interromper a entrega da resposta mesmo que a gravação já tenha terminado. O executor não repete essa operação. Publicar em uma loja exige uma ação distinta.
 
 ### Tela Plugins
 
@@ -334,7 +342,8 @@ Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompl
 ## Critérios de aceitação
 
 - [ ] Exercitar as três ferramentas pelo catálogo com conta, perfil e sessão da invocação. Cobrir consulta, instalação revisada, atualização, gestão de componentes e remoção com as mesmas decisões da tela.
-- [ ] Criar, consultar, atualizar e remover uma loja pela conversa, incluindo a distinção entre atualizar o índice e atualizar um plugin instalado.
+- [x] Criar e consultar projetos pela conversa, editar a revisão vigente, descobrir recursos e conferir os arquivos da prévia. Evidências em `internal/tools/plugin/builder_test.go`, incluindo edição obsoleta e escopo do workspace.
+- [x] Criar, consultar, atualizar e remover uma loja pela conversa. `TestRepositoryToolManagesReviewedCatalogInCallingAccount` cobre a revisão da loja e as recusas. O pacote instalado muda pela ação separada `plugin.update`, coberta em `TestConversationInstallsUpdatesAndRemovesReviewedPackage`.
 - [ ] Alternar autoria entre tela e conversa no mesmo projeto. Provar que prévia e exportação usam a mesma seleção, que a ativação pela mensagem e pelo seu submenu abre o mesmo diálogo, que um link antigo detecta alterações e que a gravação no destino respeita a autorização atual.
 
 - [x] Ao trocar o endereço ou o cliente OAuth de um MCP, manter o cadastro, a autorização e a conexão atuais disponíveis enquanto a pessoa autentica no novo destino. O login usa a configuração pública proposta e uma autorização nova. Após o aceite do serviço, revalidar a conta, a revisão do plugin, o cadastro revisado e seus consumidores antes de publicar a troca no mesmo cadastro. Cancelamento, expiração ou mudança concorrente preservam a conexão anterior. `TestReplaceMCPOAuthKeepsOriginalUntilNewConsent` cobre cancelamento, concorrência local, expiração da admissão e publicação sob o mesmo ID. Entre processos, a revisão da autorização é conferida no commit.

@@ -1414,3 +1414,22 @@ describe('executeDeepLink', () => {
     });
   });
 });
+
+const { saveBuilderLink } = vi.hoisted(() => ({ saveBuilderLink: vi.fn() }));
+vi.mock('@wailsjs/go/wailsapi/Plugins', () => ({ SaveBuilderLink: saveBuilderLink }));
+
+it('salva somente a revisão identificada pelo link de exportação', async () => {
+  const id = '01926b90-7a5a-7c4e-8d3f-000000000064';
+  const digest = 'f'.repeat(64);
+  const link = `assistente://plugin-builder/export/${id}?revision=2&digest=${digest}`;
+  const action = parseDeepLink(link);
+  expect(action).toEqual({ type: 'plugin-builder:export', id, revision: 2, digest });
+  expect(parseDeepLink(link.replace('revision=2', 'revision=0'))).toBeNull();
+  expect(parseDeepLink(link.replace(digest, 'invalid'))).toBeNull();
+  expect(buildDeepLink(action!)).toBe(link);
+  saveBuilderLink.mockResolvedValueOnce(true);
+  await executeDeepLink(action!, { navigate: vi.fn() });
+  expect(saveBuilderLink).toHaveBeenCalledWith(id, 2, digest);
+  expect(mockAddToast).toHaveBeenCalledWith('plugins.builderSaved', 'success', undefined, undefined, { suppressAnnounce: true });
+  expect(mockAnnounce).toHaveBeenCalledWith('plugins.builderSaved');
+});

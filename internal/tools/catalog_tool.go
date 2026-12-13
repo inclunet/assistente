@@ -234,7 +234,7 @@ func (t *CatalogTool) executeSearch(ctx context.Context, req catalogToolRequest)
 	recoverable, _ := nameSet(runtime.RecoverableNames)
 	for _, entry := range entries {
 		_, canRecover := recoverable[entry.Name]
-		description, truncated := catalogDescription(entry.Description)
+		description, truncated := CatalogDescription(entry.Description)
 		resp.Tools = append(resp.Tools, catalogToolItem{
 			Name:                 entry.Name,
 			DisplayName:          entry.DisplayName,
@@ -503,9 +503,10 @@ func marshalCatalogToolResponse(resp catalogToolResponse) (ToolResult, error) {
 	return ToolResult{Content: string(data)}, nil
 }
 
+// CatalogDescription limita a representação JSON do texto de descoberta.
 // O índice de descoberta não deve consumir o limite reservado ao resultado de
 // uma execução. Ranking usa o texto completo; somente a apresentação é limitada.
-func catalogDescription(description string) (string, bool) {
+func CatalogDescription(description string) (string, bool) {
 	const maxBytes = 1024
 	if len(description) <= maxBytes {
 		encoded, _ := json.Marshal(description)

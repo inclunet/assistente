@@ -2,10 +2,13 @@ package app
 
 import (
 	"assistente/internal/authorization"
+	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/messaging"
 	"assistente/internal/userctx"
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"assistente/internal/nettrust"
@@ -133,4 +136,43 @@ func (a *App) watchRepositorySession(ctx context.Context) (context.Context, func
 		return nil, nil, err
 	}
 	return epochs.WatchSecurityEpoch(ctx, snapshot)
+}
+
+// watchInvocationRepositorySession follows the registered channel or the native desktop session.
+func (a *App) watchInvocationRepositorySession(ctx context.Context) (context.Context, func(), error) {
+	origin, ok := messaging.ChannelInvocationFrom(ctx)
+	if !ok {
+		return a.watchRepositorySession(ctx)
+	}
+	admit, err := channelPluginAdmission(ctx, origin)
+	if err != nil {
+		return nil, nil, err
+	}
+	watched, cancel := context.WithCancel(context.WithValue(ctx, channelRepositoryAdmissionKey{}, admit))
+	stop := context.AfterFunc(origin.Registration, cancel)
+	if origin.Registration.Err() != nil {
+		stop()
+		cancel()
+		return nil, nil, origin.Registration.Err()
+	}
+	return watched, func() { stop(); cancel() }, nil
+}
+
+type channelRepositoryAdmissionKey struct{}
+type repositoryInvocationTransport struct{ base http.RoundTripper }
+
+// Check the pairing again after a network decision and on every transport attempt.
+func (t repositoryInvocationTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if admit, ok := req.Context().Value(channelRepositoryAdmissionKey{}).(commandsecurity.Admission); ok {
+		if err := admit.Check(); err != nil {
+			return nil, err
+		}
+	} else if _, channel := messaging.ChannelInvocationFrom(req.Context()); channel {
+		return nil, database.ErrUserScopeRequired
+	}
+	return t.base.RoundTrip(req)
+}
+
+func withRepositoryInvocationGuard(base http.RoundTripper) http.RoundTripper {
+	return repositoryInvocationTransport{base}
 }

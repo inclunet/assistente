@@ -94,7 +94,31 @@ func (i *Inventory) Repositories(ctx context.Context) ([]Repository, error) {
 	return result, nil
 }
 
-// absolute comes only from the native picker. Refresh uses the stored origin.
+// WithRepositoryRead applies the calling tool's filesystem permissions to local catalog reads.
+func (i *Inventory) WithRepositoryRead(read func(context.Context, string) (string, error)) *Inventory {
+	view := *i
+	view.repositoryRead = read
+	return &view
+}
+
+func (i *Inventory) checkRepositoryFile(ctx context.Context) pluginpackage.ReadCheck {
+	if i.repositoryRead == nil {
+		return nil
+	}
+	return func(path string, opened os.FileInfo) error {
+		authorized, err := i.repositoryRead(ctx, path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(authorized)
+		if err != nil || !os.SameFile(info, opened) {
+			return ErrInstallationChanged
+		}
+		return nil
+	}
+}
+
+// Refresh uses the stored origin.
 // Compare-and-swap prevents a refresh from recreating a removed repository.
 func (i *Inventory) SaveRepository(ctx context.Context, absolute, id, expected string, admit commandsecurity.Admission) error {
 	return i.saveRepository(ctx, absolute, id, expected, "", admit)
@@ -158,7 +182,7 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 	if id != "" && expectedRoot != rootID {
 		return ErrInstallationChanged
 	}
-	indices, err := plugincatalog.ReadSelectedRoot(root, selected)
+	indices, err := plugincatalog.ReadSelectedRoot(root, selected, i.checkRepositoryFile(ctx))
 	if err != nil {
 		return err
 	}
@@ -168,7 +192,11 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 const localZIPPrefix = "zip:"
 
 func InspectRepositoryZIP(filename string) ([]plugincatalog.Index, string, error) {
-	archive, digest, err := pluginpackage.OpenLocalArchive(filename)
+	return inspectRepositoryZIP(filename, nil)
+}
+
+func inspectRepositoryZIP(filename string, check pluginpackage.ReadCheck) ([]plugincatalog.Index, string, error) {
+	archive, digest, err := pluginpackage.OpenCheckedArchive(filename, check)
 	if err != nil {
 		return nil, "", err
 	}
@@ -190,7 +218,7 @@ func (i *Inventory) saveLocalArchive(ctx context.Context, owner, filename, id, e
 	if err := admit.Check(); err != nil {
 		return err
 	}
-	indices, digest, err := InspectRepositoryZIP(filename)
+	indices, digest, err := inspectRepositoryZIP(filename, i.checkRepositoryFile(ctx))
 	if err != nil {
 		return err
 	}
@@ -327,4 +355,12 @@ func (i *Inventory) InspectRepositoryEntry(ctx context.Context, id, revision str
 		}
 	}
 	return nil, ErrComponentUnavailable
+}
+
+// InspectLocalSource reads the package under the caller's native file policy.
+func (i *Inventory) InspectLocalSource(ctx context.Context, file string, archive bool) (*pluginpackage.LocalSnapshot, error) {
+	if archive {
+		return pluginpackage.InspectCheckedZIP(file, i.checkRepositoryFile(ctx))
+	}
+	return pluginpackage.InspectCheckedDirectory(file, i.checkRepositoryFile(ctx))
 }

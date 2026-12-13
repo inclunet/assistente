@@ -41,7 +41,19 @@ export function markdownItDeepLink(md: MarkdownIt): void {
         token.attrPush(['data-deep-link', href]);
         token.attrPush(['role', 'link']);
 
-        if (action) {
+        // Keep the package name in an explicitly labelled download link.
+        // Bare URLs still get the localized action label.
+        let namedExport = false;
+        if (action?.type === 'plugin-builder:export') {
+          for (let pos = idx + 1; pos < tokens.length && tokens[pos].type !== 'link_close'; pos++) {
+            const label = tokens[pos].content.trim();
+            if (label && label !== href) {
+              namedExport = true;
+              break;
+            }
+          }
+        }
+        if (action && !namedExport) {
           token.attrPush(['aria-label', getDeepLinkLabel(action)]);
         }
       }

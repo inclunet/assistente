@@ -313,6 +313,10 @@ func validatePathWithPolicy(ctx context.Context, fullPath, workDir string, polic
 // podem fazer I/O nesse path fixado para não seguir um symlink trocado depois
 // da validação.
 func validatePathWithPolicyResolved(ctx context.Context, fullPath, workDir string, policy Policy, operation string) (string, error) {
+	return authorizeResolvedPath(ctx, fullPath, workDir, policy, operation, nil)
+}
+
+func authorizeResolvedPath(ctx context.Context, fullPath, workDir string, policy Policy, operation string, grant *func() error) (string, error) {
 	// Sensível é hard-deny e precede o PathAuthorizer: não faz sentido pedir
 	// consentimento para algo que será negado (AEP-0092 D-Q5). A checagem
 	// resolve symlinks para fechar bypass de link com nome inócuo apontando
@@ -332,7 +336,19 @@ func validatePathWithPolicyResolved(ctx context.Context, fullPath, workDir strin
 		if pathAuthorizer == nil {
 			return "", err
 		}
-		if authErr := pathAuthorizer.Authorize(ctx, fullPath, operation); authErr != nil {
+		if grant != nil {
+			auth, ok := pathAuthorizer.(interface {
+				AuthorizeForPublication(context.Context, string, string) (func() error, error)
+			})
+			if !ok {
+				return "", errors.New("revalidação de autorização de filesystem indisponível")
+			}
+			var authErr error
+			*grant, authErr = auth.AuthorizeForPublication(ctx, resolvedPath, operation)
+			if authErr != nil {
+				return "", authErr
+			}
+		} else if authErr := pathAuthorizer.Authorize(ctx, fullPath, operation); authErr != nil {
 			return "", authErr
 		}
 	} else if pathAuthorizer != nil {
@@ -514,4 +530,76 @@ func matchPath(relPath, pattern string) bool {
 	// Tenta match direto
 	matched, _ := filepath.Match(pattern, relPath)
 	return matched
+}
+
+// ResolveExportZIP applies the invocation's write policy to an archive destination.
+func ResolveExportZIP(ctx context.Context, target string, grant *func() error) (string, error) {
+	if !strings.EqualFold(filepath.Ext(target), ".zip") {
+		return "", errors.New("o destino do pacote deve terminar em .zip")
+	}
+	full, err := resolveFilePath(ctx, target, "")
+	if err != nil {
+		return "", err
+	}
+	real, err := authorizeResolvedPath(ctx, full, "", ToolPolicy(), "write", grant)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(real), ".zip") {
+		return "", errors.New("o destino real do pacote deve terminar em .zip")
+	}
+	if resolveEditPolicy(ctx, real) == policyConfirmWithDiff {
+		return "", errors.New("arquivo ativo no editor: use Salvar como para escolher o destino")
+	}
+	return real, nil
+}
+
+// VerifyExportZIP checks that the authorized directory still owns the target and
+// applies current denials without asking twice for the same one-time grant.
+func VerifyExportZIP(ctx context.Context, target, approved string, root *os.Root) error {
+	full, err := resolveFilePath(ctx, target, "")
+	if err != nil {
+		return err
+	}
+	real, err := resolveForComparison(full)
+	if err != nil || normalizeForComparison(real) != normalizeForComparison(approved) {
+		return errors.New("destino da exportação mudou")
+	}
+	pinned, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	current, err := os.Stat(filepath.Dir(real))
+	if err != nil || !os.SameFile(pinned, current) {
+		return errors.New("diretório da exportação mudou")
+	}
+	if ToolPolicy().BlockSensitive {
+		if err := blockSensitiveForOperation(full, "write"); err != nil {
+			return err
+		}
+	}
+	if resolveEditPolicy(ctx, real) == policyConfirmWithDiff {
+		return errors.New("destino aberto no editor")
+	}
+	if pathAuthorizer != nil {
+		if err := pathAuthorizer.DeniedResolved(ctx, real, "write"); err != nil {
+			return err
+		}
+	}
+	return validateSkillFilesystemAllowlist(ctx, full, "", "write")
+}
+
+// ResolveReadPath applies the invocation's native file and skill restrictions.
+func ResolveReadPath(ctx context.Context, path string) (string, error) {
+	full, err := resolveFilePath(ctx, path, "")
+	if err != nil {
+		return "", err
+	}
+	return validatePathWithPolicyResolved(ctx, full, "", ToolPolicy(), "read")
+}
+
+// InvocationPath expands a tool argument relative to the invocation workspace.
+// It does not authorize IO; the consumer must check the actual opened file.
+func InvocationPath(ctx context.Context, path string) (string, error) {
+	return resolveFilePath(ctx, path, "")
 }

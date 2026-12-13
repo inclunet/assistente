@@ -27,7 +27,7 @@ import (
 // An empty credential reference denotes an anonymous request.
 type RemoteClient func(reference string) *httpclient.Client
 
-func RepositoryHTTPClient(manager *credentials.Manager, reference string, authorizer httpclient.NetworkAuthorizer) *httpclient.Client {
+func RepositoryHTTPClient(manager *credentials.Manager, reference string, authorizer httpclient.NetworkAuthorizer, wrappers ...func(http.RoundTripper) http.RoundTripper) *httpclient.Client {
 	guardRedirect := httpclient.RedirectGuard(4, nil)
 	client := httpclient.New(&httpclient.Config{
 		Timeout:    45 * time.Second,
@@ -45,12 +45,20 @@ func RepositoryHTTPClient(manager *credentials.Manager, reference string, author
 	base := httpclient.NewGuardedTransport(nil)
 	// Each connection must carry the authorization of the current request.
 	base.DisableKeepAlives = true
-	client.GetBaseClient().Transport = base
+	var guarded http.RoundTripper = base
+	for _, wrap := range wrappers {
+		guarded = wrap(guarded)
+	}
+	client.GetBaseClient().Transport = guarded
 	if reference != "" {
 		transport := credentials.NewCredentialTransportWithMode(manager, reference, credentials.AuthRequired)
 		transport.RequireCredential = true
-		transport.Base = base
-		client.GetBaseClient().Transport = transport
+		transport.Base = guarded
+		guarded = transport
+		for _, wrap := range wrappers {
+			guarded = wrap(guarded)
+		}
+		client.GetBaseClient().Transport = guarded
 	}
 	return client
 }
@@ -258,7 +266,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 	local := !strings.HasPrefix(row.Origin, "https://") && !strings.HasPrefix(row.RootID, localZIPPrefix)
 	if local {
 		if !external {
-			return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, source.Path)
+			return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, source.Path, i.checkRepositoryFile(ctx))
 		}
 		root, err := os.OpenRoot(row.Origin)
 		if err != nil {
@@ -277,7 +285,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 		var revision string
 		var err error
 		if strings.HasPrefix(row.RootID, localZIPPrefix) {
-			archive, revision, err = pluginpackage.OpenLocalArchive(row.Origin)
+			archive, revision, err = pluginpackage.OpenCheckedArchive(row.Origin, i.checkRepositoryFile(ctx))
 			revision = localZIPPrefix + revision
 		} else {
 			archive, revision, err = i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{}, plugincatalog.Entry{})

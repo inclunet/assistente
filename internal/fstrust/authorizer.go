@@ -59,6 +59,18 @@ func NewAuthorizer(mgr *Manager, prompt Prompter) *Authorizer {
 // Authorize decide se absPath+operation pode ser liberado.
 // nil = permitido; erro descritivo se negado ou se o prompt falhar.
 func (a *Authorizer) Authorize(ctx context.Context, absPath, operation string) error {
+	return a.authorize(ctx, absPath, operation, nil)
+}
+
+// AuthorizeForPublication returns a non-interactive check of the grant for a
+// delayed write. Once grants cover this operation; remembered grants must still exist.
+func (a *Authorizer) AuthorizeForPublication(ctx context.Context, absPath, operation string) (func() error, error) {
+	var check func() error
+	err := a.authorize(ctx, absPath, operation, &check)
+	return check, err
+}
+
+func (a *Authorizer) authorize(ctx context.Context, absPath, operation string, check *func() error) error {
 	if a.mgr != nil {
 		ctx = a.mgr.Capture(ctx)
 	}
@@ -174,6 +186,27 @@ func (a *Authorizer) Authorize(ctx context.Context, absPath, operation string) e
 	}
 	if resolvePrompt != nil {
 		tools.RecordSecuritySignal(ctx, tools.SecuritySignal{Version: 1, Domain: "filesystem", Outcome: "approved", Source: "user", Scope: string(result.Scope), Operation: operation})
+	}
+	if check != nil {
+		*check = func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := a.DeniedResolved(ctx, resolved, operation); err != nil {
+				return err
+			}
+			if result.Scope == ScopeOnce {
+				return nil
+			}
+			grant := a.mgr.Match(ctx, resolved, operation)
+			if grant.Err != nil {
+				return grant.Err
+			}
+			if !grant.Allowed {
+				return errors.New("permissão de filesystem removida")
+			}
+			return nil
+		}
 	}
 	logging.Infof(ctx, "fstrust.authorizer", "[FsTrust] autorização concedida: path=%s op=%s escopo=%s", resolved, operation, result.Scope)
 	return nil

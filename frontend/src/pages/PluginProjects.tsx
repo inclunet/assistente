@@ -93,6 +93,10 @@ export default function PluginProjects({ session }: { session: string }) {
       return;
     if (mounted.current) setEditor(null);
   };
+  const reloadAfterConflict = () => {
+    editTrigger.current = null;
+    setLoad((value) => value + 1);
+  };
   const save = async (selection: plugins.BuilderRequest) => {
     if (!editor) return;
     const project = new plugins.BuilderProject({
@@ -102,7 +106,7 @@ export default function PluginProjects({ session }: { session: string }) {
     });
     const saved = await SaveBuilderProject(session, project).catch((error) => {
       if (mounted.current && String(error).includes('PLUGIN_PROJECT_CHANGED'))
-        setLoad((value) => value + 1);
+        reloadAfterConflict();
       throw error;
     });
     if (!mounted.current) return;
@@ -203,8 +207,10 @@ export default function PluginProjects({ session }: { session: string }) {
       >
         {editor && (
           <PluginBuilder
+            project={editor === 'new' ? undefined : editor}
             forExport={exporting}
             initial={editor === 'new' ? undefined : editor.selection}
+            onProjectChanged={reloadAfterConflict}
             saveProject={save}
             onCancel={() => void close()}
             onDirty={() => {
