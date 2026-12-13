@@ -645,6 +645,27 @@ describe('EditorContentArea document view', () => {
     animationFrames.restore();
   });
 
+  it('preserva a navegação para fora da âncora entre os frames da ativação', () => {
+    const frames = installControlledAnimationFrames();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      const { container } = renderContentArea({ id: 'view', title: 'Doc', markdown: 'Doc', mode: 'view' }, {
+        renderedReadingRequest: { nonce: 1, fromFocusedAnchor: true },
+      });
+      container.querySelector<HTMLElement>('[data-editor-rendered-anchor="true"]')?.focus();
+      frames.flushFrame();
+      outside.focus();
+      frames.flushFrame();
+      frames.flushFrame();
+      expect(outside).toHaveFocus();
+      expect(container.querySelector('[data-editor-rendered-document]')).not.toHaveAttribute('role');
+    } finally {
+      outside.remove();
+      frames.restore();
+    }
+  });
+
   it('refoca a ilha ativa a cada novo pedido sem recriar a semântica', () => {
     const animationFrames = installControlledAnimationFrames();
     const activeTab: EditorDocument = {

@@ -79,9 +79,9 @@ export function useEditorMenus({
   const consumeRenderedReadingRequest = useCallback((nonce: number) => {
     setRenderedReadingRequest((current) => current?.nonce === nonce ? null : current);
   }, []);
-  const requestRenderedReadingFocus = useCallback(() => {
+  const requestRenderedReadingFocus = useCallback((fromFocusedAnchor?: boolean) => {
     renderedReadingRequestNonceRef.current += 1;
-    setRenderedReadingRequest({ nonce: renderedReadingRequestNonceRef.current });
+    setRenderedReadingRequest({ nonce: renderedReadingRequestNonceRef.current, fromFocusedAnchor });
   }, []);
 
   const fileMenuItems = useMemo(() => {

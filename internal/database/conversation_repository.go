@@ -467,7 +467,11 @@ func (r *ConversationRepository) UpdateConversationWithContext(ctx context.Conte
 		"updated_at": time.Now(),
 	}
 
-	return ScopeByUser(ctx, db.WithContext(ctx).Model(&Conversation{}), "user_id").Where("id = ?", id).Updates(updates).Error
+	result := ScopeByUser(ctx, db.WithContext(ctx).Model(&Conversation{}), "user_id").Where("id = ?", id).Updates(updates)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }
 
 // UpdateConversationChannelWithContext atualiza o canal e contato vinculados

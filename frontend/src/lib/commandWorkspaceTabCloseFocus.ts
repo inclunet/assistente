@@ -4,12 +4,14 @@ import { useAuthStore } from '../store/authStore';
 import { useWorkspaceStore, type WorkspaceData } from '../store/workspaceStore';
 import { announce } from '../hooks/useAnnouncer';
 import {
+  queueWorkspacePanelFocus,
   canFocusWorkspacePanelImmediately,
   getWorkspacePanelImmediateFocusHandler,
 } from '../components/workspace/workspacePanelFocusRegistry';
 
 export interface WorkspaceTabCloseFocusLease {
   apply(): void;
+  focusDefaultArea(): void;
   dispose(): void;
 }
 
@@ -71,6 +73,7 @@ function findTabButton(workspaceRoot: HTMLElement, tabId: string): HTMLButtonEle
 
 export function captureWorkspaceTabCloseFocus(
   readPathname: () => string,
+  closingTabId?: string,
 ): WorkspaceTabCloseFocusLease | undefined {
   if (typeof document === 'undefined') return undefined;
 
@@ -86,6 +89,8 @@ export function captureWorkspaceTabCloseFocus(
   const workspaceRoot = document.querySelector<HTMLElement>('.workspace-layout');
   const focusedElement = document.activeElement;
   if (!auth.isAuthenticated || !auth.user || !target || !root || !workspaceRoot || !focusedElement) return undefined;
+  if (closingTabId !== undefined && (target.tab.id !== closingTabId ||
+    !(root.contains(focusedElement) || findTabButton(workspaceRoot, closingTabId) === focusedElement))) return undefined;
   const sourceIndex = target.workspace.tabs.findIndex((tab) => tab.id === target.tab.id);
 
   const captured: CapturedCloseTarget = {
@@ -161,38 +166,69 @@ export function captureWorkspaceTabCloseFocus(
   window.addEventListener('blur', invalidate);
   window.addEventListener('focusin', invalidateFocusChange);
 
+  const eligibleSuccessor = (): string | undefined => {
+    if (disposed || invalidated || applied) return;
+
+    let pathname: string;
+    try {
+      pathname = readPathname();
+    } catch {
+      return;
+    }
+    if (!isWorkspaceRoute(pathname) || isModalOpen() || !document.hasFocus()) return;
+
+    const currentAuth = useAuthStore.getState();
+    const currentWorkspace = useWorkspaceStore.getState().workspace;
+    const currentFocus = document.activeElement;
+    if (
+      !currentAuth.isAuthenticated ||
+      currentAuth.user?.userId !== captured.ownerId ||
+      currentAuth.user?.sessionId !== captured.sessionId ||
+      !currentWorkspace ||
+      currentWorkspace.id !== captured.workspaceId ||
+      !matchesExpectedRemoval(currentWorkspace)
+    ) return;
+
+    const sourceWasRemoved = !captured.root.isConnected;
+    const focusUnchanged = currentFocus === captured.focusedElement ||
+      (sourceWasRemoved && currentFocus === document.body);
+    if (!focusUnchanged) return;
+
+    const successorId = currentWorkspace.activeTabId;
+    if (!successorId || !currentWorkspace.tabs.some((tab) => tab.id === successorId)) return;
+
+    return successorId;
+  };
+
+  const dispose = () => {
+    disposed = true;
+    unsubscribeAuth();
+    unsubscribeWorkspace();
+    window.removeEventListener('blur', invalidate);
+    window.removeEventListener('focusin', invalidateFocusChange);
+  };
+
   return {
+    focusDefaultArea: () => {
+      const successorId = eligibleSuccessor();
+      if (!successorId) { dispose(); return; }
+      queueWorkspacePanelFocus(successorId, () => eligibleSuccessor() === successorId, () => {
+        announce(i18next.t('workspace.announce.tabClosed'));
+        dispose();
+      }, () => {
+        // A read-only terminal or a panel still loading can lack a usable default control.
+        // Keep keyboard navigation inside its content and never enqueue a later focus steal.
+        if (eligibleSuccessor() === successorId) {
+          const panel = findPanel(successorId);
+          panel?.focus();
+          if (panel && document.activeElement === panel) announce(i18next.t('workspace.announce.tabClosed'));
+        }
+        dispose();
+      }, dispose, true);
+    },
     apply: () => {
-      if (disposed || invalidated || applied) return;
-
-      let pathname: string;
-      try {
-        pathname = readPathname();
-      } catch {
-        return;
-      }
-      if (!isWorkspaceRoute(pathname) || isModalOpen() || !document.hasFocus()) return;
-
-      const currentAuth = useAuthStore.getState();
-      const currentWorkspace = useWorkspaceStore.getState().workspace;
-      const currentFocus = document.activeElement;
-      if (
-        !currentAuth.isAuthenticated ||
-        currentAuth.user?.userId !== captured.ownerId ||
-        currentAuth.user?.sessionId !== captured.sessionId ||
-        !currentWorkspace ||
-        currentWorkspace.id !== captured.workspaceId ||
-        !matchesExpectedRemoval(currentWorkspace)
-      ) return;
-
-      const sourceWasRemoved = !captured.root.isConnected;
-      const focusUnchanged = currentFocus === captured.focusedElement ||
-        (sourceWasRemoved && currentFocus === document.body);
-      if (!focusUnchanged) return;
-
-      const successorId = currentWorkspace.activeTabId;
-      if (!successorId || !currentWorkspace.tabs.some((tab) => tab.id === successorId)) return;
-
+      const successorId = eligibleSuccessor();
+      if (!successorId) return;
       applied = true;
       announce(i18next.t('workspace.announce.tabClosed'));
 
@@ -207,13 +243,6 @@ export function captureWorkspaceTabCloseFocus(
 
       findTabButton(captured.workspaceRoot, successorId)?.focus();
     },
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      unsubscribeAuth();
-      unsubscribeWorkspace();
-      window.removeEventListener('blur', invalidate);
-      window.removeEventListener('focusin', invalidateFocusChange);
-    },
+    dispose,
   };
 }

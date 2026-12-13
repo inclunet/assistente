@@ -85,6 +85,7 @@ interface RichMermaidRequestContext {
 
 export interface RenderedReadingRequest {
   nonce: number;
+  fromFocusedAnchor?: boolean;
 }
 
 export interface EditorContentAreaProps {
@@ -258,6 +259,7 @@ export function EditorContentArea({
     };
     const canContinue = () => (
       !cancelled
+      && (!renderedReadingRequest.fromFocusedAnchor || document.activeElement === renderedAnchorRef.current || document.activeElement === renderedDocumentRef.current)
       && renderedReadingRequest.nonce === requestNonce
       && isPanelActive
       && activeTab?.mode === 'view'

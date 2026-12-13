@@ -77,6 +77,21 @@ describe('captureWorkspaceTabCloseFocus', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   });
 
+  it.each([false, true])('revalida a navegação ao entregar o foco da ferramenta, mudou=%s', async moved => {
+    const f = fixture();
+    f.input.focus();
+    const lease = f.capture();
+    f.closeSource();
+    const deferred = vi.fn(() => true);
+    cleanups.push(registerWorkspacePanelFocus('successor', deferred, f.immediate, () => true));
+    lease?.focusDefaultArea();
+    if (moved) f.successorButton.focus();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(deferred).not.toHaveBeenCalled();
+    expect(f.immediate).toHaveBeenCalledTimes(moved ? 0 : 1);
+    expect(document.activeElement).toBe(moved ? f.successorButton : f.successorRoot);
+  });
+
   it('foca a sucessora pelo handler imediato e anuncia o fechamento', () => {
     const f = fixture();
     f.input.focus();
