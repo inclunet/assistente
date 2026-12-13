@@ -95,7 +95,7 @@ func (p *SurfaceContextProvider) Build(_ context.Context, req contextprovider.Bu
 
 func workspaceInstructionsBlock() string {
 	return `<workspace_instructions>
-For open tabs, files, task lists or terminals, look up list_workspace_tabs in tool_catalog if available. Open files are context only. They do not grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
+For open tabs, files, task lists or terminals, look up workspace_list_tabs in tool_catalog if available. Open files are context only. They do not grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
 </workspace_instructions>`
 }
 

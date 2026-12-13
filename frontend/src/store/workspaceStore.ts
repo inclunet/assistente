@@ -17,7 +17,8 @@ import {
   ExportWorkspace,
   ImportWorkspace,
 } from '@wailsjs/go/wailsapi/Workspace';
-import { EventsOn } from '@wailsjs/runtime/runtime';
+import { prepareEditorClose } from '../lib/editorTabClose';
+import { EventsOn, EventsEmit } from '@wailsjs/runtime/runtime';
 import { workspace } from '../../wailsjs/go/models';
 import i18next from 'i18next';
 import { announce } from '../hooks/useAnnouncer';
@@ -464,6 +465,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
   setupEventListeners: () => {
     const unsubs: Array<() => void> = [];
+    const editorCloseFocus = new Map<string, NonNullable<ReturnType<typeof captureWorkspaceTabCloseFocus>>>();
     listenersReady = true;
 
     unsubs.push(EventsOn('workspace:write_permission_failed', (payload: unknown) => {
@@ -503,13 +505,49 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       applyWorkspaceSnapshot(bws);
     }));
 
-    unsubs.push(EventsOn('workspace:conversation_tab_closed', (event: {
+    unsubs.push(EventsOn('workspace:prepare_editor_close', async (event: {
+      sessionId: string; workspaceId: string; tabId: string; requestId: string;
+    }) => {
+      const matches = () => useAuthStore.getState().user?.sessionId === event.sessionId &&
+        get().workspace?.id === event.workspaceId &&
+        get().workspace?.tabs.some(tab => tab.id === event.tabId && tab.type === 'editor');
+      if (!event?.requestId || !matches()) return;
+      const focus = captureWorkspaceTabCloseFocus(() => window.location.hash.slice(1).split('?')[0], event.tabId);
+      if (focus) {
+        if (editorCloseFocus.has(event.tabId)) focus.dispose();
+        else editorCloseFocus.set(event.tabId, focus);
+      }
+      let release: (() => void) | undefined;
+      let finished = false;
+      const unsubscribe = EventsOn('workspace:editor_close_finished:' + event.requestId, () => {
+        finished = true;
+        if (focus && editorCloseFocus.get(event.tabId) === focus) {
+          editorCloseFocus.delete(event.tabId);
+          focus.dispose();
+        }
+        release?.();
+        unsubscribe();
+      });
+      EventsEmit('workspace:editor_close_started:' + event.requestId);
+      try {
+        release = await prepareEditorClose(event.tabId);
+        if (finished) { release(); return; }
+        EventsEmit('workspace:editor_close_ready:' + event.requestId, Boolean(matches()));
+      } catch {
+        if (!finished && matches()) {
+          useUIStore.getState().addToast(i18next.t('editor.toast.closeSaveFailed'), 'error');
+        }
+        if (!finished) EventsEmit('workspace:editor_close_ready:' + event.requestId, false);
+      }
+    }));
+    unsubs.push(EventsOn('workspace:tool_tab_closed', (event: {
       userId: string; sessionId: string; tabId: string; workspace: BackendWorkspacePayload;
     }) => {
       const user = useAuthStore.getState().user;
       if (!user || event?.userId !== user.userId || event.sessionId !== user.sessionId ||
         !event.tabId || event.workspace?.id !== get().workspace?.id) return;
-      const focus = captureWorkspaceTabCloseFocus(() => window.location.hash.slice(1).split('?')[0], event.tabId);
+      const focus = editorCloseFocus.get(event.tabId) ?? captureWorkspaceTabCloseFocus(() => window.location.hash.slice(1).split('?')[0], event.tabId);
+      editorCloseFocus.delete(event.tabId);
       if (!focus) { applyWorkspaceSnapshot(event.workspace); return; }
       let accepted = false;
       flushSync(() => { accepted = applyWorkspaceSnapshot(event.workspace); });
@@ -571,6 +609,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
     return () => {
       listenersReady = false;
+      editorCloseFocus.forEach(focus => focus.dispose());
+      editorCloseFocus.clear();
       unsubs.forEach(fn => fn());
       clearWorkspaceWarnings();
     };
@@ -650,23 +690,44 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     const ws = get().workspace;
     if (!ws) return;
 
-    // Não permite fechar a última aba — cria nova antes
-    if (ws.tabs.length <= 1) {
-      const newTabId = generateTabId();
-      const newTab = frontendTabToBackend({
-        id: newTabId,
-        type: 'chat',
-        title: i18next.t('chat.newConversation'),
-        position: 0,
-      });
-      await AddWorkspaceTab(newTab);
+    const target = ws.tabs.find(tab => tab.id === tabId);
+    const session = useAuthStore.getState().user?.sessionId;
+    if (!target) return;
+    let release: (() => void) | undefined;
+    if (target.type === 'editor') {
+      try {
+        release = await prepareEditorClose(tabId);
+      } catch {
+        useUIStore.getState().addToast(i18next.t('editor.toast.closeSaveFailed'), 'error');
+        return;
+      }
     }
+    try {
+      const current = get().workspace;
+      const stillOpen = current?.tabs.find(tab => tab.id === tabId);
+      if (!current || current.id !== ws.id || useAuthStore.getState().user?.sessionId !== session ||
+          stillOpen?.type !== target.type || stillOpen.state?.filePath !== target.state?.filePath ||
+          stillOpen.state?.draftId !== target.state?.draftId) return;
+      // Não permite fechar a última aba — cria nova antes
+      if (current.tabs.length <= 1) {
+        const newTabId = generateTabId();
+        const newTab = frontendTabToBackend({
+          id: newTabId,
+          type: 'chat',
+          title: i18next.t('chat.newConversation'),
+          position: 0,
+        });
+        await AddWorkspaceTab(newTab);
+      }
 
-    const updatedWs = await RemoveWorkspaceTab(tabId);
-    if (updatedWs) {
-      applyWorkspaceSnapshot(updatedWs);
+      const updatedWs = await RemoveWorkspaceTab(tabId);
+      if (updatedWs) {
+        applyWorkspaceSnapshot(updatedWs);
+      }
+      announce(i18next.t('workspace.announce.tabClosed'));
+    } finally {
+      release?.();
     }
-    announce(i18next.t('workspace.announce.tabClosed'));
   },
 
   reconcileActiveSelection: () => reconcileActiveWorkspace({

@@ -219,10 +219,11 @@ export default function EditorPage({ documentId, workspaceTab, isPanelActive = t
     try {
       const st = useEditorStore.getState();
       const tab = currentDocumentId ? st.documents[currentDocumentId] ?? null : null;
-      if (!tab || tab.mode !== 'rich') return;
+      if (!tab || tab.mode !== 'rich') return true;
       richEditorHandleRef.current?.flushMarkdown?.();
+      return true;
     } catch {
-      // best-effort
+      return false;
     }
   }, [currentDocumentId]);
 

@@ -2142,6 +2142,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         assistedReloaded: 'Alteração do Assistente aplicada no editor',
         savedAs: 'Salvo em novo arquivo',
         overwritten: 'Sobrescrito no disco',
+        closeSaveFailed: 'Não foi possível salvar a edição. A aba continua aberta.',
         fileModified: 'Arquivo foi modificado fora do Assistente. Escolha como resolver.',
         fileSaved: 'Arquivo salvo',
         linkInvalid: 'Link inválido ou inseguro. Use http(s), mailto, /caminho ou #ancora.',

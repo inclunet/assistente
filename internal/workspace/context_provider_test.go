@@ -294,7 +294,7 @@ func TestContextProviderBuildsLowDynamicWorkspaceAndTurnDynamicSurfaceBlocks(t *
 	if strings.Contains(blocks[0].Content, "link= values") || strings.Contains(blocks[0].Content, "app deep links") {
 		t.Fatalf("workspace instructions should not include generic deeplink protocol: %q", blocks[0].Content)
 	}
-	if !strings.Contains(blocks[0].Content, "list_workspace_tabs") {
+	if !strings.Contains(blocks[0].Content, "workspace_list_tabs") {
 		t.Fatalf("workspace instructions should keep open editor file guidance: %q", blocks[0].Content)
 	}
 	block := blocks[1]
