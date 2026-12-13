@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => {
   const sendChatSurfaceMessageMock = vi.fn();
   const workspaceChatModalState = {
     isOpen: true,
+    boundWorkspaceId: 'workspace-a',
     boundTabId: 'tab-editor',
     boundConversationId: conversationId,
     boundSurface: {
@@ -46,6 +47,8 @@ const hoisted = vi.hoisted(() => {
     mockSetBoundConversation,
     sendChatSurfaceMessageMock,
     workspaceChatModalState,
+    workspace: { id: 'workspace-a' },
+    workspaceTabs: vi.fn(() => [activeTab]),
   };
 });
 
@@ -145,16 +148,16 @@ vi.mock('../../store/workspaceChatModalStore', () => ({
 vi.mock('../../store/workspaceStore', () => ({
   useWorkspaceStore: Object.assign(
     (selector?: (state: { workspace: { tabs: Array<typeof activeTab> } }) => unknown) => {
-      const state = { workspace: { id: 'workspace-a', activeTabId: hoisted.activeTab.id, tabs: [hoisted.activeTab] } };
+      const state = { workspace: { id: hoisted.workspace.id, activeTabId: hoisted.activeTab.id, tabs: [hoisted.activeTab] } };
       return typeof selector === 'function' ? selector(state) : state;
     },
     {
-      getState: () => ({ workspace: { id: 'workspace-a', activeTabId: hoisted.activeTab.id, tabs: [hoisted.activeTab] } }),
+      getState: () => ({ workspace: { id: hoisted.workspace.id, activeTabId: hoisted.activeTab.id, tabs: [hoisted.activeTab] } }),
       subscribe: () => () => undefined,
     },
   ),
   useActiveTab: () => hoisted.activeTab,
-  useWorkspaceTabs: () => [hoisted.activeTab],
+  useWorkspaceTabs: hoisted.workspaceTabs,
 }));
 
 vi.mock('../../store/authStore', () => ({
@@ -236,8 +239,21 @@ describe('WorkspaceChatModal', () => {
     workspaceChatModalState.sessionMeta = null;
     workspaceChatModalState.boundSend = boundSendMock;
     workspaceChatModalState.close.mockClear();
+    hoisted.workspace.id = 'workspace-a';
+    hoisted.workspaceTabs.mockReturnValue([activeTab]);
     isWorkspaceModalTopmost.mockClear();
     isWorkspaceModalTopmost.mockReturnValue(true);
+  });
+
+  it('fecha o chat modal ao trocar de workspace, mesmo se o destino tiver uma aba com o mesmo ID', () => {
+    const { rerender } = render(<WorkspaceChatModal />);
+    expect(screen.getByRole('textbox', { name: 'Mensagem' })).toBeInTheDocument();
+
+    hoisted.workspace.id = 'workspace-b';
+    rerender(<WorkspaceChatModal />);
+
+    expect(workspaceChatModalState.close).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
   it('usa timeline canônica no título quando sessão legada não existe', () => {

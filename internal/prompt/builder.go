@@ -75,8 +75,11 @@ func (b *Builder) BuildTemplateData(ctx context.Context, activeProfile *profiles
 	}
 
 	var activeTab *workspace.Tab
+	verifiedWorkspaceID := invocationctx.VerifiedWorkspaceID(ctx)
 	if workspaceReaderIsUsable(b.Workspace) {
-		if ws := b.Workspace.Active(); ws != nil {
+		// A delayed turn can outlive a switch. Keep explicit surface data, but
+		// never fall back to the workspace and selected tab of a different origin.
+		if ws := b.Workspace.Active(); ws != nil && (verifiedWorkspaceID == "" || ws.ID == verifiedWorkspaceID) {
 			data.WorkspaceID = ws.ID
 			data.WorkspaceName = ws.Name
 			data.TabCount = len(ws.Tabs.Items)

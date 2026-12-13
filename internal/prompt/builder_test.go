@@ -17,6 +17,7 @@ import (
 	"assistente/internal/slashskill"
 	"assistente/internal/toolprotocol"
 	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
 	"assistente/internal/workspace"
 )
 
@@ -1055,6 +1056,26 @@ func TestBuildTemplateData_WithWorkspace_FillsTabInfo(t *testing.T) {
 	}
 	if len(data.Tabs) != 2 || data.Tabs[0].ContentID != "session-1" || data.Tabs[1].ContentID != "main.go" {
 		t.Fatalf("Tabs content refs not derived from state: %+v", data.Tabs)
+	}
+}
+
+func TestBuildTemplateData_AvoidsNewWorkspaceAfterAdmittedTurnSwitch(t *testing.T) {
+	ws := &workspace.Workspace{
+		ID: "destination", Name: "Destination",
+		Tabs: workspace.TabsState{Active: "editor", Items: []workspace.Tab{
+			{ID: "editor", Type: workspace.TabTypeEditor, Title: "Destination document", State: map[string]any{"filePath": "destination.md"}},
+		}},
+	}
+	b := &prompt.Builder{Workspace: &mockWorkspaceReader{ws: ws}}
+	ctx := invocationctx.WithVerifiedWorkspaceID(t.Context(), "origin")
+	data := b.BuildTemplateData(ctx, nil, llm.ChatParams{TabType: "editor", SurfaceStateJSON: `{"filePath":"origin.md"}`}, "1")
+	if data.WorkspaceName != "" || data.WorkspaceID != "" || len(data.Tabs) != 0 ||
+		data.Surface == nil || data.Surface.Title != "" || data.Surface.State["filePath"] != "origin.md" {
+		t.Fatalf("workspace switch contaminated admitted turn context: %+v", data)
+	}
+	ctx = invocationctx.WithVerifiedWorkspaceID(t.Context(), ws.ID)
+	if data := b.BuildTemplateData(ctx, nil, llm.ChatParams{}, "1"); data.WorkspaceName != ws.Name {
+		t.Fatalf("matching workspace missing from admitted context: %+v", data)
 	}
 }
 

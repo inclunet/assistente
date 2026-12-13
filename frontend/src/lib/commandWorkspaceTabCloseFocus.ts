@@ -12,6 +12,7 @@ import {
 export interface WorkspaceTabCloseFocusLease {
   apply(): void;
   focusDefaultArea(): void;
+  ownsFocusForNavigation(): boolean;
   dispose(): void;
 }
 
@@ -214,6 +215,9 @@ export function captureWorkspaceTabCloseFocus(
   };
 
   return {
+    ownsFocusForNavigation: () => !disposed && !invalidated && !applied && document.hasFocus() &&
+      (document.activeElement === captured.focusedElement ||
+        (captured.root.inert && document.activeElement === document.body)),
     focusDefaultArea: () => {
       const successorId = eligibleSuccessor();
       if (!successorId) { dispose(); return; }

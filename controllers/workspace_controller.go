@@ -55,13 +55,23 @@ func (c *WorkspaceController) ListWorkspaces() ([]workspace.WorkspaceInfo, error
 }
 
 func (c *WorkspaceController) SwitchWorkspace(workspaceID string) (*workspace.Workspace, error) {
+	return c.SwitchWorkspaceFrom("", workspaceID, nil, func(commit func() error) error { return commit() })
+}
+
+// SwitchWorkspaceFrom serializes the switch and publishes it after commit
+// admission has released its security gate.
+func (c *WorkspaceController) SwitchWorkspaceFrom(originID, workspaceID string, preparedEditors map[string]bool, admit func(func() error) error) (*workspace.Workspace, error) {
 	c.switchMu.Lock()
 	defer c.switchMu.Unlock()
 	if c.workspaceMgr == nil {
 		return nil, fmt.Errorf("workspace manager not initialized")
 	}
-	ws, err := c.workspaceMgr.Switch(workspaceID)
-	if err != nil {
+	var ws *workspace.Workspace
+	if err := admit(func() error {
+		var err error
+		ws, err = c.workspaceMgr.SwitchFrom(originID, workspaceID, preparedEditors)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if c.onWorkspaceSwitched != nil {
@@ -72,10 +82,14 @@ func (c *WorkspaceController) SwitchWorkspace(workspaceID string) (*workspace.Wo
 }
 
 func (c *WorkspaceController) RenameWorkspace(workspaceID, newName string) error {
+	return c.RenameWorkspaceFrom("", workspaceID, newName)
+}
+
+func (c *WorkspaceController) RenameWorkspaceFrom(originID, workspaceID, newName string) error {
 	if c.workspaceMgr == nil {
 		return fmt.Errorf("workspace manager not initialized")
 	}
-	if err := c.workspaceMgr.Rename(workspaceID, newName); err != nil {
+	if err := c.workspaceMgr.RenameFrom(originID, workspaceID, newName); err != nil {
 		return err
 	}
 	c.emitter.Emit("workspace:renamed", c.workspaceMgr.Active())
@@ -90,6 +104,17 @@ func (c *WorkspaceController) DeleteWorkspace(workspaceID string) error {
 		return err
 	}
 	c.emitter.Emit("workspace:deleted", workspaceID)
+	return nil
+}
+
+func (c *WorkspaceController) DeleteConfirmedWorkspace(originID string, selection workspace.WorkspaceDeletion) error {
+	if c.workspaceMgr == nil {
+		return fmt.Errorf("workspace manager not initialized")
+	}
+	if err := c.workspaceMgr.DeleteConfirmed(originID, selection); err != nil {
+		return err
+	}
+	c.emitter.Emit("workspace:deleted", selection.ID)
 	return nil
 }
 

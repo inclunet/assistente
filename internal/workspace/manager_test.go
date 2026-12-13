@@ -279,6 +279,44 @@ func TestOpenEditorFilePaths_SkipsEmptyAndRelativePaths(t *testing.T) {
 	}
 }
 
+func TestUpdateTabRejectsWorkspaceMismatchWithSameTabID(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	if err := m.Initialize(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	origin := m.ActiveID()
+	snapshot, err := m.CommandSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := m.CreateForCommand(t.Context(), snapshot, "destino", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tabID = "same-tab"
+	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, Title: "origem"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Switch(destination.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, Title: "destino"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.UpdateTab(tabID, map[string]any{"expected_workspace_id": origin, "title": "tardio"}); err == nil {
+		t.Fatal("accepted stale update for another workspace")
+	}
+	if title := m.Active().FindTab(tabID).Title; title != "destino" {
+		t.Fatalf("modified destination tab: %q", title)
+	}
+	if err := m.UpdateTab(tabID, map[string]any{"expected_workspace_id": destination.ID, "title": "confirmado"}); err != nil {
+		t.Fatal(err)
+	}
+	if title := m.Active().FindTab(tabID).Title; title != "confirmado" {
+		t.Fatalf("did not apply matching update: %q", title)
+	}
+}
+
 func TestUpdateTab_MergesState(t *testing.T) {
 	m := newTestManager(t, t.TempDir())
 	if err := m.Initialize(t.TempDir()); err != nil {

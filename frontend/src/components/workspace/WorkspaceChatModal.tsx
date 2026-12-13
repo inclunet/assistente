@@ -118,6 +118,8 @@ export function WorkspaceChatModal() {
   const { t } = useTranslation();
   const isOpen = useWorkspaceChatModalStore((s) => s.isOpen);
   const boundTabId = useWorkspaceChatModalStore((s) => s.boundTabId);
+  const boundWorkspaceId = useWorkspaceChatModalStore((s) => s.boundWorkspaceId);
+  const workspaceId = useWorkspaceStore((s) => s.workspace?.id);
   const contextDisplay = useWorkspaceChatModalStore((s) => s.contextDisplay);
   const focusNonce = useWorkspaceChatModalStore((s) => s.focusNonce);
   const adapterError = useWorkspaceChatModalStore((s) => s.adapterError);
@@ -132,9 +134,15 @@ export function WorkspaceChatModal() {
   const modalRootRef = useRef<HTMLDivElement>(null);
   const isModalTopmost = useModalIsTopmost();
   const boundWorkspaceTab = useMemo(
-    () => workspaceTabs.find((tab) => tab.id === boundTabId) ?? null,
-    [boundTabId, workspaceTabs],
+    () => workspaceId === boundWorkspaceId ? workspaceTabs.find((tab) => tab.id === boundTabId) ?? null : null,
+    [boundTabId, boundWorkspaceId, workspaceId, workspaceTabs],
   );
+  const hasBoundTab = boundWorkspaceTab !== null;
+  const showModal = isOpen && hasBoundTab;
+  useEffect(() => {
+    if (isOpen && !hasBoundTab) close();
+  }, [close, hasBoundTab, isOpen]);
+
   const modalTitle = useMemo(() => {
     const conversationTitle = activeConversation?.title || t('editor.chatModal.conversation');
     return `${t('editor.chatModal.title')} — ${conversationTitle}`;
@@ -192,6 +200,7 @@ export function WorkspaceChatModal() {
       if (context.command && !context.command.isCurrent()) throw new ChatMessagingStaleError();
       const {
         boundTabId: tabId,
+        boundWorkspaceId: tabWorkspaceId,
         boundConversationId: storedConversationId,
         sessionMeta: meta,
         boundSend,
@@ -205,7 +214,7 @@ export function WorkspaceChatModal() {
 
       const ws = useWorkspaceStore.getState().workspace;
       const tab = ws?.tabs.find((x) => x.id === tabId);
-      if (!tab) {
+      if (!tab || ws?.id !== tabWorkspaceId) {
         if (context.command) throw new ChatMessagingStaleError();
         useUIStore.getState().addToast(t('workspace.chatModal.adapterUnavailable'), 'error');
         handleClose();
@@ -272,10 +281,10 @@ export function WorkspaceChatModal() {
   );
 
   return (
-    <Modal isOpen={isOpen} title={modalTitle} onClose={handleClose} size="lg">
+    <Modal isOpen={showModal} title={modalTitle} onClose={handleClose} size="lg">
       <div className="workspace-chat-modal" ref={modalRootRef} onKeyDown={handleModalKeyDown}>
-        <WorkspaceChatModalFocus isOpen={isOpen} focusNonce={focusNonce} />
-        <WorkspaceChatModalLandmarks rootRef={modalRootRef} isOpen={isOpen} />
+        <WorkspaceChatModalFocus isOpen={showModal} focusNonce={focusNonce} />
+        <WorkspaceChatModalLandmarks rootRef={modalRootRef} isOpen={showModal} />
 
         <details className="workspace-chat-modal__context">
           <summary className="workspace-chat-modal__context-summary">

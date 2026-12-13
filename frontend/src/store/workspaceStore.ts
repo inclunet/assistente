@@ -24,6 +24,7 @@ import { workspace } from '../../wailsjs/go/models';
 import i18next from 'i18next';
 import { announce } from '../hooks/useAnnouncer';
 import { isModalOpen } from '../lib/modalRegistry';
+import { scheduleDefaultFocusRestore } from '../lib/deferredDefaultFocus';
 import { waitForWailsBridge } from '../lib/waitForWailsBridge';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
 import { useAuthStore } from './authStore';
@@ -496,7 +497,26 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
     unsubs.push(EventsOn('workspace:default_profile_changed', (bws: unknown) => { applyWorkspaceSnapshot(bws); }));
     unsubs.push(EventsOn('workspace:switched', (bws: unknown) => {
-      applyWorkspaceSnapshot(bws);
+      const source = get().workspace;
+      const user = useAuthStore.getState().user;
+      const route = window.location.hash;
+      const focused = document.activeElement;
+      const preparedEditor = source?.activeTabId ? editorCloseFocus.get(source.activeTabId) : undefined;
+      const workspaceControl = focused?.closest('.workspace-layout .ws-content__panel, .workspace-layout button[role="tab"][data-tab-value]');
+      const restoreFocus = user && source && !isModalOpen() && document.hasFocus() &&
+        (workspaceControl || preparedEditor?.ownsFocusForNavigation());
+      if (!applyWorkspaceSnapshot(bws)) return;
+      const destination = get().workspace;
+      if (!destination || source?.id === destination.id) return;
+      announce(i18next.t('workspace.announce.workspaceSwitched', { name: destination.name }));
+      if (restoreFocus) {
+        const generation = workspaceNavigationGeneration;
+        scheduleDefaultFocusRestore({
+          isCurrent: () => workspaceNavigationGeneration === generation &&
+            get().workspace?.id === destination.id && window.location.hash === route &&
+            useAuthStore.getState().user?.sessionId === user.sessionId,
+        });
+      }
     }));
 
     unsubs.push(EventsOn('workspace:renamed', (bws: unknown) => {
@@ -638,8 +658,9 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     activationSeqId += 1;
     pendingActivation = null;
     const bws = await SwitchWorkspace(workspaceId);
-    applyWorkspaceSnapshot(bws);
-    announce(i18next.t('workspace.announce.workspaceSwitched', { name: bws.name }));
+    if (applyWorkspaceSnapshot(bws)) {
+      announce(i18next.t('workspace.announce.workspaceSwitched', { name: bws.name }));
+    }
   },
 
   renameWorkspace: async (workspaceId, newName) => {
@@ -880,9 +901,11 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
   },
 
   updateTab: async (tabId, updates) => {
+    const originId = get().workspace?.id;
+    const generation = snapshotGeneration;
     await UpdateWorkspaceTab(tabId, updates);
     set(state => {
-      if (!state.workspace) return state;
+      if (!state.workspace || state.workspace.id !== originId || generation !== snapshotGeneration) return state;
       return {
         workspace: {
           ...state.workspace,

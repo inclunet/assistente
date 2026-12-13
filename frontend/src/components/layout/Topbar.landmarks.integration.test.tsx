@@ -105,7 +105,7 @@ vi.mock('../../lib/commandWorkspaceTabWails', () => ({ createCommandWorkspaceTab
 
 
 const modalState = {
-  isOpen: true, boundTabId: 'chat-tab', boundConversationId: 'conversation-a',
+  isOpen: true, boundWorkspaceId: workspace.id, boundTabId: 'chat-tab', boundConversationId: 'conversation-a',
   boundSurface: { conversationId: 'conversation-a', sessionKey: 'modal-a', surfaceId: 'modal-a', surfaceType: 'modal', tabId: 'chat-tab' },
   contextDisplay: '', sessionMeta: null, boundSend: vi.fn(), focusNonce: 0, adapterError: null, close: vi.fn(), setBoundConversation: vi.fn(),
 };
