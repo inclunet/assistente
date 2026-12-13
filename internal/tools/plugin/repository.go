@@ -200,6 +200,9 @@ func catalogPage[T any](items []T, offset, limit int) page[T] {
 	start := min(max(offset, 0), len(items))
 	end := start + min(len(items)-start, limit, 50)
 	result := page[T]{Items: items[start:end], Total: len(items)}
+	if result.Items == nil {
+		result.Items = []T{}
+	}
 	if end < len(items) {
 		result.NextOffset = end
 	}
