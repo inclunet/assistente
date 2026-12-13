@@ -9,26 +9,17 @@ import (
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
-	"assistente/internal/sqlite"
+	"assistente/internal/testutil/dbfixture"
 	"gorm.io/gorm"
 )
 
 func TestListUsesInvocationAccountAndRechecksAdmission(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&database.PluginInstallation{}); err != nil {
-		t.Fatal(err)
-	}
+	dbfixture.Open(t)
+	db := database.DB()
 	for _, owner := range []string{"alice", "bob"} {
-		if err := db.Create(&database.PluginInstallation{UserID: owner, Name: owner + "-plugin", Digest: owner + "-digest"}).Error; err != nil {
+		if err := db.Create(&database.PluginInstallation{Origin: "/private/location/" + owner, UserID: owner, Name: owner + "-plugin", Digest: owner + "-digest"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,12 +36,48 @@ func TestListUsesInvocationAccountAndRechecksAdmission(t *testing.T) {
 	})
 	ctx := database.WithUserID(t.Context(), "alice")
 	result, err := tool.Execute(ctx, json.RawMessage(`{"action":"list"}`))
-	if err != nil || result.IsError || !strings.Contains(result.Content, "alice-plugin") || strings.Contains(result.Content, "bob-plugin") {
+	if err != nil || result.IsError || !strings.Contains(result.Content, "alice-plugin") || strings.Contains(result.Content, "bob-plugin") || strings.Contains(result.Content, "/private/location") {
 		t.Fatal(result, err)
 	}
 	deny = true
 	result, err = tool.Execute(ctx, json.RawMessage(`{"action":"list"}`))
 	if !errors.Is(err, revoked) || result.Content != "" {
 		t.Fatal(result, err)
+	}
+}
+
+func TestGetChecksAccountAndRevisionBeforeReturningComponents(t *testing.T) {
+	dbfixture.Open(t)
+	db := database.DB()
+	row := database.PluginInstallation{UserID: "alice", Name: "pack", Origin: "test", Digest: "current"}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	files, err := json.Marshal(map[string][]byte{"plugin.json": []byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"pack"}`), "skills/notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\n---\nprivate skill content")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.PluginRevision{InstallationID: row.ID, Digest: row.Digest, Files: files}).Error; err != nil {
+		t.Fatal(err)
+	}
+	tool := New(func() *plugins.Inventory { return plugins.NewInventory(db) }, func(context.Context) (commandsecurity.Admission, error) {
+		return func(_ *gorm.DB, fn func() error) error { return fn() }, nil
+	})
+	for _, tc := range []struct {
+		user, digest string
+		ok           bool
+	}{{"alice", "current", true}, {"bob", "current", false}, {"alice", "stale", false}} {
+		args, err := json.Marshal(map[string]string{"action": "get", "id": row.ID, "digest": tc.digest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tool.Execute(database.WithUserID(t.Context(), tc.user), args)
+		if tc.ok {
+			if err != nil || !strings.Contains(out.Content, "skills/notes") || strings.Contains(out.Content, "private skill content") {
+				t.Fatal(out, err)
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) || out.Content != "" {
+			t.Fatal(out, err)
+		}
 	}
 }

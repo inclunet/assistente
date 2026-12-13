@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"assistente/internal/commandsecurity"
+	"assistente/internal/database"
 	"assistente/internal/plugins"
 	"assistente/internal/tools"
 )
@@ -35,7 +36,7 @@ type componentSummary struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
-	Active bool   `json:"active"`
+	Active *bool  `json:"active,omitempty"`
 	Slug   string `json:"slug,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
@@ -56,13 +57,33 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 	var value any
 	switch q.Action {
 	case "list":
-		value, err = i.List(ctx)
+		var installations []database.PluginInstallation
+		installations, err = i.List(ctx)
+		type installation struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Digest       string `json:"digest"`
+			Version      string `json:"version"`
+			Description  string `json:"description,omitempty"`
+			RepositoryID string `json:"repositoryId,omitempty"`
+			Disabled     bool   `json:"disabled"`
+		}
+		rows := make([]installation, 0, len(installations))
+		for _, row := range installations {
+			rows = append(rows, installation{ID: row.ID, Name: row.Name, Digest: row.Digest, Version: row.Version, Description: row.Description, RepositoryID: row.DiscoveryRepositoryID, Disabled: row.Disabled})
+		}
+		value = rows
 	case "get":
 		var components []plugins.Component
 		components, err = i.InstalledComponents(ctx, q.ID, q.Digest)
 		rows := make([]componentSummary, 0, len(components))
 		for _, c := range components {
-			rows = append(rows, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Active: c.Active, Slug: c.Slug, Reason: c.Reason})
+			var active *bool
+			switch c.Kind {
+			case "profile", "agent", "skill":
+				active = &c.Active
+			}
+			rows = append(rows, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Active: active, Slug: c.Slug, Reason: c.Reason})
 		}
 		value = rows
 	}
