@@ -1,5 +1,6 @@
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorDeleteDraft } from '@wailsjs/go/wailsapi/Editor';
 import { useEditorDocument } from './useEditorDocument';
 import type { UseEditorMergeResult } from './useEditorMerge';
 import { useEditorStore } from '../store/editorStore';
@@ -23,7 +24,10 @@ function mount() {
     updateLatestMarkdownForTab: vi.fn(), setDiskBaselineForTab: vi.fn(), refreshDiskInfoForTab: vi.fn(),
     setExternalConflictLocked: vi.fn(), mergeSessionByTabRef: { current: {} },
   } as unknown as UseEditorMergeResult;
-  return renderHook(() => useEditorDocument({ merge, isWsInitialized: true, currentDocumentId: 'editor', activeTab: null, allDocs: [], documents: {} }));
+  return renderHook(() => {
+    const docs = useEditorStore(state => state.documents);
+    return useEditorDocument({ merge, isWsInitialized: true, currentDocumentId: 'editor', activeTab: docs.editor, allDocs: Object.values(docs) });
+  });
 }
 describe('hidratação dos rascunhos criados pela transferência chat → editor', () => {
   it.each(['', '**saved content**'])('restaura draft sem filePath e preserva conteúdo exato %j', async content => {
@@ -32,6 +36,31 @@ describe('hidratação dos rascunhos criados pela transferência chat → editor
     expect(storage.read).toHaveBeenCalledExactlyOnceWith('draft'); expect(storage.file).not.toHaveBeenCalled();
     expect(useEditorStore.getState().documents.editor).toMatchObject({ markdown: content, draftId: 'draft', filePath: null, sessionHydrated: true, readOnly: false });
   });
+  it('outro painel montado preserva o rascunho quando seu documento sai da memória', async () => {
+    const ws = useWorkspaceStore.getState().workspace!;
+    const other = { ...ws.tabs[0], id: 'other', state: { draftId: 'saved' } };
+    useWorkspaceStore.setState({ workspace: { ...ws, tabs: [...ws.tabs, other] } });
+    const { result } = mount();
+    await waitFor(() => expect(result.current.sessionLoaded).toBe(true));
+    expect(useEditorStore.getState().documents.other.draftId).toBe('saved');
+    act(() => {
+      useWorkspaceStore.setState({ workspace: ws });
+      useEditorStore.getState().removeDocument('other');
+    });
+    expect(useEditorStore.getState().documents.other).toBeUndefined();
+    expect(EditorDeleteDraft).not.toHaveBeenCalled();
+  });
+
+  it('recupera a edição gravada pelo ID da aba quando o workspace não tem draftId', async () => {
+    const ws = useWorkspaceStore.getState().workspace!;
+    useWorkspaceStore.setState({ workspace: { ...ws, tabs: [{ ...ws.tabs[0], state: {} }] } });
+    storage.read.mockResolvedValue('edição antes de reiniciar');
+    const { result } = mount();
+    await waitFor(() => expect(result.current.sessionLoaded).toBe(true));
+    expect(storage.read).toHaveBeenCalledWith('editor');
+    expect(useEditorStore.getState().documents.editor.markdown).toBe('edição antes de reiniciar');
+  });
+
   it('draft reservado ainda sem arquivo inicia vazio, sem texto de exemplo', async () => {
     storage.read.mockRejectedValue('draft não encontrado');
     const { result } = mount(); await waitFor(() => expect(result.current.sessionLoaded).toBe(true));

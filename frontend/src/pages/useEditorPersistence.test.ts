@@ -1,9 +1,11 @@
+import { prepareEditorClose, registerEditorCloseWriter } from '../lib/editorTabClose';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hashStringFNV1a32, type DiskInfo } from '../lib/editorMergeUtils';
 import { useEditorStore, type EditorDocument } from '../store/editorStore';
-import { EditorGetFileInfo, EditorReadFile, EditorWatchFile, EditorWriteFile } from '@wailsjs/go/wailsapi/Editor';
+import { useAuthStore } from '../store/authStore';
+import { EditorSaveFileForSession, EditorSaveDraftForSession, EditorGetFileInfo, EditorReadFile, EditorWatchFile, EditorWriteFile } from '@wailsjs/go/wailsapi/Editor';
 import type { EditorFileChangedEvent } from './editorTypes';
 import type { TabDiskState } from './editorReconciler';
 import { useEditorPersistence } from './useEditorPersistence';
@@ -25,6 +27,8 @@ vi.mock('../store/uiStore', () => ({
 }));
 
 vi.mock('@wailsjs/go/wailsapi/Editor', () => ({
+  EditorSaveFileForSession: vi.fn().mockResolvedValue(undefined),
+  EditorSaveDraftForSession: vi.fn().mockResolvedValue('drafts/tab-1.md'),
   EditorGetFileInfo: vi.fn(),
   EditorReadFile: vi.fn(),
   EditorUnwatchFile: vi.fn().mockResolvedValue(undefined),
@@ -155,6 +159,7 @@ function renderPersistence(
 describe('useEditorPersistence', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: { sessionId: 'session', userId: 'owner', role: 'user' } });
     fileChangedHandler = null;
     useEditorStore.getState().hydrate({
       ownerUserId: useEditorStore.getState().ownerUserId,
@@ -397,6 +402,76 @@ describe('useEditorPersistence', () => {
       diskReadError: '',
       cause: 'external',
     });
+  });
+
+  it('grava o rascunho antes do fechamento e informa o caminho para reabri-lo', async () => {
+    const doc = makeDoc({ filePath: null, isDirty: true, markdown: 'recuperável' });
+    renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(0, 0)));
+    const release = await prepareEditorClose(doc.id);
+    expect(EditorSaveDraftForSession).toHaveBeenCalledWith('session', doc.id, doc.markdown);
+    release();
+  });
+
+  it('uma troca de sessão durante a gravação não divulga o caminho ao próximo usuário', async () => {
+    const doc = makeDoc({ filePath: null, isDirty: true, markdown: 'privado' });
+    renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(0, 0)));
+    let finish!: (path: string) => void;
+    vi.mocked(EditorSaveDraftForSession).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const closing = prepareEditorClose(doc.id);
+    useAuthStore.setState({ user: { sessionId: 'other', userId: 'other', role: 'user' } });
+    finish('private/draft.md');
+    await expect(closing).rejects.toThrow();
+    expect(addToast).not.toHaveBeenCalled();
+  });
+
+  it('aguarda também uma edição recebida durante a gravação do arquivo', async () => {
+    const doc = makeDoc({ markdown: 'primeira', isDirty: true });
+    const merge = makeMerge(doc.markdown, makeDiskInfo(20, 2000));
+    renderPersistence(doc, merge);
+    vi.mocked(EditorSaveFileForSession).mockImplementationOnce(async () => {
+      useEditorStore.getState().setDocMarkdown(doc.id, 'segunda');
+      merge.updateLatestMarkdownForTab(doc.id, 'segunda');
+    });
+    const release = await prepareEditorClose(doc.id);
+    expect(EditorSaveFileForSession).toHaveBeenLastCalledWith('session', doc.filePath, 'segunda');
+    expect(useEditorStore.getState().documents[doc.id].isDirty).toBe(false);
+    release();
+  });
+
+  it('cancelamento libera o painel mesmo enquanto o escritor anterior aguarda', async () => {
+    let saved!: (ok: boolean) => void;
+    const unregister = registerEditorCloseWriter('pending', () => new Promise(resolve => { saved = resolve; }));
+    const cancel = new AbortController();
+    const first = prepareEditorClose('pending', cancel.signal);
+    cancel.abort();
+    unregister();
+    const next = await prepareEditorClose('pending');
+    saved(true);
+    await expect(first).rejects.toThrow();
+    await expect(prepareEditorClose('pending')).rejects.toThrow('already pending');
+    next();
+  });
+
+  it('um editor desmontado permite fechar após a edição ter sido salva', async () => {
+    const doc = makeDoc({ isDirty: true, hasLocalChanges: true, filePath: null });
+    const { unmount, result } = renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(0, 0)));
+    await result.current.persistTabContentNow(doc.id);
+    unmount();
+    const close = await prepareEditorClose(doc.id);
+    close();
+    useEditorStore.getState().setDocMarkdown(doc.id, 'nova edição');
+    await expect(prepareEditorClose(doc.id)).rejects.toThrow();
+  });
+
+  it('preserva a edição quando a gravação no fechamento falha e permite tentar de novo', async () => {
+    const doc = makeDoc({ markdown: 'última edição', isDirty: true });
+    renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(20, 2000)));
+    vi.mocked(EditorSaveFileForSession).mockRejectedValueOnce(new Error('write denied'));
+    await expect(prepareEditorClose(doc.id)).rejects.toThrow();
+    expect(useEditorStore.getState().documents[doc.id]?.markdown).toBe(doc.markdown);
+    const release = await prepareEditorClose(doc.id);
+    expect(EditorSaveFileForSession).toHaveBeenLastCalledWith('session', doc.filePath, doc.markdown);
+    release();
   });
 
   describe('pré-autosave (persistTabContentNow)', () => {

@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { registerEditorCloseWriter } from '../lib/editorTabClose';
+import { useLayoutEffect, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { logger } from '../utils/logger';
 import { useEditorStore, type EditorDocument } from '../store/editorStore';
+import { useAuthStore } from '../store/authStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useUIStore } from '../store/uiStore';
 import { normalizePathKey } from '../utils/path';
@@ -10,6 +12,8 @@ import { diskInfoEquals, hashStringFNV1a32, normalizeDiskInfo } from '../lib/edi
 import { normalizeEditorDocumentResult, type EditorDocumentReadResult } from '../lib/editorContent';
 import { EventsOn } from '@wailsjs/runtime/runtime';
 import {
+  EditorSaveDraftForSession,
+  EditorSaveFileForSession,
   EditorGetFileInfo,
   EditorReadFile,
   EditorUnwatchFile,
@@ -59,7 +63,7 @@ interface UseEditorPersistenceArgs {
   sessionLoaded: boolean;
   currentDocumentId: string | null;
   allDocs: EditorDocument[];
-  flushActiveRichMarkdownNow: () => void;
+  flushActiveRichMarkdownNow: () => boolean | void;
   saveEditorState: () => void;
 }
 
@@ -103,19 +107,20 @@ export function useEditorPersistence({
   const autosaveTimersByTabRef = useRef<Record<string, number>>({});
   const watchedFilesRef = useRef<Record<string, { path: string; count: number }>>({});
 
-  const persistTabContentNow = async (tabId: string) => {
-    if (!sessionLoaded) return;
+  const writeTabContent = async (tabId: string, closing: boolean, sessionId: string | undefined) => {
+    if (!sessionLoaded || (closing && (!sessionId || useAuthStore.getState().user?.sessionId !== sessionId))) return false;
     const { documents: currentDocs } = useEditorStore.getState();
     const tab = currentDocs[tabId] || null;
-    if (!tab) return;
-    if (tab.readOnly) return;
+    if (!tab) return true;
+    if (tab.readOnly) return !tab.isDirty;
 
     if (tab.mode === 'rich' && currentDocumentId === tabId) {
-      flushActiveRichMarkdownNow();
+      if (flushActiveRichMarkdownNow() === false && closing) return false;
     }
 
     const mergeSession = getMergeSession(tabId);
     if (mergeSession) {
+      if (closing) return false;
       const markdown = getCachedMarkdownForTab(tab);
       updateLatestMarkdownForTab(tab.id, markdown);
       try {
@@ -123,10 +128,11 @@ export function useEditorPersistence({
       } catch {
         // best-effort
       }
-      return;
+      return false;
     }
 
-    if (isExternalConflictLocked(tabId)) return;
+    if (isExternalConflictLocked(tabId)) return false;
+    if (closing && !useEditorStore.getState().documents[tabId]?.isDirty) return true;
 
     const markdown = getCachedMarkdownForTab(tab);
     updateLatestMarkdownForTab(tab.id, markdown);
@@ -136,9 +142,16 @@ export function useEditorPersistence({
 
     try {
       if (!filePath) {
-        if (!draftId) return;
-        await EditorWriteDraft(draftId, markdown);
-        return;
+        if (!draftId) return false;
+        if (closing && sessionId) {
+          await EditorSaveDraftForSession(sessionId, draftId, markdown);
+          if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+        } else {
+          await EditorWriteDraft(draftId, markdown);
+        }
+        if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+        if (useEditorStore.getState().documents[tabId]?.markdown === markdown) setDocDirty(tabId, false);
+        return true;
       }
 
       // Detecta mudança externa antes de escrever (evita sobrescrever sem avisar).
@@ -184,10 +197,10 @@ export function useEditorPersistence({
         // `ignore` benigno aqui, e mesmo ele ainda passa pela re-checagem
         // direta de lock/merge abaixo antes de seguir para a gravação.
         if (decision.action === 'ignore' && decision.reason !== 'no_change') {
-          return;
+          return false;
         }
         if (isExternalConflictLocked(tabId) || getMergeSession(tabId)) {
-          return;
+          return false;
         }
 
         if (decision.action === 'prompt_conflict') {
@@ -205,7 +218,7 @@ export function useEditorPersistence({
               diskRead?.error ? { diskReadError: diskRead.error } : undefined
             );
           }
-          return;
+          return false;
         }
 
         // Revalidação anti-TOCTOU: o await da leitura de conteúdo (defer_read)
@@ -223,7 +236,7 @@ export function useEditorPersistence({
           if (!diskInfoEquals(recheck, currentDisk)) {
             const reread = normalizeDiskRead(await readDiskContent(filePath));
             if (reread.error || reread.hash !== diskRead.hash) {
-              return;
+              return false;
             }
             adoptedDisk = recheck;
           }
@@ -241,20 +254,47 @@ export function useEditorPersistence({
           setDiskInfoForTab(tabId, adoptedDisk);
         }
       } catch {
-        // best-effort
+        if (closing) return false;
       }
 
       markSelfWrite(filePath);
-      await EditorWriteFile(filePath, markdown);
+      if (closing && sessionId) {
+        await EditorSaveFileForSession(sessionId, filePath, markdown);
+        if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+      } else {
+        await EditorWriteFile(filePath, markdown);
+      }
       setDiskBaselineForTab(tab.id, markdown);
-      setDocDirty(tab.id, false);
+      if (useEditorStore.getState().documents[tabId]?.markdown === markdown) setDocDirty(tab.id, false);
 
       // Atualiza baseline após salvar.
       void refreshDiskInfoForTab(tab);
+      return true;
     } catch (e) {
       logger.warn('[EditorPage] falha ao salvar:', e);
+      return false;
     }
   };
+
+  const writes = useRef(new Map<string, Promise<boolean>>());
+  const persistTabContentNow = (tabId: string, closing = false) => {
+    const previous = writes.current.get(tabId);
+    const sessionId = useAuthStore.getState().user?.sessionId;
+    const run = () => writeTabContent(tabId, closing, sessionId);
+    const write = previous ? previous.then(run, run) : run();
+    writes.current.set(tabId, write);
+    const clear = () => { if (writes.current.get(tabId) === write) writes.current.delete(tabId); };
+    void write.then(clear, clear);
+    return write;
+  };
+
+  useLayoutEffect(() => {
+    if (!currentDocumentId) return;
+    return registerEditorCloseWriter(currentDocumentId, () => {
+      window.clearTimeout(autosaveTimersByTabRef.current[currentDocumentId]);
+      return persistTabContentNow(currentDocumentId, true);
+    });
+  });
 
   const schedulePersistForTab = (tabId: string, delayMs = 650) => {
     if (!sessionLoaded) return;

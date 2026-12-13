@@ -19,6 +19,7 @@ import (
 	"assistente/internal/docextract"
 	sqlitegorm "assistente/internal/sqlite"
 	"assistente/internal/tools/filesystem"
+	"assistente/internal/userctx"
 	"gorm.io/gorm"
 )
 
@@ -242,6 +243,47 @@ func editorTestPaths(t *testing.T) editorUserPaths {
 		t.Fatal(err)
 	}
 	return paths
+}
+
+func TestEditorSaveDraftForSession(t *testing.T) {
+	api := setupEditorAPITest(t)
+	ctx := userctx.WithSessionID(database.WithUserID(t.Context(), editorTestUserID), "current")
+	api.session = stubSession{ctx: ctx}
+	file := filepath.Join(t.TempDir(), "external.md")
+	if err := api.EditorSaveFileForSession("previous", file, "private"); err == nil {
+		t.Fatal("stale file write")
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := api.EditorSaveFileForSession("current", file, "saved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"previous", ""} {
+		if _, err := api.EditorSaveDraftForSession(expected, "draft", "private"); err == nil {
+			t.Fatal("accepted stale session")
+		}
+	}
+	if _, err := api.EditorReadDraft("draft"); err == nil {
+		t.Fatal("unexpected draft")
+	}
+	if p, err := api.EditorFindSavedDraft("current", "draft"); err != nil || p != "" {
+		t.Fatal(p, err)
+	}
+	path, err := api.EditorSaveDraftForSession("current", "draft", "saved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := api.EditorFindSavedDraft("previous", "draft"); err == nil || p != "" {
+		t.Fatal(p, err)
+	}
+	if p, err := api.EditorFindSavedDraft("current", "draft"); err != nil || p != path {
+		t.Fatal(p, err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != "saved" {
+		t.Fatal(string(content), err)
+	}
 }
 
 func TestEditorRejectsContextWithoutUserID(t *testing.T) {
