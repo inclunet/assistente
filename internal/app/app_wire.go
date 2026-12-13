@@ -65,35 +65,37 @@ func (a *App) wirePlugins() {
 		}
 		a.profileManager.SetPluginSource(source)
 	}
+	var authorizer httpclient.NetworkAuthorizer
+	if a.netTrustMgr != nil && a.questionnaireMgr != nil {
+		// Repository requests originate in the desktop manager, outside a conversation.
+		authorizer = a.repositoryNetworkAuthorizer()
+	}
+	inventory := plugins.NewInventory(database.DB()).WithOAuthProjection(a.credMgr, a.mcpMgr.PublicOAuthRegistration, a.chooseOAuthRemoval).WithMCPReplacementLogin(a.mcpMgr.AuthorizeReplacement).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
+		return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadPackagedConfigs(ctx) })
+	}).WithMCPAccountSync(func(ctx context.Context, id string) error {
+		return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadAccountConfigs(ctx, id) })
+	}).WithRemoteClient(func(ref string) *httpclient.Client {
+		return plugins.RepositoryHTTPClient(a.credMgr, ref, authorizer)
+	}, a.watchRepositorySession).WithJobRefresh(func(ctx context.Context, slug string, admit commandsecurity.Admission) error {
+		if a.jobMgr == nil {
+			return fmt.Errorf("gerenciador de jobs indisponível")
+		}
+		return a.jobMgr.RefreshPluginJob(ctx, slug, admit)
+	}).WithProviderRefresh(func(ctx context.Context, id string, admit commandsecurity.Admission) error {
+		if a.providerSvc == nil {
+			return fmt.Errorf("gerenciador de provedores indisponível")
+		}
+		return a.providerSvc.RefreshPackagedProvider(ctx, id, admit)
+	}).WithProviderReplacement(a.providerSvc).WithProviderRemoval(func(commit func() ([]string, error)) error {
+		if a.providerSvc == nil {
+			return fmt.Errorf("gerenciador de provedores indisponível")
+		}
+		return a.providerSvc.RemovePackagedProviders(commit)
+	}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderProjectDirectory(a.workspaceMgr.ActivePath).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated)
+	a.pluginInventory.Store(inventory)
 	if a.pluginsAPI != nil && a.dialogPort != nil {
 		wailsapi.AttachPluginDialogs(a.pluginsAPI, a.dialogPort.OpenFileDialog, a.dialogPort.SaveFileDialog)
-		var authorizer httpclient.NetworkAuthorizer
-		if a.netTrustMgr != nil && a.questionnaireMgr != nil {
-			// Repository requests originate in the desktop manager, outside a conversation.
-			authorizer = a.repositoryNetworkAuthorizer()
-		}
-		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, plugins.NewInventory(database.DB()).WithOAuthProjection(a.credMgr, a.mcpMgr.PublicOAuthRegistration, a.chooseOAuthRemoval).WithMCPReplacementLogin(a.mcpMgr.AuthorizeReplacement).WithMCPDataDecision(a.chooseMCPDataRemoval).WithMCPSync(func(ctx context.Context) error {
-			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadPackagedConfigs(ctx) })
-		}).WithMCPAccountSync(func(ctx context.Context, id string) error {
-			return a.reloadPluginMCP(ctx, func() error { return a.mcpMgr.ReloadAccountConfigs(ctx, id) })
-		}).WithRemoteClient(func(ref string) *httpclient.Client {
-			return plugins.RepositoryHTTPClient(a.credMgr, ref, authorizer)
-		}, a.watchRepositorySession).WithJobRefresh(func(ctx context.Context, slug string, admit commandsecurity.Admission) error {
-			if a.jobMgr == nil {
-				return fmt.Errorf("gerenciador de jobs indisponível")
-			}
-			return a.jobMgr.RefreshPluginJob(ctx, slug, admit)
-		}).WithProviderRefresh(func(ctx context.Context, id string, admit commandsecurity.Admission) error {
-			if a.providerSvc == nil {
-				return fmt.Errorf("gerenciador de provedores indisponível")
-			}
-			return a.providerSvc.RefreshPackagedProvider(ctx, id, admit)
-		}).WithProviderReplacement(a.providerSvc).WithProviderRemoval(func(commit func() ([]string, error)) error {
-			if a.providerSvc == nil {
-				return fmt.Errorf("gerenciador de provedores indisponível")
-			}
-			return a.providerSvc.RemovePackagedProviders(commit)
-		}).WithProviderConsumers(a.profileManager.WithProviderConsumers).WithToolConsumers(chat.IndexProfileToolConsumers, a.profileManager.WithToolConsumers).WithLocalProfileReview(a.profileManager.WithLinkableDefinitions).WithProfileDefinitions(a.profileManager.DiscoverPortableDefinitions).WithSkillDefinitions(a.skillMgr.DiscoverPortableDefinitions).WithBuilderProjectDirectory(a.workspaceMgr.ActivePath).WithBuilderSkillFiles(a.skillMgr.ReadBuilderSkillFiles).WithLocalSkillReview(a.skillMgr.WithLinkableDefinitions).WithListCreated(a.taskSvc.NotifyTemplateListCreated), a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
+		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, inventory, a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
 	}
 }
 

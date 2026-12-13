@@ -36,6 +36,7 @@ var mu sync.Mutex
 
 // AuthorizedContact representa um contato autorizado para um canal.
 type AuthorizedContact struct {
+	recordID     string
 	ID           string `json:"id"`                 // Identificador primário (UUID, phone, chatID)
 	DisplayName  string `json:"display_name"`       // Nome de exibição
 	Username     string `json:"username,omitempty"` // Identificador secundário
@@ -86,14 +87,20 @@ func GetForChannel(channel string) ([]*AuthorizedContact, error) {
 // Erros internos no caminho DB (ex.: channels sem UseDatabase) também
 // rejeitam com (true, false); só (false, false) quando a lista está
 // vazia de fato.
-func IsAuthorized(channel string, maxContacts int, identifiers ...string) (hasContacts bool, isAllowed bool) {
+func IsAuthorized(channel string, maxContacts int, identifiers ...string) (bool, bool) {
+	has, record := MatchAuthorization(channel, maxContacts, identifiers...)
+	return has, record != ""
+}
+
+// MatchAuthorization returns the identity of the pairing that admitted this message.
+func MatchAuthorization(channel string, maxContacts int, identifiers ...string) (hasContacts bool, pairingID string) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	maxContacts = normalizeMaxContacts(maxContacts)
 
 	if !usingDB() {
-		return true, false
+		return true, ""
 	}
 	return isAuthorizedDB(channel, maxContacts, identifiers...)
 }
