@@ -63,6 +63,47 @@ function urlTarget(value: string): ToolTarget | undefined {
   }
 }
 
+const nativeActions = new Set([
+  'tool_catalog',
+  'workspace_list_tabs',
+  'workspace_new_tab',
+  'workspace_close_tab',
+  'list_conversations',
+  'delete_conversations',
+  'rename_conversation',
+  'search_conversations',
+  'get_conversation_info',
+  'get_messages',
+  'read_tool_result',
+  'command_catalog',
+  'command_config',
+  'load_skill',
+  'collect_responses',
+  'open_deep_link',
+  'update_plan',
+  'task_list',
+  'task',
+  'task_note',
+  'memory',
+  'profile',
+  'subagent',
+  'job',
+  'job_pipeline',
+  'mcp_server',
+  'send_message',
+  'validate_pairing_code',
+  'text_edit',
+  'move_file',
+  'copy_file',
+  'delete_file',
+  'make_directory',
+  'feed_read'
+]);
+
+function nativeAction(action: string): ToolPresentation {
+  return { labelKey: `chat.nativeTool.${action}.running`, completedLabelKey: `chat.nativeTool.${action}.done` };
+}
+
 /**
  * Traduz somente ferramentas nativas que conhecemos. Integrações MCP mantêm
  * uma descrição genérica pelo provedor: não inferimos intenção de schemas ou
@@ -80,6 +121,16 @@ export function presentTool(name: string, origin?: string, serverLabel?: string,
   }
 
   const args = parseArguments(rawArgs);
+  if (nativeActions.has(name)) {
+    if (name === 'tool_catalog') {
+      switch (textArgument(args, 'action')) {
+        case 'load': return nativeAction('loadTools');
+        case 'unload': return nativeAction('unloadTools');
+        case 'list_loaded': return nativeAction('listLoaded');
+      }
+    }
+    return nativeAction(name);
+  }
   const path = textArgument(args, 'path', 'filePath', 'file');
   const url = textArgument(args, 'url', 'uri', 'href');
   const fileTarget = path ? { kind: 'file' as const, path, label: fileLabel(path) } : undefined;
