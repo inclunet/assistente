@@ -140,7 +140,7 @@ func (r *TimelineItem) TerminalPatch() *ports.TurnPatchEvent {
 				ServerLabel: call.ServerLabel, Status: call.Status, Iteration: call.Iteration, DurationMs: call.DurationMs,
 				InputPreview: call.InputPreview, OutputPreview: call.OutputPreview, InputBytes: call.InputBytes, OutputBytes: call.OutputBytes,
 				HasDetails: call.HasDetails, ResultAvailability: call.ResultAvailability,
-				HasSearchResults: call.HasSearchResults, SearchResultCount: call.SearchResultCount, SecurityOutcome: call.SecurityOutcome,
+				HasSearchResults: call.HasSearchResults, SearchResultCount: call.SearchResultCount, SecurityOutcome: call.SecurityOutcome, CatalogAction: call.CatalogAction,
 			})
 		}
 		patch.Message.TurnSegments = append(patch.Message.TurnSegments, target)

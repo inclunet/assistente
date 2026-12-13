@@ -15,6 +15,8 @@ Quando o perfil permite, peça ao chat para renomear a conversa atual (`rename_c
 
 Ao fechar um editor, pelo chat ou pela interface, o Assistente aguarda a gravação e fecha a aba automaticamente. Se a gravação falhar, a aba continua aberta com a edição disponível. Ao gravar um rascunho para fechar, o aviso informa o caminho do Markdown. Use Abrir arquivo para recuperá-lo.
 
+No histórico e nos anúncios do leitor de telas, as chamadas indicam a operação, como “Consultando catálogo de ferramentas” ou “Listando abas do workspace”. O estado da chamada indica se ela terminou, falhou ou foi cancelada.
+
 ## Descoberta e carregamento
 
 Tools fora do baseline do perfil ficam disponíveis pelo `tool_catalog`. A busca
