@@ -3,6 +3,7 @@ package plugin
 import (
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/tools/invocationctx"
