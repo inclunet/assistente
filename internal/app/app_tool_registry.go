@@ -32,6 +32,7 @@ import (
 	jobtool "assistente/internal/tools/job"
 	mcpservertool "assistente/internal/tools/mcpserver"
 	memorytool "assistente/internal/tools/memory"
+	plugintool "assistente/internal/tools/plugin"
 	profiletool "assistente/internal/tools/profile"
 	questiontool "assistente/internal/tools/questionnaire"
 	"assistente/internal/tools/shell"
@@ -427,6 +428,7 @@ func (a *App) initToolRegistry() {
 		}
 		return a.jobMgr
 	}
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.captureDialogAdmission))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewPipelineWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(mcpservertool.NewWithProvider(func() mcpservertool.Manager {

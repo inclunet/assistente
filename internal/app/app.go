@@ -287,8 +287,9 @@ type App struct {
 
 	// skillsAPI é o bind Wails do domínio skills (AEP-0088). Criado em main e
 	// wired após NewSkillsController.
-	skillsAPI  *wailsapi.Skills
-	pluginsAPI *wailsapi.Plugins
+	skillsAPI       *wailsapi.Skills
+	pluginInventory atomic.Pointer[plugins.Inventory]
+	pluginsAPI      *wailsapi.Plugins
 
 	// toolsAPI é o bind Wails do domínio tools (AEP-0088). Criado em main e
 	// wired após NewToolsController.

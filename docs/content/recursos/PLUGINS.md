@@ -288,3 +288,7 @@ No editor de **Meus plugins**, abra **Agentes e hooks** e selecione os component
 Para instalar os hooks no Codex, extraia o ZIP e aponte a instalação para a pasta `codex/`. No Assistente, instale o ZIP inteiro.
 
 Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele inicia o script na pasta da revisão original para que o hook encontre seus arquivos de apoio. O computador de destino precisa do interpretador do script, e a ativação segue as regras do cliente. Na prévia, confira os formatos incluídos e o destino de cada componente antes de compartilhar.
+
+## Consultar pela conversa
+
+Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
