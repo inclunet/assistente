@@ -516,6 +516,7 @@ var schemaMigrations = []migration{
 	}},
 	{Version: 55, Name: "chat_conversation_writers", Phase: phasePostAutoMigrate, Run: migrateChatConversationWriters},
 	{Version: 56, Name: "subagent_delivery_message_guard", Phase: phasePostAutoMigrate, Run: migrateSubagentDeliveryMessageGuard},
+	{Version: 57, Name: "chat_message_activity_index", Phase: phasePostAutoMigrate, Run: migrateChatMessageActivityIndex},
 }
 
 // runMigrations aplica, na ordem de Version, todas as migrações da fase
