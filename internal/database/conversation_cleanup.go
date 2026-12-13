@@ -22,9 +22,16 @@ type CleanupPage struct {
 
 type cleanupCursor struct{ Before, Activity, ID string }
 
+func migrateChatMessageActivityIndex(db *gorm.DB) error {
+	if !db.Migrator().HasTable("chat_messages") {
+		return errMigrationDeferred
+	}
+	return deferIfErr(db.Exec("CREATE INDEX IF NOT EXISTS idx_chat_messages_activity ON chat_messages(conversation_id, julianday(updated_at))").Error)
+}
+
 func cleanupRows(ctx context.Context, db *gorm.DB, user string) *gorm.DB {
 	// Older writers do not necessarily touch the parent when a message changes.
-	const activity = "strftime('%Y-%m-%dT%H:%M:%fZ',max(julianday(c.updated_at),coalesce((select max(julianday(m.updated_at)) from chat_messages m where m.conversation_id=c.id),0)))"
+	const activity = "strftime('%Y-%m-%dT%H:%M:%fZ',max(julianday(c.updated_at),coalesce((select julianday(m.updated_at) from chat_messages m where m.conversation_id=c.id order by julianday(m.updated_at) desc limit 1),0)))"
 	return db.WithContext(ctx).Table("conversations AS c").Where("c.user_id = ?", user).Select("c.id,c.title," + activity + " AS last_activity")
 }
 
@@ -109,7 +116,7 @@ func CaptureConversationCleanup(ctx context.Context, selection []CleanupSelectio
 }
 
 // Called under lifecycle, maintenance and timeline gates.
-func DeleteConfirmedConversationsWithinMaintenance(ctx context.Context, selected []ConfirmedConversation) ([]string, error) {
+func DeleteConfirmedConversationsWithinMaintenance(ctx context.Context, selected []ConfirmedConversation, admit func(*gorm.DB, func() error) error) ([]string, error) {
 	ids := make([]string, 0, len(selected))
 	if len(selected) == 0 {
 		return nil, ErrConversationIDRequired
@@ -117,7 +124,7 @@ func DeleteConfirmedConversationsWithinMaintenance(ctx context.Context, selected
 	for _, pick := range selected {
 		ids = append(ids, pick.ID)
 	}
-	err := withSQLiteImmediateTransaction(ctx, db, "conversations.delete_confirmed", func(tx *gorm.DB) error {
+	err := WithSQLiteAdmittedCommit(ctx, db, "conversations.delete_confirmed", func(tx *gorm.DB) error {
 		for _, pick := range selected {
 			revision, err := conversationContentRevisionTx(ctx, tx, pick.ID)
 			if err != nil {
@@ -128,7 +135,7 @@ func DeleteConfirmedConversationsWithinMaintenance(ctx context.Context, selected
 			}
 		}
 		return deleteOwnedConversationsTx(ctx, tx, ids)
-	})
+	}, admit)
 	if err != nil {
 		return nil, err
 	}

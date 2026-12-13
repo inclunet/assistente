@@ -3,6 +3,7 @@ package controllers
 import (
 	"assistente/internal/database"
 	"context"
+	"gorm.io/gorm"
 )
 
 func (c *ConversationsController) deleteTimelineWithinMaintenance(ctx context.Context, ids []string) ([]string, error) {
@@ -19,7 +20,7 @@ func (c *ConversationsController) projectDeletion(ctx context.Context, ids []str
 
 // DeleteConfirmedConversations shares the UI deletion lifecycle. The caller guard holds
 // the desktop session and workspace bindings stable only around the storage commit.
-func (c *ConversationsController) DeleteConfirmedConversations(ctx context.Context, selected []database.ConfirmedConversation, guard func(func() error) error) ([]string, error) {
+func (c *ConversationsController) DeleteConfirmedConversations(ctx context.Context, selected []database.ConfirmedConversation, admit func(*gorm.DB, func() error) error) ([]string, error) {
 	ids := make([]string, 0, len(selected))
 	for _, pick := range selected {
 		ids = append(ids, pick.ID)
@@ -33,13 +34,7 @@ func (c *ConversationsController) DeleteConfirmedConversations(ctx context.Conte
 		err := c.withMaintenance(ctx, func() error {
 			var err error
 			deleted, err = c.projectDeletion(ctx, ids, func() ([]string, error) {
-				var committed []string
-				err := guard(func() error {
-					var err error
-					committed, err = database.DeleteConfirmedConversationsWithinMaintenance(ctx, selected)
-					return err
-				})
-				return committed, err
+				return database.DeleteConfirmedConversationsWithinMaintenance(ctx, selected, admit)
 			})
 			return err
 		})

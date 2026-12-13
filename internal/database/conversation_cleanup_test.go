@@ -2,6 +2,8 @@ package database
 
 import (
 	"errors"
+	"gorm.io/gorm"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,7 +55,7 @@ func TestCleanupHistoryPageAndAtomicSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	createTestMessage(t, second, "user", "new activity")
-	if _, err = DeleteConfirmedConversationsWithinMaintenance(ctx, captured); !errors.Is(err, ErrConversationContentChanged) {
+	if _, err = DeleteConfirmedConversationsWithinMaintenance(ctx, captured, func(_ *gorm.DB, commit func() error) error { return commit() }); !errors.Is(err, ErrConversationContentChanged) {
 		t.Fatal(err)
 	}
 	if _, err := GetConversationInfoWithContext(ctx, first); err != nil {
@@ -71,11 +73,36 @@ func TestCleanupHistoryPageAndAtomicSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids, err := DeleteConfirmedConversationsWithinMaintenance(ctx, captured)
+	denied := errors.New("lost session before commit")
+	if _, err := DeleteConfirmedConversationsWithinMaintenance(ctx, captured, func(*gorm.DB, func() error) error { return denied }); !errors.Is(err, denied) {
+		t.Fatal(err)
+	}
+	if _, err := GetConversationInfoWithContext(ctx, first); err != nil {
+		t.Fatal("commit refusal lost history", err)
+	}
+	ids, err := DeleteConfirmedConversationsWithinMaintenance(ctx, captured, func(_ *gorm.DB, commit func() error) error { return commit() })
 	if err != nil || len(ids) != 2 {
 		t.Fatal(ids, err)
 	}
 	if _, err := GetConversationInfoWithContext(ctx, first); err == nil {
 		t.Fatal("conversation still exists")
 	}
+}
+
+func TestCleanupActivityIndex(t *testing.T) {
+	setupTestDB(t)
+	if err := migrateChatMessageActivityIndex(DB()); err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ Detail string }
+	sql := DB().ToSQL(func(tx *gorm.DB) *gorm.DB { return cleanupRows(testCtx(), tx, "owner").Find(&[]CleanupConversation{}) })
+	if err := DB().Raw("EXPLAIN QUERY PLAN " + sql).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if strings.Contains(row.Detail, "SEARCH m USING") && strings.Contains(row.Detail, "idx_chat_messages_activity") {
+			return
+		}
+	}
+	t.Fatalf("índice de atividade não utilizado: %v", rows)
 }

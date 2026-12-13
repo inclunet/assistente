@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCleanupToolRequiresDecisionAndRechecksWorkspace(t *testing.T) {
@@ -47,11 +48,12 @@ func TestCleanupToolRequiresDecisionAndRechecksWorkspace(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 	tool := deleteConversationsTool{a}
-	for _, scenario := range []string{"logout", "cancel", "reopen", "delete"} {
+	for _, scenario := range []string{"logout", "cancel", "reopen", "revoked", "expired", "inactive", "delete"} {
 		runtimeCtx, endSession := context.WithCancel(t.Context())
 		t.Cleanup(endSession)
 		a.userRuntimeCtx = runtimeCtx
 		var opened string
+		var restore func() error
 		var displays int
 		a.questionnaireMgr = questionnaire.NewManager(func(event string, value any) {
 			if event != questionnaire.EventQuestionnaire {
@@ -72,6 +74,30 @@ func TestCleanupToolRequiresDecisionAndRechecksWorkspace(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			switch scenario {
+			case "revoked", "expired":
+				row := database.DB().Model(&database.Session{}).Where("id = ?", a.currentAuthUser.SessionID)
+				field := "revoked_at"
+				var original any
+				if scenario == "expired" {
+					field = "expires_at"
+					var s database.Session
+					if err := database.DB().First(&s, "id = ?", a.currentAuthUser.SessionID).Error; err != nil {
+						t.Fatal(err)
+					}
+					original = s.ExpiresAt
+				}
+				if err := row.Update(field, time.Now().UTC().Add(-time.Minute)).Error; err != nil {
+					t.Fatal(err)
+				}
+				restore = func() error { return row.Update(field, original).Error }
+			case "inactive":
+				row := database.DB().Model(&database.User{}).Where("id = ?", a.currentUserID)
+				if err := row.Update("is_active", false).Error; err != nil {
+					t.Fatal(err)
+				}
+				restore = func() error { return row.Update("is_active", true).Error }
+			}
 			action := "delete"
 			if scenario == "cancel" {
 				action = "cancel"
@@ -83,6 +109,11 @@ func TestCleanupToolRequiresDecisionAndRechecksWorkspace(t *testing.T) {
 		result, err := tool.Execute(turn, args)
 		if err != nil || displays != 1 || result.IsError != (scenario != "delete") {
 			t.Fatalf("%s: %+v, %v, dialogs=%d", scenario, result, err, displays)
+		}
+		if restore != nil {
+			if err := restore(); err != nil {
+				t.Fatal(err)
+			}
 		}
 		_, err = database.GetConversationInfoWithContext(ctx, target.ID)
 		if (err != nil) != (scenario == "delete") {

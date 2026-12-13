@@ -5,11 +5,13 @@ import (
 	"assistente/internal/questionnaire"
 	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
+	"assistente/internal/userctx"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gorm.io/gorm"
 	"strings"
 	"time"
 )
@@ -83,6 +85,10 @@ func (t deleteConversationsTool) Execute(ctx context.Context, raw json.RawMessag
 		return cleanupError(err), nil
 	}
 	origin := ctx.Value(chatToolOriginKey{}).(chatToolOrigin)
+	admission, err := t.app.captureDialogAdmission(userctx.WithSessionID(ctx, origin.sessionID))
+	if err != nil {
+		return cleanupError(err), nil
+	}
 	ids := make(map[string]bool, len(args.Selection))
 	for _, pick := range args.Selection {
 		ids[pick.ID] = true
@@ -138,13 +144,18 @@ func (t deleteConversationsTool) Execute(ctx context.Context, raw json.RawMessag
 	if action, ok := questionnaire.DecisionActionID(resp); !ok || action != "delete" {
 		return cleanupError(errors.New("deletion not confirmed")), nil
 	}
-	deleted, err := a.conversationsCtrl.DeleteConfirmedConversations(ctx, selected, func(commit func() error) error {
-		a.authMu.RLock()
-		defer a.authMu.RUnlock()
-		if a.currentUserID != user || a.currentAuthUser == nil || a.currentAuthUser.UserID != user || a.currentAuthUser.SessionID != origin.sessionID || a.workspaceMgr == nil {
-			return errChatConversationUnavailable
-		}
-		return a.workspaceMgr.WithClosedConversations(ctx, invocationctx.VerifiedWorkspaceID(ctx), ids, commit)
+	if err := admission.Check(); err != nil {
+		return cleanupError(err), nil
+	}
+	deleted, err := a.conversationsCtrl.DeleteConfirmedConversations(ctx, selected, func(tx *gorm.DB, commit func() error) error {
+		return admission(tx, func() error {
+			a.authMu.RLock()
+			defer a.authMu.RUnlock()
+			if a.currentUserID != user || a.currentAuthUser == nil || a.currentAuthUser.UserID != user || a.currentAuthUser.SessionID != origin.sessionID || a.workspaceMgr == nil {
+				return errChatConversationUnavailable
+			}
+			return a.workspaceMgr.WithClosedConversations(ctx, invocationctx.VerifiedWorkspaceID(ctx), ids, commit)
+		})
 	})
 	if err != nil {
 		return cleanupError(err), nil
