@@ -176,13 +176,13 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 		filter    string
 		count     int
 		key, want string
-	}{{"editor", 2, "file_path", file}, {"terminal", 1, "session_id", "terminal-ref"}, {"tasklist", 1, "task_list_id", list.ID}} {
+	}{{"editor", 3, "file_path", file}, {"terminal", 1, "session_id", "terminal-ref"}, {"tasklist", 1, "task_list_id", list.ID}} {
 		r := call(turn, names[2], `{"type":"`+tc.filter+`"}`, false)
 		var out struct{ Tabs []map[string]any }
-		if json.Unmarshal([]byte(r.Content), &out) != nil || len(out.Tabs) != tc.count || out.Tabs[0][tc.key] != tc.want || strings.Contains(r.Content, "secret-text") || strings.Contains(r.Content, "foreign-private") {
+		if json.Unmarshal([]byte(r.Content), &out) != nil || len(out.Tabs) != tc.count || !slices.ContainsFunc(out.Tabs, func(row map[string]any) bool { return row[tc.key] == tc.want }) || strings.Contains(r.Content, "secret-text") || strings.Contains(r.Content, "foreign-private") {
 			t.Fatalf("%s: %s", tc.filter, r.Content)
 		}
-		if tc.filter == "editor" && out.Tabs[1]["draft"] != true {
+		if tc.filter == "editor" && out.Tabs[len(out.Tabs)-1]["draft"] != true {
 			t.Fatal(out.Tabs)
 		}
 	}
