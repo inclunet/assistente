@@ -10,12 +10,14 @@ import (
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/jobs"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
 	"assistente/internal/questionnaire"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/tools/invocationctx"
 	"gorm.io/gorm"
+	"strings"
 )
 
 func TestConversationInstallsUpdatesAndRemovesReviewedPackage(t *testing.T) {
@@ -112,5 +114,28 @@ func TestConversationInstallsUpdatesAndRemovesReviewedPackage(t *testing.T) {
 	rows, err = i.List(ctx)
 	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestApprovalShowsProgramAndSchedule(t *testing.T) {
+	c := plugins.Component{Kind: "provider", Transport: "acp", Endpoint: "node", ProcessArgs: []string{"worker.js", "with spaces"}, RequiresAuthentication: true}
+	body := componentEffects(c)
+	for _, part := range []string{`["node","worker.js","with spaces"]`, "autenticação"} {
+		if !strings.Contains(body, part) {
+			t.Fatal(body)
+		}
+	}
+	c = plugins.Component{Kind: "job", Tool: "read_file", JobMaxRunsPerHour: 3, JobTriggers: []jobs.Trigger{{Type: "event", Listen: "ready", When: "ok"}}}
+	body = componentEffects(c)
+	for _, part := range []string{"read_file", "maxRunsPerHour = 3", `"listen":"ready"`, `"when":"ok"`} {
+		if !strings.Contains(body, part) {
+			t.Fatal(body)
+		}
+	}
+}
+func TestMutationReportsAllPendingRuntimeUpdates(t *testing.T) {
+	out, err := new(Tool).mutationResult("id", "digest", errors.Join(plugins.ErrMCPSyncPending, plugins.ErrJobSyncPending), false)
+	if err != nil || !strings.Contains(out.Content, `"pendingSync":["mcp","jobs"]`) || !strings.Contains(out.Content, `"state":"saved"`) {
+		t.Fatal(out, err)
 	}
 }

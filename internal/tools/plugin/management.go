@@ -125,15 +125,15 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 	if q.Action == "preview" {
 		return pluginResult(map[string]any{"name": preview.Name, "version": preview.Version, "candidateDigest": preview.Digest, "previousId": preview.PreviousInstallationID, "previousDigest": preview.PreviousDigest, "components": parts, "diagnostics": preview.Diagnostics, "jobs": preview.JobChoices, "affectedMCP": preview.AffectedMCPServers, "editedMCP": preview.EditedMCPServers})
 	}
-	if q.Action == "install" && preview.PreviousInstallationID != "" {
-		return tools.ToolResult{IsError: true, Content: "O pacote já está instalado. Para substituí-lo, use update com o id e o digest da instalação."}, nil
-	}
 	if preview.PreviousDigest == preview.Digest {
-		return pluginResult(map[string]string{"id": installed.ID, "digest": installed.Digest, "state": "current"})
+		return pluginResult(map[string]string{"id": preview.PreviousInstallationID, "digest": preview.Digest, "state": "current"})
+	}
+	if q.Action == "install" && preview.PreviousInstallationID != "" {
+		return tools.ToolResult{IsError: true, Content: "O pacote já está instalado. Use update com o id e digest da instalação."}, nil
 	}
 	body := fmt.Sprintf("%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
-	for _, c := range parts {
-		body += "\n" + c.Key
+	for _, c := range preview.Components {
+		body += "\n" + c.Key + " " + componentEffects(c)
 		if c.Reason != "" {
 			body += " (" + c.Reason + ")"
 		}
@@ -152,7 +152,7 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		names := strings.Join(preview.JobChoices, ", ")
 		description = questionnaire.KeyedWith("plugins.jobsInstallQuestion", map[string]any{"names": names}, "Ativar as programações novas ou alteradas ("+names+")? Jobs compartilhados preservam seu estado atual.")
 	}
-	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, body, actions)
+	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, questionnaire.Text{}, body, actions)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -167,7 +167,7 @@ func decisionAction(id, key, fallback string) questionnaire.DecisionAction {
 	return questionnaire.DecisionAction{ID: id, Label: questionnaire.Keyed(key, fallback), Variant: "secondary", Polarity: questionnaire.DecisionPolarityAffirmative, Scope: questionnaire.DecisionScopeCurrent}
 }
 
-func (t *Tool) askChoice(ctx context.Context, admit commandsecurity.Admission, title, description questionnaire.Text, body string, actions []questionnaire.DecisionAction) (string, error) {
+func (t *Tool) askChoice(ctx context.Context, admit commandsecurity.Admission, title, description, hint questionnaire.Text, body string, actions []questionnaire.DecisionAction) (string, error) {
 	if t.ask == nil {
 		return "", errors.New("confirmação indisponível")
 	}
@@ -176,7 +176,7 @@ func (t *Tool) askChoice(ctx context.Context, admit commandsecurity.Admission, t
 	}
 	actions[0].Primary = true
 	offered := append(slices.Clone(actions), questionnaire.DecisionAction{ID: "cancel", Label: questionnaire.Keyed("common.cancel", "Cancelar"), Variant: "outline", Polarity: questionnaire.DecisionPolarityNegative, Scope: questionnaire.DecisionScopeCurrent})
-	resp, err := t.ask(ctx, questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Severity: questionnaire.DecisionSeverityPermission, Title: title, Description: description, Body: body, Actions: offered, AllowCancel: true})
+	resp, err := t.ask(ctx, questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Severity: questionnaire.DecisionSeverityPermission, Title: title, Description: description, Hint: hint, Body: body, Actions: offered, AllowCancel: true})
 	if err != nil {
 		return "", err
 	}
@@ -280,7 +280,7 @@ func (t *Tool) lifecycle(ctx context.Context, i *plugins.Inventory, admit comman
 		}
 	}
 	explanation := map[string]string{"enable": "Permitir novas ativações nesta revisão?", "disable": "Desativar o plugin e remover as ativações e os servidores exclusivos?", "uninstall": "Remover o plugin, suas revisões e os componentes exclusivos?"}
-	choice, err := t.askChoice(ctx, admit, title, questionnaire.Keyed("plugins."+action+"Confirm", explanation[action]), body, actions)
+	choice, err := t.askChoice(ctx, admit, title, questionnaire.Keyed("plugins."+action+"Confirm", explanation[action]), questionnaire.Text{}, body, actions)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -296,21 +296,20 @@ func (t *Tool) lifecycle(ctx context.Context, i *plugins.Inventory, admit comman
 }
 
 func (t *Tool) mutationResult(id, digest string, err error, notify bool) (tools.ToolResult, error) {
-	state := "saved"
-	if err != nil {
-		switch {
-		case errors.Is(err, plugins.ErrMCPSyncPending):
-			state = "mcp_sync_pending"
-		case errors.Is(err, plugins.ErrJobSyncPending):
-			state = "job_sync_pending"
-		case errors.Is(err, plugins.ErrProviderSyncPending):
-			state = "provider_sync_pending"
-		default:
-			return tools.ToolResult{}, err
+	var pending []string
+	for _, sync := range []struct {
+		cause error
+		name  string
+	}{{plugins.ErrMCPSyncPending, "mcp"}, {plugins.ErrJobSyncPending, "jobs"}, {plugins.ErrProviderSyncPending, "providers"}} {
+		if errors.Is(err, sync.cause) {
+			pending = append(pending, sync.name)
 		}
+	}
+	if err != nil && len(pending) == 0 {
+		return tools.ToolResult{}, err
 	}
 	if notify && t.changed != nil {
 		t.changed()
 	}
-	return pluginResult(map[string]string{"id": id, "digest": digest, "state": state})
+	return pluginResult(map[string]any{"id": id, "digest": digest, "state": "saved", "pendingSync": pending})
 }

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -39,20 +40,10 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 	}
 	label := questionnaire.KeyedWith(key, map[string]any{"name": c.Name}, verb+c.Name)
 	body := fmt.Sprintf("%s (%s)\n%s\n%s\n%s", row.Name, row.Version, row.Origin, row.Digest, c.Key)
-	if c.Endpoint != "" {
-		body += "\n" + c.Endpoint
-	}
-	for _, value := range []string{c.Transport, c.Tool, c.ProfileDefinition, c.AgentInstructions, c.PendingProvider, c.PendingSkill} {
-		if value != "" {
-			body += "\n" + value
-		}
-	}
-	if c.AgentTools != nil {
-		body += "\n" + strings.Join(*c.AgentTools, ", ")
-	}
-	body += "\n" + strings.Join(append(slices.Clone(c.SkillConsumers), c.ProfileConsumers...), ", ")
+	body += "\n" + componentEffects(c)
 	workspace := invocationctx.VerifiedWorkspaceID(ctx)
 	description := questionnaire.Text{}
+	hint := questionnaire.Text{}
 	actions := []questionnaire.DecisionAction{{ID: "apply", Label: label, Variant: "primary", Scope: questionnaire.DecisionScopeCurrent, Polarity: questionnaire.DecisionPolarityAffirmative}}
 	switch c.Kind {
 	case "skill", "profile", "agent", "job", "provider":
@@ -69,6 +60,9 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 			hookKey = "plugins.postHookConsent"
 		}
 		description = questionnaire.KeyedWith(hookKey, map[string]any{"name": row.Name, "version": row.Version, "origin": row.Origin, "digest": row.Digest, "script": c.HookScript, "workspace": workspace}, fmt.Sprintf("O hook %s no workspace %s recebe dados dos comandos e roda com suas permissões. Script: %s", c.Name, workspace, c.HookScript))
+		if c.Name == "PreToolUse" {
+			hint = questionnaire.Keyed("plugins.hookRewriteConsent", "O hook pode vetar ou alterar o comando. A política e a confirmação do shell se aplicam ao comando final.")
+		}
 		if active {
 			actions = []questionnaire.DecisionAction{decisionAction("workspace", "plugins.hookHere", "Permitir neste workspace")}
 		} else {
@@ -84,7 +78,7 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 	default:
 		return tools.ToolResult{}, plugins.ErrComponentUnavailable
 	}
-	answer, err := t.askChoice(ctx, admit, label, description, strings.TrimSpace(body), actions)
+	answer, err := t.askChoice(ctx, admit, label, description, hint, strings.TrimSpace(body), actions)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -129,4 +123,30 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 		_, err = i.PrepareJob(ctx, row.ID, row.Digest, c.Key, admit)
 	}
 	return t.mutationResult(row.ID, row.Digest, err, c.Kind == "skill")
+}
+
+// componentEffects describes public execution parameters retained in the native preview.
+func componentEffects(c plugins.Component) string {
+	lines := []string{c.Transport}
+	if len(c.ProcessArgs) > 0 {
+		command, _ := json.Marshal(append([]string{c.Endpoint}, c.ProcessArgs...))
+		lines = append(lines, string(command))
+	} else {
+		lines = append(lines, c.Endpoint)
+	}
+	if c.RequiresAuthentication {
+		lines = append(lines, "OAuth / autenticação no destino")
+	}
+	lines = append(lines, c.Tool, c.ProfileDefinition, c.AgentInstructions, c.PendingProvider, c.PendingSkill)
+	if c.AgentTools != nil {
+		tools, _ := json.Marshal(*c.AgentTools)
+		lines = append(lines, string(tools))
+	}
+	if c.Kind == "job" {
+		triggers, _ := json.Marshal(c.JobTriggers)
+		lines = append(lines, string(triggers), fmt.Sprintf("maxRunsPerHour = %d", c.JobMaxRunsPerHour))
+	}
+	lines = append(lines, c.SkillConsumers...)
+	lines = append(lines, c.ProfileConsumers...)
+	return strings.Join(slices.DeleteFunc(lines, func(value string) bool { return value == "" }), "\n")
 }
