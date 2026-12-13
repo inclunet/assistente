@@ -1,0 +1,316 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"assistente/internal/commandsecurity"
+	"assistente/internal/database"
+	"assistente/internal/plugincatalog"
+	"assistente/internal/pluginpackage"
+	"assistente/internal/plugins"
+	"assistente/internal/questionnaire"
+	"assistente/internal/tools"
+	"assistente/internal/tools/filesystem"
+)
+
+type pluginRequest struct{ Action, ID, Digest, CandidateDigest, Query, RepositoryID, Revision, Format, Name, Folder, ZIP, Key, RequestID string }
+type catalogVariant struct {
+	RepositoryID string               `json:"repositoryId"`
+	Revision     string               `json:"revision"`
+	Store        string               `json:"store"`
+	Name         string               `json:"name"`
+	Description  string               `json:"description,omitempty"`
+	Format       plugincatalog.Format `json:"format"`
+	Version      string               `json:"version,omitempty"`
+	Unavailable  string               `json:"unavailable,omitempty"`
+}
+
+func searchCatalog(ctx context.Context, i *plugins.Inventory, query string) ([]catalogVariant, error) {
+	repos, err := i.Repositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := []catalogVariant{}
+	query = strings.ToLower(strings.TrimSpace(query))
+	for _, r := range repos {
+		for _, index := range r.Indices {
+			for _, entry := range index.Entries {
+				if !strings.Contains(strings.ToLower(entry.Name+" "+entry.Description), query) {
+					continue
+				}
+				rows = append(rows, catalogVariant{r.ID, r.Revision, index.Name, entry.Name, entry.Description, index.Format, entry.Version, entry.Diagnostic})
+			}
+		}
+	}
+	return rows, nil
+}
+
+func pluginResult(v any) (tools.ToolResult, error) {
+	b, err := json.Marshal(v)
+	return tools.ToolResult{Content: string(b)}, err
+}
+
+func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission, q pluginRequest) (tools.ToolResult, error) {
+	if err := admit.Check(); err != nil {
+		return tools.ToolResult{}, err
+	}
+	if q.Action == "search" {
+		rows, err := searchCatalog(ctx, i, q.Query)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if err := admit.Check(); err != nil {
+			return tools.ToolResult{}, err
+		}
+		return pluginResult(rows)
+	}
+	var installed database.PluginInstallation
+	switch q.Action {
+	case "preview", "install":
+	case "update", "enable", "disable", "uninstall", "activate_component", "deactivate_component":
+		rows, err := i.List(ctx)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		idx := slices.IndexFunc(rows, func(row database.PluginInstallation) bool {
+			return row.ID == q.ID && q.Digest != "" && row.Digest == q.Digest
+		})
+		if idx < 0 {
+			return tools.ToolResult{}, plugins.ErrInstallationChanged
+		}
+		installed = rows[idx]
+	default:
+		return tools.ToolResult{}, errors.New("ação de plugin desconhecida")
+	}
+	switch q.Action {
+	case "activate_component", "deactivate_component":
+		return t.component(ctx, i, admit, installed, q)
+	case "enable", "disable", "uninstall":
+		return t.lifecycle(ctx, i, admit, q.Action, installed)
+	}
+	inspect, err := packageInspector(ctx, i, q, installed)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	snapshot, err := inspect()
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	preview, bindings, err := i.PrepareInstallation(ctx, snapshot)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if q.Action == "update" && (preview.PreviousInstallationID != installed.ID || preview.PreviousDigest != installed.Digest || snapshot.DiscoveryRepositoryID != installed.DiscoveryRepositoryID) {
+		return tools.ToolResult{}, plugins.ErrInstallationChanged
+	}
+	if err := ctx.Err(); err != nil {
+		return tools.ToolResult{}, err
+	}
+	if err := admit.Check(); err != nil {
+		return tools.ToolResult{}, err
+	}
+	if q.CandidateDigest != "" && q.CandidateDigest != preview.Digest {
+		return tools.ToolResult{}, plugins.ErrPackageChanged
+	}
+	var parts []componentSummary
+	for _, c := range preview.Components {
+		parts = append(parts, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Reason: c.Reason, Slug: c.Slug})
+	}
+	if q.Action == "preview" {
+		return pluginResult(map[string]any{"name": preview.Name, "version": preview.Version, "candidateDigest": preview.Digest, "previousId": preview.PreviousInstallationID, "previousDigest": preview.PreviousDigest, "components": parts, "diagnostics": preview.Diagnostics, "jobs": preview.JobChoices, "affectedMCP": preview.AffectedMCPServers, "editedMCP": preview.EditedMCPServers})
+	}
+	if q.Action == "install" && preview.PreviousInstallationID != "" {
+		return tools.ToolResult{IsError: true, Content: "O pacote já está instalado. Para substituí-lo, use update com o id e o digest da instalação."}, nil
+	}
+	if preview.PreviousDigest == preview.Digest {
+		return pluginResult(map[string]string{"id": installed.ID, "digest": installed.Digest, "state": "current"})
+	}
+	body := fmt.Sprintf("%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
+	for _, c := range parts {
+		body += "\n" + c.Key
+		if c.Reason != "" {
+			body += " (" + c.Reason + ")"
+		}
+	}
+	if len(preview.AffectedMCPServers)+len(preview.EditedMCPServers) > 0 {
+		body += "\nMCP: " + strings.Join(append(slices.Clone(preview.AffectedMCPServers), preview.EditedMCPServers...), ", ")
+	}
+	actions := []questionnaire.DecisionAction{decisionAction("install", "plugins.onlyInstall", "Só instalar")}
+	description := questionnaire.Text{}
+	if q.Action == "update" {
+		actions[0] = decisionAction("install", "plugins.update", "Atualizar revisão")
+		description = questionnaire.Keyed("plugins.updateNotice", "A atualização substitui a revisão instalada nesta conta.")
+	}
+	if len(preview.JobChoices) > 0 {
+		actions = append(actions, decisionAction("jobs", "plugins.applyEnableJobs", "Confirmar e ativar as programações"))
+		names := strings.Join(preview.JobChoices, ", ")
+		description = questionnaire.KeyedWith("plugins.jobsInstallQuestion", map[string]any{"names": names}, "Ativar as programações novas ou alteradas ("+names+")? Jobs compartilhados preservam seu estado atual.")
+	}
+	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, body, actions)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if len(preview.JobChoices) > 0 {
+		bindings.Jobs.Choose(answer == "jobs")
+	}
+	row, err := i.InstallSource(ctx, preview.Origin, preview.Digest, preview.PreviousDigest, &bindings, admit, inspect)
+	return t.mutationResult(row.ID, row.Digest, err, preview.PreviousInstallationID != "")
+}
+
+func decisionAction(id, key, fallback string) questionnaire.DecisionAction {
+	return questionnaire.DecisionAction{ID: id, Label: questionnaire.Keyed(key, fallback), Variant: "secondary", Polarity: questionnaire.DecisionPolarityAffirmative, Scope: questionnaire.DecisionScopeCurrent}
+}
+
+func (t *Tool) askChoice(ctx context.Context, admit commandsecurity.Admission, title, description questionnaire.Text, body string, actions []questionnaire.DecisionAction) (string, error) {
+	if t.ask == nil {
+		return "", errors.New("confirmação indisponível")
+	}
+	if err := admit.Check(); err != nil {
+		return "", err
+	}
+	actions[0].Primary = true
+	offered := append(slices.Clone(actions), questionnaire.DecisionAction{ID: "cancel", Label: questionnaire.Keyed("common.cancel", "Cancelar"), Variant: "outline", Polarity: questionnaire.DecisionPolarityNegative, Scope: questionnaire.DecisionScopeCurrent})
+	resp, err := t.ask(ctx, questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Severity: questionnaire.DecisionSeverityPermission, Title: title, Description: description, Body: body, Actions: offered, AllowCancel: true})
+	if err != nil {
+		return "", err
+	}
+	id, ok := questionnaire.DecisionActionID(resp)
+	if !ok || !slices.ContainsFunc(actions, func(a questionnaire.DecisionAction) bool { return a.ID == id }) {
+		return "", errors.New("operação de plugin cancelada")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return id, admit.Check()
+}
+
+func packageInspector(ctx context.Context, i *plugins.Inventory, q pluginRequest, row database.PluginInstallation) (func() (*pluginpackage.LocalSnapshot, error), error) {
+	if q.Action == "update" {
+		if q.Folder != "" || q.ZIP != "" || (q.RepositoryID != "" && q.RepositoryID != row.DiscoveryRepositoryID) || (q.Name != "" && q.Name != row.Name) {
+			return nil, plugins.ErrInstallationChanged
+		}
+		if row.DiscoveryRepositoryID != "" {
+			q.RepositoryID = row.DiscoveryRepositoryID
+			q.Name = row.Name
+			repos, err := i.Repositories(ctx)
+			if err != nil {
+				return nil, err
+			}
+			idx := slices.IndexFunc(repos, func(r plugins.Repository) bool { return r.ID == q.RepositoryID })
+			if idx < 0 {
+				return nil, plugins.ErrInstallationChanged
+			}
+			r := repos[idx]
+			if q.Revision != "" && q.Revision != r.Revision {
+				return nil, plugins.ErrInstallationChanged
+			}
+			q.Revision = r.Revision
+			if q.Format == "" {
+				for _, index := range r.Indices {
+					if slices.ContainsFunc(index.Entries, func(e plugincatalog.Entry) bool { return e.Name == row.Name }) {
+						if q.Format != "" {
+							return nil, errors.New("selecione o formato da loja para atualizar esta instalação")
+						}
+						q.Format = string(index.Format)
+					}
+				}
+			}
+		} else {
+			info, err := os.Stat(row.Origin)
+			if err != nil {
+				return nil, plugins.ErrInstallationChanged
+			}
+			if info.IsDir() {
+				q.Folder = row.Origin
+			} else {
+				q.ZIP = row.Origin
+			}
+		}
+	}
+	if q.RepositoryID != "" && q.Name != "" && q.Format != "" && q.Revision != "" && q.Folder == "" && q.ZIP == "" {
+		return func() (*pluginpackage.LocalSnapshot, error) {
+			return i.InspectRepositoryEntry(ctx, q.RepositoryID, q.Revision, plugincatalog.Format(q.Format), q.Name)
+		}, nil
+	}
+	if q.RepositoryID != "" || (q.Folder == "") == (q.ZIP == "") {
+		return nil, errors.New("informe uma pasta, ZIP ou entrada da loja com revisão e formato")
+	}
+	path := q.Folder
+	if path == "" {
+		path = q.ZIP
+	}
+	full, err := filesystem.InvocationPath(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return func() (*pluginpackage.LocalSnapshot, error) { return i.InspectLocalSource(ctx, full, q.ZIP != "") }, nil
+}
+
+func (t *Tool) lifecycle(ctx context.Context, i *plugins.Inventory, admit commandsecurity.Admission, action string, row database.PluginInstallation) (tools.ToolResult, error) {
+	key := "plugins." + action
+	title := questionnaire.KeyedWith(key, map[string]any{"name": row.Name}, map[string]string{"enable": "Habilitar ", "disable": "Desativar ", "uninstall": "Desinstalar "}[action]+row.Name)
+	body := row.Origin + "\n" + row.Digest
+	actions := []questionnaire.DecisionAction{{ID: action, Label: title, Variant: "primary", Polarity: questionnaire.DecisionPolarityAffirmative, Scope: questionnaire.DecisionScopeCurrent}}
+	var providers map[string]plugins.ProviderRemovalItem
+	if action == "uninstall" {
+		var err error
+		providers, err = i.ProviderRemovalPreview(ctx, row.ID, row.Digest)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if len(providers) > 0 {
+			actions = []questionnaire.DecisionAction{decisionAction("detach", "plugins.detachProviders", "Desinstalar e desvincular provedores")}
+			var labels []string
+			canRemove := false
+			for slug, item := range providers {
+				labels = append(labels, slug+" "+strings.Join(item.Consumers, ", "))
+				canRemove = canRemove || !item.Preserve
+			}
+			slices.Sort(labels)
+			body += "\n" + strings.Join(labels, "\n")
+			if canRemove {
+				actions = append(actions, decisionAction("remove", "plugins.removeProviders", "Desinstalar e remover provedores"))
+			}
+		}
+	}
+	explanation := map[string]string{"enable": "Permitir novas ativações nesta revisão?", "disable": "Desativar o plugin e remover as ativações e os servidores exclusivos?", "uninstall": "Remover o plugin, suas revisões e os componentes exclusivos?"}
+	choice, err := t.askChoice(ctx, admit, title, questionnaire.Keyed("plugins."+action+"Confirm", explanation[action]), body, actions)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if action == "uninstall" {
+		if choice == "uninstall" {
+			choice = "detach"
+		}
+		err = i.UninstallReviewed(ctx, row.ID, row.Digest, choice, providers, admit)
+	} else {
+		err = i.ChangeInstallation(ctx, row.ID, row.Digest, action, admit)
+	}
+	return t.mutationResult(row.ID, row.Digest, err, action != "enable")
+}
+
+func (t *Tool) mutationResult(id, digest string, err error, notify bool) (tools.ToolResult, error) {
+	state := "saved"
+	if err != nil {
+		switch {
+		case errors.Is(err, plugins.ErrMCPSyncPending):
+			state = "mcp_sync_pending"
+		case errors.Is(err, plugins.ErrJobSyncPending):
+			state = "job_sync_pending"
+		case errors.Is(err, plugins.ErrProviderSyncPending):
+			state = "provider_sync_pending"
+		default:
+			return tools.ToolResult{}, err
+		}
+	}
+	if notify && t.changed != nil {
+		t.changed()
+	}
+	return pluginResult(map[string]string{"id": id, "digest": digest, "state": state})
+}

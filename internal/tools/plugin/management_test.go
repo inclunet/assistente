@@ -1,0 +1,116 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"assistente/internal/commandsecurity"
+	"assistente/internal/database"
+	"assistente/internal/pluginpackage"
+	"assistente/internal/plugins"
+	"assistente/internal/questionnaire"
+	"assistente/internal/testutil/dbfixture"
+	"assistente/internal/tools/invocationctx"
+	"gorm.io/gorm"
+)
+
+func TestConversationInstallsUpdatesAndRemovesReviewedPackage(t *testing.T) {
+	dbfixture.Open(t)
+	i := plugins.NewInventory(database.DB())
+	ctx := invocationctx.WithWorkspace(database.WithUserID(t.Context(), "owner"), t.TempDir())
+	dir, _ := invocationctx.Workspace(ctx)
+	manifest := filepath.Join(dir, "plugin.json")
+	write := func(version string) {
+		t.Helper()
+		if err := os.WriteFile(manifest, []byte(`{"$schema":"`+pluginpackage.ManifestSchema+`","name":"example","version":"`+version+`"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("1.0.0")
+	answer := "cancel"
+	ask := func(_ context.Context, p questionnaire.RequestPayload) (questionnaire.Response, error) {
+		if p.Kind != questionnaire.KindDecision || p.Body == "" {
+			t.Fatalf("pergunta incompleta: %v", p)
+		}
+		if answer == "change" {
+			write("2.0.0")
+			answer = "install"
+		}
+		return questionnaire.Response{Answers: map[string]any{questionnaire.AnswerActionID: answer}}, nil
+	}
+	tool := New(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) {
+		return func(_ *gorm.DB, f func() error) error { return f() }, nil
+	}).WithManagement(ask, nil)
+	call := func(q map[string]string) (string, error) {
+		t.Helper()
+		b, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tool.Execute(ctx, b)
+		if out.IsError {
+			return "", errors.New(out.Content)
+		}
+		return out.Content, err
+	}
+	args := map[string]string{"action": "preview", "folder": "."}
+	preview, err := call(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reviewed struct{ CandidateDigest string }
+	if err := json.Unmarshal([]byte(preview), &reviewed); err != nil || reviewed.CandidateDigest == "" {
+		t.Fatal(preview, err)
+	}
+	args["action"] = "install"
+	args["candidateDigest"] = reviewed.CandidateDigest
+	if _, err = call(args); err == nil {
+		t.Fatal("instalação sem consentimento")
+	}
+	answer = "change"
+	if _, err = call(args); !errors.Is(err, plugins.ErrPackageChanged) {
+		t.Fatal("origem trocada", err)
+	}
+	rows, err := i.List(ctx)
+	if err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	write("1.0.0")
+	if _, err = call(args); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = i.List(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	row := rows[0]
+	write("2.0.0")
+	args = map[string]string{"action": "update", "id": row.ID, "digest": row.Digest}
+	if _, err = call(args); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = i.List(ctx)
+	if err != nil || len(rows) != 1 || rows[0].ID != row.ID || rows[0].Digest == row.Digest {
+		t.Fatal(rows, err)
+	}
+	args["action"] = "disable"
+	if _, err = call(args); !errors.Is(err, plugins.ErrInstallationChanged) {
+		t.Fatal(err)
+	}
+	args["digest"] = rows[0].Digest
+	for _, action := range []string{"disable", "enable", "uninstall"} {
+		answer = action
+		args["action"] = action
+		if _, err = call(args); err != nil {
+			t.Fatal(action, err)
+		}
+	}
+	rows, err = i.List(ctx)
+	if err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

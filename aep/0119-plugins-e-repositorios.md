@@ -219,7 +219,7 @@ O gerenciador de lojas pela conversa reutiliza o catálogo, o controle de revis�
 
 A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
 
-A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita no inventário permanecem nas próximas etapas.
+A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. A conversa e a interface usam `PrepareInstallation` para calcular o impacto, `InstallSource` para reler a origem e os mesmos métodos de ativação e remoção. A decisão de escrita passa pelo questionário da superfície da chamada.
 
 Uma solicitação de instalação pode percorrer descoberta, prévia e confirmação em uma única interação. As escolhas de variante, ativação, compartilhamento e remoção usam os diálogos e as políticas vigentes. A apresentação identifica o pacote, a origem, a revisão e o impacto real. Uma resposta do modelo não substitui uma concessão da pessoa. Se a revisão ou a conta mudar durante uma decisão, a operação precisa de uma prévia válida.
 
@@ -342,7 +342,7 @@ Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompl
 ## Critérios de aceitação
 
 - [ ] Exercitar as três ferramentas pelo catálogo com conta, perfil e sessão da invocação. Cobrir consulta, instalação revisada, atualização, gestão de componentes e remoção com as mesmas decisões da tela.
-- [ ] Criar, consultar, atualizar e remover uma loja pela conversa, incluindo a distinção entre atualizar o índice e atualizar um plugin instalado.
+- [x] Criar, consultar, atualizar e remover uma loja pela conversa. `TestRepositoryToolManagesReviewedCatalogInCallingAccount` cobre a revisão da loja e as recusas. O pacote instalado muda pela ação separada `plugin.update`, coberta em `TestConversationInstallsUpdatesAndRemovesReviewedPackage`.
 - [ ] Alternar autoria entre tela e conversa no mesmo projeto. Provar que prévia e exportação usam a mesma seleção, que a ativação pela mensagem e pelo seu submenu abre o mesmo diálogo, que um link antigo detecta alterações e que a gravação no destino respeita a autorização atual.
 
 - [x] Ao trocar o endereço ou o cliente OAuth de um MCP, manter o cadastro, a autorização e a conexão atuais disponíveis enquanto a pessoa autentica no novo destino. O login usa a configuração pública proposta e uma autorização nova. Após o aceite do serviço, revalidar a conta, a revisão do plugin, o cadastro revisado e seus consumidores antes de publicar a troca no mesmo cadastro. Cancelamento, expiração ou mudança concorrente preservam a conexão anterior. `TestReplaceMCPOAuthKeepsOriginalUntilNewConsent` cobre cancelamento, concorrência local, expiração da admissão e publicação sob o mesmo ID. Entre processos, a revisão da autorização é conferida no commit.

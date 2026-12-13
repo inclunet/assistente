@@ -95,7 +95,7 @@ func (a *App) wirePlugins() {
 	a.pluginInventory.Store(inventory)
 	if a.pluginsAPI != nil && a.dialogPort != nil {
 		wailsapi.AttachPluginDialogs(a.pluginsAPI, a.dialogPort.OpenFileDialog, a.dialogPort.SaveFileDialog)
-		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, inventory, a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, func() { a.emitter.Emit("plugins:skills_changed", nil) })
+		wailsapi.AttachPlugins(a.pluginsAPI, wailsSession{app: a}, inventory, a.dialogPort.OpenDirectoryDialog, a.captureDialogAdmission, a.notifyPluginSkillsChanged)
 	}
 }
 
@@ -695,5 +695,11 @@ func (a *App) wireACPInstall() {
 			RepointProviders:         a.repointACPProviders,
 			RemoveSupersededVersions: a.removeSupersededVersions,
 		})
+	}
+}
+
+func (a *App) notifyPluginSkillsChanged() {
+	if a.emitter != nil {
+		a.emitter.Emit("plugins:skills_changed", nil)
 	}
 }
