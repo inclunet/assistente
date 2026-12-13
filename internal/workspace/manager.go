@@ -414,7 +414,7 @@ func (m *Manager) SwitchFrom(ctx context.Context, originID, workspaceID string, 
 
 			if m.active != nil {
 				m.active.LastUsed = time.Now()
-				if err := m.saveWorkspaceForCommand(ctx, m.active, m.activePath); err != nil && originID != "" {
+				if err := m.saveWorkspaceContext(ctx, m.active, m.activePath); err != nil && originID != "" {
 					return nil, fmt.Errorf("failed to save originating workspace: %w", err)
 				}
 			}
@@ -1327,7 +1327,7 @@ func (m *Manager) loadWorkspaceFileWithID(ctx context.Context, path, expectedID 
 	// O remap NÃO é apagado aqui — Initialize() cuida de processar todos os
 	// workspaces conhecidos antes de remover o arquivo de remap.
 	if needsSave {
-		if err := m.saveWorkspaceForCommand(ctx, &ws, filepath.Dir(filepath.Dir(path))); err != nil {
+		if err := m.saveWorkspaceContext(ctx, &ws, filepath.Dir(filepath.Dir(path))); err != nil {
 			logging.Warnf(context.Background(), "workspace.manager", "[Workspace] Aviso: falha ao salvar migração de workspace: %v", err)
 			return &ws, fmt.Errorf("%w: %v", ErrMigrationSaveFailed, err)
 		}
@@ -1337,6 +1337,13 @@ func (m *Manager) loadWorkspaceFileWithID(ctx context.Context, path, expectedID 
 }
 
 func (m *Manager) saveWorkspace(ws *Workspace, basePath string) error {
+	return m.saveWorkspaceContext(context.Background(), ws, basePath)
+}
+
+func (m *Manager) saveWorkspaceContext(ctx context.Context, ws *Workspace, basePath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	dir := filepath.Join(basePath, assistenteDir)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("failed to create directory %s: %w", dir, err)
@@ -1347,6 +1354,9 @@ func (m *Manager) saveWorkspace(ws *Workspace, basePath string) error {
 		return fmt.Errorf("failed to marshal workspace: %w", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, workspaceFile), data, 0644)
 }
 
