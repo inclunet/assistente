@@ -210,6 +210,10 @@ export function SaveBuilder(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['SaveBuilder'](arg1, arg2);
 }
 
+export function SaveBuilderLink(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['Plugins']['SaveBuilderLink'](arg1, arg2, arg3);
+}
+
 export function SaveBuilderProject(arg1, arg2) {
   return window['go']['wailsapi']['Plugins']['SaveBuilderProject'](arg1, arg2);
 }

@@ -213,6 +213,8 @@ O catálogo de ferramentas oferece três ferramentas administrativas por adesão
 
 Projetos novos na tela admitem exportar um rascunho. Ao exportar alterações não salvas de um projeto existente, conferir sua revisão persistida. O link da conversa identifica sempre uma revisão salva.
 
+A ação `export` entrega um link para a revisão persistida ou grava no caminho autorizado. O diálogo e a ferramenta usam `ExportBuilder` para verificar a prévia, preparar a gravação e publicar o arquivo sob a sessão admitida.
+
 A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
 
 A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita e a exportação permanecem nas próximas etapas.

@@ -294,3 +294,5 @@ Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele
 Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
 
 Com `plugin_builder` habilitada no perfil, você pode criar e editar pela conversa os mesmos projetos da grade **Meus plugins**. Para alterar um projeto, a ferramenta consulta a revisão salva. A prévia informa os caminhos que entrarão no ZIP e o digest da seleção.
+
+Peça “gere o ZIP para eu baixar” para receber o link **Salvar como** da revisão do projeto. Para gravar diretamente em uma pasta autorizada, indique um caminho terminado em `.zip`. Se o projeto ou o pacote mudou desde a prévia, gere uma nova prévia. Na tela, você também pode exportar um rascunho sem precisar salvá-lo.

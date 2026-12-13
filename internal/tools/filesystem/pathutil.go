@@ -515,3 +515,25 @@ func matchPath(relPath, pattern string) bool {
 	matched, _ := filepath.Match(pattern, relPath)
 	return matched
 }
+
+// ResolveExportZIP applies the invocation's write policy to an archive destination.
+func ResolveExportZIP(ctx context.Context, target string) (string, error) {
+	if !strings.EqualFold(filepath.Ext(target), ".zip") {
+		return "", errors.New("o destino do pacote deve terminar em .zip")
+	}
+	full, err := resolveFilePath(ctx, target, "")
+	if err != nil {
+		return "", err
+	}
+	real, err := validatePathWithPolicyResolved(ctx, full, "", ToolPolicy(), "write")
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(real), ".zip") {
+		return "", errors.New("o destino real do pacote deve terminar em .zip")
+	}
+	if resolveEditPolicy(ctx, real) == policyConfirmWithDiff {
+		return "", errors.New("arquivo ativo no editor: use Salvar como para escolher o destino")
+	}
+	return real, nil
+}

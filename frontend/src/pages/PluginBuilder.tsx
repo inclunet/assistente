@@ -36,6 +36,7 @@ function sourceRows(catalog: plugins.BuilderSourceCatalog): ResourceOption[] {
 interface EditorProps {
   forExport?: boolean;
   initial?: plugins.BuilderRequest;
+  project?: plugins.BuilderProject;
   saveProject: (request: plugins.BuilderRequest) => Promise<void>;
   onCancel: () => void;
   onDirty: () => void;
@@ -43,6 +44,7 @@ interface EditorProps {
 }
 export default function PluginBuilder({
   initial,
+  project,
   forExport = false,
   saveProject,
   onCancel,
@@ -215,7 +217,7 @@ export default function PluginBuilder({
         await saveProject(request);
       } else if (action === 'export') {
         if (!preview) return;
-        const saved = await SaveBuilder(request, preview.digest);
+        const saved = await SaveBuilder(new plugins.BuilderProject({id: project?.id ?? '', revision: project?.revision ?? 0, selection: request}), preview.digest);
         if (mounted.current && saved) setStatus('plugins.builderSaved');
       } else {
         const next = await PreviewBuilder(request);
@@ -233,6 +235,9 @@ export default function PluginBuilder({
             ? 'plugins.projectChanged'
             : 'plugins.projectSaveError'
         );
+      } else if (message.includes('PLUGIN_PROJECT_CHANGED')) {
+        setPreview(null);
+        setStatus('plugins.projectChanged');
       } else if (message.includes('PLUGIN_BUILDER_DESTINATION')) {
         setStatus('plugins.builderDestination');
       } else {

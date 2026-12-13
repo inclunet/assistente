@@ -1,6 +1,7 @@
 package wailsapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -29,7 +30,7 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&database.TaskList{}, &database.TaskListWorkflow{}); err != nil {
+	if err := db.AutoMigrate(&database.TaskList{}, &database.TaskListWorkflow{}, &database.PluginProject{}); err != nil {
 		t.Fatal(err)
 	}
 	list := database.TaskList{UserID: "author", Title: "Release"}
@@ -70,7 +71,7 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { t.Fatal("stale preview opened picker"); return "", nil })
-	if _, err := api.SaveBuilder(req, first.Digest); !errors.Is(err, plugins.ErrPackageChanged) {
+	if _, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, first.Digest); !errors.Is(err, plugins.ErrPackageChanged) {
 		t.Fatal(err)
 	}
 	current, err := api.PreviewBuilder(req)
@@ -78,11 +79,11 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { return "", nil })
-	if saved, err := api.SaveBuilder(req, current.Digest); err != nil || saved {
+	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); err != nil || saved {
 		t.Fatal(saved, err)
 	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { return filepath.Join(dir, "absent", "output.zip"), nil })
-	if saved, err := api.SaveBuilder(req, current.Digest); saved || !errors.Is(err, errBuilderDestination) {
+	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); saved || !errors.Is(err, errBuilderDestination) {
 		t.Fatal(saved, err)
 	}
 	target := filepath.Join(dir, "review.zip")
@@ -90,7 +91,7 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { valid = false; return target, nil })
-	if saved, err := api.SaveBuilder(req, current.Digest); err == nil || saved {
+	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); err == nil || saved {
 		t.Fatal(saved, err)
 	}
 	data, err := os.ReadFile(target)
@@ -99,7 +100,7 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 	}
 	valid = true
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { return target, nil })
-	if saved, err := api.SaveBuilder(req, current.Digest); err != nil || !saved {
+	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); err != nil || !saved {
 		t.Fatal(saved, err)
 	}
 	data, err = os.ReadFile(target)
@@ -114,6 +115,27 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 	if err != nil || snap.Digest != current.Digest {
 		t.Fatal(snap, err)
 	}
+	inventory := plugins.NewInventory(db)
+	admit := func(_ *gorm.DB, fn func() error) error { return fn() }
+	project, err := inventory.SaveProject(ctx, plugins.BuilderProject{Selection: req}, admit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) {
+		project.Selection.Description = "edited during picker"
+		if _, err := inventory.SaveProject(ctx, project, admit); err != nil {
+			t.Fatal(err)
+		}
+		return target, nil
+	})
+	if saved, err := api.SaveBuilderLink(project.ID, project.Revision, current.Digest); saved || !errors.Is(err, plugins.ErrBuilderProjectChanged) {
+		t.Fatal(saved, err)
+	}
+	after, err := os.ReadFile(target)
+	if err != nil || !bytes.Equal(after, data) {
+		t.Fatal("a exportação obsoleta alterou o ZIP", err)
+	}
+
 }
 
 // A discovery warning can cross the bridge only while the caller's session is admitted.

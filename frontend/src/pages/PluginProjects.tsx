@@ -203,6 +203,7 @@ export default function PluginProjects({ session }: { session: string }) {
       >
         {editor && (
           <PluginBuilder
+            project={editor === 'new' ? undefined : editor}
             forExport={exporting}
             initial={editor === 'new' ? undefined : editor.selection}
             saveProject={save}

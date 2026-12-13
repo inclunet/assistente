@@ -5,9 +5,12 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/plugins"
 	"assistente/internal/testutil/dbfixture"
+	"assistente/internal/tools/invocationctx"
 	"context"
 	"encoding/json"
 	"gorm.io/gorm"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -96,4 +99,35 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 	if body, err := call(database.WithUserID(t.Context(), "other"), preview); err == nil || body != "" {
 		t.Fatal(body, err)
 	}
+	body, err = call(ctx, preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reviewed struct{ Digest string }
+	if err := json.Unmarshal([]byte(body), &reviewed); err != nil {
+		t.Fatal(err)
+	}
+	export := map[string]any{"action": "export", "id": current.ID, "revision": current.Revision}
+	if body, err := call(ctx, export); err != nil || !strings.Contains(body, "assistente://plugin-builder/export/"+current.ID) {
+		t.Fatal(body, err)
+	}
+	folder := t.TempDir()
+	export["destination"] = "kit.zip"
+	export["digest"] = reviewed.Digest
+	if body, err := call(invocationctx.WithWorkspace(ctx, folder), export); err != nil || !strings.Contains(body, "kit.zip") {
+		t.Fatal(body, err)
+	}
+	data, err := os.ReadFile(filepath.Join(folder, "kit.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := pluginpackage.OpenArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := archive.Package("kit", ".")
+	if err != nil || snap.Digest != reviewed.Digest {
+		t.Fatal(snap, err)
+	}
+
 }
