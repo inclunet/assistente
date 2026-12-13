@@ -38,6 +38,9 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 	if active {
 		key, verb = "plugins.activate", "Ativar "
 	}
+	if c.Kind == "job" {
+		key, verb = "plugins.prepareJob", "Preparar job "
+	}
 	label := questionnaire.KeyedWith(key, map[string]any{"name": c.Name}, verb+c.Name)
 	body := fmt.Sprintf("%s (%s)\n%s\n%s\n%s", row.Name, row.Version, row.Origin, row.Digest, c.Key)
 	body += "\n" + componentEffects(c)
@@ -120,7 +123,11 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 		}
 		return pluginResult(map[string]string{"tasklistId": list})
 	case "job":
-		_, err = i.PrepareJob(ctx, row.ID, row.Digest, c.Key, admit)
+		slug, enabled, err := i.PrepareJobState(ctx, row.ID, row.Digest, c.Key, admit)
+		if err != nil && !errors.Is(err, plugins.ErrJobSyncPending) {
+			return tools.ToolResult{}, err
+		}
+		return pluginResult(map[string]any{"state": "prepared", "slug": slug, "enabled": enabled, "syncPending": err != nil})
 	}
 	return t.mutationResult(row.ID, row.Digest, err, c.Kind == "skill")
 }

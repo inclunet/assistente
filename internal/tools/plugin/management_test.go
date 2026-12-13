@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
+	"archive/zip"
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/jobs"
@@ -17,7 +19,9 @@ import (
 	"assistente/internal/providers"
 	"assistente/internal/questionnaire"
 	"assistente/internal/testutil/dbfixture"
+	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
+	"bytes"
 	"gorm.io/gorm"
 	"strings"
 )
@@ -285,4 +289,189 @@ func TestUpdateRequiresReviewedProviderChoice(t *testing.T) {
 		t.Fatal(err, comparisons)
 	}
 	check("Equipe")
+}
+
+func TestPackageReadDenialStopsPreviewAndInstall(t *testing.T) {
+	dbfixture.Open(t)
+	owner := database.WithUserID(t.Context(), "owner")
+	dir := t.TempDir()
+	manifest := `{"$schema":"` + pluginpackage.ManifestSchema + `","name":"kit"}`
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"plugin.json": manifest, "docs/notes.md": "notes"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	member, err := zw.Create("plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = member.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if err = zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "bundle.zip"), archive.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	i := plugins.NewInventory(database.DB())
+	tool := New(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) {
+		return func(_ *gorm.DB, fn func() error) error { return fn() }, nil
+	}).WithManagement(func(context.Context, questionnaire.RequestPayload) (questionnaire.Response, error) {
+		t.Fatal("perguntou após recusa de leitura")
+		return questionnaire.Response{}, nil
+	}, nil)
+	for _, name := range []string{"plugin.json", "docs/notes.md", "docs", "bundle.zip"} {
+		for _, action := range []string{"preview", "install"} {
+			q := map[string]string{"action": action, "folder": "."}
+			if name == "bundle.zip" {
+				delete(q, "folder")
+				q["zip"] = name
+			}
+			raw, err := json.Marshal(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := tools.WithExecutionContext(invocationctx.WithWorkspace(owner, dir), tools.ExecutionContext{Filesystem: &tools.FilesystemScope{Read: []string{filepath.ToSlash(dir), filepath.ToSlash(filepath.Join(dir, "**"))}, Deny: []string{filepath.ToSlash(filepath.Join(dir, name))}}})
+			out, err := tool.Execute(ctx, raw)
+			if err == nil || !strings.Contains(err.Error(), "denylist") || out.Content != "" {
+				t.Fatal(name, action, out, err)
+			}
+		}
+	}
+	rows, err := i.List(owner)
+	if err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestComponentDecisionFromTool(t *testing.T) {
+	dbfixture.Open(t)
+	db := database.DB()
+	i := plugins.NewInventory(db).WithMCPSync(func(context.Context) error { return nil })
+	dir := t.TempDir()
+	ctx := invocationctx.WithWorkspace(database.WithUserID(t.Context(), "account"), dir)
+	answer := "cancel"
+	asked := 0
+	revoke := false
+	rejected := errors.New("authorization expired")
+	tool := New(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) {
+		return func(tx *gorm.DB, fn func() error) error {
+			if revoke && tx != nil {
+				return rejected
+			}
+			return fn()
+		}, nil
+	}).WithManagement(func(_ context.Context, p questionnaire.RequestPayload) (questionnaire.Response, error) {
+		asked++
+		return questionnaire.Response{Answers: map[string]any{questionnaire.AnswerActionID: answer}}, nil
+	}, nil)
+	write := func(folder, name, content string) {
+		t.Helper()
+		path := filepath.Join(folder, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install := func(folder string) database.PluginInstallation {
+		t.Helper()
+		snap, err := pluginpackage.InspectLocal(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := i.InstallLocal(ctx, folder, snap.Digest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	call := func(row database.PluginInstallation, action, key string) error {
+		t.Helper()
+		raw, err := json.Marshal(map[string]string{"action": action, "key": key, "id": row.ID, "digest": row.Digest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tool.Execute(ctx, raw)
+		if out.IsError {
+			return errors.New(out.Content)
+		}
+		return err
+	}
+	count := func(want int64) {
+		t.Helper()
+		var got int64
+		if err := db.Model(&database.MCPServer{}).Where("user_id=?", "account").Count(&got).Error; err != nil || got != want {
+			t.Fatal(got, want, err)
+		}
+	}
+	makeMCP := func(folder, name, server string) database.PluginInstallation {
+		write(folder, "plugin.json", `{"$schema":"`+pluginpackage.ManifestSchema+`","name":"`+name+`"}`)
+		write(folder, "mcp.json", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{"`+server+`":{"type":"streamable-http","url":"https://example.org/`+server+`"}}}`)
+		return install(folder)
+	}
+	row := makeMCP(filepath.Join(dir, "one"), "one", "sample")
+	key := "mcp/sample"
+	if err := call(row, "activate_component", key); err == nil {
+		t.Fatal("aceitou cancelamento")
+	}
+	count(0)
+	stale := row
+	stale.Digest = "stale"
+	before := asked
+	if err := call(stale, "activate_component", key); !errors.Is(err, plugins.ErrInstallationChanged) || asked != before {
+		t.Fatal(err, asked)
+	}
+	answer = "apply"
+	revoke = true
+	if err := call(row, "activate_component", key); !errors.Is(err, rejected) {
+		t.Fatal(err)
+	}
+	count(0)
+	revoke = false
+	if err := call(row, "activate_component", key); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	answer = "keep"
+	if err := call(row, "deactivate_component", key); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	other := makeMCP(filepath.Join(dir, "two"), "two", "sample")
+	answer = "apply"
+	if err := call(other, "activate_component", key); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	third := makeMCP(filepath.Join(dir, "three"), "three", "other")
+	if err := call(third, "activate_component", "mcp/other"); err != nil {
+		t.Fatal(err)
+	}
+	count(2)
+	answer = "remove"
+	if err := call(third, "deactivate_component", "mcp/other"); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	folder := filepath.Join(dir, "hook")
+	ext := ".sh"
+	if runtime.GOOS == "windows" {
+		ext = ".ps1"
+	}
+	write(folder, ".cursor-plugin/plugin.json", `{"name":"hook-pack"}`)
+	write(folder, "hooks/hooks.json", `{"version":1,"hooks":{"preToolUse":[{"matcher":"Shell","command":"./hooks/check`+ext+`","failClosed":true}]}}`)
+	write(folder, "hooks/check"+ext, "# inert")
+	hook := install(folder)
+	before = asked
+	if err := call(hook, "activate_component", "hooks/hooks.json#preToolUse"); !errors.Is(err, plugins.ErrComponentUnavailable) || asked != before {
+		t.Fatal(err, asked)
+	}
 }
