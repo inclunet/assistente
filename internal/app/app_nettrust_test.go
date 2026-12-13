@@ -1,9 +1,13 @@
 package app
 
 import (
+	"assistente/internal/commandsecurity"
 	httpclient "assistente/internal/tools/http"
 	"context"
+	"errors"
+	"gorm.io/gorm"
 	"net"
+	"net/http"
 
 	"testing"
 	"time"
@@ -92,5 +96,44 @@ func TestNetworkDecisionIdentifiesRememberedPorts(t *testing.T) {
 	req.PortExplicit = true
 	if networkConfirmationPayload(req).Description.Params["ports"] != "443" {
 		t.Fatal("explicit port widened in presentation")
+	}
+}
+
+type repositoryProbeTransport struct{ calls int }
+
+func (p *repositoryProbeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p.calls++
+	return &http.Response{StatusCode: 200, Request: req, Body: http.NoBody}, nil
+}
+func TestChannelRepositoryChecksBeforeEveryDispatch(t *testing.T) {
+	probe := &repositoryProbeTransport{}
+	client := &http.Client{Transport: repositoryInvocationTransport{probe}}
+	allowed := true
+	revoked := errors.New("pairing revoked")
+	admit := commandsecurity.Admission(func(_ *gorm.DB, fn func() error) error {
+		if !allowed {
+			return revoked
+		}
+		return fn()
+	})
+	ctx := context.WithValue(t.Context(), channelRepositoryAdmissionKey{}, admit)
+	for _, path := range []string{"/info/refs", "/git-upload-pack"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.test"+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if allowed {
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+		} else if !errors.Is(err, revoked) {
+			t.Fatal(err)
+		}
+		allowed = false
+	}
+	if probe.calls != 1 {
+		t.Fatal(probe.calls)
 	}
 }
