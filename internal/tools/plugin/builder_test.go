@@ -243,3 +243,56 @@ func TestBuilderReturnsReceiptWhenAccessEndsAfterCommit(t *testing.T) {
 		t.Fatal(projects, err)
 	}
 }
+
+func TestChatBuilderShowsMCPDistributionRequirement(t *testing.T) {
+	dbfixture.Open(t)
+	db := database.DB()
+	account := database.User{UUIDModel: database.UUIDModel{ID: "author"}, Username: "author"}
+	if err := db.Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	const privateProgram = "/private/package-location/server"
+	servers := []database.MCPServer{
+		{UserID: account.ID, Slug: "local", Name: "Local", Transport: "stdio", Command: privateProgram},
+		{UserID: account.ID, Slug: "remote", Name: "Remote", Transport: "streamable", URL: "https://example.org/mcp"},
+		{UserID: account.ID, Slug: "env", Name: "Env", Transport: "stdio", Command: privateProgram, Env: `{"PRIVATE":"value"}`},
+	}
+	if err := db.Create(&servers).Error; err != nil {
+		t.Fatal(err)
+	}
+	i := plugins.NewInventory(db)
+	ctx := database.WithUserID(t.Context(), account.ID)
+	allow := func(_ *gorm.DB, fn func() error) error { return fn() }
+	b := NewBuilder(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) { return allow, nil })
+	list, err := b.Execute(ctx, []byte(`{"action":"resources","kind":"mcpServers"}`))
+	if err != nil || list.IsError || strings.Contains(list.Content, privateProgram) {
+		t.Fatal(list, err)
+	}
+	var options []plugins.BuilderOption
+	if err := json.Unmarshal([]byte(list.Content), &options); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"local": "selectDistributionInBuilder", "remote": "", "env": "environment"}
+	for _, option := range options {
+		reason, ok := want[option.Slug]
+		if !ok || option.UnavailableReason != reason {
+			t.Fatalf("%s: motivo %q, esperado %q", option.Slug, option.UnavailableReason, reason)
+		}
+		delete(want, option.Slug)
+	}
+	if len(want) != 0 {
+		t.Fatalf("opções ausentes: %v", want)
+	}
+	project, err := i.SaveProject(ctx, plugins.BuilderProject{Selection: plugins.BuilderRequest{Name: "kit", MCPServers: []string{"local"}}}, allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(builderArgs{Action: "preview", ID: project.ID, Revision: project.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := b.Execute(ctx, raw)
+	if err != nil || !out.IsError || !strings.Contains(out.Content, "pasta de distribuição") || !strings.Contains(out.Content, "editor do Builder") || strings.Contains(out.Content, privateProgram) {
+		t.Fatal(out, err)
+	}
+}
