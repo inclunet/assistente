@@ -372,6 +372,7 @@ func TestEditorMethodsNotOnUnauthAllowlist(t *testing.T) {
 		"EditorGetDraftPath",
 		"EditorWriteDraft",
 		"EditorSaveDraftForSession",
+		"EditorSaveFileForSession",
 		"EditorFindSavedDraft",
 		"EditorReadDraft",
 		"EditorDeleteDraft",

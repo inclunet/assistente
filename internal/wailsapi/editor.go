@@ -1277,11 +1277,27 @@ func (api *Editor) EditorGetFileInfo(path string) (*apidto.EditorFileInfo, error
 
 // EditorWriteFile escreve conteúdo em um arquivo existente/destino escolhido.
 func (api *Editor) EditorWriteFile(path string, content string) error {
+	return api.writeFile("", path, content)
+}
+
+func (api *Editor) EditorSaveFileForSession(expected, path, content string) error {
+	if expected == "" {
+		return errors.New("editor session required")
+	}
+	return api.writeFile(expected, path, content)
+}
+
+func (api *Editor) writeFile(expected, path, content string) error {
 	session, hooks, err := api.deps()
 	if err != nil {
 		return err
 	}
 	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
+		if expected != "" {
+			if current, ok := userctx.SessionIDFromContext(ctx); !ok || current != expected {
+				return struct{}{}, errors.New("editor session changed")
+			}
+		}
 		if err := requireEditorUser(ctx); err != nil {
 			return struct{}{}, err
 		}

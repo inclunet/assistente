@@ -272,3 +272,17 @@ func TestCloseActiveTabForCommandReplayEConcorrencia(t *testing.T) {
 		t.Fatalf("CAS concorrente incorreto: successes=%d stale=%d", successes, stale)
 	}
 }
+
+func TestCloseListedTabIgnoresOtherTabChanges(t *testing.T) {
+	m := commandWorkspaceWithTabs(t)
+	expected := m.Active()
+	if err := m.AddTab(Tab{ID: "another", Type: TabTypeChat}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CloseListedTab(t.Context(), expected, "editor-middle", ""); err != nil {
+		t.Fatal(err)
+	}
+	if m.Active().FindTab("another") == nil {
+		t.Fatal("closed unrelated tab")
+	}
+}

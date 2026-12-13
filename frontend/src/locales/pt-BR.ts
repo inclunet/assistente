@@ -2422,6 +2422,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         insertExhausted: 'Não foi possível inserir no editor (tentativa esgotada). Abra o Editor e tente novamente.',
         openOriginalTabToApply: 'Abra a aba original do editor para aplicar esta alteração.',
         editorTabNotFound: 'Aba do editor não encontrada para aplicar a alteração.',
+        patchWhileClosing: 'O editor está fechando. A alteração proposta continua na resposta do chat.',
         selectionChangedRetry: 'O texto selecionado mudou desde que você abriu o chat. Refazer a seleção e tentar novamente.',
         patchApplied: 'Alteração aplicada',
         richEditorNotReady: 'Editor rico não está pronto.',

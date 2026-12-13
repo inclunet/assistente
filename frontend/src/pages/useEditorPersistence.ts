@@ -13,6 +13,7 @@ import { normalizeEditorDocumentResult, type EditorDocumentReadResult } from '..
 import { EventsOn } from '@wailsjs/runtime/runtime';
 import {
   EditorSaveDraftForSession,
+  EditorSaveFileForSession,
   EditorGetFileInfo,
   EditorReadFile,
   EditorUnwatchFile,
@@ -117,10 +118,9 @@ export function useEditorPersistence({
       if (flushActiveRichMarkdownNow() === false && closing) return false;
     }
 
-    if (closing && !useEditorStore.getState().documents[tabId]?.isDirty) return true;
-
     const mergeSession = getMergeSession(tabId);
     if (mergeSession) {
+      if (closing) return false;
       const markdown = getCachedMarkdownForTab(tab);
       updateLatestMarkdownForTab(tab.id, markdown);
       try {
@@ -132,6 +132,7 @@ export function useEditorPersistence({
     }
 
     if (isExternalConflictLocked(tabId)) return false;
+    if (closing && !useEditorStore.getState().documents[tabId]?.isDirty) return true;
 
     const markdown = getCachedMarkdownForTab(tab);
     updateLatestMarkdownForTab(tab.id, markdown);
@@ -257,7 +258,12 @@ export function useEditorPersistence({
       }
 
       markSelfWrite(filePath);
-      await EditorWriteFile(filePath, markdown);
+      if (closing && sessionId) {
+        await EditorSaveFileForSession(sessionId, filePath, markdown);
+        if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+      } else {
+        await EditorWriteFile(filePath, markdown);
+      }
       setDiskBaselineForTab(tab.id, markdown);
       if (useEditorStore.getState().documents[tabId]?.markdown === markdown) setDocDirty(tab.id, false);
 

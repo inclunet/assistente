@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useAuthStore } from '../store/authStore';
 import { useEditorStore } from '../store/editorStore';
 
 const writers = new Map<string, () => Promise<boolean>>();
@@ -10,8 +11,12 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener); };
 };
 
+export function isEditorTabClosing(id: string) {
+  return pending.has(id);
+}
+
 export function useEditorTabClosing(id: string) {
-  return useSyncExternalStore(subscribe, () => pending.has(id));
+  return useSyncExternalStore(subscribe, () => isEditorTabClosing(id));
 }
 
 export function registerEditorCloseWriter(id: string, write: () => Promise<boolean>) {
@@ -35,11 +40,14 @@ export async function prepareEditorClose(id: string, signal?: AbortSignal): Prom
   };
   signal?.addEventListener('abort', release, { once: true });
   try {
-    const writer = writers.get(id);
-    const doc = useEditorStore.getState().documents[id];
-    if (signal?.aborted || (writer ? !await writer() : doc?.isDirty) || signal?.aborted) {
-      throw new Error('Editor changes could not be saved');
-    }
+    const session = useAuthStore.getState().user?.sessionId;
+    do {
+      if (signal?.aborted || useAuthStore.getState().user?.sessionId !== session) throw new Error('Editor close cancelled');
+      const writer = writers.get(id);
+      if (writer ? !await writer() : useEditorStore.getState().documents[id]?.isDirty) throw new Error('Editor changes could not be saved');
+      if (signal?.aborted || useAuthStore.getState().user?.sessionId !== session) throw new Error('Editor close cancelled');
+      // A patch from inline chat can arrive while the previous write is in flight.
+    } while (useEditorStore.getState().documents[id]?.isDirty);
     return release;
   } catch (error) {
     release();
