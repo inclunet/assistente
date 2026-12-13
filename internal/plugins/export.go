@@ -66,7 +66,7 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	if err != nil {
 		return "", ErrBuilderDestination
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	if verifyDestination != nil {
 		if err := verifyDestination(file, root); err != nil {
 			return "", err
@@ -84,7 +84,7 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	if err != nil {
 		return "", ErrBuilderDestination
 	}
-	defer root.Remove(tmp)
+	defer func() { _ = root.Remove(tmp) }()
 	if _, err = writer.Write(data); err == nil {
 		err = writer.Sync()
 	}
