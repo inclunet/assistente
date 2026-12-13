@@ -24,7 +24,7 @@ vi.mock('../../wailsjs/go/models', () => ({ workspace: { Tab: class {
   constructor(data: Record<string, unknown>) { Object.assign(this, data); }
 } } }));
 vi.mock('../lib/waitForWailsBridge', () => ({ waitForWailsBridge: ports.bridge }));
-vi.mock('../lib/modalRegistry', () => ({ isModalOpen: () => false }));
+vi.mock('../lib/modalRegistry', () => ({ isModalOpen: () => false, getTopmostModalID: () => null }));
 vi.mock('../hooks/useAnnouncer', () => ({ announce: ports.announce }));
 vi.mock('../lib/workspaceNavigationWails', () => ({
   setActiveWorkspaceTabForWorkspace: ports.activate,
@@ -38,6 +38,8 @@ vi.mock('./authStore', () => ({ useAuthStore: {
 } }));
 
 import { useWorkspaceStore } from './workspaceStore';
+import { registerDefaultFocus, unregisterDefaultFocus } from '../hooks/useDefaultFocus';
+import i18next from 'i18next';
 
 function snapshot(sequence: number, id = 'a', active = 'one', epoch = 'epoch') {
   return { id, name: id, snapshot_epoch: epoch, snapshot_sequence: String(sequence), tabs: {
@@ -76,16 +78,49 @@ async function start() {
 }
 
 describe('snapshots produtivos e requisições concorrentes', () => {
-  it('preserva estado mais novo quando um evento de B chega antes do retorno da troca', async () => {
+  it.each([true, false])('anuncia a transição pelo primeiro snapshot de B e respeita a origem do foco (%s)', async (focusInWorkspace) => {
     await start();
-    const reply = deferred<ReturnType<typeof snapshot>>();
-    ports.switch.mockReturnValueOnce(reply.promise);
-    const pending = useWorkspaceStore.getState().switchWorkspace('b');
-    ports.events.get('workspace:tab_added')?.(snapshot(3, 'b', 'three'));
-    expect(useWorkspaceStore.getState().workspace?.activeTabId).toBe('three');
-    reply.resolve(snapshot(2, 'b', 'two'));
-    await pending;
-    expect(useWorkspaceStore.getState().workspace).toMatchObject({ id: 'b', activeTabId: 'three' });
+    const focusedDocument = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const layout = document.createElement('div');
+    layout.className = 'workspace-layout';
+    const panel = document.createElement('section');
+    panel.className = 'ws-content__panel';
+    const source = document.createElement('input');
+    panel.append(source);
+    const destination = document.createElement('input');
+    const outside = document.createElement('input');
+    layout.append(panel, destination);
+    document.body.append(layout, outside);
+    const restore = vi.fn(() => {
+      destination.focus();
+      return document.activeElement === destination;
+    });
+    registerDefaultFocus(restore);
+    try {
+      (focusInWorkspace ? source : outside).focus();
+
+      const reply = deferred<ReturnType<typeof snapshot>>();
+      ports.switch.mockReturnValueOnce(reply.promise);
+      const pending = useWorkspaceStore.getState().switchWorkspace('b');
+      ports.events.get('workspace:tab_added')?.(snapshot(3, 'b', 'three'));
+      panel.remove();
+      expect(useWorkspaceStore.getState().workspace?.activeTabId).toBe('three');
+      expect(ports.announce).toHaveBeenCalledExactlyOnceWith(i18next.t('workspace.announce.workspaceSwitched', { name: 'b' }));
+
+      ports.events.get('workspace:switched')?.(snapshot(2, 'b', 'two'));
+      reply.resolve(snapshot(2, 'b', 'two'));
+      await pending;
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      expect(useWorkspaceStore.getState().workspace).toMatchObject({ id: 'b', activeTabId: 'three' });
+      expect(ports.announce).toHaveBeenCalledTimes(1);
+      expect(restore).toHaveBeenCalledTimes(focusInWorkspace ? 1 : 0);
+      expect(document.activeElement).toBe(focusInWorkspace ? destination : outside);
+    } finally {
+      focusedDocument.mockRestore();
+      unregisterDefaultFocus(restore);
+      layout.remove();
+      outside.remove();
+    }
   });
 
   it('payload mais novo inválido não envenena a sequência aceita', async () => {
