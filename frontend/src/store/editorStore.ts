@@ -147,6 +147,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => ({
       documents: updateDoc(state.documents, docId, {
         markdown,
+        isDirty: state.documents[docId]?.isDirty || state.documents[docId]?.markdown !== markdown,
         hasLocalChanges: true,
       }),
     }));

@@ -136,6 +136,18 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cancelCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cancelAfterPublish := func(tx *gorm.DB, fn func() error) error {
+		err := fn()
+		if tx != nil && err == nil {
+			cancel()
+		}
+		return err
+	}
+	if file, err := inventory.ExportBuilder(cancelCtx, project, current.Digest, nil, func(string) (string, error) { return target, nil }, nil, cancelAfterPublish); err != nil || file != target || cancelCtx.Err() == nil {
+		t.Fatal(file, err, cancelCtx.Err())
+	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) {
 		project.Selection.Description = "edited during picker"
 		if _, err := inventory.SaveProject(ctx, project, admit); err != nil {

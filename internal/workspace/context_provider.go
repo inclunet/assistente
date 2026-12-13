@@ -2,8 +2,6 @@ package workspace
 
 import (
 	"context"
-	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -97,7 +95,7 @@ func (p *SurfaceContextProvider) Build(_ context.Context, req contextprovider.Bu
 
 func workspaceInstructionsBlock() string {
 	return `<workspace_instructions>
-open_editor_file[...] entries list files currently open in editor tabs (context only). They do NOT grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
+For open tabs, files, task lists or terminals, look up workspace_list_tabs in tool_catalog if available. Open files are context only. They do not grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
 </workspace_instructions>`
 }
 
@@ -116,36 +114,24 @@ func buildContextBlock(req contextprovider.BuildRequest, budgetChars int) string
 		required.WriteString(sanitizeContextLine(req.WorkspaceName))
 		required.WriteString("\n")
 	}
-	if req.TabCount > 0 {
+	if count := max(req.TabCount, len(req.Tabs)); count > 0 {
 		required.WriteString("- tab_count: ")
-		required.WriteString(strconv.Itoa(req.TabCount))
+		required.WriteString(strconv.Itoa(count))
 		required.WriteString("\n")
 	}
-	writeOpenEditorFiles(&required, req.Tabs)
-
-	var optional strings.Builder
-	for idx, tab := range req.Tabs {
-		optional.WriteString("- tab[")
-		optional.WriteString(strconv.Itoa(idx))
-		optional.WriteString("]: ")
-		if tab.IsActive {
-			optional.WriteString("active ")
+	activeType, activeTitle := req.ActiveTabType, req.ActiveTabTitle
+	if activeType == "" {
+		for _, tab := range req.Tabs {
+			if tab.IsActive {
+				activeType, activeTitle = tab.Type, tab.Title
+				break
+			}
 		}
-		optional.WriteString(sanitizeContextLine(tab.Type))
-		if tab.Title != "" {
-			optional.WriteString(" ")
-			optional.WriteString(sanitizeContextLine(tab.Title))
-		}
-		if linkTarget := tabLinkTarget(tab); linkTarget != "" {
-			optional.WriteString(" link=")
-			optional.WriteString(deepLinkForTab(tab.Type, linkTarget))
-		}
-		if label, value := tabStateReference(tab); label != "" && value != "" {
-			writeSafeMachineReference(&optional, label, value)
-		}
-		optional.WriteString("\n")
 	}
-	return trimContextBlock(required.String(), optional.String(), budgetChars)
+	if activeType != "" {
+		required.WriteString("- active_tab: " + sanitizeContextLine(activeType) + " " + sanitizeContextLine(activeTitle) + "\n")
+	}
+	return trimContextBlock(required.String(), budgetChars)
 }
 
 func buildSurfaceContextBlock(surface *contextprovider.Surface, budgetChars int) string {
@@ -427,54 +413,7 @@ func writeStructuredMetadata(sb *strings.Builder, surface *normalizedSurfaceCont
 	}
 }
 
-func writeOpenEditorFiles(sb *strings.Builder, tabs []contextprovider.Tab) {
-	idx := 0
-	for _, tab := range tabs {
-		if strings.TrimSpace(tab.Type) != "editor" {
-			continue
-		}
-		filePath := firstNonEmpty(stringFromMap(tab.State, "filePath"), tab.ContentID)
-		if filePath == "" {
-			continue
-		}
-		filePath = filepath.Clean(filePath)
-		if !filepath.IsAbs(filePath) {
-			continue
-		}
-		if containsPromptStructureChars(filePath) {
-			continue
-		}
-		sb.WriteString("- open_editor_file[")
-		sb.WriteString(strconv.Itoa(idx))
-		sb.WriteString("]: ")
-		sb.WriteString(filePath)
-		sb.WriteString("\n")
-		idx++
-	}
-}
-
-func containsPromptStructureChars(value string) bool {
-	return strings.ContainsAny(value, "<>`\n\r")
-}
-
-func writeSafeMachineReference(sb *strings.Builder, label string, value string) {
-	value = strings.TrimSpace(value)
-	if value == "" || containsPromptStructureChars(value) {
-		return
-	}
-	sb.WriteString(" ")
-	sb.WriteString(label)
-	sb.WriteString("=")
-	sb.WriteString(value)
-}
-
-func trimContextBlock(requiredContent string, optionalContent string, budgetChars int) string {
-	requiredContent = strings.TrimRight(requiredContent, "\n")
-	optionalContent = strings.TrimSpace(optionalContent)
-	content := requiredContent
-	if optionalContent != "" {
-		content += "\n" + optionalContent
-	}
+func trimContextBlock(content string, budgetChars int) string {
 	content = strings.TrimRight(content, "\n")
 	if runeLen(content)+runeLen(workspaceContextSuffix) <= budgetChars {
 		return content + workspaceContextSuffix
@@ -568,44 +507,6 @@ func trimToWholeLines(content string, budgetChars int) string {
 		content = strings.TrimRight(content[:idx], "\n")
 	}
 	return strings.TrimSpace(content)
-}
-
-func deepLinkForTab(tabType, contentID string) string {
-	switch strings.TrimSpace(tabType) {
-	case "chat":
-		return "assistente://conversation/" + sanitizeContextLine(contentID)
-	case "tasklist":
-		return "assistente://tasklist/" + sanitizeContextLine(contentID)
-	case "terminal":
-		return "assistente://terminal/" + sanitizeContextLine(contentID)
-	case "editor":
-		return "assistente://editor/open?file=" + url.QueryEscape(strings.TrimSpace(contentID))
-	default:
-		return sanitizeContextLine(contentID)
-	}
-}
-
-func tabStateReference(tab contextprovider.Tab) (string, string) {
-	switch strings.TrimSpace(tab.Type) {
-	case "chat":
-		return "conversation", strings.TrimSpace(tab.ContentID)
-	case "editor":
-		return "file", firstNonEmpty(stringFromMap(tab.State, "filePath"), tab.ContentID)
-	case "terminal":
-		return "session", firstNonEmpty(stringFromMap(tab.State, "sessionId"), tab.ContentID)
-	case "tasklist":
-		return "tasklist", firstNonEmpty(stringFromMap(tab.State, "tasklistId"), tab.ContentID)
-	default:
-		return "", ""
-	}
-}
-
-func tabLinkTarget(tab contextprovider.Tab) string {
-	if trimmed := strings.TrimSpace(tab.ContentID); trimmed != "" {
-		return trimmed
-	}
-	_, value := tabStateReference(tab)
-	return value
 }
 
 func firstNonEmpty(values ...string) string {

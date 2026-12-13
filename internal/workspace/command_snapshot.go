@@ -79,6 +79,17 @@ func (m *Manager) CommandSnapshot() (CommandSnapshot, error) {
 	return m.commandSnapshotLocked()
 }
 
+// CommandSnapshotWithPath captures the directory and its authorizing workspace together.
+func (m *Manager) CommandSnapshotWithPath() (CommandSnapshot, string, error) {
+	if m == nil {
+		return CommandSnapshot{}, "", ErrCommandSnapshotNilManager
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	snapshot, err := m.commandSnapshotLocked()
+	return snapshot, m.activePath, err
+}
+
 // WithCommandSnapshot mantém o read lock durante toda a execução de fn para
 // que a projeção e o estado que ela autoriza permaneçam estáveis. fn não deve
 // reler o Manager nem chamar mutadores enquanto o callback estiver ativo.

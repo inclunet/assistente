@@ -1,7 +1,7 @@
 package app
 
 import (
- "assistente/internal/testutil/workspacefixture"
+	"assistente/internal/testutil/workspacefixture"
 	"context"
 	"errors"
 	"testing"
@@ -55,6 +55,16 @@ func beginWorkspaceChatCommand(t *testing.T, a *App) (commandui.Reservation, com
 	return reservation, handoff
 }
 
+// Modela a confirmação de gravação enviada pelo editor do desktop.
+func wireEditorCloseSuccess(a *App) {
+	original := a.emitter
+	a.emitter = editorCloseTestEmitter{func(event string, data any) {
+		if original != nil {
+			original.Emit(event, data)
+		}
+	}}
+}
+
 func beginWorkspaceTabCloseCommand(t *testing.T, a *App) (commandui.Reservation, commandui.Handoff) {
 	t.Helper()
 	reservation := beginUICommand(t, a, commandWorkspaceTabCloseID)
@@ -65,6 +75,7 @@ func beginWorkspaceTabCloseCommand(t *testing.T, a *App) (commandui.Reservation,
 func TestCommandWorkspaceTabCloseCommitReplacesLastTabAndEmiteSnapshotRemoved(t *testing.T) {
 	a := readyCommandProduct(t)
 	emitter := wireCommandWorkspaceForTest(a)
+	wireEditorCloseSuccess(a)
 	activeBefore := a.workspaceMgr.Active().Tabs.Active
 	reservation, handoff := beginWorkspaceTabCloseCommand(t, a)
 	if err := a.CommitWorkspaceTabCommand(reservation.Ticket, handoff.HandoffID); err != nil {
@@ -114,6 +125,7 @@ func TestCommandWorkspaceTabCloseGuardsCancelReplayForgedAndStale(t *testing.T) 
 	})
 	t.Run("handoff forjado e replay", func(t *testing.T) {
 		a := readyCommandProduct(t)
+		wireEditorCloseSuccess(a)
 		before := a.workspaceMgr.Active()
 		reservation, handoff := beginWorkspaceTabCloseCommand(t, a)
 		if err := a.CommitWorkspaceTabCommand(reservation.Ticket, handoff.HandoffID+"-forged"); err == nil {
@@ -619,6 +631,7 @@ func TestCommandWorkspaceChatDefaultCtrlTCommitAuditaKeyboardLocal(t *testing.T)
 
 func TestCommandWorkspaceTabCloseDefaultCtrlWCommitAuditaKeyboardLocal(t *testing.T) {
 	a := readyCommandProduct(t)
+	wireEditorCloseSuccess(a)
 	view, err := a.GetLocalCommandKeyboardMap()
 	if err != nil {
 		t.Fatal(err)
@@ -831,6 +844,7 @@ func TestCommandWorkspaceTabCloseStreamDeckNativeCommit(t *testing.T) {
 			reservations <- value.(commandui.Reservation)
 		}
 	})
+	wireEditorCloseSuccess(a)
 	driver := &appDeckDriver{opened: make(chan *appDeckHandle, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

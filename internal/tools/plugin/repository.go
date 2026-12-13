@@ -30,13 +30,13 @@ func NewRepository(inventory func() *plugins.Inventory, capture func(context.Con
 }
 func (*Repository) Name() string { return "plugin_repository" }
 func (*Repository) Description() string {
-	return "Manage the invoking account's plugin stores. List stores and inspect catalog variants. Add a Git or HTTPS URL, local folder, marketplace index or ZIP. Use the store ID and current revision for refresh and removal. Removing a source preserves installed plugins. Set authenticated only for an HTTPS or Git source using the account's configured credential."
+	return "Manage the invoking account's plugin stores. List stores and inspect catalog variants with offset and limit. Continue with next_offset, passing the returned revision to get. Add a Git or HTTPS URL, local folder, marketplace index or ZIP. Use the store ID and current revision for refresh and removal. Removing a source preserves installed plugins. Set authenticated only for an HTTPS or Git source using the account's configured credential."
 }
 func (*Repository) CatalogMetadata() tools.CatalogMetadata {
 	return tools.CatalogMetadata{Category: "app", Class: "app_tool", Package: "plugins", Risk: "write"}
 }
 func (*Repository) Parameters() json.RawMessage {
-	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["list","get","add","refresh","remove"]},"id":{"type":"string"},"revision":{"type":"string"},"kind":{"type":"string","enum":["https","git","folder","index","zip"]},"origin":{"type":"string"},"authenticated":{"type":"boolean"}}}`)
+	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["list","get","add","refresh","remove"]},"id":{"type":"string"},"revision":{"type":"string"},"kind":{"type":"string","enum":["https","git","folder","index","zip"]},"origin":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50},"authenticated":{"type":"boolean"}}}`)
 }
 
 type storeSummary struct {
@@ -61,6 +61,7 @@ func summarizeStore(row plugins.Repository) storeSummary {
 func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolResult, error) {
 	var q struct {
 		Action, ID, Revision, Kind, Origin string
+		Offset, Limit                      int
 		Authenticated                      bool
 	}
 	if err := json.Unmarshal(raw, &q); err != nil {
@@ -126,7 +127,7 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 			for _, r := range rows {
 				list = append(list, summarizeStore(r))
 			}
-			result = list
+			result = catalogPage(list, q.Offset, q.Limit)
 			break
 		}
 		for n := range rows {
@@ -139,10 +140,23 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 			return tools.ToolResult{}, errors.New("loja indisponível nesta conta")
 		}
 		if q.Action == "get" {
+			if q.Revision != "" && q.Revision != row.Revision {
+				return tools.ToolResult{}, plugins.ErrInstallationChanged
+			}
+			type variant struct {
+				Format plugincatalog.Format `json:"format"`
+				Name   string               `json:"name"`
+			}
+			var entries []variant
+			for _, index := range row.Indices {
+				for _, entry := range index.Entries {
+					entries = append(entries, variant{index.Format, entry.Name})
+				}
+			}
 			result = struct {
 				storeSummary
-				Indices []plugincatalog.Index `json:"indices"`
-			}{summarizeStore(*row), row.Indices}
+				page[variant]
+			}{summarizeStore(*row), catalogPage(entries, q.Offset, q.Limit)}
 			break
 		}
 		if q.Revision != row.Revision {
@@ -171,4 +185,23 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 	}
 	body, err := json.Marshal(result)
 	return tools.ToolResult{Content: string(body)}, err
+}
+
+type page[T any] struct {
+	Items      []T `json:"items"`
+	Total      int `json:"total"`
+	NextOffset int `json:"next_offset,omitempty"`
+}
+
+func catalogPage[T any](items []T, offset, limit int) page[T] {
+	if limit <= 0 {
+		limit = 20
+	}
+	start := min(max(offset, 0), len(items))
+	end := start + min(len(items)-start, limit, 50)
+	result := page[T]{Items: items[start:end], Total: len(items)}
+	if end < len(items) {
+		result.NextOffset = end
+	}
+	return result
 }

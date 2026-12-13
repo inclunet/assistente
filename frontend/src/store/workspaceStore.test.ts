@@ -22,6 +22,8 @@ vi.mock('@wailsjs/go/wailsapi/Workspace', () => ({
   ImportWorkspace: vi.fn(),
 }));
 
+vi.mock('@wailsjs/go/wailsapi/Editor', () => ({ EditorFindSavedDraft: vi.fn() }));
+
 vi.mock('@wailsjs/runtime/runtime', () => ({
   EventsOn: vi.fn(() => vi.fn()),
 }));
@@ -51,7 +53,9 @@ import {
   registerTabRenameHandler,
   flushWorkspaceNavigation,
 } from './workspaceStore';
-import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab } from '@wailsjs/go/wailsapi/Workspace';
+import { EditorFindSavedDraft } from '@wailsjs/go/wailsapi/Editor';
+import { registerEditorCloseWriter } from '../lib/editorTabClose';
+import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab, RemoveWorkspaceTab } from '@wailsjs/go/wailsapi/Workspace';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
 import { waitForWailsBridge } from '../lib/waitForWailsBridge';
 import { workspace } from '../../wailsjs/go/models';
@@ -118,6 +122,35 @@ describe('eventos de workspace', () => {
     }, '3') as never);
     mockedListWorkspaces.mockReset().mockResolvedValue([]);
     await useWorkspaceStore.getState().initialize();
+  });
+
+  it('oferece o caminho do rascunho já salvo somente ao receber a remoção confirmada', async () => {
+    const ws = useWorkspaceStore.getState();
+    const cleanup = ws.setupEventListeners();
+    try {
+      setStoreState([{ id: 'draft', type: 'editor', title: 'Draft', position: 0 }], 'draft');
+      vi.mocked(EditorFindSavedDraft).mockResolvedValue('private/saved.md');
+      const handler = mockedEventsOn.mock.calls.find(([name]) => name === 'workspace:tab_removed')![1];
+      handler(versioned({ id: 'ws-1', name: 'Test', tabs: { active: 'new', items: [{ id: 'new', type: 'chat', position: 0 }, { id: 'other', type: 'chat', position: 1 }] } }, '4'));
+      await vi.waitFor(() => expect(EditorFindSavedDraft).toHaveBeenCalledWith('session', 'draft'));
+    } finally { cleanup(); }
+  });
+
+  it('espera a gravação e fecha o editor automaticamente mesmo após outra aba fechar', async () => {
+    const tabs = ['editor', 'chat', 'outro'].map((id, position) => ({
+      id, type: position === 0 ? 'editor' : 'chat', title: id, position,
+    }));
+    setStoreState(tabs, 'chat');
+    const write = deferred<boolean>();
+    const cleanup = registerEditorCloseWriter('editor', () => write.promise);
+    try {
+      const closing = useWorkspaceStore.getState().removeTab('editor');
+      expect(RemoveWorkspaceTab).not.toHaveBeenCalledWith('editor');
+      setStoreState(tabs.slice(0, 2), 'chat');
+      write.resolve(true);
+      await closing;
+      expect(RemoveWorkspaceTab).toHaveBeenCalledWith('editor');
+    } finally { cleanup(); }
   });
 
   it('avisa quando a inicialização abre o workspace padrão por falta de permissão', async () => {

@@ -25,7 +25,7 @@ func TestRepositoryToolManagesReviewedCatalogInCallingAccount(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".claude-plugin"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".claude-plugin", "marketplace.json"), []byte(`{"name":"market","plugins":[{"name":"example","source":"./plugins/example"}]}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".claude-plugin", "marketplace.json"), []byte(`{"name":"market","owner":{"name":"Equipe"},"plugins":[{"name":"example","source":"./plugins/example"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	i := plugins.NewInventory(database.DB())
@@ -143,7 +143,7 @@ func TestStoreZIPRequestsReadOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = w.Write([]byte(`{"name":"store","plugins":[{"name":"example","source":"./example"}]}`)); err != nil {
+	if _, err = w.Write([]byte(`{"name":"store","owner":{"name":"Equipe"},"plugins":[{"name":"example","source":"./example"}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err = z.Close(); err != nil {
@@ -157,5 +157,22 @@ func TestStoreZIPRequestsReadOnce(t *testing.T) {
 	err = i.AddRepositoryZIP(database.WithUserID(t.Context(), "author"), file, "", func(_ *gorm.DB, f func() error) error { return f() })
 	if err != nil || reads != 1 {
 		t.Fatal(err, reads)
+	}
+}
+
+func TestCatalogPagesReachEveryEntry(t *testing.T) {
+	entries := make([]string, 10000)
+	for n := range entries {
+		entries[n] = strings.Repeat("p", 80)
+	}
+	for offset := 0; offset < len(entries); {
+		result := catalogPage(entries, offset, 0)
+		if len(result.Items) != 20 || result.Total != len(entries) {
+			t.Fatal(offset, result)
+		}
+		offset += len(result.Items)
+		if (offset < len(entries) && result.NextOffset != offset) || (offset == len(entries) && result.NextOffset != 0) {
+			t.Fatal(offset, result.NextOffset)
+		}
 	}
 }

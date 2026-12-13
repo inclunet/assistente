@@ -6,6 +6,7 @@ import (
 	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
 	"assistente/internal/testutil/dbfixture"
+	"assistente/internal/tools"
 	"assistente/internal/tools/invocationctx"
 	"context"
 	"encoding/json"
@@ -15,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
@@ -135,5 +138,31 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 	if err != nil || snap.Digest != reviewed.Digest {
 		t.Fatal(snap, err)
 	}
+	synctest.Test(t, func(t *testing.T) {
+		var published bool
+		b := NewBuilder(func() *plugins.Inventory { return i }, func(ctx context.Context) (commandsecurity.Admission, error) {
+			return func(tx *gorm.DB, fn func() error) error {
+				err := fn()
+				if tx != nil && err == nil {
+					published = true
+					<-ctx.Done()
+				}
+				return err
+			}, nil
+		})
+		reg := tools.NewRegistry()
+		reg.MustRegister(b)
+		cfg := tools.DefaultExecutorConfig()
+		cfg.ToolTimeout = time.Minute
+		input, err := json.Marshal(export)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := tools.NewExecutor(reg, cfg).ExecuteOne(invocationctx.WithWorkspace(ctx, folder), tools.ToolCall{ID: "zip", Function: tools.FunctionCall{Name: "plugin_builder", Arguments: string(input)}})
+		synctest.Wait()
+		if !published || got.Retryable || !got.RetryabilityKnown && got.Result.IsError {
+			t.Fatal(published, got)
+		}
+	})
 
 }

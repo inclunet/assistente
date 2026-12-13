@@ -55,15 +55,13 @@ func TestCreateTerminalSessionAndCommitPersisteAbaSemCleanupNoSucesso(t *testing
 	if err := manager.Initialize(workspacePath); err != nil {
 		t.Fatal(err)
 	}
-	expected, err := manager.CommandSnapshot()
+	expected, workDir, err := manager.CommandSnapshotWithPath()
 	if err != nil {
 		t.Fatal(err)
 	}
 	sessions := &fakeCommandTerminalCreator{info: terminal.SessionInfo{ID: "session-created"}}
 	t.Chdir(root)
-	created, err := createTerminalSessionAndCommit(context.Background(), "tab-created", sessions, workspacePath, func(ctx context.Context, info terminal.SessionInfo, _ string) (*workspace.Workspace, error) {
-		return manager.AddTerminalTabForCommand(ctx, expected, workspace.Tab{ID: "tab-created", Type: workspace.TabTypeTerminal, State: map[string]any{"sessionId": info.ID}}, sessions)
-	})
+	created, err := createWorkspaceToolTerminal(context.Background(), manager, expected, workDir, workspace.Tab{ID: "tab-created", Type: workspace.TabTypeTerminal}, sessions)
 	if err != nil {
 		t.Fatal(err)
 	}

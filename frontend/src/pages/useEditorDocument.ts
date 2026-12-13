@@ -12,7 +12,7 @@ import {
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { basenameFromPath, normalizePathKey } from '../utils/path';
 import { getErrorMessage, getMaybeContent, normalizeEditorDocumentResult } from '../lib/editorContent';
-import { EditorDeleteDraft, EditorGetDraftPath, EditorLoadState, EditorReadDraft, EditorReadFile, EditorSaveState } from '@wailsjs/go/wailsapi/Editor';
+import { EditorGetDraftPath, EditorLoadState, EditorReadDraft, EditorReadFile, EditorSaveState } from '@wailsjs/go/wailsapi/Editor';
 import { apidto } from '@wailsjs/go/models';
 import type { UseEditorMergeResult } from './useEditorMerge';
 
@@ -22,14 +22,12 @@ interface UseEditorDocumentArgs {
   currentDocumentId: string | null;
   activeTab: EditorDocument | null;
   allDocs: EditorDocument[];
-  documents: Record<string, EditorDocument>;
 }
 
 /**
  * Hook responsável pelo ciclo de vida do documento do editor:
  * - restauração da sessão (abas abertas) via workspace + `EditorLoadState`;
  * - persistência das preferências por arquivo (`fileModeByPath`) e merge sessions;
- * - limpeza de drafts órfãos quando abas são fechadas.
  *
  * Mantém o estado bruto (`sessionLoaded`, `fileModeByPathRef`) e expõe
  * `saveEditorState` para que a persistência possa salvar no fechamento.
@@ -40,13 +38,11 @@ export function useEditorDocument({
   currentDocumentId,
   activeTab,
   allDocs,
-  documents,
 }: UseEditorDocumentArgs) {
   const hydrate = useEditorStore((s) => s.hydrate);
   const workspaceId = useWorkspaceStore((s) => s.workspace?.id ?? null);
 
   const fileModeByPathRef = useRef<Record<string, EditorMode>>({});
-  const prevDocsRef = useRef<Record<string, EditorDocument>>({});
 
   const [sessionLoaded, setSessionLoaded] = useState(false);
 
@@ -120,7 +116,8 @@ export function useEditorDocument({
         for (const tab of wsEditorTabs) {
           const tabId = tab.id;
           const filePath = String(tab.state?.filePath || '').trim();
-          const draftId = String(tab.state?.draftId || '').trim();
+          const reservedDraft = String(tab.state?.draftId || '').trim();
+          const draftId = reservedDraft || (filePath ? '' : tabId);
 
           const mergeSessRaw = mergeFromState[tabId];
           const hasMergeSess =
@@ -170,6 +167,7 @@ export function useEditorDocument({
             const missingDraft = getErrorMessage(error) === 'draft não encontrado';
             loadError = filePath && !isDraftPath ? true : !!draftId && !missingDraft;
             readOnly = loadError;
+            if (!filePath && !reservedDraft && missingDraft) markdown = DEFAULT_MD;
           }
 
           const pathKey = filePath ? normalizePathKey(filePath) : '';
@@ -289,22 +287,6 @@ export function useEditorDocument({
     }, 500);
 
     return () => window.clearTimeout(timer);  }, [sessionLoaded, allDocs, currentDocumentId]);
-
-  // Remove drafts órfãos quando abas (sem arquivo) são fechadas.
-  useEffect(() => {
-    if (!sessionLoaded) return;
-
-    const prev = prevDocsRef.current;
-    prevDocsRef.current = documents;
-
-    const removedIds = Object.keys(prev).filter((id) => !documents[id]);
-    for (const id of removedIds) {
-      const was = prev[id];
-      if (!was) continue;
-      if (was.filePath) continue;
-      const draftId = was.draftId || was.id;
-      EditorDeleteDraft(draftId).catch(() => null);
-    }  }, [sessionLoaded, documents]);
 
   return {
     sessionLoaded,
