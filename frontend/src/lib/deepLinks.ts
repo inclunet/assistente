@@ -461,7 +461,8 @@ export async function executeDeepLink(
         if (await SaveBuilderLink(action.id, action.revision, action.digest)) announce(t('plugins.builderSaved'));
       } catch (error) {
         const stale = /PLUGIN_(PROJECT|BUILDER)_CHANGED/.test(String(error));
-        announce(t(stale ? 'plugins.builderChanged' : 'plugins.builderDestination'));
+        const key = stale ? 'plugins.builderChanged' : String(error).includes('PLUGIN_BUILDER_DESTINATION') ? 'plugins.builderDestination' : 'plugins.builderError';
+        useUIStore.getState().addToast(t(key), 'error');
       }
       return;
     }

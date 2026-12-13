@@ -127,6 +127,9 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 	if err != nil || snap.Digest != current.Digest {
 		t.Fatal(snap, err)
 	}
+	if saved, err := api.SaveBuilderLink("missing", 1, current.Digest); saved || !errors.Is(err, plugins.ErrBuilderProjectChanged) {
+		t.Fatal(saved, err)
+	}
 	inventory := plugins.NewInventory(db)
 	admit := func(_ *gorm.DB, fn func() error) error { return fn() }
 	project, err := inventory.SaveProject(ctx, plugins.BuilderProject{Selection: req}, admit)

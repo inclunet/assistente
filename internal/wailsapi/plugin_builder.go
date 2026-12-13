@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"sort"
 	"strings"
 	"unicode"
@@ -91,6 +92,9 @@ func (api *Plugins) exportBuilder(project plugins.BuilderProject, digest string,
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		if loadSaved {
 			current, err := i.Project(ctx, project.ID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return plugins.ErrBuilderProjectChanged
+			}
 			if err != nil {
 				return err
 			}

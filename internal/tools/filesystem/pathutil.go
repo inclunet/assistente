@@ -313,6 +313,10 @@ func validatePathWithPolicy(ctx context.Context, fullPath, workDir string, polic
 // podem fazer I/O nesse path fixado para não seguir um symlink trocado depois
 // da validação.
 func validatePathWithPolicyResolved(ctx context.Context, fullPath, workDir string, policy Policy, operation string) (string, error) {
+	return authorizeResolvedPath(ctx, fullPath, workDir, policy, operation, nil)
+}
+
+func authorizeResolvedPath(ctx context.Context, fullPath, workDir string, policy Policy, operation string, grant *func() error) (string, error) {
 	// Sensível é hard-deny e precede o PathAuthorizer: não faz sentido pedir
 	// consentimento para algo que será negado (AEP-0092 D-Q5). A checagem
 	// resolve symlinks para fechar bypass de link com nome inócuo apontando
@@ -332,7 +336,19 @@ func validatePathWithPolicyResolved(ctx context.Context, fullPath, workDir strin
 		if pathAuthorizer == nil {
 			return "", err
 		}
-		if authErr := pathAuthorizer.Authorize(ctx, fullPath, operation); authErr != nil {
+		if grant != nil {
+			auth, ok := pathAuthorizer.(interface {
+				AuthorizeForPublication(context.Context, string, string) (func() error, error)
+			})
+			if !ok {
+				return "", errors.New("revalidação de autorização de filesystem indisponível")
+			}
+			var authErr error
+			*grant, authErr = auth.AuthorizeForPublication(ctx, resolvedPath, operation)
+			if authErr != nil {
+				return "", authErr
+			}
+		} else if authErr := pathAuthorizer.Authorize(ctx, fullPath, operation); authErr != nil {
 			return "", authErr
 		}
 	} else if pathAuthorizer != nil {
@@ -517,7 +533,7 @@ func matchPath(relPath, pattern string) bool {
 }
 
 // ResolveExportZIP applies the invocation's write policy to an archive destination.
-func ResolveExportZIP(ctx context.Context, target string) (string, error) {
+func ResolveExportZIP(ctx context.Context, target string, grant *func() error) (string, error) {
 	if !strings.EqualFold(filepath.Ext(target), ".zip") {
 		return "", errors.New("o destino do pacote deve terminar em .zip")
 	}
@@ -525,7 +541,7 @@ func ResolveExportZIP(ctx context.Context, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	real, err := validatePathWithPolicyResolved(ctx, full, "", ToolPolicy(), "write")
+	real, err := authorizeResolvedPath(ctx, full, "", ToolPolicy(), "write", grant)
 	if err != nil {
 		return "", err
 	}
