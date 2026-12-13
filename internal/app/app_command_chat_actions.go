@@ -121,9 +121,7 @@ func (a *App) commitChatSubmission(turnCtx context.Context, metadata *llm.ChatCo
 			// thereafter, using the Wails session lifetime, never the broker deadline.
 			var submitErr error
 			turnCtx = invocationctx.WithVerifiedWorkspaceID(turnCtx, expected.WorkspaceID)
-			if expected.Tab.Type == workspace.TabTypeChat {
-				turnCtx = context.WithValue(turnCtx, chatToolOriginKey{}, chatToolOrigin{sessionID: p.principal.SessionID, tabID: expected.Tab.ID, conversationID: conversationID})
-			}
+			turnCtx = context.WithValue(turnCtx, chatToolOriginKey{}, chatToolOrigin{sessionID: p.principal.SessionID, tabID: expected.Tab.ID, conversationID: conversationID})
 			result, submitErr = next(turnCtx)
 			if submitErr != nil {
 				return commandui.ErrOutcomeUnknown

@@ -50,15 +50,19 @@ export function createRichMarkdownSyncRefs(initialMarkdown: string): RichMarkdow
   };
 }
 
-export function getMarkdownNow(editor: EditorLike): string {
+function serializeMarkdown(editor: EditorLike): string | null {
   try {
     const storage = editor.storage as Record<string, unknown> | undefined;
     const markdown = storage?.markdown as { getMarkdown?: () => string } | undefined;
     const md = markdown?.getMarkdown?.();
-    return typeof md === 'string' ? md : '';
+    return typeof md === 'string' ? md : null;
   } catch {
-    return '';
+    return null;
   }
+}
+
+export function getMarkdownNow(editor: EditorLike): string {
+  return serializeMarkdown(editor) ?? '';
 }
 
 export function flushNow(args: {
@@ -69,21 +73,23 @@ export function flushNow(args: {
 }) {
   const { refs, editor, onMarkdownChange, timers = defaultTimers } = args;
 
-  if (refs.isApplyingExternalMarkdownRef.current) return;
+  if (refs.isApplyingExternalMarkdownRef.current) return false;
 
   if (refs.markdownEmitTimerRef.current) {
     timers.clearTimeout(refs.markdownEmitTimerRef.current);
     refs.markdownEmitTimerRef.current = null;
   }
 
-  const next = refs.pendingMarkdownRef.current ?? getMarkdownNow(editor);
+  const next = refs.pendingMarkdownRef.current ?? serializeMarkdown(editor);
+  if (next === null) return false;
   refs.pendingMarkdownRef.current = null;
 
-  if (next === refs.lastMarkdownRef.current) return;
+  if (next === refs.lastMarkdownRef.current) return true;
   refs.lastMarkdownRef.current = next;
   // Edição real do usuário: a forma bruta externa deixa de corresponder ao editor.
   refs.lastExternalMarkdownRef.current = null;
   onMarkdownChange(next);
+  return true;
 }
 
 export function onUpdate(args: {
@@ -96,9 +102,9 @@ export function onUpdate(args: {
   const { refs, ctx, onMarkdownChange, debounceMs, timers = defaultTimers } = args;
 
   if (refs.isApplyingExternalMarkdownRef.current) return;
-  const next = getMarkdownNow(ctx.editor);
-
+  const next = serializeMarkdown(ctx.editor);
   refs.pendingMarkdownRef.current = next;
+  if (next === null) return;
 
   if (refs.markdownEmitTimerRef.current) {
     timers.clearTimeout(refs.markdownEmitTimerRef.current);

@@ -611,6 +611,13 @@ func (a *App) commitWorkspaceTabCommand(ticket, handoffID string) (err error) {
 			return err
 		}
 		defer release()
+		if isClose && expected.Tab.Type == workspace.TabTypeEditor {
+			done, err := a.prepareEditorClose(executionCtx, expected.WorkspaceID, expected.ActiveTabID, p.principal.SessionID)
+			if err != nil {
+				return err
+			}
+			defer done()
+		}
 		var workspaceName, workspaceDirectory string
 		if isWorkspaceCreate {
 			// Nunca segurar authMu enquanto o usuário responde.

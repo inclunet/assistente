@@ -18,6 +18,14 @@ describe('markdownItDeepLink plugin', () => {
     expect(html).toContain('class="deep-link deep-link--conversation"');
   });
 
+  it('mantém o nome acessível de cada ZIP da mensagem', () => {
+    const id = '01926b90-7a5a-7c4e-8d3f-00000000002a';
+    const href = `assistente://plugin-builder/export/${id}?revision=1&digest=${'a'.repeat(64)}`;
+    const doc = new DOMParser().parseFromString(render(`[Salvar Kit A (.zip)](${href}) [Salvar Kit B (.zip)](${href.replace('revision=1','revision=2')})`), 'text/html');
+    const names = Array.from(doc.querySelectorAll('a')).map(a => a.getAttribute('aria-label') ?? a.textContent);
+    expect(names).toEqual(['Salvar Kit A (.zip)', 'Salvar Kit B (.zip)']);
+  });
+
   it('adiciona data-deep-link com a URI original', () => {
     const html = render('[Abrir](assistente://conversation/01926b90-7a5a-7c4e-8d3f-00000000002a)');
     expect(html).toContain('data-deep-link="assistente://conversation/01926b90-7a5a-7c4e-8d3f-00000000002a"');

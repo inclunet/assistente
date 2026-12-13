@@ -371,6 +371,9 @@ func TestEditorMethodsNotOnUnauthAllowlist(t *testing.T) {
 	for _, name := range []string{
 		"EditorGetDraftPath",
 		"EditorWriteDraft",
+		"EditorSaveDraftForSession",
+		"EditorSaveFileForSession",
+		"EditorFindSavedDraft",
 		"EditorReadDraft",
 		"EditorDeleteDraft",
 		"EditorLoadState",
