@@ -135,10 +135,19 @@ func (s *EpochService) CaptureAuthenticated(ctx context.Context, authenticate fu
 // revalidate deve confirmar exatamente o usuário/sessão do snapshot, além de
 // lock, revogação e autorização atuais; aceitar qualquer sessão válida é incorreto.
 func (s *EpochService) Admit(ctx context.Context, snapshot EpochSnapshot, revalidate func(context.Context) error, handoff func() error) error {
+	return s.admit(ctx, snapshot, revalidate, handoff, true)
+}
+
+// TryAdmit revalida sem esperar pelo gate quando o chamador já detém uma transação.
+func (s *EpochService) TryAdmit(ctx context.Context, snapshot EpochSnapshot, revalidate func(context.Context) error, handoff func() error) error {
+	return s.admit(ctx, snapshot, revalidate, handoff, false)
+}
+
+func (s *EpochService) admit(ctx context.Context, snapshot EpochSnapshot, revalidate func(context.Context) error, handoff func() error, wait bool) error {
 	if !s.valid() || revalidate == nil || handoff == nil {
 		return ErrInvalidEpochInput
 	}
-	return s.gate.WithAdmission(ctx, func() error {
+	return s.gate.withAdmission(ctx, wait, func() error {
 		if s.disabled || s.transitions != 0 {
 			return ErrStaleEpoch
 		}

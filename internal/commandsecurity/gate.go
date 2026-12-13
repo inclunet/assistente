@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	errNilContext  = errors.New("commandsecurity: contexto nil")
-	errNilCallback = errors.New("commandsecurity: callback nil")
-	errNilGate     = errors.New("commandsecurity: gate nil")
+	ErrAdmissionBusy = errors.New("admissão de segurança ocupada; tente novamente")
+	errNilContext    = errors.New("commandsecurity: contexto nil")
+	errNilCallback   = errors.New("commandsecurity: callback nil")
+	errNilGate       = errors.New("commandsecurity: gate nil")
 )
 
 // DispatchGate serializa a admissão compartilhada de comandos contra
@@ -39,6 +40,10 @@ func (g *DispatchGate) semaphore() *semaphore.Weighted {
 // a espera pela aquisição. fn executa sincronamente e deve fazer apenas o
 // handoff curto; seu contexto de aquisição não controla nem interrompe fn.
 func (g *DispatchGate) WithAdmission(ctx context.Context, fn func() error) error {
+	return g.withAdmission(ctx, true, fn)
+}
+
+func (g *DispatchGate) withAdmission(ctx context.Context, wait bool, fn func() error) error {
 	if g == nil {
 		return errNilGate
 	}
@@ -53,8 +58,12 @@ func (g *DispatchGate) WithAdmission(ctx context.Context, fn func() error) error
 	}
 
 	sem := g.semaphore()
-	if err := sem.Acquire(ctx, 1); err != nil {
-		return err
+	if wait {
+		if err := sem.Acquire(ctx, 1); err != nil {
+			return err
+		}
+	} else if !sem.TryAcquire(1) {
+		return ErrAdmissionBusy
 	}
 	defer sem.Release(1)
 	if err := ctx.Err(); err != nil {

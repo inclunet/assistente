@@ -154,3 +154,23 @@ func TestDialogAdmissionRejectsAnEarlierSessionOfTheSameUser(t *testing.T) {
 		t.Fatalf("admissão de sessão anterior: %v", err)
 	}
 }
+
+func TestCleanupCommitRejectsBusyCommandGate(t *testing.T) {
+	a := editorDialogSessionApp(t)
+	ctx := database.WithUserID(t.Context(), editorDialogTestUser)
+	admit, err := a.captureDialogAdmission(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := database.DB().Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	err = a.commandGate.WithMutation(ctx, func() error {
+		return admit(tx, func() error { t.Fatal("commit durante mutação exclusiva"); return nil })
+	})
+	if !errors.Is(err, commandsecurity.ErrAdmissionBusy) {
+		t.Fatalf("esperava admissão ocupada, obtive %v", err)
+	}
+}
