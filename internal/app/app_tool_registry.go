@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"assistente/internal/allowlist"
+	"assistente/internal/authorization"
 	"assistente/internal/database"
 	"assistente/internal/docextract"
 	"assistente/internal/eventctx"
@@ -28,6 +29,7 @@ import (
 	feedtool "assistente/internal/tools/feed"
 	"assistente/internal/tools/filesystem"
 	"assistente/internal/tools/history"
+	httpclient "assistente/internal/tools/http"
 	"assistente/internal/tools/invocationctx"
 	jobtool "assistente/internal/tools/job"
 	mcpservertool "assistente/internal/tools/mcpserver"
@@ -428,6 +430,21 @@ func (a *App) initToolRegistry() {
 		}
 		return a.jobMgr
 	}
+	// The tool's network prompts follow its calling conversation or channel.
+	repositoryInventory := func() *plugins.Inventory {
+		i := a.pluginInventory.Load()
+		if i == nil {
+			return nil
+		}
+		return i.WithRemoteClient(func(ref string) *httpclient.Client {
+			var guard httpclient.NetworkAuthorizer
+			if netAuthorizer != nil {
+				guard = netAuthorizer
+			}
+			return plugins.RepositoryHTTPClient(a.credMgr, ref, guard)
+		}, a.watchRepositorySession)
+	}
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewRepository(repositoryInventory, a.captureDialogAdmission, a.confirmRepositoryTool))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewBuilder(a.pluginInventory.Load, a.captureDialogAdmission))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.captureDialogAdmission))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
@@ -487,4 +504,25 @@ func (a *App) shellCommandPolicy(ctx context.Context) (*allowlist.Allowlist, err
 	inv.ProfileSlug = slug
 	ctx = invocationctx.With(ctx, inv)
 	return a.allowlistMgr.Get(ctx, policy)
+}
+
+func (a *App) confirmRepositoryTool(ctx context.Context, action, origin string) error {
+	title := questionnaire.Keyed("plugins.addRepo", "Adicionar loja")
+	if action == "remove" {
+		title = questionnaire.Keyed("plugins.removeRepo", "Remover repositório")
+	}
+	choices := questionnaire.AuthorizationActions{Scopes: []authorization.Scope{authorization.ScopeOnce}}
+	payload := questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Title: title, Body: origin, Actions: choices.Actions(), AllowCancel: true}
+	answer, err := a.askOperationAuthorization(ctx, payload)
+	if err != nil {
+		return err
+	}
+	choice, err := choices.Parse(answer)
+	if err != nil {
+		return err
+	}
+	if choice.Effect != "allow" {
+		return errors.New("alteração da loja recusada")
+	}
+	return ctx.Err()
 }

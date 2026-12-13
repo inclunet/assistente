@@ -1,0 +1,166 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+
+	"assistente/internal/commandsecurity"
+	"assistente/internal/plugincatalog"
+	"assistente/internal/plugins"
+	"assistente/internal/tools"
+	"assistente/internal/tools/filesystem"
+)
+
+type Repository struct {
+	inventory func() *plugins.Inventory
+	capture   func(context.Context) (commandsecurity.Admission, error)
+	confirm   func(context.Context, string, string) error
+}
+
+func NewRepository(inventory func() *plugins.Inventory, capture func(context.Context) (commandsecurity.Admission, error), confirm func(context.Context, string, string) error) *Repository {
+	return &Repository{inventory, capture, confirm}
+}
+func (*Repository) Name() string { return "plugin_repository" }
+func (*Repository) Description() string {
+	return "Manage the invoking account's plugin stores. List stores and inspect catalog variants. Add a Git or HTTPS URL, local folder, marketplace index or ZIP. Use the store ID and current revision for refresh and removal. Removing a source preserves installed plugins. Set authenticated only for an HTTPS or Git source using the account's configured credential."
+}
+func (*Repository) CatalogMetadata() tools.CatalogMetadata {
+	return tools.CatalogMetadata{Category: "app", Class: "app_tool", Package: "plugins", Risk: "write"}
+}
+func (*Repository) Parameters() json.RawMessage {
+	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["list","get","add","refresh","remove"]},"id":{"type":"string"},"revision":{"type":"string"},"kind":{"type":"string","enum":["https","git","folder","index","zip"]},"origin":{"type":"string"},"authenticated":{"type":"boolean"}}}`)
+}
+
+type storeSummary struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+	Name     string `json:"name"`
+}
+
+func storeName(row plugins.Repository) string {
+	if len(row.Indices) > 0 && row.Indices[0].Name != "" {
+		return row.Indices[0].Name
+	}
+	if strings.HasPrefix(row.Origin, "https://") {
+		return row.Origin
+	}
+	return filepath.Base(row.Origin)
+}
+
+func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolResult, error) {
+	var q struct {
+		Action, ID, Revision, Kind, Origin string
+		Authenticated                      bool
+	}
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return tools.ToolResult{}, err
+	}
+	i := t.inventory()
+	if i == nil {
+		return tools.ToolResult{}, errors.New("inventário indisponível")
+	}
+	i = i.WithRepositoryRead(filesystem.ResolveReadPath)
+	admit, err := t.capture(ctx)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if err := admit.Check(); err != nil {
+		return tools.ToolResult{}, err
+	}
+	result := any(map[string]bool{"saved": true})
+	switch q.Action {
+	case "add":
+		if q.Origin == "" {
+			return tools.ToolResult{}, errors.New("informe a origem da loja")
+		}
+		switch q.Kind {
+		case "https", "git":
+			if _, err := plugincatalog.RemoteURL(q.Origin); err != nil {
+				return tools.ToolResult{}, err
+			}
+		case "folder", "index", "zip":
+			if q.Authenticated {
+				return tools.ToolResult{}, errors.New("credencial só se aplica às lojas remotas")
+			}
+		default:
+			return tools.ToolResult{}, errors.New("tipo de loja inválido")
+		}
+		if err := t.confirm(ctx, "add", q.Origin); err != nil {
+			return tools.ToolResult{}, err
+		}
+		switch q.Kind {
+		case "https":
+			err = i.SaveRemoteRepository(ctx, q.Origin, q.Authenticated, admit)
+		case "git":
+			err = i.SaveGitRepository(ctx, q.Origin, q.Authenticated, admit)
+		case "folder":
+			err = i.SaveRepository(ctx, q.Origin, "", "", admit)
+		case "zip":
+			err = i.AddRepositoryZIP(ctx, q.Origin, "", admit)
+		case "index":
+			var real string
+			real, err = filesystem.ResolveReadPath(ctx, q.Origin)
+			if err == nil {
+				err = i.AddRepositoryIndex(ctx, real, admit)
+			}
+		}
+	case "list", "get", "refresh", "remove":
+		rows, lookupErr := i.Repositories(ctx)
+		if lookupErr != nil {
+			return tools.ToolResult{}, lookupErr
+		}
+		var row *plugins.Repository
+		if q.Action == "list" {
+			list := make([]storeSummary, 0, len(rows))
+			for _, r := range rows {
+				list = append(list, storeSummary{r.ID, r.Revision, storeName(r)})
+			}
+			result = list
+			break
+		}
+		for n := range rows {
+			if rows[n].ID == q.ID {
+				row = &rows[n]
+				break
+			}
+		}
+		if row == nil {
+			return tools.ToolResult{}, errors.New("loja indisponível nesta conta")
+		}
+		if q.Action == "get" {
+			result = struct {
+				storeSummary
+				Indices []plugincatalog.Index `json:"indices"`
+			}{storeSummary{row.ID, row.Revision, storeName(*row)}, row.Indices}
+			break
+		}
+		if q.Revision != row.Revision {
+			return tools.ToolResult{}, plugins.ErrInstallationChanged
+		}
+		if q.Action == "remove" {
+			if err = t.confirm(ctx, "remove", row.Origin); err == nil {
+				err = i.RemoveRepository(ctx, row.ID, row.Revision, admit)
+			}
+		} else {
+			err = i.SaveRepository(ctx, "", row.ID, row.Revision, admit)
+		}
+	default:
+		return tools.ToolResult{}, errors.New("ação de loja desconhecida")
+	}
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if q.Action == "list" || q.Action == "get" {
+		if err := ctx.Err(); err != nil {
+			return tools.ToolResult{}, err
+		}
+		if err := admit.Check(); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
+	body, err := json.Marshal(result)
+	return tools.ToolResult{Content: string(body)}, err
+}

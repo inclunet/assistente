@@ -215,6 +215,8 @@ Projetos novos na tela admitem exportar um rascunho. Ao exportar alterações n�
 
 A ação `export` entrega um link para a revisão persistida ou grava no caminho autorizado. O diálogo e a ferramenta usam `ExportBuilder` para verificar a prévia, preparar a gravação e publicar o arquivo sob a sessão admitida.
 
+O gerenciador de lojas pela conversa reutiliza o catálogo, o controle de revisão e o cliente HTTPS do inventário, com o roteamento de decisões da invocação. Adicionar e remover uma loja pede confirmação.
+
 A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
 
 A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita no inventário permanecem nas próximas etapas.

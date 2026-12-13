@@ -588,3 +588,12 @@ func VerifyExportZIP(ctx context.Context, target, approved string, root *os.Root
 	}
 	return validateSkillFilesystemAllowlist(ctx, full, "", "write")
 }
+
+// ResolveReadPath applies the invocation's native file and skill restrictions.
+func ResolveReadPath(ctx context.Context, path string) (string, error) {
+	full, err := resolveFilePath(ctx, path, "")
+	if err != nil {
+		return "", err
+	}
+	return validatePathWithPolicyResolved(ctx, full, "", ToolPolicy(), "read")
+}

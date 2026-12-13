@@ -94,7 +94,14 @@ func (i *Inventory) Repositories(ctx context.Context) ([]Repository, error) {
 	return result, nil
 }
 
-// absolute comes only from the native picker. Refresh uses the stored origin.
+// WithRepositoryRead applies the calling tool's filesystem permissions to local catalog reads.
+func (i *Inventory) WithRepositoryRead(read func(context.Context, string) (string, error)) *Inventory {
+	view := *i
+	view.repositoryRead = read
+	return &view
+}
+
+// Refresh uses the stored origin.
 // Compare-and-swap prevents a refresh from recreating a removed repository.
 func (i *Inventory) SaveRepository(ctx context.Context, absolute, id, expected string, admit commandsecurity.Admission) error {
 	return i.saveRepository(ctx, absolute, id, expected, "", admit)
@@ -136,6 +143,12 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 		absolute = row.Origin
 		expectedRoot = row.RootID
 	}
+	if i.repositoryRead != nil {
+		absolute, err = i.repositoryRead(ctx, absolute)
+		if err != nil {
+			return err
+		}
+	}
 	if !filepath.IsAbs(absolute) {
 		return errors.New("invalid repository path")
 	}
@@ -158,7 +171,14 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 	if id != "" && expectedRoot != rootID {
 		return ErrInstallationChanged
 	}
-	indices, err := plugincatalog.ReadSelectedRoot(root, selected)
+	var checkIndex func(string) error
+	if i.repositoryRead != nil {
+		checkIndex = func(name string) error {
+			_, err := i.repositoryRead(ctx, filepath.Join(origin, filepath.FromSlash(name)))
+			return err
+		}
+	}
+	indices, err := plugincatalog.ReadSelectedRoot(root, selected, checkIndex)
 	if err != nil {
 		return err
 	}
@@ -189,6 +209,13 @@ func (i *Inventory) saveLocalArchive(ctx context.Context, owner, filename, id, e
 	}
 	if err := admit.Check(); err != nil {
 		return err
+	}
+	if i.repositoryRead != nil {
+		real, err := i.repositoryRead(ctx, filename)
+		if err != nil {
+			return err
+		}
+		filename = real
 	}
 	indices, digest, err := InspectRepositoryZIP(filename)
 	if err != nil {
