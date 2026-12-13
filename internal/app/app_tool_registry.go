@@ -432,7 +432,7 @@ func (a *App) initToolRegistry() {
 		}
 		return a.jobMgr
 	}
-	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.captureDialogAdmission))
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.capturePluginInvocation))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewPipelineWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(mcpservertool.NewWithProvider(func() mcpservertool.Manager {

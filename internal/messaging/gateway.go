@@ -61,6 +61,7 @@ type ApproveContactFunc func(ctx context.Context, channel, displayName, contactI
 type Gateway struct {
 	mu             sync.RWMutex
 	messengers     map[string]Messenger
+	registrations  map[string]context.CancelFunc
 	notifier       *ResponseNotifier
 	ttsBroker      *TTSBroker
 	sendMessage    SendMessageFunc
@@ -161,10 +162,21 @@ func NewGateway(
 // Register registra um adapter de mensageiro e configura seu handler.
 func (g *Gateway) Register(name string, m Messenger) {
 	g.mu.Lock()
+	if g.registrations == nil {
+		g.registrations = make(map[string]context.CancelFunc)
+	}
+	if previous := g.registrations[name]; previous != nil {
+		previous()
+	}
+	lifetime, cancel := context.WithCancel(context.Background())
+	g.registrations[name] = cancel
 	g.messengers[name] = m
 	g.mu.Unlock()
-
-	m.SetHandler(g.handleIncoming)
+	m.SetHandler(func(ctx context.Context, msg IncomingMessage) {
+		if msg.Channel == name && lifetime.Err() == nil {
+			g.handleIncoming(context.WithValue(ctx, channelRegistrationKey{}, lifetime), msg)
+		}
+	})
 	logging.Infof(context.Background(), "messaging.gateway", "[Gateway] Messenger '%s' registrado", name)
 }
 
@@ -178,6 +190,10 @@ func (g *Gateway) Register(name string, m Messenger) {
 // ou ficaria pendente para sempre se Notify nunca fosse chamado.
 func (g *Gateway) Unregister(name string) {
 	g.mu.Lock()
+	if cancel := g.registrations[name]; cancel != nil {
+		cancel()
+		delete(g.registrations, name)
+	}
 	if m, ok := g.messengers[name]; ok {
 		logging.Errorf(context.Background(), "messaging.gateway", "[Gateway] Desconectando '%s'...", name)
 		if err := m.Disconnect(); err != nil {
@@ -199,6 +215,10 @@ func (g *Gateway) Shutdown() {
 	g.mu.Lock()
 	channelNames := make([]string, 0, len(g.messengers))
 	for name, m := range g.messengers {
+		if cancel := g.registrations[name]; cancel != nil {
+			cancel()
+			delete(g.registrations, name)
+		}
 		logging.Errorf(context.Background(), "messaging.gateway", "[Gateway] Desconectando '%s'...", name)
 		if err := m.Disconnect(); err != nil {
 			logging.Errorf(context.Background(), "messaging.gateway", "[Gateway] Erro ao desconectar '%s': %v", name, err)
@@ -523,6 +543,9 @@ func (g *Gateway) handleIncoming(ctx context.Context, msg IncomingMessage) {
 		params.MaxContextMessages = channelMaxHistory
 	}
 	sendCtx := WithChannelTraceID(ctx, traceID)
+	if lifetime, ok := ctx.Value(channelRegistrationKey{}).(context.Context); ok && channelCfg.ID != "" {
+		sendCtx = context.WithValue(sendCtx, channelInvocationKey{}, ChannelInvocation{Registration: lifetime, Owner: ownerUserID, ChannelID: channelCfg.ID, Channel: msg.Channel, Conversation: conversationID, Contact: msg.From.ID, Username: msg.From.Username})
+	}
 	_, err = g.sendMessage(sendCtx, conversationID, msg.Text, mediaJSON, params, msg.Channel)
 	if err != nil {
 		logging.Errorf(ctx, "messaging.gateway", "[Gateway] trace=%s conv=%s channel=%s erro ao processar mensagem: %v", traceID, conversationID, msg.Channel, err)
@@ -718,4 +741,19 @@ func isPairingCodeAttempt(text string) bool {
 		}
 	}
 	return true
+}
+
+type channelRegistrationKey struct{}
+type channelInvocationKey struct{}
+
+// ChannelInvocation identifies the registered adapter and authorized sender of a chat turn.
+type ChannelInvocation struct {
+	Registration                                               context.Context
+	Owner, ChannelID, Channel, Conversation, Contact, Username string
+}
+
+// ChannelInvocationFrom returns the origin established after gateway authorization.
+func ChannelInvocationFrom(ctx context.Context) (ChannelInvocation, bool) {
+	value, ok := ctx.Value(channelInvocationKey{}).(ChannelInvocation)
+	return value, ok
 }

@@ -292,3 +292,5 @@ Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele
 ## Consultar pela conversa
 
 Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
+
+Nos canais, a consulta ao inventário usa a conta do canal e o contato autorizado. Para provedores e servidores MCP, o estado indica cadastro. Para jobs, indica preparação. A conexão e a execução têm estado próprio.
