@@ -13,6 +13,13 @@ import (
 // Package paths use slashes on every platform. The caller supplies the byte
 // budget for this component, including when the file grows during the read.
 func ReadFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	return ReadCheckedFile(root, name, limit, nil)
+}
+
+// ReadCheck authorizes the actual opened file before its bytes are consumed.
+type ReadCheck func(path string, opened fs.FileInfo) error
+
+func ReadCheckedFile(root *os.Root, name string, limit int64, check ReadCheck) ([]byte, error) {
 	if limit < 0 {
 		return nil, fs.ErrInvalid
 	}
@@ -24,6 +31,11 @@ func ReadFile(root *os.Root, name string, limit int64) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
+	}
+	if check != nil {
+		if err := check(filepath.Join(root.Name(), filepath.FromSlash(name)), info); err != nil {
+			return nil, err
+		}
 	}
 	if info.Size() > limit {
 		return nil, ErrTooLarge

@@ -506,13 +506,27 @@ func (a *App) shellCommandPolicy(ctx context.Context) (*allowlist.Allowlist, err
 	return a.allowlistMgr.Get(ctx, policy)
 }
 
-func (a *App) confirmRepositoryTool(ctx context.Context, action, origin string) error {
+func repositoryDecision(change plugintool.RepositoryChange, choices questionnaire.AuthorizationActions) questionnaire.RequestPayload {
 	title := questionnaire.Keyed("plugins.addRepo", "Adicionar loja")
-	if action == "remove" {
+	if change.Action == "remove" {
 		title = questionnaire.Keyed("plugins.removeRepo", "Remover repositório")
 	}
+	payload := questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Title: title, Body: change.Origin, Actions: choices.Actions(), AllowCancel: true}
+	if change.Kind == "https" || change.Kind == "git" {
+		format := strings.ToUpper(change.Kind)
+		params := map[string]any{"format": format}
+		if change.Authenticated {
+			payload.Description = questionnaire.KeyedWith("plugins.repositoryUseCredential", params, format+" com a credencial da conta para este host e porta, inclusive nas atualizações.")
+		} else {
+			payload.Description = questionnaire.KeyedWith("plugins.repositoryAnonymous", params, format+" com acesso anônimo, inclusive nas atualizações.")
+		}
+	}
+	return payload
+}
+
+func (a *App) confirmRepositoryTool(ctx context.Context, change plugintool.RepositoryChange) error {
 	choices := questionnaire.AuthorizationActions{Scopes: []authorization.Scope{authorization.ScopeOnce}}
-	payload := questionnaire.RequestPayload{Kind: questionnaire.KindDecision, Title: title, Body: origin, Actions: choices.Actions(), AllowCancel: true}
+	payload := repositoryDecision(change, choices)
 	answer, err := a.askOperationAuthorization(ctx, payload)
 	if err != nil {
 		return err

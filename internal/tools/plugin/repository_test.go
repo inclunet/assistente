@@ -11,6 +11,7 @@ import (
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
+	"assistente/internal/plugincatalog"
 	"assistente/internal/plugins"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/tools/invocationctx"
@@ -30,7 +31,7 @@ func TestRepositoryToolManagesReviewedCatalogInCallingAccount(t *testing.T) {
 	allow := false
 	tool := NewRepository(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) {
 		return func(_ *gorm.DB, f func() error) error { return f() }, nil
-	}, func(context.Context, string, string) error {
+	}, func(context.Context, RepositoryChange) error {
 		if !allow {
 			return errors.New("recusado")
 		}
@@ -83,6 +84,48 @@ func TestRepositoryToolManagesReviewedCatalogInCallingAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rows, err := i.Repositories(ctx); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestStoreSummaryDistinguishesMirrors(t *testing.T) {
+	row := plugins.Repository{Indices: []plugincatalog.Index{{Name: "Equipe"}}}
+	for _, origin := range []string{"https://one.test/store", "https://two.test/store"} {
+		row.Origin = origin
+		got := summarizeStore(row)
+		if got.Origin != origin || got.Name != "Equipe" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestCatalogRejectsChangedFileDuringAuthorization(t *testing.T) {
+	dbfixture.Open(t)
+	dir := t.TempDir()
+	filename := filepath.Join(dir, "marketplace.json")
+	if err := os.WriteFile(filename, []byte(`{"name":"old","plugins":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	inventory := plugins.NewInventory(database.DB()).WithRepositoryRead(func(_ context.Context, path string) (string, error) {
+		if path == filename && !changed {
+			changed = true
+			// Point the permission at a different existing file from the open handle.
+			other := filepath.Join(dir, "other.json")
+			if err := os.WriteFile(other, []byte("{}"), 0600); err != nil {
+				return "", err
+			}
+			return other, nil
+		}
+		return path, nil
+	})
+	ctx := database.WithUserID(t.Context(), "author")
+	err := inventory.SaveRepository(ctx, dir, "", "", func(_ *gorm.DB, fn func() error) error { return fn() })
+	if !changed || !errors.Is(err, plugins.ErrInstallationChanged) {
+		t.Fatal(changed, err)
+	}
+	rows, err := inventory.Repositories(ctx)
+	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
 	}
 }

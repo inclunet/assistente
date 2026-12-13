@@ -407,6 +407,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       archiveURL: 'HTTPS address of the marketplace ZIP file',
       archiveCredential: 'Use the account credential saved for this host and port',
       addRemoteRepo: 'Add marketplace by URL',
+      repositoryUseCredential: '{{format}} using the account credential for this host and port, including on refresh.',
+      repositoryAnonymous: '{{format}} using anonymous access, including on refresh.',
       addRepo: 'Add store…',
       storeSource: 'Store source',
       storePreviewChanged: 'The selected ZIP has changed. Select it again to review the store.',

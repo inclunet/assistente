@@ -101,6 +101,23 @@ func (i *Inventory) WithRepositoryRead(read func(context.Context, string) (strin
 	return &view
 }
 
+func (i *Inventory) checkRepositoryFile(ctx context.Context) pluginpackage.ReadCheck {
+	if i.repositoryRead == nil {
+		return nil
+	}
+	return func(path string, opened os.FileInfo) error {
+		authorized, err := i.repositoryRead(ctx, path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(authorized)
+		if err != nil || !os.SameFile(info, opened) {
+			return ErrInstallationChanged
+		}
+		return nil
+	}
+}
+
 // Refresh uses the stored origin.
 // Compare-and-swap prevents a refresh from recreating a removed repository.
 func (i *Inventory) SaveRepository(ctx context.Context, absolute, id, expected string, admit commandsecurity.Admission) error {
@@ -171,14 +188,7 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 	if id != "" && expectedRoot != rootID {
 		return ErrInstallationChanged
 	}
-	var checkIndex func(string) error
-	if i.repositoryRead != nil {
-		checkIndex = func(name string) error {
-			_, err := i.repositoryRead(ctx, filepath.Join(origin, filepath.FromSlash(name)))
-			return err
-		}
-	}
-	indices, err := plugincatalog.ReadSelectedRoot(root, selected, checkIndex)
+	indices, err := plugincatalog.ReadSelectedRoot(root, selected, i.checkRepositoryFile(ctx))
 	if err != nil {
 		return err
 	}
@@ -188,7 +198,11 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 const localZIPPrefix = "zip:"
 
 func InspectRepositoryZIP(filename string) ([]plugincatalog.Index, string, error) {
-	archive, digest, err := pluginpackage.OpenLocalArchive(filename)
+	return inspectRepositoryZIP(filename, nil)
+}
+
+func inspectRepositoryZIP(filename string, check pluginpackage.ReadCheck) ([]plugincatalog.Index, string, error) {
+	archive, digest, err := pluginpackage.OpenCheckedArchive(filename, check)
 	if err != nil {
 		return nil, "", err
 	}
@@ -217,7 +231,7 @@ func (i *Inventory) saveLocalArchive(ctx context.Context, owner, filename, id, e
 		}
 		filename = real
 	}
-	indices, digest, err := InspectRepositoryZIP(filename)
+	indices, digest, err := inspectRepositoryZIP(filename, i.checkRepositoryFile(ctx))
 	if err != nil {
 		return err
 	}

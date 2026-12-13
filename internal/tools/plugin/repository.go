@@ -14,13 +14,18 @@ import (
 	"assistente/internal/tools/filesystem"
 )
 
+type RepositoryChange struct {
+	Action, Origin, Kind string
+	Authenticated        bool
+}
+
 type Repository struct {
 	inventory func() *plugins.Inventory
 	capture   func(context.Context) (commandsecurity.Admission, error)
-	confirm   func(context.Context, string, string) error
+	confirm   func(context.Context, RepositoryChange) error
 }
 
-func NewRepository(inventory func() *plugins.Inventory, capture func(context.Context) (commandsecurity.Admission, error), confirm func(context.Context, string, string) error) *Repository {
+func NewRepository(inventory func() *plugins.Inventory, capture func(context.Context) (commandsecurity.Admission, error), confirm func(context.Context, RepositoryChange) error) *Repository {
 	return &Repository{inventory, capture, confirm}
 }
 func (*Repository) Name() string { return "plugin_repository" }
@@ -35,19 +40,22 @@ func (*Repository) Parameters() json.RawMessage {
 }
 
 type storeSummary struct {
+	Origin   string `json:"origin"`
 	ID       string `json:"id"`
 	Revision string `json:"revision"`
 	Name     string `json:"name"`
 }
 
-func storeName(row plugins.Repository) string {
-	if len(row.Indices) > 0 && row.Indices[0].Name != "" {
-		return row.Indices[0].Name
-	}
+func summarizeStore(row plugins.Repository) storeSummary {
+	origin := filepath.Base(row.Origin)
 	if strings.HasPrefix(row.Origin, "https://") {
-		return row.Origin
+		origin = row.Origin
 	}
-	return filepath.Base(row.Origin)
+	summary := storeSummary{ID: row.ID, Revision: row.Revision, Origin: origin, Name: origin}
+	if len(row.Indices) > 0 && row.Indices[0].Name != "" {
+		summary.Name = row.Indices[0].Name
+	}
+	return summary
 }
 
 func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolResult, error) {
@@ -88,7 +96,7 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 		default:
 			return tools.ToolResult{}, errors.New("tipo de loja inválido")
 		}
-		if err := t.confirm(ctx, "add", q.Origin); err != nil {
+		if err := t.confirm(ctx, RepositoryChange{Action: "add", Origin: q.Origin, Kind: q.Kind, Authenticated: q.Authenticated}); err != nil {
 			return tools.ToolResult{}, err
 		}
 		switch q.Kind {
@@ -116,7 +124,7 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 		if q.Action == "list" {
 			list := make([]storeSummary, 0, len(rows))
 			for _, r := range rows {
-				list = append(list, storeSummary{r.ID, r.Revision, storeName(r)})
+				list = append(list, summarizeStore(r))
 			}
 			result = list
 			break
@@ -134,14 +142,14 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 			result = struct {
 				storeSummary
 				Indices []plugincatalog.Index `json:"indices"`
-			}{storeSummary{row.ID, row.Revision, storeName(*row)}, row.Indices}
+			}{summarizeStore(*row), row.Indices}
 			break
 		}
 		if q.Revision != row.Revision {
 			return tools.ToolResult{}, plugins.ErrInstallationChanged
 		}
 		if q.Action == "remove" {
-			if err = t.confirm(ctx, "remove", row.Origin); err == nil {
+			if err = t.confirm(ctx, RepositoryChange{Action: "remove", Origin: row.Origin}); err == nil {
 				err = i.RemoveRepository(ctx, row.ID, row.Revision, admit)
 			}
 		} else {
