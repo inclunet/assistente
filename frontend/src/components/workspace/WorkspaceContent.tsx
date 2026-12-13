@@ -1,7 +1,7 @@
 import { useEditorTabClosing } from '../../lib/editorTabClose';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useActiveTab, useWorkspaceTabs, type WorkspaceTab } from '../../store/workspaceStore';
+import { useActiveTab, useWorkspaceTabs, useWorkspaceStore, type WorkspaceTab } from '../../store/workspaceStore';
 import { WorkspacePanelProvider } from './WorkspacePanelContext';
 import { WorkspaceDomainPanel } from './workspacePanelRegistry';
 import './WorkspaceContent.css';
@@ -21,11 +21,12 @@ function WorkspaceTabPanel({ tab, isActive }: { tab: WorkspaceTab; isActive: boo
     panel.inert = true;
     return () => {
       panel.inert = false;
-      if (panel.isConnected && panel.dataset.active === 'true' &&
+      if (useWorkspaceStore.getState().workspace?.activeTabId === tab.id &&
+          panel.isConnected && panel.dataset.active === 'true' &&
           document.activeElement === document.body && focused instanceof HTMLElement &&
           panel.contains(focused) && document.hasFocus()) focused.focus();
     };
-  }, [closing]);
+  }, [closing, tab.id]);
 
   useLayoutEffect(() => {
     if (isActive) return;
