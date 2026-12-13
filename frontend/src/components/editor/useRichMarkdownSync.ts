@@ -30,7 +30,7 @@ export function useRichMarkdownSync({ markdown, onMarkdownChange, debounceMs = 3
 
   const flushNow = useCallback(
     (editor: EditorLike) => {
-      flushNowPure({ refs: refs.current, editor, onMarkdownChange });
+      return flushNowPure({ refs: refs.current, editor, onMarkdownChange });
     },
     [onMarkdownChange]
   );

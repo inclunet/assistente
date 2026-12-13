@@ -6,6 +6,8 @@ export function EditorCommitCommand(arg1:apidto.EditorCommandCommitRequest):Prom
 
 export function EditorDeleteDraft(arg1:string):Promise<void>;
 
+export function EditorFindSavedDraft(arg1:string,arg2:string):Promise<string>;
+
 export function EditorGetDraftPath(arg1:string):Promise<string>;
 
 export function EditorGetFileInfo(arg1:string):Promise<apidto.EditorFileInfo>;
@@ -21,6 +23,8 @@ export function EditorReadDraft(arg1:string):Promise<string>;
 export function EditorReadFile(arg1:string):Promise<apidto.EditorOpenResult>;
 
 export function EditorRenameFile(arg1:string,arg2:string):Promise<string>;
+
+export function EditorSaveDraftForSession(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function EditorSaveFileDialog(arg1:string,arg2:apidto.FileDialogLabels):Promise<string>;
 

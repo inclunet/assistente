@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { logger } from '../utils/logger';
 import { useEditorStore, type EditorDocument } from '../store/editorStore';
+import { useAuthStore } from '../store/authStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useUIStore } from '../store/uiStore';
 import { normalizePathKey } from '../utils/path';
@@ -11,6 +12,7 @@ import { diskInfoEquals, hashStringFNV1a32, normalizeDiskInfo } from '../lib/edi
 import { normalizeEditorDocumentResult, type EditorDocumentReadResult } from '../lib/editorContent';
 import { EventsOn } from '@wailsjs/runtime/runtime';
 import {
+  EditorSaveDraftForSession,
   EditorGetFileInfo,
   EditorReadFile,
   EditorUnwatchFile,
@@ -104,8 +106,8 @@ export function useEditorPersistence({
   const autosaveTimersByTabRef = useRef<Record<string, number>>({});
   const watchedFilesRef = useRef<Record<string, { path: string; count: number }>>({});
 
-  const writeTabContent = async (tabId: string, closing: boolean) => {
-    if (!sessionLoaded) return false;
+  const writeTabContent = async (tabId: string, closing: boolean, sessionId: string | undefined) => {
+    if (!sessionLoaded || (closing && (!sessionId || useAuthStore.getState().user?.sessionId !== sessionId))) return false;
     const { documents: currentDocs } = useEditorStore.getState();
     const tab = currentDocs[tabId] || null;
     if (!tab) return true;
@@ -115,8 +117,7 @@ export function useEditorPersistence({
       if (flushActiveRichMarkdownNow() === false && closing) return false;
     }
 
-    if (closing && !useEditorStore.getState().documents[tabId]?.hasLocalChanges &&
-        !useEditorStore.getState().documents[tabId]?.isDirty) return true;
+    if (closing && !useEditorStore.getState().documents[tabId]?.isDirty) return true;
 
     const mergeSession = getMergeSession(tabId);
     if (mergeSession) {
@@ -141,7 +142,14 @@ export function useEditorPersistence({
     try {
       if (!filePath) {
         if (!draftId) return false;
-        await EditorWriteDraft(draftId, markdown);
+        if (closing && sessionId) {
+          await EditorSaveDraftForSession(sessionId, draftId, markdown);
+          if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+        } else {
+          await EditorWriteDraft(draftId, markdown);
+        }
+        if (useAuthStore.getState().user?.sessionId !== sessionId) return false;
+        if (useEditorStore.getState().documents[tabId]?.markdown === markdown) setDocDirty(tabId, false);
         return true;
       }
 
@@ -251,7 +259,7 @@ export function useEditorPersistence({
       markSelfWrite(filePath);
       await EditorWriteFile(filePath, markdown);
       setDiskBaselineForTab(tab.id, markdown);
-      setDocDirty(tab.id, false);
+      if (useEditorStore.getState().documents[tabId]?.markdown === markdown) setDocDirty(tab.id, false);
 
       // Atualiza baseline após salvar.
       void refreshDiskInfoForTab(tab);
@@ -265,7 +273,8 @@ export function useEditorPersistence({
   const writes = useRef(new Map<string, Promise<boolean>>());
   const persistTabContentNow = (tabId: string, closing = false) => {
     const previous = writes.current.get(tabId);
-    const run = () => writeTabContent(tabId, closing);
+    const sessionId = useAuthStore.getState().user?.sessionId;
+    const run = () => writeTabContent(tabId, closing, sessionId);
     const write = previous ? previous.then(run, run) : run();
     writes.current.set(tabId, write);
     const clear = () => { if (writes.current.get(tabId) === write) writes.current.delete(tabId); };

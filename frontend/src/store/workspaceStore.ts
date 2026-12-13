@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger';
+import { EditorFindSavedDraft } from '@wailsjs/go/wailsapi/Editor';
 import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 import { captureWorkspaceTabCloseFocus } from '../lib/commandWorkspaceTabCloseFocus';
@@ -17,7 +18,7 @@ import {
   ExportWorkspace,
   ImportWorkspace,
 } from '@wailsjs/go/wailsapi/Workspace';
-import { prepareEditorClose } from '../lib/editorTabClose';
+import { EditorClosePending, prepareEditorClose } from '../lib/editorTabClose';
 import { EventsOn, EventsEmit } from '@wailsjs/runtime/runtime';
 import { workspace } from '../../wailsjs/go/models';
 import i18next from 'i18next';
@@ -307,6 +308,20 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     }
     snapshotAnchor = incoming;
     const nextWorkspace = backendWorkspaceToFrontend(incoming.payload as BackendWorkspacePayload);
+    const previous = get().workspace;
+    const session = useAuthStore.getState().user;
+    if (session && previous?.id === nextWorkspace.id) {
+      const open = new Set(nextWorkspace.tabs.map(tab => tab.id));
+      for (const tab of previous.tabs) {
+        if (tab.type !== 'editor' || tab.state?.filePath || open.has(tab.id)) continue;
+        const draftId = String(tab.state?.draftId || tab.id);
+        void EditorFindSavedDraft(session.sessionId, draftId).then(path => {
+          if (path && useAuthStore.getState().user?.sessionId === session.sessionId) {
+            useUIStore.getState().addToast(i18next.t('editor.toast.closedDraftPath', { path }), 'success');
+          }
+        }).catch(error => logger.warn('[Workspace] failed to resolve saved draft path', error));
+      }
+    }
     if (startupWarningId && !(incoming.payload as BackendWorkspacePayload).startup_fallback) {
       useUIStore.getState().removeToast(startupWarningId);
       startupWarningId = undefined;
@@ -518,9 +533,11 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
         else editorCloseFocus.set(event.tabId, focus);
       }
       let release: (() => void) | undefined;
+      const cancellation = new AbortController();
       let finished = false;
       const unsubscribe = EventsOn('workspace:editor_close_finished:' + event.requestId, () => {
         finished = true;
+        cancellation.abort();
         if (focus && editorCloseFocus.get(event.tabId) === focus) {
           editorCloseFocus.delete(event.tabId);
           focus.dispose();
@@ -530,11 +547,11 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       });
       EventsEmit('workspace:editor_close_started:' + event.requestId);
       try {
-        release = await prepareEditorClose(event.tabId);
+        release = await prepareEditorClose(event.tabId, cancellation.signal);
         if (finished) { release(); return; }
         EventsEmit('workspace:editor_close_ready:' + event.requestId, Boolean(matches()));
-      } catch {
-        if (!finished && matches()) {
+      } catch (error) {
+        if (!(error instanceof EditorClosePending) && !finished && matches()) {
           useUIStore.getState().addToast(i18next.t('editor.toast.closeSaveFailed'), 'error');
         }
         if (!finished) EventsEmit('workspace:editor_close_ready:' + event.requestId, false);
@@ -697,7 +714,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     if (target.type === 'editor') {
       try {
         release = await prepareEditorClose(tabId);
-      } catch {
+      } catch (error) {
+        if (error instanceof EditorClosePending) return;
         useUIStore.getState().addToast(i18next.t('editor.toast.closeSaveFailed'), 'error');
         return;
       }

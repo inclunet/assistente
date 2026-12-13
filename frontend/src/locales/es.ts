@@ -2144,6 +2144,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         assistedReloaded: 'Cambio del Asistente aplicado en el editor',
         savedAs: 'Guardado en nuevo archivo',
         overwritten: 'Sobrescrito en disco',
+        closedDraftPath: 'Borrador guardado en {{path}}. Usa Abrir archivo para volver a abrirlo.',
         closeSaveFailed: 'No se pudo guardar la edición. La pestaña sigue abierta.',
         fileModified: 'El archivo fue modificado fuera del Asistente. Elige cómo resolver.',
         fileSaved: 'Archivo guardado',

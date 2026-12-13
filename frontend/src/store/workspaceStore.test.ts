@@ -22,6 +22,8 @@ vi.mock('@wailsjs/go/wailsapi/Workspace', () => ({
   ImportWorkspace: vi.fn(),
 }));
 
+vi.mock('@wailsjs/go/wailsapi/Editor', () => ({ EditorFindSavedDraft: vi.fn() }));
+
 vi.mock('@wailsjs/runtime/runtime', () => ({
   EventsOn: vi.fn(() => vi.fn()),
 }));
@@ -51,6 +53,7 @@ import {
   registerTabRenameHandler,
   flushWorkspaceNavigation,
 } from './workspaceStore';
+import { EditorFindSavedDraft } from '@wailsjs/go/wailsapi/Editor';
 import { registerEditorCloseWriter } from '../lib/editorTabClose';
 import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab, RemoveWorkspaceTab } from '@wailsjs/go/wailsapi/Workspace';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
@@ -119,6 +122,18 @@ describe('eventos de workspace', () => {
     }, '3') as never);
     mockedListWorkspaces.mockReset().mockResolvedValue([]);
     await useWorkspaceStore.getState().initialize();
+  });
+
+  it('oferece o caminho do rascunho já salvo somente ao receber a remoção confirmada', async () => {
+    const ws = useWorkspaceStore.getState();
+    const cleanup = ws.setupEventListeners();
+    try {
+      setStoreState([{ id: 'draft', type: 'editor', title: 'Draft', position: 0 }], 'draft');
+      vi.mocked(EditorFindSavedDraft).mockResolvedValue('private/saved.md');
+      const handler = mockedEventsOn.mock.calls.find(([name]) => name === 'workspace:tab_removed')![1];
+      handler(versioned({ id: 'ws-1', tabs: { active: 'new', items: [{ id: 'new', type: 'chat', position: 0 }, { id: 'other', type: 'chat', position: 1 }] } }, '4'));
+      await vi.waitFor(() => expect(EditorFindSavedDraft).toHaveBeenCalledWith('session', 'draft'));
+    } finally { cleanup(); }
   });
 
   it('espera a gravação e fecha o editor automaticamente mesmo após outra aba fechar', async () => {

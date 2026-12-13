@@ -13,7 +13,7 @@ Na busca por nome, `src/**/*.go` encontra arquivos Go diretamente em `src` e em 
 
 Quando o perfil permite, peça ao chat para renomear a conversa atual (`rename_conversation`) ou fechar uma aba do workspace (`workspace_close_tab`). Use o `tab_id` da listagem, o índice atual a partir de zero ou a referência exata `conversation_id`, `session_id`, `task_list_id` ou `file_path`. Com `{}`, fecha a aba que iniciou o turno. Se a referência corresponder a mais de uma aba, use o `tab_id`. Fechar a aba preserva as mensagens e permite reabrir a conversa pelo histórico. Ao fechar a aba em primeiro plano com o foco nela, o foco passa para a área padrão da aba sucessora. Fechar uma aba em segundo plano preserva o foco. A última aba é substituída por um chat vazio.
 
-Ao fechar um editor, pelo chat ou pela interface, o Assistente aguarda a gravação e fecha a aba automaticamente. Se a gravação falhar, a aba continua aberta com a edição disponível.
+Ao fechar um editor, pelo chat ou pela interface, o Assistente aguarda a gravação e fecha a aba automaticamente. Se a gravação falhar, a aba continua aberta com a edição disponível. Ao gravar um rascunho para fechar, o aviso informa o caminho do Markdown. Use Abrir arquivo para recuperá-lo.
 
 ## Descoberta e carregamento
 

@@ -19,6 +19,7 @@ import (
 	"assistente/internal/database"
 	"assistente/internal/docextract"
 	"assistente/internal/tools/filesystem"
+	"assistente/internal/userctx"
 )
 
 // EditorHooks agrupa side effects do App que o bind não deve conhecer
@@ -899,34 +900,89 @@ func (api *Editor) EditorGetDraftPath(draftId string) (string, error) {
 	})
 }
 
-// EditorWriteDraft persiste o conteúdo de um draft em disco.
-func (api *Editor) EditorWriteDraft(draftId string, content string) error {
-	session, hooks, err := api.deps()
+// EditorFindSavedDraft retorna o caminho somente quando o rascunho existe para a sessão.
+func (api *Editor) EditorFindSavedDraft(expected, draftID string) (string, error) {
+	session, _, err := api.deps()
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = WithUser(session, func(ctx context.Context) (struct{}, error) {
+	return WithUser(session, func(ctx context.Context) (string, error) {
+		if current, ok := userctx.SessionIDFromContext(ctx); !ok || current != expected || expected == "" {
+			return "", errors.New("editor session changed")
+		}
 		paths, err := api.userPaths(ctx)
 		if err != nil {
-			return struct{}{}, err
+			return "", err
+		}
+		p, err := editorDraftPath(paths, draftID)
+		if err != nil {
+			return "", err
+		}
+		editorPrivateFileMu.RLock()
+		defer editorPrivateFileMu.RUnlock()
+		resolved, err := resolvePrivateEditorFile(paths, p)
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Lstat(resolved)
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() {
+			return "", database.ErrUserScopeRequired
+		}
+		return p, nil
+	})
+}
+
+// EditorWriteDraft persiste o conteúdo de um draft em disco.
+func (api *Editor) EditorWriteDraft(draftId string, content string) error {
+	_, err := api.writeDraft("", draftId, content)
+	return err
+}
+
+// EditorSaveDraftForSession grava o rascunho e devolve o caminho da mesma sessão.
+func (api *Editor) EditorSaveDraftForSession(expected, draftId, content string) (string, error) {
+	if expected == "" {
+		return "", errors.New("editor session required")
+	}
+	return api.writeDraft(expected, draftId, content)
+}
+
+func (api *Editor) writeDraft(expected, draftId, content string) (string, error) {
+	session, hooks, err := api.deps()
+	if err != nil {
+		return "", err
+	}
+	return WithUser(session, func(ctx context.Context) (string, error) {
+		if expected != "" {
+			if current, ok := userctx.SessionIDFromContext(ctx); !ok || current != expected {
+				return "", errors.New("editor session changed")
+			}
+		}
+		paths, err := api.userPaths(ctx)
+		if err != nil {
+			return "", err
 		}
 		p, err := editorDraftPath(paths, draftId)
 		if err != nil {
-			return struct{}{}, err
+			return "", err
 		}
 		commit := hooks.MarkSelfWrite(p)
 		if err := writePrivateEditorFile(paths, p, []byte(content)); err != nil {
 			if commit != nil {
 				commit(false)
 			}
-			return struct{}{}, fmt.Errorf("falha ao salvar draft: %w", err)
+			return "", fmt.Errorf("falha ao salvar draft: %w", err)
 		}
 		if commit != nil {
 			commit(true)
 		}
-		return struct{}{}, nil
+		return p, nil
 	})
-	return err
 }
 
 // EditorReadDraft lê o conteúdo de um draft do disco.

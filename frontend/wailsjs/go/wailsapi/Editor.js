@@ -10,6 +10,10 @@ export function EditorDeleteDraft(arg1) {
   return window['go']['wailsapi']['Editor']['EditorDeleteDraft'](arg1);
 }
 
+export function EditorFindSavedDraft(arg1, arg2) {
+  return window['go']['wailsapi']['Editor']['EditorFindSavedDraft'](arg1, arg2);
+}
+
 export function EditorGetDraftPath(arg1) {
   return window['go']['wailsapi']['Editor']['EditorGetDraftPath'](arg1);
 }
@@ -40,6 +44,10 @@ export function EditorReadFile(arg1) {
 
 export function EditorRenameFile(arg1, arg2) {
   return window['go']['wailsapi']['Editor']['EditorRenameFile'](arg1, arg2);
+}
+
+export function EditorSaveDraftForSession(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['Editor']['EditorSaveDraftForSession'](arg1, arg2, arg3);
 }
 
 export function EditorSaveFileDialog(arg1, arg2) {
