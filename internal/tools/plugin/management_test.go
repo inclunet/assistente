@@ -11,8 +11,10 @@ import (
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
 	"assistente/internal/jobs"
+	"assistente/internal/llm"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
+	"assistente/internal/providers"
 	"assistente/internal/questionnaire"
 	"assistente/internal/testutil/dbfixture"
 	"assistente/internal/tools/invocationctx"
@@ -189,4 +191,98 @@ func TestCombinedConsentPresentsHookAndDefaultJobLimit(t *testing.T) {
 	if err != nil || choice != "use" {
 		t.Fatal(choice, err)
 	}
+}
+
+func TestUpdateRequiresReviewedProviderChoice(t *testing.T) {
+	dbfixture.Open(t)
+	db := database.DB()
+	author := database.WithUserID(t.Context(), "author")
+	dir := t.TempDir()
+	ctx := invocationctx.WithWorkspace(database.WithUserID(t.Context(), "recipient"), dir)
+	repo := database.NewProviderRepository(db)
+	provider := database.LLMProvider{ID: "author-id", Name: "Equipe", BaseURL: "https://example.test/v1", Type: "openai"}
+	if err := repo.SaveLLMProvider(author, &provider); err != nil {
+		t.Fatal(err)
+	}
+	i := plugins.NewInventory(db).WithProviderConsumers(func(read func(map[string][]string, bool) error) error { return read(map[string][]string{}, true) }).
+		WithProviderRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil }).
+		WithProviderReplacement(providers.NewService(providers.ServiceConfig{Store: providers.NewDBStore(), Registry: llm.NewProviderRegistry()}))
+	file := filepath.Join(dir, "equipe.zip")
+	writeVersion := func(version string) {
+		t.Helper()
+		data, _, err := i.BuildPackage(author, plugins.BuilderRequest{Name: "equipe", Version: version, Providers: []string{provider.Slug}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeVersion("1")
+	allow := func(_ *gorm.DB, fn func() error) error { return fn() }
+	accept := false
+	comparisons := 0
+	tool := New(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) { return allow, nil }).WithManagement(func(_ context.Context, p questionnaire.RequestPayload) (questionnaire.Response, error) {
+		id := "install"
+		if p.Title.Key == "plugins.replaceProviderQuestion" {
+			comparisons++
+			if !strings.Contains(p.Body, "Nome local") || !strings.Contains(p.Body, "Equipe") || !strings.Contains(p.Body, "consumers") {
+				t.Fatal(p.Body)
+			}
+			id = "cancel"
+			if accept {
+				id = "replace"
+			}
+		}
+		return questionnaire.Response{Answers: map[string]any{questionnaire.AnswerActionID: id}}, nil
+	}, nil)
+	call := func(q any) error {
+		raw, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := tool.Execute(ctx, raw)
+		if res.IsError {
+			t.Fatal(res.Content)
+		}
+		return err
+	}
+	if err := call(map[string]string{"action": "install", "zip": "equipe.zip"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := i.List(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	row := rows[0]
+	key := "providers/" + provider.Slug
+	if err := i.RegisterProvider(ctx, row.ID, row.Digest, key, allow); err != nil {
+		t.Fatal(err)
+	}
+	local, err := repo.GetBySlug(ctx, provider.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local.Name = "Nome local"
+	if err := repo.SaveLLMProvider(ctx, local); err != nil {
+		t.Fatal(err)
+	}
+	writeVersion("2")
+	request := map[string]any{"action": "update", "id": row.ID, "digest": row.Digest, "replaceProviders": []string{key}}
+	if err := call(request); err == nil || comparisons != 1 {
+		t.Fatal("faltou decisão antes de substituir", err, comparisons)
+	}
+	check := func(name string) {
+		t.Helper()
+		got, err := repo.GetBySlug(ctx, provider.Slug)
+		if err != nil || got.Name != name {
+			t.Fatal(got, err)
+		}
+	}
+	check("Nome local")
+	accept = true
+	if err := call(request); err != nil || comparisons != 2 {
+		t.Fatal(err, comparisons)
+	}
+	check("Equipe")
 }
