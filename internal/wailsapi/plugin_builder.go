@@ -111,7 +111,7 @@ func (api *Plugins) exportBuilder(project plugins.BuilderProject, digest string,
 				return "", errBuilderDestination
 			}
 			return chosen, nil
-		}, admit)
+		}, nil, admit)
 		saved = file != ""
 		if err != nil {
 			logBuilderFailure(ctx, "export", err)

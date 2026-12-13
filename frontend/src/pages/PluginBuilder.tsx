@@ -38,6 +38,7 @@ interface EditorProps {
   initial?: plugins.BuilderRequest;
   project?: plugins.BuilderProject;
   saveProject: (request: plugins.BuilderRequest) => Promise<void>;
+  onProjectChanged?: () => void;
   onCancel: () => void;
   onDirty: () => void;
   onBusy: (busy: boolean) => void;
@@ -47,6 +48,7 @@ export default function PluginBuilder({
   project,
   forExport = false,
   saveProject,
+  onProjectChanged,
   onCancel,
   onDirty,
   onBusy,
@@ -236,6 +238,7 @@ export default function PluginBuilder({
             : 'plugins.projectSaveError'
         );
       } else if (message.includes('PLUGIN_PROJECT_CHANGED')) {
+        onProjectChanged?.();
         setPreview(null);
         setStatus('plugins.projectChanged');
       } else if (message.includes('PLUGIN_BUILDER_DESTINATION')) {

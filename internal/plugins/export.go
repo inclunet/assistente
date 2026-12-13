@@ -18,7 +18,7 @@ var ErrBuilderProjectChanged = errors.New("PLUGIN_PROJECT_CHANGED")
 
 // ExportBuilder uses the same package and revision for a picked or a supplied destination.
 // choose returns an empty path on cancellation. A new unsaved draft has no ID or revision.
-func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, digest string, sources map[string]MCPDistribution, choose func(string) (string, error), admit commandsecurity.Admission) (string, error) {
+func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, digest string, sources map[string]MCPDistribution, choose func(string) (string, error), verifyDestination func(string, *os.Root) error, admit commandsecurity.Admission) (string, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {
 		return "", err
@@ -42,7 +42,7 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	if err := checkRevision(i.db.WithContext(ctx)); err != nil {
 		return "", err
 	}
-	data, snapshot, err := i.BuildPackageWithDistributions(ctx, project.Selection, sources)
+	_, snapshot, err := i.BuildPackageWithDistributions(ctx, project.Selection, sources)
 	if err != nil {
 		return "", err
 	}
@@ -67,6 +67,18 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 		return "", ErrBuilderDestination
 	}
 	defer root.Close()
+	if verifyDestination != nil {
+		if err := verifyDestination(file, root); err != nil {
+			return "", err
+		}
+	}
+	data, current, err := i.BuildPackageWithDistributions(ctx, project.Selection, sources)
+	if err != nil {
+		return "", err
+	}
+	if current.Digest != digest {
+		return "", errors.Join(ErrPackageChanged, errors.New("PLUGIN_BUILDER_CHANGED"))
+	}
 	tmp := ".assistente-plugin-" + uuid.NewString() + ".tmp"
 	writer, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -83,6 +95,11 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	publish := func(tx *gorm.DB) error {
 		if err := checkRevision(tx); err != nil {
 			return err
+		}
+		if verifyDestination != nil {
+			if err := verifyDestination(file, root); err != nil {
+				return err
+			}
 		}
 		return admit(tx, func() error {
 			if err := ctx.Err(); err != nil {

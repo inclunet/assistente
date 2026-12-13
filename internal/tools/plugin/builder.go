@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -160,7 +161,9 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 				if q.Digest == "" {
 					return tools.ToolResult{IsError: true, Content: "Use preview e informe o digest antes de salvar."}, nil
 				}
-				file, exportErr := i.ExportBuilder(ctx, project, q.Digest, nil, func(string) (string, error) { return filesystem.ResolveExportZIP(ctx, q.Destination) }, admit)
+				file, exportErr := i.ExportBuilder(ctx, project, q.Digest, nil, func(string) (string, error) { return filesystem.ResolveExportZIP(ctx, q.Destination) }, func(file string, root *os.Root) error {
+					return filesystem.VerifyExportZIP(ctx, q.Destination, file, root)
+				}, admit)
 				if exportErr != nil {
 					return tools.ToolResult{}, exportErr
 				}
@@ -176,6 +179,9 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 				return tools.ToolResult{}, buildErr
 			}
 			if q.Action == "export" {
+				if q.Digest != "" && q.Digest != snapshot.Digest {
+					return tools.ToolResult{}, plugins.ErrPackageChanged
+				}
 				link := fmt.Sprintf("assistente://plugin-builder/export/%s?revision=%d&digest=%s", project.ID, project.Revision, snapshot.Digest)
 				result = map[string]string{"link": link, "filename": snapshot.Manifest.Name + ".zip"}
 				break

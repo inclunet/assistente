@@ -537,3 +537,38 @@ func ResolveExportZIP(ctx context.Context, target string) (string, error) {
 	}
 	return real, nil
 }
+
+// VerifyExportZIP checks that the authorized directory still owns the target and
+// applies current denials without asking twice for the same one-time grant.
+func VerifyExportZIP(ctx context.Context, target, approved string, root *os.Root) error {
+	full, err := resolveFilePath(ctx, target, "")
+	if err != nil {
+		return err
+	}
+	real, err := resolveForComparison(full)
+	if err != nil || normalizeForComparison(real) != normalizeForComparison(approved) {
+		return errors.New("destino da exportação mudou")
+	}
+	pinned, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	current, err := os.Stat(filepath.Dir(real))
+	if err != nil || !os.SameFile(pinned, current) {
+		return errors.New("diretório da exportação mudou")
+	}
+	if ToolPolicy().BlockSensitive {
+		if err := blockSensitiveForOperation(full, "write"); err != nil {
+			return err
+		}
+	}
+	if resolveEditPolicy(ctx, real) == policyConfirmWithDiff {
+		return errors.New("destino aberto no editor")
+	}
+	if pathAuthorizer != nil {
+		if err := pathAuthorizer.DeniedResolved(ctx, real, "write"); err != nil {
+			return err
+		}
+	}
+	return validateSkillFilesystemAllowlist(ctx, full, "", "write")
+}

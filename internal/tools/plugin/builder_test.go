@@ -9,6 +9,7 @@ import (
 	"assistente/internal/tools/invocationctx"
 	"context"
 	"encoding/json"
+	"errors"
 	"gorm.io/gorm"
 	"os"
 	"path/filepath"
@@ -111,6 +112,10 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 	export := map[string]any{"action": "export", "id": current.ID, "revision": current.Revision}
 	if body, err := call(ctx, export); err != nil || !strings.Contains(body, "assistente://plugin-builder/export/"+current.ID) {
 		t.Fatal(body, err)
+	}
+	export["digest"] = "obsolete"
+	if _, err := call(ctx, export); !errors.Is(err, plugins.ErrPackageChanged) {
+		t.Fatal(err)
 	}
 	folder := t.TempDir()
 	export["destination"] = "kit.zip"

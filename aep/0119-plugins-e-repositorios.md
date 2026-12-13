@@ -217,7 +217,7 @@ A ação `export` entrega um link para a revisão persistida ou grava no caminho
 
 A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
 
-A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita e a exportação permanecem nas próximas etapas.
+A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita no inventário permanecem nas próximas etapas.
 
 Uma solicitação de instalação pode percorrer descoberta, prévia e confirmação em uma única interação. As escolhas de variante, ativação, compartilhamento e remoção usam os diálogos e as políticas vigentes. A apresentação identifica o pacote, a origem, a revisão e o impacto real. Uma resposta do modelo não substitui uma concessão da pessoa. Se a revisão ou a conta mudar durante uma decisão, a operação precisa de uma prévia válida.
 

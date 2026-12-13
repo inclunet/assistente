@@ -99,6 +99,18 @@ func TestBuilderSaveRechecksRevisionAndSessionBeforePublishing(t *testing.T) {
 		t.Fatal("changed destination", err)
 	}
 	valid = true
+	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) {
+		return target, db.Model(&list).Update("title", "Changed in picker").Error
+	})
+	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); saved || !errors.Is(err, plugins.ErrPackageChanged) {
+		t.Fatal(saved, err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "previous" {
+		t.Fatal("a origem mudou durante o seletor", err)
+	}
+	if err := db.Model(&list).Update("title", "Launch").Error; err != nil {
+		t.Fatal(err)
+	}
 	AttachPluginDialogs(api, nil, func(ports.SaveFileOptions) (string, error) { return target, nil })
 	if saved, err := api.SaveBuilder(plugins.BuilderProject{Selection: req}, current.Digest); err != nil || !saved {
 		t.Fatal(saved, err)

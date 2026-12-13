@@ -206,6 +206,7 @@ export default function PluginProjects({ session }: { session: string }) {
             project={editor === 'new' ? undefined : editor}
             forExport={exporting}
             initial={editor === 'new' ? undefined : editor.selection}
+            onProjectChanged={() => setLoad((value) => value + 1)}
             saveProject={save}
             onCancel={() => void close()}
             onDirty={() => {
