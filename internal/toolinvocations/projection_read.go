@@ -36,6 +36,7 @@ type Summary struct {
 	ResultAvailability string `json:"resultAvailability"`
 	HasSearchResults   bool   `json:"hasSearchResults,omitempty"`
 	SearchResultCount  int    `json:"searchResultCount,omitempty"`
+	CatalogAction      string `json:"catalogAction,omitempty"`
 	SecurityOutcome    string `json:"securityOutcome,omitempty"`
 	AssistantMessageID string `json:"-"`
 	ACPTextOffset      *int   `json:"-"`
@@ -119,8 +120,9 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 		MetadataOrigin       string
 		MetadataServer       string
 		MetadataIteration    int
-		SearchResultsVersion int    `gorm:"column:search_results_version"`
-		SearchResultCount    int    `gorm:"column:search_result_count"`
+		SearchResultsVersion int `gorm:"column:search_results_version"`
+		SearchResultCount    int `gorm:"column:search_result_count"`
+		CatalogAction        string
 		SecurityOutcome      string `gorm:"column:security_outcome"`
 		AssistantMessageID   string
 		ACPTextOffset        *int
@@ -136,6 +138,13 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 		ToolOrigin           string
 		ResolvedTurnID       string `gorm:"column:resolved_turn_id"`
 	}
+	// Os argumentos ficam no ledger. Só a operação enumerada chega à janela,
+	// inclusive ao reabrir conversas anteriores à apresentação do catálogo.
+	const catalogActionSQL = `CASE WHEN tool_catalog.name = 'tool_catalog' AND tool_catalog.origin = 'builtin' AND json_valid(tool_invocations.metadata)
+        THEN CASE WHEN json_extract(tool_invocations.metadata, '$.display.origin') = 'builtin' AND json_valid(json_extract(tool_invocations.metadata, '$.display.arguments'))
+            THEN CASE trim(json_extract(json_extract(tool_invocations.metadata, '$.display.arguments'), '$.action'))
+                WHEN 'load' THEN 'load' WHEN 'unload' THEN 'unload' WHEN 'list_loaded' THEN 'list_loaded' END
+        END END AS catalog_action, `
 	const batchSize = 400
 	started := time.Now()
 	queryCount := uint64(0)
@@ -166,7 +175,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 					"CASE WHEN json_valid(tool_invocations.metadata) AND json_type(tool_invocations.metadata, '$.security_signals') = 'array' THEN COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM json_each(tool_invocations.metadata, '$.security_signals') WHERE json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.version') = 'integer' AND json_extract(value, '$.version') = 1 AND json_extract(value, '$.outcome') = 'blocked') THEN 'blocked' WHEN EXISTS (SELECT 1 FROM json_each(tool_invocations.metadata, '$.security_signals') WHERE json_valid(value) AND json_type(value) = 'object' AND json_type(value, '$.version') = 'integer' AND json_extract(value, '$.version') = 1 AND json_extract(value, '$.outcome') = 'approved') THEN 'approved' ELSE '' END), '') ELSE '' END AS security_outcome, "+
 					(database.ChatInvocationSelection{}).PresentationMessage("tool_invocations", assistantMessageSQL)+" AS assistant_message_id, "+
 					"CASE WHEN json_valid(tool_invocations.metadata) THEN CASE WHEN json_type(tool_invocations.metadata, '$.display.acp_text_offset') = 'integer' THEN json_extract(tool_invocations.metadata, '$.display.acp_text_offset') END END AS acp_text_offset, "+
-					"tool_invocations.input_preview, tool_invocations.output_preview, "+
+					catalogActionSQL+"tool_invocations.input_preview, tool_invocations.output_preview, "+
 					"tool_invocations.input_bytes, tool_invocations.output_bytes, tool_invocations.result_availability, "+
 					"tool_invocations.duration_ms, tool_invocations.queued_at, "+
 					"tool_catalog.name AS tool_name, tool_catalog.display_name AS tool_display_name, "+
@@ -216,6 +225,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 				ResultAvailability: availability,
 				HasSearchResults:   item.SearchResultsVersion == 1,
 				SearchResultCount:  item.SearchResultCount,
+				CatalogAction:      item.CatalogAction,
 				SecurityOutcome:    item.SecurityOutcome,
 				AssistantMessageID: item.AssistantMessageID,
 				ACPTextOffset:      item.ACPTextOffset,
@@ -240,7 +250,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 				result[item.ResolvedTurnID] = append(result[item.ResolvedTurnID], summary)
 			}
 			projectionBytes += uint64(len(item.ID) + len(item.ToolCallID) + len(name) + len(origin) +
-				len(item.InputPreview) + len(item.OutputPreview) + len(availability))
+				len(item.CatalogAction) + len(item.InputPreview) + len(item.OutputPreview) + len(availability))
 		}
 	}
 	RuntimeMetrics().ObserveTimeline(queryCount, projectionBytes, uint64(time.Since(started)))

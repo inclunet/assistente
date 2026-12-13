@@ -25,6 +25,7 @@ export interface TimelineToolSummary {
   resultAvailability: string;
   hasSearchResults?: boolean;
   searchResultCount?: number;
+  catalogAction?: string;
   securityOutcome?: string;
 }
 

@@ -118,6 +118,7 @@ type TurnSegmentToolCall struct {
 	ResultAvailability string `json:"resultAvailability"`
 	HasSearchResults   bool   `json:"hasSearchResults,omitempty"`
 	SearchResultCount  int    `json:"searchResultCount,omitempty"`
+	CatalogAction      string `json:"catalogAction,omitempty"`
 	SecurityOutcome    string `json:"securityOutcome,omitempty"`
 	// AssistantMessageID é metadado interno de hidratação para associar a
 	// invocação à mensagem assistant que representou a iteração.
