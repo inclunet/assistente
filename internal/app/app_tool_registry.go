@@ -409,6 +409,8 @@ func (a *App) initToolRegistry() {
 	a.toolRegistry.MustRegister(history.NewGetConversationInfo())
 	a.toolRegistry.MustRegister(history.NewGetMessages())
 	a.toolRegistry.MustRegister(workspaceTabsTool{a})
+	a.toolRegistry.MustRegister(listConversationsTool{})
+	a.toolRegistry.MustRegisterDiscoverableOptIn(deleteConversationsTool{a})
 	a.toolRegistry.MustRegisterDiscoverableOptIn(history.RenameConversation{Rename: a.renameToolConversation})
 	a.toolRegistry.MustRegisterDiscoverableOptIn(history.CloseConversation{Close: a.closeToolConversation})
 

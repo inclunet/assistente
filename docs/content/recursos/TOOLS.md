@@ -320,3 +320,7 @@ O teto padrão de entrega de resultados é 512 KiB. O espaço disponível na con
 ### Consultar abas abertas
 
 Peça ao chat para listar abas, arquivos abertos, terminais ou listas de tarefas. A ferramenta de leitura `list_workspace_tabs` pode ser carregada pelo catálogo e filtrada por `type` (`chat`, `editor`, `terminal` ou `tasklist`). A consulta preserva o foco. O contexto automático contém apenas o nome do workspace, o total de abas e a aba em primeiro plano. A seleção da superfície continua disponível separadamente.
+
+### Limpar conversas antigas
+
+Use `list_conversations` para listar seu histórico por última atividade, da mais antiga para a mais recente. `before` aceita uma data e hora RFC 3339; `cursor` continua a consulta. O perfil pode habilitar `delete_conversations` separadamente. O chat apresenta os títulos, as datas e os identificadores em uma única confirmação. Cancelar mantém toda a seleção. Uma alteração durante a confirmação ou uma conversa aberta no workspace impede a exclusão do lote inteiro.
