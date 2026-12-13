@@ -42,12 +42,16 @@ func (*Tool) Parameters() json.RawMessage {
 }
 
 type componentSummary struct {
-	Key    string `json:"key"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
-	Active *bool  `json:"active,omitempty"`
-	Slug   string `json:"slug,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Key              string `json:"key"`
+	Kind             string `json:"kind"`
+	Name             string `json:"name"`
+	Active           *bool  `json:"active,omitempty"`
+	Slug             string `json:"slug,omitempty"`
+	Reason           string `json:"reason,omitempty"`
+	MissingProvider  string `json:"missingProvider,omitempty"`
+	PendingProvider  string `json:"pendingProvider,omitempty"`
+	PendingSkill     string `json:"pendingSkill,omitempty"`
+	MissingAllowlist string `json:"missingAllowlist,omitempty"`
 }
 
 func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolResult, error) {
@@ -92,10 +96,10 @@ func (t *Tool) Execute(ctx context.Context, args json.RawMessage) (tools.ToolRes
 		for _, c := range components {
 			var active *bool
 			switch c.Kind {
-			case "profile", "agent", "skill":
+			case "profile", "agent", "skill", "provider", "mcp", "job":
 				active = &c.Active
 			}
-			rows = append(rows, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Active: active, Slug: c.Slug, Reason: c.Reason})
+			rows = append(rows, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Active: active, Slug: c.Slug, Reason: c.Reason, MissingProvider: c.MissingProvider, PendingProvider: c.PendingProvider, PendingSkill: c.PendingSkill, MissingAllowlist: c.MissingAllowlist})
 		}
 		value = rows
 	}

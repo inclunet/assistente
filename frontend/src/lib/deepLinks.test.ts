@@ -1430,5 +1430,6 @@ it('salva somente a revisão identificada pelo link de exportação', async () =
   saveBuilderLink.mockResolvedValueOnce(true);
   await executeDeepLink(action!, { navigate: vi.fn() });
   expect(saveBuilderLink).toHaveBeenCalledWith(id, 2, digest);
+  expect(mockAddToast).toHaveBeenCalledWith('plugins.builderSaved', 'success', undefined, undefined, { suppressAnnounce: true });
   expect(mockAnnounce).toHaveBeenCalledWith('plugins.builderSaved');
 });

@@ -458,7 +458,11 @@ export async function executeDeepLink(
   switch (action.type) {
     case 'plugin-builder:export': {
       try {
-        if (await SaveBuilderLink(action.id, action.revision, action.digest)) announce(t('plugins.builderSaved'));
+        if (await SaveBuilderLink(action.id, action.revision, action.digest)) {
+          const message = t('plugins.builderSaved');
+          useUIStore.getState().addToast(message, 'success', undefined, undefined, { suppressAnnounce: true });
+          announce(message);
+        }
       } catch (error) {
         const stale = /PLUGIN_(PROJECT|BUILDER)_CHANGED/.test(String(error));
         const key = stale ? 'plugins.builderChanged' : String(error).includes('PLUGIN_BUILDER_DESTINATION') ? 'plugins.builderDestination' : 'plugins.builderError';

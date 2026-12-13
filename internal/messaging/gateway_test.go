@@ -857,22 +857,33 @@ func TestGateway_ChannelOwnerScopesConversation(t *testing.T) {
 		t.Fatalf("erro ao autorizar contato: %v", err)
 	}
 
+	var origin ChannelInvocation
 	var sentConversationID string
 	var sendCtxUserID string
 	var sendCtxHasUserID bool
 	gateway := NewGateway(NewResponseNotifier(), func(ctx context.Context, conversationID string, content, media string, params llm.ChatParams, source string) (string, error) {
+		origin, _ = ChannelInvocationFrom(ctx)
 		sentConversationID = conversationID
 		sendCtxUserID, sendCtxHasUserID = database.UserIDFromContext(ctx)
 		return conversationID, nil
 	}, nil, nil, nil, nil)
 
-	gateway.handleIncoming(context.Background(), IncomingMessage{
+	adapter := &fakeMessenger{name: "telegram"}
+	gateway.Register("telegram", adapter)
+	adapter.handler(context.Background(), IncomingMessage{
 		ID:      "msg-owner",
 		Channel: "telegram",
 		From:    Contact{ID: "123", DisplayName: "Fulano", Username: "user"},
 		Text:    "Oi",
 	})
 
+	if origin.PairingID == "" || origin.Owner != ownerID || origin.ChannelID == "" || origin.Conversation != sentConversationID || origin.Contact != "123" {
+		t.Fatal(origin)
+	}
+	gateway.Unregister("telegram")
+	if origin.Registration.Err() == nil {
+		t.Fatal("origem continua vigente")
+	}
 	if sentConversationID == "" {
 		t.Fatalf("conversationID não foi criado")
 	}

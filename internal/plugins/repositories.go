@@ -160,12 +160,6 @@ func (i *Inventory) saveRepository(ctx context.Context, absolute, id, expected s
 		absolute = row.Origin
 		expectedRoot = row.RootID
 	}
-	if i.repositoryRead != nil {
-		absolute, err = i.repositoryRead(ctx, absolute)
-		if err != nil {
-			return err
-		}
-	}
 	if !filepath.IsAbs(absolute) {
 		return errors.New("invalid repository path")
 	}

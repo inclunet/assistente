@@ -57,6 +57,7 @@ func contactFromRow(row *database.ChannelContact) *AuthorizedContact {
 		at = row.AuthorizedAt.UTC().Format(time.RFC3339)
 	}
 	return &AuthorizedContact{
+		recordID:     row.ID,
 		ID:           row.ExternalID,
 		DisplayName:  row.DisplayName,
 		Username:     row.Username,
@@ -102,16 +103,16 @@ func getAllDB() (ContactsFile, error) {
 	return out, nil
 }
 
-func isAuthorizedDB(channel string, maxContacts int, identifiers ...string) (hasContacts bool, isAllowed bool) {
+func isAuthorizedDB(channel string, maxContacts int, identifiers ...string) (hasContacts bool, pairingID string) {
 	maxContacts = normalizeMaxContacts(maxContacts)
 	list, err := getForChannelDB(channel)
 	if err != nil {
 		// Fail-closed: erro interno (ex.: channels DB off, falha GORM)
 		// não deve abrir pareamento — rejeita como se o limite estivesse cheio.
-		return true, false
+		return true, ""
 	}
 	if len(list) == 0 {
-		return false, false
+		return false, ""
 	}
 	for _, contact := range list {
 		for _, id := range identifiers {
@@ -119,14 +120,14 @@ func isAuthorizedDB(channel string, maxContacts int, identifiers ...string) (has
 				continue
 			}
 			if id == contact.ID || id == contact.Username {
-				return true, true
+				return true, contact.recordID
 			}
 		}
 	}
 	if maxContacts > 0 && len(list) >= maxContacts {
-		return true, false
+		return true, ""
 	}
-	return false, false
+	return false, ""
 }
 
 func authorizeDB(channel, id, displayName, username string, maxContacts int) error {

@@ -302,3 +302,5 @@ Com `plugin_repository` habilitada, peça para listar as lojas, conferir uma del
 Com `plugin_builder` habilitada no perfil, você pode criar e editar pela conversa os mesmos projetos da grade **Meus plugins**. Para alterar um projeto, a ferramenta consulta a revisão salva. A prévia informa os caminhos que entrarão no ZIP e o digest da seleção.
 
 Peça “gere o ZIP para eu baixar” para receber o link **Salvar como** da revisão do projeto. Para gravar diretamente em uma pasta autorizada, indique um caminho terminado em `.zip`. Se o projeto ou o pacote mudou desde a prévia, gere uma nova prévia. Na tela, você também pode exportar um rascunho sem precisar salvá-lo.
+
+Nos canais, a consulta ao inventário usa a conta do canal e o contato autorizado. Para provedores e servidores MCP, o estado indica cadastro. Para jobs, indica preparação. A conexão e a execução têm estado próprio.
