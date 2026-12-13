@@ -353,6 +353,10 @@ func TestPackageReadDenialStopsPreviewAndInstall(t *testing.T) {
 func TestComponentDecisionFromTool(t *testing.T) {
 	dbfixture.Open(t)
 	db := database.DB()
+	owner := database.User{UUIDModel: database.UUIDModel{ID: "account"}, Username: "component-owner", PasswordHash: "test-only"}
+	if err := db.Create(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
 	i := plugins.NewInventory(db).WithMCPSync(func(context.Context) error { return nil })
 	dir := t.TempDir()
 	ctx := invocationctx.WithWorkspace(database.WithUserID(t.Context(), "account"), dir)
