@@ -43,7 +43,7 @@ func (t *Tool) component(ctx context.Context, i *plugins.Inventory, admit comman
 	body += "\n" + componentEffects(c)
 	workspace := invocationctx.VerifiedWorkspaceID(ctx)
 	description := questionnaire.Text{}
-	hint := questionnaire.Text{}
+	hint := componentHint(c)
 	actions := []questionnaire.DecisionAction{{ID: "apply", Label: label, Variant: "primary", Scope: questionnaire.DecisionScopeCurrent, Polarity: questionnaire.DecisionPolarityAffirmative}}
 	switch c.Kind {
 	case "skill", "profile", "agent", "job", "provider":
@@ -135,7 +135,7 @@ func componentEffects(c plugins.Component) string {
 		lines = append(lines, c.Endpoint)
 	}
 	if c.RequiresAuthentication {
-		lines = append(lines, "OAuth / autenticação no destino")
+		lines = append(lines, "requiresAuthentication = true")
 	}
 	lines = append(lines, c.Tool, c.ProfileDefinition, c.AgentInstructions, c.PendingProvider, c.PendingSkill)
 	if c.AgentTools != nil {
@@ -144,9 +144,22 @@ func componentEffects(c plugins.Component) string {
 	}
 	if c.Kind == "job" {
 		triggers, _ := json.Marshal(c.JobTriggers)
-		lines = append(lines, string(triggers), fmt.Sprintf("maxRunsPerHour = %d", c.JobMaxRunsPerHour))
+		lines = append(lines, string(triggers))
+		if c.JobMaxRunsPerHour > 0 {
+			lines = append(lines, fmt.Sprintf("maxRunsPerHour = %d", c.JobMaxRunsPerHour))
+		}
 	}
 	lines = append(lines, c.SkillConsumers...)
 	lines = append(lines, c.ProfileConsumers...)
 	return strings.Join(slices.DeleteFunc(lines, func(value string) bool { return value == "" }), "\n")
+}
+
+func componentHint(c plugins.Component) questionnaire.Text {
+	if c.Kind == "job" && c.JobMaxRunsPerHour <= 0 {
+		return questionnaire.Keyed("plugins.jobDefaultRate", "Limite por hora padrão do destino")
+	}
+	if c.RequiresAuthentication {
+		return questionnaire.Keyed("plugins.destinationSignIn", "Autenticação necessária no destino")
+	}
+	return questionnaire.Text{}
 }

@@ -120,7 +120,7 @@ func TestConversationInstallsUpdatesAndRemovesReviewedPackage(t *testing.T) {
 func TestApprovalShowsProgramAndSchedule(t *testing.T) {
 	c := plugins.Component{Kind: "provider", Transport: "acp", Endpoint: "node", ProcessArgs: []string{"worker.js", "with spaces"}, RequiresAuthentication: true}
 	body := componentEffects(c)
-	for _, part := range []string{`["node","worker.js","with spaces"]`, "autenticação"} {
+	for _, part := range []string{`["node","worker.js","with spaces"]`, "requiresAuthentication = true"} {
 		if !strings.Contains(body, part) {
 			t.Fatal(body)
 		}
@@ -131,6 +131,15 @@ func TestApprovalShowsProgramAndSchedule(t *testing.T) {
 		if !strings.Contains(body, part) {
 			t.Fatal(body)
 		}
+	}
+}
+func TestDefaultScheduleRateUsesDestinationLabel(t *testing.T) {
+	c := plugins.Component{Kind: "job"}
+	if componentHint(c).Key != "plugins.jobDefaultRate" || strings.Contains(componentEffects(c), "maxRunsPerHour = 0") {
+		t.Fatal(componentHint(c), componentEffects(c))
+	}
+	if componentHint(plugins.Component{RequiresAuthentication: true}).Key != "plugins.destinationSignIn" {
+		t.Fatal("a indicação de autenticação precisa ser traduzível")
 	}
 }
 func TestMutationReportsAllPendingRuntimeUpdates(t *testing.T) {

@@ -132,7 +132,11 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		return tools.ToolResult{IsError: true, Content: "O pacote já está instalado. Use update com o id e digest da instalação."}, nil
 	}
 	body := fmt.Sprintf("%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
+	hint := questionnaire.Text{}
 	for _, c := range preview.Components {
+		if c.Kind == "job" && c.JobMaxRunsPerHour <= 0 && slices.Contains(preview.JobChoices, c.Key) {
+			hint = componentHint(c)
+		}
 		body += "\n" + c.Key + " " + componentEffects(c)
 		if c.Reason != "" {
 			body += " (" + c.Reason + ")"
@@ -152,7 +156,7 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		names := strings.Join(preview.JobChoices, ", ")
 		description = questionnaire.KeyedWith("plugins.jobsInstallQuestion", map[string]any{"names": names}, "Ativar as programações novas ou alteradas ("+names+")? Jobs compartilhados preservam seu estado atual.")
 	}
-	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, questionnaire.Text{}, body, actions)
+	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body, actions)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
