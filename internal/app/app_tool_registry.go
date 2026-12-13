@@ -445,10 +445,7 @@ func (a *App) initToolRegistry() {
 			if netAuthorizer != nil {
 				guard = netAuthorizer
 			}
-			client := plugins.RepositoryHTTPClient(a.credMgr, ref, guard)
-			base := client.GetBaseClient()
-			base.Transport = repositoryInvocationTransport{base.Transport}
-			return client
+			return plugins.RepositoryHTTPClient(a.credMgr, ref, guard, withRepositoryInvocationGuard)
 		}, a.watchInvocationRepositorySession)
 	}
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewRepository(repositoryInventory, a.capturePluginInvocation, a.confirmRepositoryTool))
