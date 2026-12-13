@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 const replacementChatTabID = "01970a9e-aaaa-7000-8000-abcdef123456"
@@ -270,6 +271,25 @@ func TestCloseActiveTabForCommandReplayEConcorrencia(t *testing.T) {
 	}
 	if successes != 1 || stale != 1 {
 		t.Fatalf("CAS concorrente incorreto: successes=%d stale=%d", successes, stale)
+	}
+}
+
+func TestCleanupBusyWorkspaceDoesNotWaitForSQLiteWriter(t *testing.T) {
+	m := commandWorkspaceWithTabs(t)
+	wsID := m.Active().ID
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- m.WithClosedConversations(ctx, wsID, nil, func() error { return nil }) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("accepted concurrent workspace mutation")
+		}
+	case <-ctx.Done():
+		t.Fatal("waited for the workspace lock while committing")
 	}
 }
 

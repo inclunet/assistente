@@ -5432,6 +5432,10 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
           submit: 'Permitir',
           cancel: 'Negar',
         },
+        deleteConversations: {
+          title: 'Excluir conversas',
+          description: 'Excluir as conversas selecionadas e todas as suas mensagens? Esta ação não pode ser desfeita.',
+        },
         deleteMessage: {
           title: 'Excluir mensagem',
           description: 'Tem certeza que deseja excluir esta mensagem e todas as suas respostas? Esta ação não pode ser desfeita.',
