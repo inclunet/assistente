@@ -281,6 +281,46 @@ func TestOpenEditorFilePaths_SkipsEmptyAndRelativePaths(t *testing.T) {
 	}
 }
 
+func TestSwitchToActiveWorkspaceKeepsPendingTabsAfterWriteFailure(t *testing.T) {
+	manager := newTestManager(t, t.TempDir())
+	directory := t.TempDir()
+	if err := manager.Initialize(directory); err != nil {
+		t.Fatal(err)
+	}
+	id := manager.ActiveID()
+	document := filepath.Join(directory, assistenteDir, workspaceFile)
+	if err := os.Chmod(document, 0444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(document, 0644) })
+
+	tab := Tab{ID: "pending-editor", Type: TabTypeEditor, Title: "Editor pendente"}
+	if err := manager.AddTab(tab); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected editor save to fail with a permission error: %v", err)
+	}
+	if manager.Active().FindTab(tab.ID) == nil {
+		t.Fatal("pending tab was lost before reselecting")
+	}
+	if err := os.Chmod(document, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	active, err := manager.Switch(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.FindTab(tab.ID) == nil || active.Tabs.Active != tab.ID {
+		t.Fatalf("reselecting workspace lost pending state: %+v", active.Tabs)
+	}
+	saved, err := readWorkspaceDocument(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.FindTab(tab.ID) == nil || saved.Tabs.Active != tab.ID {
+		t.Fatalf("reselecting workspace did not persist pending state: %+v", saved.Tabs)
+	}
+}
+
 func TestWorkspaceSwitchCancellationDuringVolumeCheckPreservesOrigin(t *testing.T) {
 	m := newTestManager(t, t.TempDir())
 	if err := m.Initialize(t.TempDir()); err != nil {

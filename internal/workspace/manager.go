@@ -413,6 +413,11 @@ func (m *Manager) SwitchFrom(ctx context.Context, originID, workspaceID string, 
 			}
 
 			if m.active != nil {
+				if m.active.ID == workspaceID && sameWorkspaceDirectory(m.activePath, entry.Path) {
+					// A failed write can leave the active workspace ahead of disk.
+					// The validated document identifies the destination only.
+					ws = m.active
+				}
 				m.active.LastUsed = time.Now()
 				if err := m.saveWorkspaceContext(ctx, m.active, m.activePath); err != nil && originID != "" {
 					return nil, fmt.Errorf("failed to save originating workspace: %w", err)
