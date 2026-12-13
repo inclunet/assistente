@@ -3,6 +3,7 @@ package app
 import (
 	"assistente/internal/authorization"
 	"assistente/internal/database"
+	"assistente/internal/messaging"
 	"assistente/internal/userctx"
 	"context"
 	"fmt"
@@ -133,4 +134,23 @@ func (a *App) watchRepositorySession(ctx context.Context) (context.Context, func
 		return nil, nil, err
 	}
 	return epochs.WatchSecurityEpoch(ctx, snapshot)
+}
+
+// watchInvocationRepositorySession follows the registered channel or the native desktop session.
+func (a *App) watchInvocationRepositorySession(ctx context.Context) (context.Context, func(), error) {
+	origin, ok := messaging.ChannelInvocationFrom(ctx)
+	if !ok {
+		return a.watchRepositorySession(ctx)
+	}
+	if _, err := channelPluginAdmission(ctx, origin); err != nil {
+		return nil, nil, err
+	}
+	watched, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(origin.Registration, cancel)
+	if origin.Registration.Err() != nil {
+		stop()
+		cancel()
+		return nil, nil, origin.Registration.Err()
+	}
+	return watched, func() { stop(); cancel() }, nil
 }

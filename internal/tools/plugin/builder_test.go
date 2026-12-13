@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"assistente/internal/commandsecurity"
+	"assistente/internal/contextrules"
 	"assistente/internal/database"
 	"assistente/internal/pluginpackage"
 	"assistente/internal/plugins"
@@ -165,4 +166,49 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 		}
 	})
 
+}
+
+func TestBuilderUsesConversationWorkspaceForRules(t *testing.T) {
+	dbfixture.Open(t)
+	db := database.DB()
+	owner := database.WithUserID(t.Context(), "author")
+	desktop, conversation := t.TempDir(), t.TempDir()
+	i := plugins.NewInventory(db).WithBuilderProjectDirectory(func() string { return desktop })
+	allow := func(_ *gorm.DB, fn func() error) error { return fn() }
+	tool := NewBuilder(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) { return allow, nil })
+	rule := func(dir, name string) database.ContextRule {
+		t.Helper()
+		r := database.ContextRule{UserID: "author", Origin: contextrules.Project, Source: dir, Name: name, Patterns: []string{"**/*.md"}, Instructions: "Read notes."}
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a, b := rule(desktop, "Desktop"), rule(conversation, "Conversation")
+	project, err := i.SaveProject(owner, plugins.BuilderProject{Selection: plugins.BuilderRequest{Name: "kit", ContextRules: map[string]string{b.ID: b.Name}}}, allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		dir       string
+		permitted bool
+	}{{conversation, true}, {"", false}} {
+		ctx := invocationctx.WithWorkspace(owner, tc.dir)
+		listing, err := tool.Execute(ctx, []byte(`{"action":"resources","kind":"contextRules"}`))
+		if err != nil || listing.IsError || strings.Contains(listing.Content, a.ID) || strings.Contains(listing.Content, b.ID) != tc.permitted {
+			t.Fatal(listing, err)
+		}
+		raw, err := json.Marshal(map[string]any{"action": "preview", "id": project.ID, "revision": project.Revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tool.Execute(ctx, raw)
+		if tc.permitted {
+			if err != nil || out.IsError || !strings.Contains(out.Content, "rules/conversation.mdc") {
+				t.Fatal(out, err)
+			}
+		} else if err == nil && !out.IsError {
+			t.Fatal("exportou regra fora do projeto", out)
+		}
+	}
 }
