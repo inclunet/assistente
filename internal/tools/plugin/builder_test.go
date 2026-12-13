@@ -56,7 +56,7 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 		return out.Content, err
 	}
 	catalog, err := call(ctx, map[string]any{"action": "resources", "kind": "sourceComponents"})
-	if err != nil || !strings.Contains(catalog, "agents/review.md") || strings.Contains(catalog, row.Origin) {
+	if err != nil || !strings.Contains(catalog, row.Name+" · "+row.Digest+" · agents/review.md") || strings.Contains(catalog, row.Origin) {
 		t.Fatal(catalog, err)
 	}
 	body, err := call(ctx, map[string]any{"action": "create", "selection": map[string]any{"name": "pack", "skills": []string{"docs"}}})
@@ -210,5 +210,36 @@ func TestBuilderUsesConversationWorkspaceForRules(t *testing.T) {
 		} else if err == nil && !out.IsError {
 			t.Fatal("exportou regra fora do projeto", out)
 		}
+	}
+}
+
+func TestBuilderReturnsReceiptWhenAccessEndsAfterCommit(t *testing.T) {
+	dbfixture.Open(t)
+	i := plugins.NewInventory(database.DB())
+	ctx := database.WithUserID(t.Context(), "author")
+	revoked := false
+	tool := NewBuilder(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) {
+		return func(tx *gorm.DB, commit func() error) error {
+			if revoked {
+				return context.Canceled
+			}
+			err := commit()
+			if tx != nil && err == nil {
+				revoked = true
+			}
+			return err
+		}, nil
+	})
+	out, err := tool.Execute(ctx, []byte(`{"action":"create","selection":{"name":"private-draft"}}`))
+	if err != nil || out.IsError {
+		t.Fatal(out, err)
+	}
+	var receipt plugins.BuilderProject
+	if err := json.Unmarshal([]byte(out.Content), &receipt); err != nil || receipt.ID == "" || receipt.Revision != 1 || strings.Contains(out.Content, "selection") {
+		t.Fatal(out, err)
+	}
+	projects, err := i.Projects(ctx)
+	if err != nil || len(projects) != 1 || projects[0].ID != receipt.ID || projects[0].Revision != receipt.Revision || projects[0].Selection.Name != "private-draft" {
+		t.Fatal(projects, err)
 	}
 }

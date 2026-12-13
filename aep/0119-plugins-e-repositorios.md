@@ -342,6 +342,7 @@ Um nome igual em duas lojas pode induzir troca de origem. Uma tradução incompl
 ## Critérios de aceitação
 
 - [ ] Exercitar as três ferramentas pelo catálogo com conta, perfil e sessão da invocação. Cobrir consulta, instalação revisada, atualização, gestão de componentes e remoção com as mesmas decisões da tela.
+- [x] Criar e consultar projetos pela conversa, editar a revisão vigente, descobrir recursos e conferir os arquivos da prévia. Evidências em `internal/tools/plugin/builder_test.go`, incluindo edição obsoleta e escopo do workspace.
 - [ ] Criar, consultar, atualizar e remover uma loja pela conversa, incluindo a distinção entre atualizar o índice e atualizar um plugin instalado.
 - [ ] Alternar autoria entre tela e conversa no mesmo projeto. Provar que prévia e exportação usam a mesma seleção, que a ativação pela mensagem e pelo seu submenu abre o mesmo diálogo, que um link antigo detecta alterações e que a gravação no destino respeita a autorização atual.
 
