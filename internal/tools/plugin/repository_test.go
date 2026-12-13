@@ -183,3 +183,33 @@ func TestEmptyCatalogReturnsArray(t *testing.T) {
 		t.Fatal(string(b), err)
 	}
 }
+
+func TestSelectedIndexNeedsOnlyFileRead(t *testing.T) {
+	dbfixture.Open(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".claude-plugin", "marketplace.json")
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"name":"market","owner":{"name":"Equipe"},"plugins":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	i := plugins.NewInventory(database.DB()).WithRepositoryRead(func(_ context.Context, p string) (string, error) {
+		if p != path {
+			return "", os.ErrPermission
+		}
+		return p, nil
+	})
+	ctx := database.WithUserID(t.Context(), "owner")
+	allow := func(_ *gorm.DB, commit func() error) error { return commit() }
+	if err := i.AddRepositoryIndex(ctx, path, allow); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := i.Repositories(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	if err := i.SaveRepository(ctx, "", rows[0].ID, rows[0].Revision, allow); err != nil {
+		t.Fatal(err)
+	}
+}
