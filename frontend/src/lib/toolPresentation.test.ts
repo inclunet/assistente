@@ -23,6 +23,13 @@ describe('presentTool', () => {
     }
   });
 
+  it.each(['plugin', 'plugin_builder', 'plugin_repository'])('identifica %s pelo nome apenas na origem nativa', (name) => {
+    expect(presentTool(name, 'builtin')).toEqual({
+      labelKey: `chat.nativeTool.${name}.running`, completedLabelKey: `chat.nativeTool.${name}.done`,
+    });
+    expect(presentTool(name, 'mcp_native')).toEqual({ labelKey: 'chat.toolMcpIntegration' });
+  });
+
   it('descreve o pedido concluído mesmo quando o catálogo recusa todos os itens', () => {
     // O catálogo pode responder com sucesso e count=0. O card recebe apenas a prévia da entrada.
     expect(ptBR.translation.chat.nativeTool.loadTools.done).toBe('Solicitou o carregamento de ferramentas');

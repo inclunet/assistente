@@ -205,7 +205,13 @@ func (a *App) chooseOAuthRemoval(ctx context.Context, names []string) (string, e
 }
 
 func (a *App) askMCPRemoval(ctx context.Context, payload questionnaire.RequestPayload) (string, error) {
-	resp, err := a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), payload)
+	var resp questionnaire.Response
+	var err error
+	if _, ok := invocationctx.Get(ctx); ok {
+		resp, err = a.askOperationAuthorization(ctx, payload)
+	} else {
+		resp, err = a.questionnaireRouter().Ask(ctx, questionnaire.DesktopSurface(""), payload)
+	}
 	if err != nil {
 		return "", err
 	}

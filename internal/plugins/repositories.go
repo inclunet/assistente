@@ -356,3 +356,11 @@ func (i *Inventory) InspectRepositoryEntry(ctx context.Context, id, revision str
 	}
 	return nil, ErrComponentUnavailable
 }
+
+// InspectLocalSource reads the package under the caller's native file policy.
+func (i *Inventory) InspectLocalSource(ctx context.Context, file string, archive bool) (*pluginpackage.LocalSnapshot, error) {
+	if archive {
+		return pluginpackage.InspectCheckedZIP(file, i.checkRepositoryFile(ctx))
+	}
+	return pluginpackage.InspectCheckedDirectory(file, i.checkRepositoryFile(ctx))
+}

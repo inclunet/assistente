@@ -266,7 +266,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 	local := !strings.HasPrefix(row.Origin, "https://") && !strings.HasPrefix(row.RootID, localZIPPrefix)
 	if local {
 		if !external {
-			return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, source.Path)
+			return pluginpackage.InspectRepositoryPackage(row.Origin, row.RootID, source.Path, i.checkRepositoryFile(ctx))
 		}
 		root, err := os.OpenRoot(row.Origin)
 		if err != nil {
@@ -285,7 +285,7 @@ func (i *Inventory) repositoryPackage(ctx context.Context, row database.PluginRe
 		var revision string
 		var err error
 		if strings.HasPrefix(row.RootID, localZIPPrefix) {
-			archive, revision, err = pluginpackage.OpenLocalArchive(row.Origin)
+			archive, revision, err = pluginpackage.OpenCheckedArchive(row.Origin, i.checkRepositoryFile(ctx))
 			revision = localZIPPrefix + revision
 		} else {
 			archive, revision, err = i.download(ctx, repositoryDownloadURL(row), row.CredentialRef, strings.HasPrefix(row.RootID, gitRevisionPrefix), &repositoryValidators{}, plugincatalog.Entry{})

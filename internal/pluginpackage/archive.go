@@ -187,11 +187,15 @@ func (a *Archive) Wrapper() string {
 
 // InspectLocalZIP reads a selected archive again for each review or installation.
 func InspectLocalZIP(filename string) (*LocalSnapshot, error) {
+	return InspectCheckedZIP(filename, nil)
+}
+
+func InspectCheckedZIP(filename string, check ReadCheck) (*LocalSnapshot, error) {
 	absolute, err := filepath.Abs(filename)
 	if err != nil {
 		return nil, err
 	}
-	archive, _, err := OpenLocalArchive(absolute)
+	archive, _, err := OpenCheckedArchive(absolute, check)
 	if err != nil {
 		return nil, err
 	}

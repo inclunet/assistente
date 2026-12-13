@@ -33,7 +33,7 @@ func TestSnapshotBudgets(t *testing.T) {
 		{"aggregate", 3, 1, total, total - 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			snapshot, err := inspectLocal(dir, tc.entries, tc.depth, tc.file, tc.bytes)
+			snapshot, err := inspectLocal(dir, tc.entries, tc.depth, tc.file, tc.bytes, nil)
 			if (err == nil) != tc.ok {
 				t.Fatalf("snapshot=%v err=%v", snapshot, err)
 			}
@@ -66,7 +66,7 @@ func TestRepositoryPackageRejectsReplacedRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "sample", "plugin.json"), []byte(`{"$schema":"`+ManifestSchema+`","name":"sample"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InspectRepositoryPackage(directory, id, "sample"); err == nil {
+	if _, err := InspectRepositoryPackage(directory, id, "sample", nil); err == nil {
 		t.Fatal("accepted replacement root")
 	}
 }
@@ -95,7 +95,7 @@ func TestSnapshotManifestSpellingAndGitMetadata(t *testing.T) {
 		}
 	}
 	n := int64(len(raw))
-	got, err := inspectLocal(dir, 2, 0, n, n)
+	got, err := inspectLocal(dir, 2, 0, n, n, nil)
 	if err != nil || len(got.Files) != 1 || string(got.Files["plugin.json"]) != string(raw) {
 		t.Fatalf("snapshot = %+v, err = %v", got, err)
 	}

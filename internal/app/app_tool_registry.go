@@ -450,7 +450,7 @@ func (a *App) initToolRegistry() {
 	}
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewRepository(repositoryInventory, a.capturePluginInvocation, a.confirmRepositoryTool))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewBuilder(a.pluginInventory.Load, a.capturePluginInvocation))
-	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.capturePluginInvocation))
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(repositoryInventory, a.capturePluginInvocation).WithManagement(a.askOperationAuthorization, a.notifyPluginSkillsChanged))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewPipelineWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(mcpservertool.NewWithProvider(func() mcpservertool.Manager {

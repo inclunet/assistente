@@ -3,8 +3,6 @@ package wailsapi
 import (
 	"context"
 	"errors"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -20,27 +18,7 @@ import (
 
 var errHookWorkspaceChanged = errors.New("PLUGIN_HOOK_WORKSPACE_CHANGED: reabra a prévia no workspace desejado")
 
-type PluginPreview struct {
-	PreviousDisabled       bool                                         `json:"previousDisabled,omitempty"`
-	HookWorkspace          string                                       `json:"hookWorkspace,omitempty"`
-	JobChoices             []string                                     `json:"jobChoices,omitempty"`
-	PreviousInstallationID string                                       `json:"previousInstallationId,omitempty"`
-	ProviderReplacements   map[string]plugins.ProviderReplacementReview `json:"providerReplacements,omitempty"`
-	Description            string                                       `json:"description,omitempty"`
-	Repository             bool                                         `json:"repository,omitempty"`
-	Authentication         string                                       `json:"authentication,omitempty"`
-	EditedMCPServers       []string                                     `json:"editedMcpServers,omitempty"`
-	AffectedMCPServers     []string                                     `json:"affectedMcpServers,omitempty"`
-	Components             []plugins.Component                          `json:"components"`
-	Token                  string                                       `json:"token"`
-	Name                   string                                       `json:"name"`
-	Version                string                                       `json:"version"`
-	Origin                 string                                       `json:"origin"`
-	Digest                 string                                       `json:"digest"`
-	PreviousDigest         string                                       `json:"previousDigest"`
-	Files                  []string                                     `json:"files"`
-	Diagnostics            []string                                     `json:"diagnostics"`
-}
+type PluginPreview plugins.InstallationPreview
 
 type pluginSelection struct {
 	inspect  func(context.Context) (*pluginpackage.LocalSnapshot, error)
@@ -218,73 +196,11 @@ func (api *Plugins) preparePreview(ctx context.Context, inventory *plugins.Inven
 	if err != nil {
 		return nil, err
 	}
-	list, err := inventory.List(ctx)
+	preview, bindings, err := inventory.PrepareInstallation(ctx, snap)
 	if err != nil {
 		return nil, err
 	}
-	p := PluginPreview{Authentication: snap.DiscoveryAuthentication, Name: snap.Manifest.Name, Description: snap.Manifest.Description, Version: snap.Manifest.Version, Origin: snap.Origin, Digest: snap.Digest, Diagnostics: snap.Warnings, Components: plugins.DiscoverComponents(snap)}
-	if snap.Manifest.Format == pluginpackage.ClaudeCode && !slices.ContainsFunc(p.Components, func(c plugins.Component) bool { return c.Key == "manifest/mcpServers" }) {
-		p.Diagnostics = slices.DeleteFunc(slices.Clone(p.Diagnostics), func(warning string) bool { return warning == "unknown manifest field: mcpServers" })
-	}
-	var previousGeneration uint64
-	var bindings plugins.InstallationBindings
-	for _, row := range list {
-		if row.Origin == p.Origin && row.Name == p.Name {
-			p.PreviousDisabled = row.Disabled
-			previousGeneration = row.HookGeneration
-			p.PreviousInstallationID = row.ID
-			p.PreviousDigest = row.Digest
-			break
-		}
-	}
-	bindings, err = inventory.PreviewProviderDependencies(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
-	if err != nil {
-		return nil, err
-	}
-	bindings.PreviousHookGeneration = previousGeneration
-	p.ProviderReplacements, err = inventory.PreviewUpdateReplacements(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, p.Components)
-	if err != nil {
-		return nil, err
-	}
-	for _, server := range bindings.Servers {
-		if server.Preserved {
-			continue
-		}
-		if server.Edited {
-			label := strings.TrimPrefix(server.ComponentKey, "mcp/")
-			if label != server.Name {
-				label += " (" + server.Name + ")"
-			}
-			p.EditedMCPServers = append(p.EditedMCPServers, label)
-		} else {
-			p.AffectedMCPServers = append(p.AffectedMCPServers, server.Name)
-		}
-	}
-	var retiring []string
-	for _, server := range bindings.Servers {
-		if !server.Preserved && !server.Edited {
-			retiring = append(retiring, server.ID)
-		}
-	}
-	if err := inventory.DescribeExistingMCP(ctx, p.Components, snap, p.PreviousInstallationID, retiring); err != nil {
-		return nil, err
-	}
-
-	if err := inventory.DescribeExistingTemplates(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
-		return nil, err
-	}
-	if err := inventory.DescribeExistingSkills(ctx, p.Components, snap, p.PreviousInstallationID); err != nil {
-		return nil, err
-	}
-	p.JobChoices, err = inventory.PreviewInstallationJobs(ctx, p.PreviousInstallationID, p.PreviousDigest, snap, &bindings)
-	if err != nil {
-		return nil, err
-	}
-	for path := range snap.Files {
-		p.Files = append(p.Files, path)
-	}
-	sort.Strings(p.Files)
-	return api.rememberPreview(generation, &pluginSelection{inspect: inspect, bindings: bindings, preview: p, owner: owner, validate: validate})
+	return api.rememberPreview(generation, &pluginSelection{inspect: inspect, bindings: bindings, preview: PluginPreview(preview), owner: owner, validate: validate})
 }
 
 func (api *Plugins) pickArchive() (string, error) { return api.pickFile("ZIP", "*.zip") }

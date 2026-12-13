@@ -293,6 +293,12 @@ Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele
 
 Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
 
+A ferramenta `plugin` também pesquisa o catálogo por nome ou descrição e prepara a prévia de uma variante, pasta ou ZIP. Peça para instalar, atualizar a partir da origem cadastrada, habilitar, desativar ou remover um plugin. A conversa apresenta a revisão antes de confirmar. Se houver programações novas, você pode ativá-las nessa decisão. **Confirmar e usar** ativa também os agentes e os hooks compatíveis da revisão. Quando houver hooks, a conversa precisa estar vinculada ao workspace indicado. O resultado identifica programações que ainda precisam de configuração. Cancelar preserva a instalação anterior. Ao atualizar, você pode pedir para comparar e substituir um provedor identificado na prévia. Sem essa escolha, o cadastro atual é preservado.
+
+Para gerir um componente, indique a instalação e o nome do recurso. Skills, agentes e perfis podem ser ativados na conta. Para hooks, a decisão identifica o workspace da conversa. Servidores MCP podem ser cadastrados sem iniciar a conexão. A conversa também permite cadastrar o provedor, preparar um job ou criar uma lista a partir de um modelo. Ao preparar um job, a resposta informa o slug e se a programação está habilitada. Um job novo começa desativado e um job compartilhado conserva seu estado. As decisões avançadas de substituição de recursos conflitantes continuam disponíveis nos detalhes em Plugins.
+
+No histórico e nos anúncios do leitor de telas, o Assistente identifica quando acessa os plugins, o editor de plugins ou as lojas.
+
 Com `plugin_repository` habilitada, peça para listar as lojas, conferir uma delas, atualizar seu catálogo ou adicionar uma origem Git, HTTPS, pasta, índice ou ZIP. A confirmação de cadastro e remoção identifica a origem. Remover a loja preserva os pacotes já instalados.
 
 Com `plugin_builder` habilitada no perfil, você pode criar e editar pela conversa os mesmos projetos da grade **Meus plugins**. Para alterar um projeto, a ferramenta consulta a revisão salva. A prévia informa os caminhos que entrarão no ZIP e o digest da seleção.
