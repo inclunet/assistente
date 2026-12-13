@@ -475,3 +475,53 @@ func TestComponentDecisionFromTool(t *testing.T) {
 		t.Fatal(err, asked)
 	}
 }
+
+func TestSearchReturnsLargeCatalogDescriptionWithinBudget(t *testing.T) {
+	dbfixture.Open(t)
+	dir := t.TempDir()
+	ctx := database.WithUserID(t.Context(), "owner")
+	i := plugins.NewInventory(database.DB())
+	manifest := filepath.Join(dir, ".claude-plugin", "marketplace.json")
+	if err := os.Mkdir(filepath.Dir(manifest), 0700); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("🚀", 160000) + "needle"
+	data, err := json.Marshal(map[string]any{"name": "team", "owner": map[string]string{"name": "Team"}, "plugins": []map[string]string{{"name": "example", "source": "./example", "description": text, "version": text}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	allow := func(_ *gorm.DB, fn func() error) error { return fn() }
+	if err := i.SaveRepository(ctx, dir, "", "", allow); err != nil {
+		t.Fatal(err)
+	}
+	tool := New(func() *plugins.Inventory { return i }, func(context.Context) (commandsecurity.Admission, error) { return allow, nil })
+	out, err := tool.Execute(ctx, []byte(`{"action":"search","query":"needle","limit":1}`))
+	if err != nil || out.IsError || len(out.Content) > 4096 || !strings.Contains(out.Content, "example") {
+		t.Fatal(len(out.Content), err)
+	}
+}
+func TestLocalPackageBindsReadPermissionToOpenedFile(t *testing.T) {
+	dbfixture.Open(t)
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "plugin.json")
+	if err := os.WriteFile(manifest, []byte(`{"$schema":"`+pluginpackage.ManifestSchema+`","name":"kit"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "another.json")
+	if err := os.WriteFile(other, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	i := plugins.NewInventory(database.DB()).WithRepositoryRead(func(_ context.Context, path string) (string, error) {
+		if path == manifest {
+			return other, nil
+		}
+		return path, nil
+	})
+	snap, err := i.InspectLocalSource(database.WithUserID(t.Context(), "owner"), dir, false)
+	if snap != nil || !errors.Is(err, plugins.ErrInstallationChanged) {
+		t.Fatal(snap, err)
+	}
+}

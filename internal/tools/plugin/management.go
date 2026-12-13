@@ -49,7 +49,12 @@ func searchCatalog(ctx context.Context, i *plugins.Inventory, query string) ([]c
 				if !strings.Contains(strings.ToLower(entry.Name+" "+entry.Description), query) {
 					continue
 				}
-				rows = append(rows, catalogVariant{r.ID, r.Revision, index.Name, entry.Name, entry.Description, index.Format, entry.Version, entry.Diagnostic})
+				description, _ := tools.CatalogDescription(entry.Description)
+				version, truncated := tools.CatalogDescription(entry.Version)
+				if truncated {
+					version = ""
+				}
+				rows = append(rows, catalogVariant{r.ID, r.Revision, index.Name, entry.Name, description, index.Format, version, entry.Diagnostic})
 			}
 		}
 	}
