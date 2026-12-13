@@ -1597,6 +1597,8 @@ TypeScript, ESLint e vet PASS. Amostra backend: mediana 26,28 ms, p95 27,74 ms,
 sem IPC/renderização; não comprova orçamento de 1 ms. Atualizações locais
 legadas fora dos snapshots permanecem explícitas na tasklist. AEP In Progress.
 
+No fechamento de editor pelo comando, menu ou ferramenta, a aba permanece presente durante a gravação pendente e fecha automaticamente quando o editor confirma a persistência. Falha mantém a edição disponível e é comunicada ao usuário. Os testes de persistência, workspaceStore e conversation-tab-close cobrem a espera, a falha e o foco da sucessora.
+
 Seção 65: `workspace.tab.close` com Ctrl+W/Ctrl+F4, paleta e Deck. Alvo ativo
 versionado, fechamento/substituição da última aba em uma gravação, sem criar
 conversa ou excluir recursos. Foco pós-sucesso limitado à sucessora prevista;

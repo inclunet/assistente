@@ -23,7 +23,7 @@ func commandWorkspaceWithTabs(t *testing.T) *Manager {
 	return manager
 }
 
-func TestCloseConversationTabValidatesBindingAndKeepsEmptyChat(t *testing.T) {
+func TestCloseListedTabValidatesBindingAndKeepsEmptyChat(t *testing.T) {
 	m := commandSnapshotManager(t)
 	ws := m.Active()
 	tabID := ws.Tabs.Active
@@ -31,10 +31,11 @@ func TestCloseConversationTabValidatesBindingAndKeepsEmptyChat(t *testing.T) {
 	if err := m.UpdateTab(tabID, map[string]any{"conversation_id": bindConversationID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.CloseConversationTab(ctx, ws.ID, tabID, otherConversationID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
+	if _, err := m.CloseListedTab(ctx, ws, tabID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
 		t.Fatal("accepted different conversation", err)
 	}
-	closed, err := m.CloseConversationTab(ctx, ws.ID, tabID, bindConversationID, replacementChatTabID)
+	ws = m.Active()
+	closed, err := m.CloseListedTab(ctx, ws, tabID, replacementChatTabID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestCloseConversationTabValidatesBindingAndKeepsEmptyChat(t *testing.T) {
 	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, ConversationID: bindConversationID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.CloseConversationTab(ctx, ws.ID, tabID, bindConversationID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
+	if _, err := m.CloseListedTab(ctx, ws, tabID, replacementChatTabID); !errors.Is(err, ErrCommandCreateTabStale) {
 		t.Fatal("closed editor", err)
 	}
 }
@@ -269,5 +270,19 @@ func TestCloseActiveTabForCommandReplayEConcorrencia(t *testing.T) {
 	}
 	if successes != 1 || stale != 1 {
 		t.Fatalf("CAS concorrente incorreto: successes=%d stale=%d", successes, stale)
+	}
+}
+
+func TestCloseListedTabIgnoresOtherTabChanges(t *testing.T) {
+	m := commandWorkspaceWithTabs(t)
+	expected := m.Active()
+	if err := m.AddTab(Tab{ID: "another", Type: TabTypeChat}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CloseListedTab(t.Context(), expected, "editor-middle", ""); err != nil {
+		t.Fatal(err)
+	}
+	if m.Active().FindTab("another") == nil {
+		t.Fatal("closed unrelated tab")
 	}
 }
