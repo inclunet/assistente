@@ -676,6 +676,7 @@ export namespace apidto {
 	    resultAvailability: string;
 	    hasSearchResults?: boolean;
 	    searchResultCount?: number;
+	    catalogAction?: string;
 	    securityOutcome?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -700,6 +701,7 @@ export namespace apidto {
 	        this.resultAvailability = source["resultAvailability"];
 	        this.hasSearchResults = source["hasSearchResults"];
 	        this.searchResultCount = source["searchResultCount"];
+	        this.catalogAction = source["catalogAction"];
 	        this.securityOutcome = source["securityOutcome"];
 	    }
 	}
