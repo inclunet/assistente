@@ -53,7 +53,12 @@ func TestGetChecksAccountAndRevisionBeforeReturningComponents(t *testing.T) {
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	files, err := json.Marshal(map[string][]byte{"plugin.json": []byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"pack"}`), "skills/notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\n---\nprivate skill content")})
+	files, err := json.Marshal(map[string][]byte{
+		"plugin.json":           []byte(`{"$schema":"` + pluginpackage.ManifestSchema + `","name":"pack"}`),
+		"skills/notes/SKILL.md": []byte("---\nname: notes\ndescription: Notes\n---\nprivate skill content"),
+		"skills/draft/SKILL.md": []byte("---\nname: draft\ndescription: Draft\n---\nDraft instructions"),
+		"hooks/hooks.json":      []byte(`{"hooks":{"Stop":[{}]}}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +68,9 @@ func TestGetChecksAccountAndRevisionBeforeReturningComponents(t *testing.T) {
 	tool := New(func() *plugins.Inventory { return plugins.NewInventory(db) }, func(context.Context) (commandsecurity.Admission, error) {
 		return func(_ *gorm.DB, fn func() error) error { return fn() }, nil
 	})
+	if err := db.Create(&database.PluginSkillActivation{InstallationID: row.ID, Digest: row.Digest, ComponentKey: "skills/notes", Slug: "notes"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		user, digest string
 		ok           bool
@@ -73,8 +81,27 @@ func TestGetChecksAccountAndRevisionBeforeReturningComponents(t *testing.T) {
 		}
 		out, err := tool.Execute(database.WithUserID(t.Context(), tc.user), args)
 		if tc.ok {
-			if err != nil || !strings.Contains(out.Content, "skills/notes") || strings.Contains(out.Content, "private skill content") {
+			if err != nil || out.IsError || strings.Contains(out.Content, "private skill content") {
 				t.Fatal(out, err)
+			}
+			var components []struct {
+				Key    string
+				Active json.RawMessage
+			}
+			if err := json.Unmarshal([]byte(out.Content), &components); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{"skills/notes": "true", "skills/draft": "false", "hooks/hooks.json#Stop": ""}
+			for _, component := range components {
+				key := component.Key
+				expected, ok := want[key]
+				if !ok || string(component.Active) != expected {
+					t.Fatalf("%s: active=%q, esperado %q, componente previsto=%t", key, component.Active, expected, ok)
+				}
+				delete(want, key)
+			}
+			if len(want) != 0 {
+				t.Fatalf("componentes ausentes: %v", want)
 			}
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) || out.Content != "" {
 			t.Fatal(out, err)
