@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,7 +294,7 @@ func TestContextProviderBuildsLowDynamicWorkspaceAndTurnDynamicSurfaceBlocks(t *
 	if strings.Contains(blocks[0].Content, "link= values") || strings.Contains(blocks[0].Content, "app deep links") {
 		t.Fatalf("workspace instructions should not include generic deeplink protocol: %q", blocks[0].Content)
 	}
-	if !strings.Contains(blocks[0].Content, "open_editor_file") {
+	if !strings.Contains(blocks[0].Content, "list_workspace_tabs") {
 		t.Fatalf("workspace instructions should keep open editor file guidance: %q", blocks[0].Content)
 	}
 	block := blocks[1]
@@ -306,15 +305,7 @@ func TestContextProviderBuildsLowDynamicWorkspaceAndTurnDynamicSurfaceBlocks(t *
 		"<workspace_context>",
 		"Workspace Atual",
 		"tab_count: 4",
-		"assistente://conversation/conv-1",
-		"conversation=conv-1",
-		"open_editor_file[0]: " + editorPath,
-		"assistente://editor/open?file=" + url.QueryEscape(editorPath),
-		"file=" + editorPath,
-		"assistente://tasklist/tl-1",
-		"tasklist=tl-1",
-		"assistente://terminal/term-1",
-		"session=term-1",
+		"active_tab: tasklist Tarefas",
 	} {
 		if !strings.Contains(block.Content, needle) {
 			t.Fatalf("workspace block missing %q: %s", needle, block.Content)
@@ -568,38 +559,8 @@ func TestContextProviderBuildsBlockWhenTabsProvidedWithoutTabCount(t *testing.T)
 	if len(blocks) != 2 {
 		t.Fatalf("len(blocks) = %d, want workspace context block", len(blocks))
 	}
-	if !strings.Contains(blocks[1].Content, "open_editor_file[0]: "+editorPath) {
-		t.Fatalf("expected editor file from tabs even without TabCount, got %q", blocks[1].Content)
-	}
-}
-
-func TestContextProviderTabLinkFallsBackToStateReference(t *testing.T) {
-	editorPath := mustAbsPath(t, "link-state.md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		ProviderBudgets: map[string]int{
-			"workspace": 1200,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Editor", Type: "editor", State: map[string]any{"filePath": editorPath}},
-			{Title: "Terminal", Type: "terminal", State: map[string]any{"sessionId": "term-state"}},
-			{Title: "Tasks", Type: "tasklist", State: map[string]any{"tasklistId": "tl-state"}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want workspace context block", len(blocks))
-	}
-	for _, needle := range []string{
-		"link=assistente://editor/open?file=" + url.QueryEscape(editorPath),
-		"link=assistente://terminal/term-state",
-		"link=assistente://tasklist/tl-state",
-	} {
-		if !strings.Contains(blocks[1].Content, needle) {
-			t.Fatalf("workspace block missing %q: %s", needle, blocks[1].Content)
-		}
+	if !strings.Contains(blocks[1].Content, "tab_count: 1") || strings.Contains(blocks[1].Content, editorPath) {
+		t.Fatalf("incorrect compact workspace summary: %q", blocks[1].Content)
 	}
 }
 
@@ -685,141 +646,13 @@ func TestSurfaceContextProviderHasIndependentBudgetFromWorkspaceTabs(t *testing.
 	}
 }
 
-func TestContextProviderPreservesOpenEditorFilesWhenTruncated(t *testing.T) {
-	filePath := mustAbsPath(t, "arquivo.md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		TabCount:      2,
-		ProviderBudgets: map[string]int{
-			"workspace": 500,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Arquivo", Type: "editor", ContentID: filePath, State: map[string]any{"filePath": filePath}},
-			{Title: strings.Repeat("aba longa ", 30), Type: "chat", ContentID: "conv-1"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
-	}
-	if !strings.Contains(blocks[1].Content, "open_editor_file[0]: "+filePath) {
-		t.Fatalf("expected open editor path to survive truncation, got %q", blocks[1].Content)
-	}
-	if got := len([]rune(blocks[1].Content)); got > 500 {
-		t.Fatalf("workspace block length = %d, want <= 500: %q", got, blocks[1].Content)
-	}
-	if !strings.Contains(blocks[1].Content, "omitted due to context budget") {
-		t.Fatalf("expected truncation notice, got %q", blocks[1].Content)
-	}
-}
-
-func TestContextProviderOpenEditorFilesSkipRelativePaths(t *testing.T) {
-	absolutePath := mustAbsPath(t, "absoluto.md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		TabCount:      2,
-		ProviderBudgets: map[string]int{
-			"workspace": 1000,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Relativo", Type: "editor", ContentID: "docs/relativo.md", State: map[string]any{"filePath": "docs/relativo.md"}},
-			{Title: "Absoluto", Type: "editor", ContentID: absolutePath, State: map[string]any{"filePath": absolutePath}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
-	}
-	if strings.Contains(blocks[1].Content, "open_editor_file[0]: docs/relativo.md") {
-		t.Fatalf("relative editor path should not be listed as tool-allowed open editor file: %q", blocks[1].Content)
-	}
-	if !strings.Contains(blocks[1].Content, "open_editor_file[0]: "+absolutePath) {
-		t.Fatalf("absolute editor path should be listed, got %q", blocks[1].Content)
-	}
-}
-
-func TestContextProviderOpenEditorFilesSkipUnsafePathsInsteadOfMutating(t *testing.T) {
-	safePath := mustAbsPath(t, "seguro.md")
-	unsafePath := mustAbsPath(t, "arquivo<injetado>.md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		TabCount:      2,
-		ProviderBudgets: map[string]int{
-			"workspace": 1000,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Unsafe", Type: "editor", ContentID: unsafePath, State: map[string]any{"filePath": unsafePath}},
-			{Title: "Safe", Type: "editor", ContentID: safePath, State: map[string]any{"filePath": safePath}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
-	}
-	for _, line := range strings.Split(blocks[1].Content, "\n") {
-		if strings.Contains(line, "open_editor_file") && strings.Contains(line, "arquivo") && line != "- open_editor_file[0]: "+safePath {
-			t.Fatalf("unsafe open editor path should be omitted from open_editor_file entries, got line %q in %q", line, blocks[1].Content)
-		}
-	}
-	if !strings.Contains(blocks[1].Content, "open_editor_file[0]: "+safePath) {
-		t.Fatalf("safe open editor path should still be listed, got %q", blocks[1].Content)
-	}
-}
-
-func TestContextProviderOmitsUnsafeTabStateReferenceInsteadOfMutating(t *testing.T) {
-	unsafePath := mustAbsPath(t, "arquivo<injetado>.md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		ProviderBudgets: map[string]int{
-			"workspace": 1000,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Unsafe", Type: "editor", ContentID: unsafePath, State: map[string]any{"filePath": unsafePath}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
-	}
-	if strings.Contains(blocks[1].Content, " file=") {
-		t.Fatalf("unsafe state-derived file reference should be omitted, got %q", blocks[1].Content)
-	}
-	if !strings.Contains(blocks[1].Content, "link=assistente://editor/open?file="+url.QueryEscape(unsafePath)) {
-		t.Fatalf("safe URL-encoded editor deep link should remain, got %q", blocks[1].Content)
-	}
-}
-
-func TestContextProviderDoesNotEmitPartialOpenEditorFileWhenBudgetIsTiny(t *testing.T) {
-	filePath := mustAbsPath(t, strings.Repeat("arquivo-longo-", 20)+".md")
-	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
-		WorkspaceName: "Workspace",
-		TabCount:      1,
-		ProviderBudgets: map[string]int{
-			"workspace": 220,
-		},
-		Tabs: []contextprovider.Tab{
-			{Title: "Arquivo", Type: "editor", ContentID: filePath, State: map[string]any{"filePath": filePath}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
-	}
-	if strings.Contains(blocks[1].Content, "open_editor_fil") && !strings.Contains(blocks[1].Content, "open_editor_file[0]: "+filePath) {
-		t.Fatalf("workspace block contains partial open_editor_file entry: %q", blocks[1].Content)
-	}
-	if got := len([]rune(blocks[1].Content)); got > 220 {
-		t.Fatalf("workspace block length = %d, want <= 220: %q", got, blocks[1].Content)
+func TestWorkspaceSummaryIndependentOfBackgroundTabData(t *testing.T) {
+	req := contextprovider.BuildRequest{WorkspaceName: "Workspace", TabCount: 2, ActiveTabTitle: "Current", ActiveTabType: "terminal", Tabs: []contextprovider.Tab{{Type: "editor", ContentID: "private.md"}}}
+	before := buildContextBlock(req, 500)
+	req.Tabs[0].Title = strings.Repeat("secret", 500)
+	req.Tabs[0].State = map[string]any{"filePath": "private.md"}
+	if after := buildContextBlock(req, 500); before != after || strings.Contains(after, "private.md") || !strings.Contains(after, "active_tab: terminal Current") {
+		t.Fatalf("unexpected summary %q", after)
 	}
 }
 

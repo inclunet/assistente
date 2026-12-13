@@ -316,3 +316,7 @@ Se o aplicativo for reiniciado, a verificação recomeça com segurança; nenhum
 é necessária para retomar a limpeza.
 
 O teto padrão de entrega de resultados é 512 KiB. O espaço disponível na conversa pode ser menor. Quando houver uma prévia retomável, use `read_tool_result` com o `result_id` e o `next_offset` indicados. Resultados nativos estruturados e leituras exatas precisam caber por inteiro. O limite próprio de escrita de `write_file` é 5 MiB. Para argumentos grandes, o histórico registra a omissão do conteúdo e o tamanho dos argumentos, e a ferramenta escreve o arquivo completo.
+
+### Consultar abas abertas
+
+Peça ao chat para listar abas, arquivos abertos, terminais ou listas de tarefas. A ferramenta de leitura `list_workspace_tabs` pode ser carregada pelo catálogo e filtrada por `type` (`chat`, `editor`, `terminal` ou `tasklist`). A consulta preserva o foco. O contexto automático contém apenas o nome do workspace, o total de abas e a aba em primeiro plano. A seleção da superfície continua disponível separadamente.
