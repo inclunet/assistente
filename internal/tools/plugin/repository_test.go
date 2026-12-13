@@ -176,3 +176,10 @@ func TestCatalogPagesReachEveryEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyCatalogReturnsArray(t *testing.T) {
+	b, err := json.Marshal(catalogPage[string](nil, 0, 0))
+	if err != nil || string(b) != `{"items":[],"total":0}` {
+		t.Fatal(string(b), err)
+	}
+}
