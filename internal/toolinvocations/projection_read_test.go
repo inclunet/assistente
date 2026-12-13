@@ -282,3 +282,43 @@ func TestProjectionSummaryDeduplicaRetriesPeloCallID(t *testing.T) {
 		t.Fatalf("retry não foi projetado pela tentativa terminal: %+v", summaries[turn])
 	}
 }
+
+func TestProjectionCatalogActionIsAllowlisted(t *testing.T) {
+	db := setupProjectionReadTest(t)
+	conv := database.Conversation{UUIDModel: database.UUIDModel{ID: "conv"}, UserID: "owner"}
+	turn := database.ChatMessage{UUIDModel: database.UUIDModel{ID: "turn"}, ConversationID: conv.ID, Role: "user"}
+	catalog := database.ToolCatalog{Name: "tool_catalog", DisplayName: "tool_catalog", Origin: "builtin"}
+	for _, value := range []any{&conv, &turn, &catalog} {
+		if err := db.Create(value).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ args, origin, want string }{
+		{`{"action":"load","tools":["private"]}`, "builtin", "load"},
+		{`{"action":"\tunload\n"}`, "builtin", "unload"},
+		{`{"action":"list_loaded"}`, "builtin", "list_loaded"},
+		{`{"action":"private"}`, "builtin", ""},
+		{`[truncated`, "builtin", ""},
+		{`{"action":"load"}`, "mcp_native", ""},
+	} {
+		meta, err := json.Marshal(map[string]any{"display": map[string]string{"name": "tool_catalog", "origin": tc.origin, "arguments": tc.args}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inv := database.ToolInvocation{UserID: conv.UserID, ToolCatalogID: catalog.ID, OriginType: OriginChat, OriginID: turn.ID, ConversationID: &conv.ID, TurnID: &turn.ID, ToolCallID: "call", Status: StatusSucceeded, Metadata: string(meta), InputPreview: `{"bytes":74,"fields":["tool_call"]}`}
+		if err := db.Create(&inv).Error; err != nil {
+			t.Fatal(err)
+		}
+		summaries, err := LoadSummariesForTurnIDsWithUser(t.Context(), conv.UserID, []string{turn.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := summaries[turn.ID]
+		if len(rows) != 1 || rows[0].CatalogAction != tc.want || rows[0].InputPreview != inv.InputPreview {
+			t.Fatalf("projeção incorreta: %+v", rows)
+		}
+		if err := db.Delete(&inv).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -8,6 +8,8 @@ Define uma camada de apresentação para invocações de tools no chat. Cada inv
 
 Tools nativas recebem descrições específicas porque o host conhece seus argumentos e semântica. Tools MCP permanecem plug and play: por padrão, a UI mostra apenas uma ação genérica associada ao nome público do provedor, sem inferir intenção a partir de nomes técnicos, parâmetros ou texto livre.
 
+O catálogo de ferramentas distingue busca, carregamento, descarregamento e consulta às ferramentas carregadas quando a ação está disponível. A projeção do histórico inclui apenas a operação enumerada em `catalogAction` quando reconhecida; a prévia estrutural continua sem valores. Workspace e histórico identificam a operação sem divulgar títulos, identificadores ou seleções. O card e o anúncio usam a mesma tradução, com o passado reservado ao sucesso.
+
 Resultados estruturados de busca podem ser apresentados em um modal acionável: arquivos abrem no editor e URLs abrem no navegador externo. Nesta proposta não se cria navegador de arquivos, navegador web embutido nem visualizador de diff.
 
 ## Motivação
