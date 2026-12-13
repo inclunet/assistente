@@ -214,7 +214,18 @@ func (t *Tool) confirmInstallation(ctx context.Context, admit commandsecurity.Ad
 
 	if canInstallForUse(preview, workspace) {
 		hasDefaultRate := hint.Key == "plugins.jobDefaultRate"
-		actions = append(actions, decisionAction("use", "plugins.installForUse", "Confirmar e usar"))
+		use := decisionAction("use", "plugins.installForUse", "Confirmar e usar")
+		var agentNames []string
+		for _, c := range preview.Components {
+			if c.Kind == "agent" && c.Reason == "" {
+				agentNames = append(agentNames, c.Name)
+			}
+		}
+		if len(agentNames) > 0 {
+			names := strings.Join(agentNames, ", ")
+			use.Label = questionnaire.KeyedWith("plugins.toolUseAgents", map[string]any{"names": names}, "Confirmar e usar, inclusive disponibilizar para delegação nesta conta: "+names)
+		}
+		actions = append(actions, use)
 		if workspace != "" {
 			body += "\nworkspace: " + workspace
 		}

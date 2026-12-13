@@ -516,6 +516,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       jobsInstallQuestion: '¿Activar las programaciones nuevas o modificadas ({{names}})? Los jobs compartidos conservan su estado.',
       toolInstallHooksConsent: 'Los hooks reciben datos de los comandos y pueden acceder a archivos con tus permisos. Antes de la ejecución pueden bloquear o cambiar el comando, sujeto a la política del shell. Después también reciben la salida.',
       toolInstallHooksAndRate: 'Los hooks reciben datos de los comandos y pueden acceder a archivos con tus permisos. Antes de la ejecución pueden bloquear o cambiar el comando, sujeto a la política del shell. Después también reciben la salida. Las programaciones sin límite explícito usan el límite por hora configurado en el destino.',
+      toolUseAgents: 'Confirmar y usar, incluida la delegación a estos agentes en toda la cuenta: {{names}}',
       installForUse: 'Confirmar y usar',
       onlyInstall: 'Solo instalar',
       useAgents: 'Agentes disponibles para delegación en esta cuenta: {{names}}.',
