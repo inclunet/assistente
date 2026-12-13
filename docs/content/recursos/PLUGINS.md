@@ -297,6 +297,8 @@ A ferramenta `plugin` também pesquisa o catálogo por nome ou descrição e pre
 
 Para gerir um componente, indique a instalação e o nome do recurso. Skills, agentes e perfis podem ser ativados na conta. Para hooks, a decisão identifica o workspace da conversa. Servidores MCP podem ser cadastrados sem iniciar a conexão. A conversa também permite cadastrar o provedor, preparar um job ou criar uma lista a partir de um modelo. Ao preparar um job, a resposta informa o slug e se a programação está habilitada. Um job novo começa desativado e um job compartilhado conserva seu estado. As decisões avançadas de substituição de recursos conflitantes continuam disponíveis nos detalhes em Plugins.
 
+No histórico e nos anúncios do leitor de telas, o Assistente identifica quando acessa os plugins, o editor de plugins ou as lojas.
+
 Com `plugin_repository` habilitada, peça para listar as lojas, conferir uma delas, atualizar seu catálogo ou adicionar uma origem Git, HTTPS, pasta, índice ou ZIP. A confirmação de cadastro e remoção identifica a origem. Remover a loja preserva os pacotes já instalados.
 
 Com `plugin_builder` habilitada no perfil, você pode criar e editar pela conversa os mesmos projetos da grade **Meus plugins**. Para alterar um projeto, a ferramenta consulta a revisão salva. A prévia informa os caminhos que entrarão no ZIP e o digest da seleção.
