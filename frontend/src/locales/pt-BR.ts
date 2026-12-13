@@ -407,6 +407,8 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       archiveURL: 'Endereço HTTPS do arquivo ZIP da loja',
       archiveCredential: 'Usar a credencial da conta cadastrada para este host e porta',
       addRemoteRepo: 'Adicionar loja por URL',
+      repositoryUseCredential: '{{format}} com a credencial da conta para este host e porta, inclusive nas atualizações.',
+      repositoryAnonymous: '{{format}} com acesso anônimo, inclusive nas atualizações.',
       addRepo: 'Adicionar loja…',
       storeSource: 'Origem da loja',
       storePreviewChanged: 'O ZIP selecionado mudou. Selecione-o novamente para revisar a loja.',

@@ -406,6 +406,8 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       archiveURL: 'Dirección HTTPS del archivo ZIP de la tienda',
       archiveCredential: 'Usar la credencial de la cuenta guardada para este host y puerto',
       addRemoteRepo: 'Agregar tienda por URL',
+      repositoryUseCredential: '{{format}} con la credencial de la cuenta para este host y puerto, incluso al actualizar.',
+      repositoryAnonymous: '{{format}} con acceso anónimo, incluso al actualizar.',
       addRepo: 'Añadir tienda…',
       storeSource: 'Origen de la tienda',
       storePreviewChanged: 'El ZIP seleccionado ha cambiado. Vuelve a seleccionarlo para revisar la tienda.',

@@ -210,6 +210,11 @@ func InspectLocalZIP(filename string) (*LocalSnapshot, error) {
 
 // OpenLocalArchive hashes the same bounded bytes that are indexed.
 func OpenLocalArchive(filename string) (*Archive, string, error) {
+	return OpenCheckedArchive(filename, nil)
+}
+
+// OpenCheckedArchive admits the opened ZIP before reading and decoding it.
+func OpenCheckedArchive(filename string, check ReadCheck) (*Archive, string, error) {
 	if !filepath.IsAbs(filename) {
 		return nil, "", fs.ErrInvalid
 	}
@@ -218,7 +223,7 @@ func OpenLocalArchive(filename string) (*Archive, string, error) {
 		return nil, "", err
 	}
 	defer func() { _ = parent.Close() }()
-	data, err := ReadFile(parent, filepath.Base(filename), MaxPackageBytes)
+	data, err := ReadCheckedFile(parent, filepath.Base(filename), MaxPackageBytes, check)
 	if err != nil {
 		return nil, "", err
 	}

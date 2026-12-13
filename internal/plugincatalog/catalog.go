@@ -107,11 +107,11 @@ func IndexDirectory(filename string) (string, error) {
 }
 
 // ReadSelectedRoot rejects a picker selection shadowed by a higher priority index.
-func ReadSelectedRoot(root *os.Root, selected string) ([]Index, error) {
+func ReadSelectedRoot(root *os.Root, selected string, beforeRead pluginpackage.ReadCheck) ([]Index, error) {
 	matched := selected == ""
 	attempted := false
 	indices, err := ReadIndices(func(name string) ([]byte, error) {
-		raw, err := pluginpackage.ReadFile(root, name, 10<<20)
+		raw, err := pluginpackage.ReadCheckedFile(root, name, 10<<20, beforeRead)
 		if strings.EqualFold(name, selected) {
 			attempted = true
 			matched = err == nil
