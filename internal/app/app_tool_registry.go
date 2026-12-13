@@ -410,7 +410,8 @@ func (a *App) initToolRegistry() {
 	a.toolRegistry.MustRegister(history.NewGetMessages())
 	a.toolRegistry.MustRegister(workspaceTabsTool{a})
 	a.toolRegistry.MustRegisterDiscoverableOptIn(history.RenameConversation{Rename: a.renameToolConversation})
-	a.toolRegistry.MustRegisterDiscoverableOptIn(history.CloseConversation{Close: a.closeToolConversation})
+	a.toolRegistry.MustRegisterDiscoverableOptIn(workspaceCloseTool{a})
+	a.toolRegistry.MustRegisterDiscoverableOptIn(workspaceNewTabTool{a})
 
 	// Registra ferramentas de gerenciamento de task lists
 	tlMgr := &serviceTaskListManager{svc: a.taskSvc}

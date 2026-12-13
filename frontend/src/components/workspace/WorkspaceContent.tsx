@@ -1,3 +1,4 @@
+import { useEditorTabClosing } from '../../lib/editorTabClose';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useActiveTab, useWorkspaceTabs, type WorkspaceTab } from '../../store/workspaceStore';
@@ -10,7 +11,21 @@ const Loading = () => (
 );
 
 function WorkspaceTabPanel({ tab, isActive }: { tab: WorkspaceTab; isActive: boolean }) {
+  const closing = useEditorTabClosing(tab.id);
   const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!closing || !panel) return;
+    const focused = document.activeElement;
+    panel.inert = true;
+    return () => {
+      panel.inert = false;
+      if (panel.isConnected && panel.dataset.active === 'true' &&
+          document.activeElement === document.body && focused instanceof HTMLElement &&
+          panel.contains(focused) && document.hasFocus()) focused.focus();
+    };
+  }, [closing]);
 
   useLayoutEffect(() => {
     if (isActive) return;
@@ -30,6 +45,7 @@ function WorkspaceTabPanel({ tab, isActive }: { tab: WorkspaceTab; isActive: boo
       aria-label={tab.title}
       tabIndex={-1}
       data-active={isActive ? 'true' : 'false'}
+      aria-busy={closing || undefined}
       hidden={!isActive}
       aria-hidden={!isActive}
     >

@@ -361,7 +361,7 @@ Refinamento implementado após a issue #329:
 - `workspace` e `tasklist` usam `low_dynamic`, por mudarem menos que o resumo em conversas longas;
 - `memory` usa `mid_dynamic`, depois de `workspace/tasklist` e antes do resumo;
 - `conversation_summary` é produzido por Context Provider próprio e usa `rolling_dynamic`;
-- O inventário do workspace é consultado sob demanda por `list_workspace_tabs`; o resumo automático informa nome, total e aba ativa. A seleção permanece no contexto da superfície. Evidência: `TestWorkspaceSummaryIndependentOfBackgroundTabData`.
+- O inventário do workspace é consultado sob demanda por `workspace_list_tabs`; o resumo automático informa nome, total e aba ativa. A seleção permanece no contexto da superfície. Evidência: `TestWorkspaceSummaryIndependentOfBackgroundTabData`.
 - o provider `workspace` separa `workspace_context` (`low_dynamic`) de `surface_context` (`turn_dynamic`) quando houver dados transitórios da superfície ativa;
 - quando um provider emite múltiplos blocos dinâmicos, o budget configurado para aquele provider é um teto combinado para a soma desses blocos, não um budget independente por bloco;
 - o provider `skills` emite `base_skill` e `available_skills` no prefixo estável, substituindo a montagem especial de skills no `prompt.Builder`;

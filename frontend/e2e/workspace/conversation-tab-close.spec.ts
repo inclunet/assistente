@@ -18,9 +18,9 @@ test('fechamento por ferramenta leva o foco ao compositor da sucessora já visit
   await wails.emit('workspace:switched', snapshot(2, first.id, [first, second]));
   await input(first.id).focus();
   const event = closed(snapshot(3, second.id, [second]), first.id);
-  await wails.emit('workspace:conversation_tab_closed', { ...event, sessionId: 'previous-session' });
+  await wails.emit('workspace:tool_tab_closed', { ...event, sessionId: 'previous-session' });
   await expect(input(first.id)).toBeFocused();
-  await wails.emit('workspace:conversation_tab_closed', event);
+  await wails.emit('workspace:tool_tab_closed', event);
   await expect(input(second.id)).toBeFocused();
   await expect(input(first.id)).toHaveCount(0);
 });
@@ -29,7 +29,7 @@ test('última aba entrega o foco ao novo chat vazio', async ({ page, wails }) =>
   await wails.setResponse('GetActiveWorkspace', snapshot(1, first.id, [first]));
   await wails.waitForApp();
   await page.locator('.chat-input textarea').focus();
-  await wails.emit('workspace:conversation_tab_closed', closed(snapshot(2, second.id, [second]), first.id));
+  await wails.emit('workspace:tool_tab_closed', closed(snapshot(2, second.id, [second]), first.id));
   await expect(page.locator(`.ws-content__panel[data-tab-id="${second.id}"] textarea`)).toBeFocused();
 });
 
@@ -43,7 +43,7 @@ test('fechar a aba sob um diálogo mantém o foco na decisão', async ({ page, w
   });
   const action = page.getByRole('alertdialog').getByRole('button', { name: 'Confirmar', exact: true });
   await action.focus();
-  await wails.emit('workspace:conversation_tab_closed', closed(snapshot(2, second.id, [second]), first.id));
+  await wails.emit('workspace:tool_tab_closed', closed(snapshot(2, second.id, [second]), first.id));
   await expect(page.locator(`.ws-content__panel[data-tab-id="${first.id}"]`)).toHaveCount(0);
   await expect(action).toBeFocused();
 });
@@ -53,7 +53,24 @@ test('fechar aba inativa preserva a seleção e o foco do usuário', async ({ pa
   await wails.waitForApp();
   const button = page.getByRole('tab', { selected: true });
   await button.focus();
-  await wails.emit('workspace:conversation_tab_closed', closed(snapshot(2, first.id, [first]), second.id));
+  await wails.emit('workspace:tool_tab_closed', closed(snapshot(2, first.id, [first]), second.id));
   await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(button).toBeFocused();
+});
+
+test('ao fechar editor preparado o foco chega ao compositor da sucessora', async ({ page, wails }) => {
+  const editor = { ...first, type: 'editor', state: { displayMode: 'view' } };
+  await wails.setResponse('GetActiveWorkspace', snapshot(1, second.id, [editor, second]));
+  await wails.waitForApp();
+  await page.locator('.chat-input textarea').focus();
+  await wails.emit('workspace:switched', snapshot(2, first.id, [editor, second]));
+  const panel = page.locator('.ws-content__panel[data-tab-type="editor"]');
+  await panel.focus();
+  await wails.emit('workspace:prepare_editor_close', {
+    requestId: 'test-close', sessionId: 'session-e2e', workspaceId: 'ws-1', tabId: first.id,
+  });
+  await expect(panel).toHaveAttribute('inert', '');
+  await wails.emit('workspace:tool_tab_closed', closed(snapshot(3, second.id, [second]), first.id));
+  await wails.emit('workspace:editor_close_finished:test-close', null);
+  await expect(page.locator('.chat-input textarea')).toBeFocused();
 });

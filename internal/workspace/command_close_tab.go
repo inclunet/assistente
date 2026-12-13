@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 )
 
 var (
@@ -85,18 +86,14 @@ func (m *Manager) CloseActiveTabForCommand(
 	return m.closeTabLocked(ctx, expected.ActiveTabID, replacementChatID)
 }
 
-// CloseConversationTab validates the original binding and removes it under the same lock.
-func (m *Manager) CloseConversationTab(ctx context.Context, workspaceID, tabID, conversationID, replacementChatID string) (*Workspace, error) {
+// CloseListedTab revalidates the inventory used to resolve and authorize the selector.
+func (m *Manager) CloseListedTab(ctx context.Context, expected *Workspace, tabID, replacementChatID string) (*Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if workspaceID == "" || tabID == "" || conversationID == "" || m.active == nil || m.active.ID != workspaceID {
-		return nil, ErrCommandCreateTabStale
-	}
-	tab := m.active.FindTab(tabID)
-	if tab == nil || tab.Type != TabTypeChat || tab.ConversationID != conversationID {
+	if expected == nil || m.active == nil || expected.ID != m.active.ID || !reflect.DeepEqual(expected.Tabs.Items, m.active.Tabs.Items) {
 		return nil, ErrCommandCreateTabStale
 	}
 	return m.closeTabLocked(ctx, tabID, replacementChatID)

@@ -16,7 +16,7 @@ import (
 
 type workspaceTabsTool struct{ app *App }
 
-func (workspaceTabsTool) Name() string { return "list_workspace_tabs" }
+func (workspaceTabsTool) Name() string { return "workspace_list_tabs" }
 func (workspaceTabsTool) Description() string {
 	return "Lists open tabs in the current desktop workspace in display order, marking the active tab. Filter by type for open editor files and drafts, chats, task lists, or terminal sessions. Returns references only."
 }
@@ -47,12 +47,21 @@ func (t workspaceTabsTool) Execute(ctx context.Context, raw json.RawMessage) (to
 	if err != nil {
 		return tools.ToolResult{IsError: true, Content: err.Error()}, nil
 	}
+	tabs, err := visibleWorkspaceTabs(ctx, ws, filter)
+	if err != nil {
+		return tools.ToolResult{IsError: true, Content: err.Error()}, nil
+	}
+	data, err := json.Marshal(map[string]any{"tabs": tabs})
+	return tools.ToolResult{Content: string(data)}, err
+}
+
+func visibleWorkspaceTabs(ctx context.Context, ws *workspace.Workspace, filter workspace.TabType) ([]map[string]any, error) {
 	ownedConversations, ownedLists, err := ownedTabReferences(ctx, ws.Tabs.Items, filter)
 	if err != nil {
-		return tools.ToolResult{IsError: true, Content: "Unable to verify workspace references."}, nil
+		return nil, errors.New("unable to verify workspace references")
 	}
 	tabs := make([]map[string]any, 0)
-	for _, tab := range ws.Tabs.Items {
+	for index, tab := range ws.Tabs.Items {
 		if filter != "" && filter != tab.Type {
 			continue
 		}
@@ -62,7 +71,7 @@ func (t workspaceTabsTool) Execute(ctx context.Context, raw json.RawMessage) (to
 		if listID, _ := tab.State["tasklistId"].(string); tab.Type == workspace.TabTypeTasklist && listID != "" && !ownedLists[listID] {
 			continue
 		}
-		row := map[string]any{"tab_id": tab.ID, "type": tab.Type, "title": tab.Title, "active": tab.ID == ws.Tabs.Active}
+		row := map[string]any{"index": index, "tab_id": tab.ID, "type": tab.Type, "title": tab.Title, "active": tab.ID == ws.Tabs.Active}
 		switch tab.Type {
 		case workspace.TabTypeChat:
 			if tab.ConversationID != "" {
@@ -86,8 +95,7 @@ func (t workspaceTabsTool) Execute(ctx context.Context, raw json.RawMessage) (to
 		}
 		tabs = append(tabs, row)
 	}
-	data, err := json.Marshal(map[string]any{"tabs": tabs})
-	return tools.ToolResult{Content: string(data)}, err
+	return tabs, nil
 }
 
 func (a *App) workspaceForAdmittedTool(ctx context.Context) (*workspace.Workspace, error) {

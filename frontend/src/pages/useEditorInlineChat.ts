@@ -67,7 +67,7 @@ interface UseEditorInlineChatArgs {
   richEditorRef: RefObject<TipTapEditor | null>;
   currentRevealSlideIndexRef: MutableRefObject<number>;
   flushActiveRichMarkdownNow: () => void;
-  persistTabContentNow: (tabId: string) => Promise<void>;
+  persistTabContentNow: (tabId: string) => Promise<unknown>;
   syncAssistedChangeForTab: (tabId: string) => Promise<boolean>;
   setDocMarkdown: (tabId: string, markdown: string) => void;
   updateLatestMarkdownForTab: (tabId: string, markdown: string) => void;

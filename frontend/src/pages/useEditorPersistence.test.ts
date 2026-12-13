@@ -1,3 +1,4 @@
+import { prepareEditorClose } from '../lib/editorTabClose';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -397,6 +398,17 @@ describe('useEditorPersistence', () => {
       diskReadError: '',
       cause: 'external',
     });
+  });
+
+  it('preserva a edição quando a gravação no fechamento falha e permite tentar de novo', async () => {
+    const doc = makeDoc({ markdown: 'última edição', isDirty: true });
+    renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(20, 2000)));
+    vi.mocked(EditorWriteFile).mockRejectedValueOnce(new Error('write denied'));
+    await expect(prepareEditorClose(doc.id)).rejects.toThrow();
+    expect(useEditorStore.getState().documents[doc.id]?.markdown).toBe(doc.markdown);
+    const release = await prepareEditorClose(doc.id);
+    expect(EditorWriteFile).toHaveBeenLastCalledWith(doc.filePath, doc.markdown);
+    release();
   });
 
   describe('pré-autosave (persistTabContentNow)', () => {
