@@ -151,16 +151,21 @@ export function captureWorkspaceTabCloseFocus(
       invalidated = true;
       return;
     }
-    if (matchesExpectedRemoval(workspace)) {
-      return;
-    }
+    if (matchesExpectedRemoval(workspace)) return;
+    // O salvamento pode atualizar título ou estado antes da remoção.
+    const sourceIndex = workspace.tabs.findIndex(tab => tab.id === captured.sourceTabId);
+    const successor = workspace.tabs[sourceIndex + 1] ?? workspace.tabs[sourceIndex - 1];
+    if (workspace.activeTabId === captured.sourceTabId && sourceIndex >= 0 &&
+        workspace.tabs.length === captured.capturedTabIds.size &&
+        workspace.tabs.every(tab => captured.capturedTabIds.has(tab.id)) &&
+        successor?.id === captured.expectedSuccessorId) return;
     invalidated = true;
   });
   const invalidate = () => { invalidated = true; };
   const invalidateFocusChange = (event: FocusEvent) => {
     // Removing the focused source naturally moves focus to body; that is the
     // only focus transition allowed after the expected close.
-    if (!captured.root.isConnected && event.target === document.body) return;
+    if ((!captured.root.isConnected || captured.root.inert) && event.target === document.body) return;
     invalidated = true;
   };
   window.addEventListener('blur', invalidate);
