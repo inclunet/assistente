@@ -162,7 +162,14 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 					return tools.ToolResult{IsError: true, Content: "Use preview e informe o digest antes de salvar."}, nil
 				}
 				var checkGrant func() error
-				file, exportErr := i.ExportBuilder(ctx, project, q.Digest, nil, func(string) (string, error) { return filesystem.ResolveExportZIP(ctx, q.Destination, &checkGrant) }, func(file string, root *os.Root) error {
+				file, exportErr := i.ExportBuilder(ctx, project, q.Digest, nil, func(string) (string, error) {
+					file, err := filesystem.ResolveExportZIP(ctx, q.Destination, &checkGrant)
+					if err == nil {
+						// The executor may reach its deadline while the reviewed write is in flight.
+						tools.PublishAuthorizationApproval(ctx)
+					}
+					return file, err
+				}, func(file string, root *os.Root) error {
 					if checkGrant != nil {
 						if err := checkGrant(); err != nil {
 							return err
