@@ -188,22 +188,23 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 }
 
 func (t *Tool) confirmInstallation(ctx context.Context, admit commandsecurity.Admission, preview plugins.InstallationPreview, q pluginRequest, workspace string) (string, error) {
-	body := fmt.Sprintf("%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
+	var body strings.Builder
+	fmt.Fprintf(&body, "%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
 	hint := questionnaire.Text{}
 	if len(q.ReplaceProviders) > 0 {
-		body += "\nreplaceProviders: " + strings.Join(q.ReplaceProviders, ", ")
+		body.WriteString("\nreplaceProviders: " + strings.Join(q.ReplaceProviders, ", "))
 	}
 	for _, c := range preview.Components {
 		if c.Kind == "job" && c.JobMaxRunsPerHour <= 0 && slices.Contains(preview.JobChoices, c.Key) {
 			hint = componentHint(c)
 		}
-		body += "\n" + c.Key + " " + componentEffects(c)
+		body.WriteString("\n" + c.Key + " " + componentEffects(c))
 		if c.Reason != "" {
-			body += " (" + c.Reason + ")"
+			body.WriteString(" (" + c.Reason + ")")
 		}
 	}
 	if len(preview.AffectedMCPServers)+len(preview.EditedMCPServers) > 0 {
-		body += "\nMCP: " + strings.Join(append(slices.Clone(preview.AffectedMCPServers), preview.EditedMCPServers...), ", ")
+		body.WriteString("\nMCP: " + strings.Join(append(slices.Clone(preview.AffectedMCPServers), preview.EditedMCPServers...), ", "))
 	}
 	actions := []questionnaire.DecisionAction{decisionAction("install", "plugins.onlyInstall", "Só instalar")}
 	description := questionnaire.Text{}
@@ -232,11 +233,11 @@ func (t *Tool) confirmInstallation(ctx context.Context, admit commandsecurity.Ad
 		}
 		actions = append(actions, use)
 		if workspace != "" {
-			body += "\nworkspace: " + workspace
+			body.WriteString("\nworkspace: " + workspace)
 		}
 		for _, c := range preview.Components {
 			if c.Kind == "hook" && c.Reason == "" && c.HookScript != "" {
-				body += "\n" + c.Name + " " + c.HookScript
+				body.WriteString("\n" + c.Name + " " + c.HookScript)
 				hint = questionnaire.Keyed("plugins.toolInstallHooksConsent", "Os hooks recebem os dados dos comandos e podem acessar arquivos com suas permissões. Hooks anteriores podem vetar ou alterar o comando, sujeito à política de shell. Hooks posteriores recebem também a saída.")
 				if hasDefaultRate {
 					hint = questionnaire.Keyed("plugins.toolInstallHooksAndRate", hint.Fallback+" As programações sem limite explícito usam o limite por hora configurado no destino.")
@@ -244,7 +245,7 @@ func (t *Tool) confirmInstallation(ctx context.Context, admit commandsecurity.Ad
 			}
 		}
 	}
-	return t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body, actions)
+	return t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body.String(), actions)
 }
 
 func decisionAction(id, key, fallback string) questionnaire.DecisionAction {
