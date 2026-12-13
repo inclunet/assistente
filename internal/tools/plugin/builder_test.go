@@ -21,6 +21,18 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 		return func(_ *gorm.DB, fn func() error) error { return fn() }, nil
 	}
 	tool := NewBuilder(func() *plugins.Inventory { return i }, capture)
+	// An author can select this agent without sending its local installation path to the model.
+	row := database.PluginInstallation{Name: "pack", Origin: "/private/package-location", Digest: "origin-digest", UserID: "author"}
+	if err := database.DB().Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	files, err := json.Marshal(map[string][]byte{".claude-plugin/plugin.json": []byte(`{"name":"pack"}`), "agents/review.md": []byte("---\nname: review\ndescription: Review\n---\nInspect changes.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DB().Create(&database.PluginRevision{InstallationID: row.ID, Digest: row.Digest, Files: files}).Error; err != nil {
+		t.Fatal(err)
+	}
 	ctx := database.WithUserID(t.Context(), "author")
 	call := func(ctx context.Context, q map[string]any) (string, error) {
 		t.Helper()
@@ -33,6 +45,10 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 			t.Fatal(out)
 		}
 		return out.Content, err
+	}
+	catalog, err := call(ctx, map[string]any{"action": "resources", "kind": "sourceComponents"})
+	if err != nil || !strings.Contains(catalog, "agents/review.md") || strings.Contains(catalog, row.Origin) {
+		t.Fatal(catalog, err)
 	}
 	body, err := call(ctx, map[string]any{"action": "create", "selection": map[string]any{"name": "pack", "skills": []string{"docs"}}})
 	if err != nil {
@@ -52,6 +68,26 @@ func TestChatAndBuilderShareProjectRevisions(t *testing.T) {
 	}
 	if _, err := call(ctx, update); err == nil {
 		t.Fatal("aceitou edição obsoleta")
+	}
+	// Replacing tasklists must also clear optional fields of the prior elements.
+	current.Selection.TaskLists = []plugins.BuilderTaskList{{ID: "a", Key: "a", IncludeTasks: true}}
+	admit, _ := capture(ctx)
+	withTasks, err := i.SaveProject(ctx, current, admit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = call(ctx, map[string]any{"action": "update", "id": current.ID, "revision": withTasks.Revision, "selection": map[string]any{"tasklists": []any{map[string]any{"id": "b", "key": "b"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err = i.Project(ctx, current.ID)
+	if err != nil || len(current.Selection.TaskLists) != 1 || current.Selection.TaskLists[0].IncludeTasks {
+		t.Fatal(current, err)
+	}
+	current.Selection.TaskLists = nil
+	current, err = i.SaveProject(ctx, current, admit)
+	if err != nil {
+		t.Fatal(err)
 	}
 	preview := map[string]any{"action": "preview", "id": current.ID, "revision": current.Revision}
 	if body, err := call(ctx, preview); err != nil || !strings.Contains(body, "skills/docs/SKILL.md") {

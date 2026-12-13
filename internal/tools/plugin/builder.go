@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"assistente/internal/commandsecurity"
 	"assistente/internal/database"
@@ -83,9 +84,23 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 		case "providers":
 			result, err = i.BuilderProviders(ctx)
 		case "mcpServers":
-			result, err = i.BuilderMCPServers(ctx)
+			options, lookupErr := i.BuilderMCPServers(ctx)
+			for n := range options {
+				if options[n].Type == "stdio" && options[n].UnavailableReason == "" {
+					options[n].UnavailableReason = "selectDistributionInBuilder"
+				}
+			}
+			result, err = options, lookupErr
 		case "sourceComponents":
-			result, err = i.BuilderSourceComponents(ctx)
+			var catalog *plugins.BuilderSourceCatalog
+			catalog, err = i.BuilderSourceComponents(ctx)
+			if err == nil {
+				for n := range catalog.Options {
+					// The desktop label also identifies the installation by its absolute origin.
+					catalog.Options[n].Description = catalog.Options[n].Entry
+				}
+				result = catalog
+			}
 		default:
 			return tools.ToolResult{IsError: true, Content: "Tipo de recurso indisponível."}, nil
 		}
@@ -118,9 +133,11 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 			}
 			for key := range fields {
 				switch key {
+				case "tasklists":
+					project.Selection.TaskLists = nil
 				case "contextRules":
 					project.Selection.ContextRules = nil
-				case "name", "description", "version", "jobs", "profiles", "skills", "providers", "mcpServers", "tasklists", "sourceComponents":
+				case "name", "description", "version", "jobs", "profiles", "skills", "providers", "mcpServers", "sourceComponents":
 				default:
 					return tools.ToolResult{IsError: true, Content: "Campo de seleção desconhecido."}, nil
 				}
@@ -136,6 +153,9 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 			result, err = i.SaveProject(ctx, project, admit)
 		case "preview":
 			_, snapshot, buildErr := i.BuildPackage(ctx, project.Selection)
+			if buildErr != nil && strings.HasPrefix(buildErr.Error(), "PLUGIN_BUILDER_DISTRIBUTION:") {
+				return tools.ToolResult{IsError: true, Content: "Selecione a pasta de distribuição do servidor MCP local no editor do Builder para exportar este projeto."}, nil
+			}
 			if buildErr != nil {
 				return tools.ToolResult{}, buildErr
 			}
