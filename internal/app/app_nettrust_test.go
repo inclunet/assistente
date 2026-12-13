@@ -2,6 +2,8 @@ package app
 
 import (
 	"assistente/internal/commandsecurity"
+	"assistente/internal/credentials"
+	"assistente/internal/plugins"
 	httpclient "assistente/internal/tools/http"
 	"context"
 	"errors"
@@ -135,5 +137,20 @@ func TestChannelRepositoryChecksBeforeEveryDispatch(t *testing.T) {
 	}
 	if probe.calls != 1 {
 		t.Fatal(probe.calls)
+	}
+}
+
+func TestRepositoryCredentialRetryUsesGuardedWire(t *testing.T) {
+	client := plugins.RepositoryHTTPClient(nil, "reference", nil, withRepositoryInvocationGuard)
+	outer, ok := client.GetBaseClient().Transport.(repositoryInvocationTransport)
+	if !ok {
+		t.Fatal("acesso ao cofre sem guarda")
+	}
+	credential, ok := outer.base.(*credentials.CredentialTransport)
+	if !ok {
+		t.Fatal("transporte autenticado ausente")
+	}
+	if _, ok := credential.Base.(repositoryInvocationTransport); !ok {
+		t.Fatal("reenvio e primeiro despacho fora da guarda")
 	}
 }

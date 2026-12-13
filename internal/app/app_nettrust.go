@@ -172,3 +172,7 @@ func (t repositoryInvocationTransport) RoundTrip(req *http.Request) (*http.Respo
 	}
 	return t.base.RoundTrip(req)
 }
+
+func withRepositoryInvocationGuard(base http.RoundTripper) http.RoundTripper {
+	return repositoryInvocationTransport{base}
+}
