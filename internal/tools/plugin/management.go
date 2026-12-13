@@ -17,9 +17,13 @@ import (
 	"assistente/internal/questionnaire"
 	"assistente/internal/tools"
 	"assistente/internal/tools/filesystem"
+	"assistente/internal/tools/invocationctx"
 )
 
-type pluginRequest struct{ Action, ID, Digest, CandidateDigest, Query, RepositoryID, Revision, Format, Name, Folder, ZIP, Key, RequestID string }
+type pluginRequest struct {
+	Action, ID, Digest, CandidateDigest, Query, RepositoryID, Revision, Format, Name, Folder, ZIP, Key, RequestID string
+	Offset, Limit                                                                                                 int
+}
 type catalogVariant struct {
 	RepositoryID string               `json:"repositoryId"`
 	Revision     string               `json:"revision"`
@@ -68,7 +72,7 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		if err := admit.Check(); err != nil {
 			return tools.ToolResult{}, err
 		}
-		return pluginResult(rows)
+		return pluginResult(catalogPage(rows, q.Offset, q.Limit))
 	}
 	var installed database.PluginInstallation
 	switch q.Action {
@@ -156,15 +160,35 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		names := strings.Join(preview.JobChoices, ", ")
 		description = questionnaire.KeyedWith("plugins.jobsInstallQuestion", map[string]any{"names": names}, "Ativar as programações novas ou alteradas ("+names+")? Jobs compartilhados preservam seu estado atual.")
 	}
+	workspace := invocationctx.VerifiedWorkspaceID(ctx)
+	if canInstallForUse(preview, workspace) {
+		actions = append(actions, decisionAction("use", "plugins.installForUse", "Confirmar e usar"))
+		if workspace != "" {
+			body += "\nworkspace: " + workspace
+		}
+		for _, c := range preview.Components {
+			if c.Kind == "hook" && c.Reason == "" && c.HookScript != "" {
+				body += "\n" + c.Name + " " + c.HookScript
+				hint = questionnaire.Keyed("plugins.toolInstallHooksConsent", "Os hooks recebem os dados dos comandos e podem acessar arquivos com suas permissões. Hooks anteriores podem vetar ou alterar o comando, sujeito à política de shell. Hooks posteriores recebem também a saída.")
+			}
+		}
+	}
 	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body, actions)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
 	if len(preview.JobChoices) > 0 {
-		bindings.Jobs.Choose(answer == "jobs")
+		bindings.Jobs.Choose(answer == "jobs" || answer == "use")
+	}
+	if answer == "use" {
+		bindings.ActivationWorkspace = &workspace
 	}
 	row, err := i.InstallSource(ctx, preview.Origin, preview.Digest, preview.PreviousDigest, &bindings, admit, inspect)
-	return t.mutationResult(row.ID, row.Digest, err, preview.PreviousInstallationID != "")
+	var pendingJobs map[string]string
+	if bindings.Jobs != nil {
+		pendingJobs = bindings.Jobs.Pending
+	}
+	return t.installationResult(row.ID, row.Digest, err, preview.PreviousInstallationID != "", pendingJobs)
 }
 
 func decisionAction(id, key, fallback string) questionnaire.DecisionAction {
@@ -300,6 +324,10 @@ func (t *Tool) lifecycle(ctx context.Context, i *plugins.Inventory, admit comman
 }
 
 func (t *Tool) mutationResult(id, digest string, err error, notify bool) (tools.ToolResult, error) {
+	return t.installationResult(id, digest, err, notify, nil)
+}
+
+func (t *Tool) installationResult(id, digest string, err error, notify bool, pendingJobs map[string]string) (tools.ToolResult, error) {
 	var pending []string
 	for _, sync := range []struct {
 		cause error
@@ -315,5 +343,27 @@ func (t *Tool) mutationResult(id, digest string, err error, notify bool) (tools.
 	if notify && t.changed != nil {
 		t.changed()
 	}
-	return pluginResult(map[string]any{"id": id, "digest": digest, "state": "saved", "pendingSync": pending})
+	return pluginResult(map[string]any{"id": id, "digest": digest, "state": "saved", "pendingSync": pending, "pendingJobs": pendingJobs})
+}
+
+func canInstallForUse(preview plugins.InstallationPreview, workspace string) bool {
+	if preview.PreviousDisabled {
+		return false
+	}
+	eligible := false
+	for _, component := range preview.Components {
+		if component.Reason != "" {
+			continue
+		}
+		if component.Kind == "hook" && component.HookScript != "" {
+			if workspace == "" {
+				return false
+			}
+			eligible = true
+		}
+		if component.Kind == "agent" {
+			eligible = true
+		}
+	}
+	return eligible
 }

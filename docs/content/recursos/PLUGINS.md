@@ -293,7 +293,7 @@ Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele
 
 Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
 
-A ferramenta `plugin` também pesquisa o catálogo por nome ou descrição e prepara a prévia de uma variante, pasta ou ZIP. Peça para instalar, atualizar a partir da origem cadastrada, habilitar, desativar ou remover um plugin. A conversa apresenta a revisão antes de confirmar. Se houver programações novas, você pode ativá-las nessa decisão. Cancelar preserva a instalação anterior.
+A ferramenta `plugin` também pesquisa o catálogo por nome ou descrição e prepara a prévia de uma variante, pasta ou ZIP. Peça para instalar, atualizar a partir da origem cadastrada, habilitar, desativar ou remover um plugin. A conversa apresenta a revisão antes de confirmar. Se houver programações novas, você pode ativá-las nessa decisão. **Confirmar e usar** ativa também os agentes e os hooks compatíveis da revisão. Quando houver hooks, a conversa precisa estar vinculada ao workspace indicado. O resultado identifica programações que ainda precisam de configuração. Cancelar preserva a instalação anterior.
 
 Para gerir um componente, indique a instalação e o nome do recurso. Skills, agentes e perfis podem ser ativados na conta. Para hooks, a decisão identifica o workspace da conversa. Servidores MCP podem ser cadastrados sem iniciar a conexão. A conversa também permite cadastrar o provedor, preparar um job ou criar uma lista a partir de um modelo. As decisões avançadas de substituição de recursos conflitantes continuam disponíveis nos detalhes em Plugins.
 

@@ -148,3 +148,22 @@ func TestMutationReportsAllPendingRuntimeUpdates(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestInstallForUseRequiresWorkspaceOnlyForEligibleHooks(t *testing.T) {
+	p := plugins.InstallationPreview{Components: []plugins.Component{{Kind: "agent"}}}
+	if !canInstallForUse(p, "") {
+		t.Fatal("agente disponível")
+	}
+	p.Components = append(p.Components, plugins.Component{Kind: "hook", HookScript: "./run"})
+	if canInstallForUse(p, "") || !canInstallForUse(p, "ws") {
+		t.Fatal("escopo do hook")
+	}
+	p.Components[1].Reason = "unsupported"
+	if !canInstallForUse(p, "") {
+		t.Fatal("hook indisponível")
+	}
+	p.PreviousDisabled = true
+	if canInstallForUse(p, "ws") {
+		t.Fatal("instalação desativada")
+	}
+}

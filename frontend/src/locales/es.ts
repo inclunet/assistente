@@ -514,6 +514,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
       previous: 'Revisión instalada',
       current: 'Esta revisión ya está instalada.',
       jobsInstallQuestion: '¿Activar las programaciones nuevas o modificadas ({{names}})? Los jobs compartidos conservan su estado.',
+      toolInstallHooksConsent: 'Los hooks reciben datos de los comandos y pueden acceder a archivos con tus permisos. Antes de la ejecución pueden bloquear o cambiar el comando, sujeto a la política del shell. Después también reciben la salida.',
       installForUse: 'Confirmar y usar',
       onlyInstall: 'Solo instalar',
       useAgents: 'Agentes disponibles para delegación en esta cuenta: {{names}}.',
