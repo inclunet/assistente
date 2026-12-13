@@ -58,7 +58,11 @@ func (a *App) captureDialogAdmission(ctx context.Context) (commandsecurity.Admis
 	admit := commandsecurity.Admission(func(tx *gorm.DB, handoff func() error) error {
 		validationCtx, cancel := context.WithTimeout(a.appContext(), 5*time.Second)
 		defer cancel()
-		return epochs.Admit(validationCtx, snapshot, func(ctx context.Context) error {
+		admitEpoch := epochs.Admit
+		if tx != nil {
+			admitEpoch = epochs.TryAdmit
+		}
+		return admitEpoch(validationCtx, snapshot, func(ctx context.Context) error {
 			a.authMu.RLock()
 			current := a.currentAuthUser
 			currentUserID := a.currentUserID

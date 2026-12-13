@@ -5437,6 +5437,10 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
           submit: 'Permitir',
           cancel: 'Denegar',
         },
+        deleteConversations: {
+          title: 'Eliminar conversaciones',
+          description: '¿Eliminar las conversaciones seleccionadas y todos sus mensajes? Esta acción no se puede deshacer.',
+        },
         deleteMessage: {
           title: 'Eliminar mensaje',
           description: '¿Seguro que desea eliminar este mensaje y todas sus respuestas? Esta acción no se puede deshacer.',

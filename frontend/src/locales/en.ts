@@ -5433,6 +5433,10 @@ notSaved: 'The decision applies only to this operation: it could not be remember
           submit: 'Allow',
           cancel: 'Deny',
         },
+        deleteConversations: {
+          title: 'Delete conversations',
+          description: 'Delete the selected conversations and all their messages? This cannot be undone.',
+        },
         deleteMessage: {
           title: 'Delete message',
           description: 'Are you sure you want to delete this message and all its replies? This action cannot be undone.',
