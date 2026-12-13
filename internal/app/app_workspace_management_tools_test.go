@@ -29,6 +29,70 @@ func (e workspaceSwitchToolEmitter) PrepareEditorClose(_ context.Context, _, tab
 	return e.prepare(tabID)
 }
 
+func TestWorkspaceManagementRejectsDesktopSecurityChangesBeforeToolStart(t *testing.T) {
+	a, cid, ctx := chatActionFixture(t)
+	a.userRuntimeCtx = t.Context()
+	metadata, _ := chatActionMetadata(t, a, commandChatSendID)
+	var turn context.Context
+	_, err := a.commitChatSubmission(ctx, metadata, cid, "", func(admitted context.Context) (string, error) {
+		turn = invocationctx.With(admitted, invocationctx.InvocationContext{Source: "wails", ConversationID: cid, TurnID: "workspace-security-turn"})
+		return cid, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.configureWorkspaceController()
+	a.toolRegistry = tools.NewRegistry()
+	a.registerWorkspaceManagementTools()
+	host := a.commandHost
+	before := a.workspaceMgr.Active()
+
+	for _, scenario := range []struct {
+		name     string
+		restrict func() error
+		restore  func() error
+	}{
+		{"locked desktop", func() error { return host.SetOSSessionState(ctx, true, true) }, func() error { return host.SetOSSessionState(ctx, true, false) }},
+		{"unknown desktop", func() error { return host.SetOSSessionState(ctx, false, false) }, func() error { return host.SetOSSessionState(ctx, true, false) }},
+		{"locked vault", func() error { return host.SetVaultUnlocked(ctx, false) }, func() error { return host.SetVaultUnlocked(ctx, true) }},
+		{"missing host",
+			func() error {
+				a.authMu.Lock()
+				defer a.authMu.Unlock()
+				a.commandHost = nil
+				return nil
+			},
+			func() error {
+				a.authMu.Lock()
+				defer a.authMu.Unlock()
+				a.commandHost = host
+				return nil
+			}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			if err := scenario.restrict(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := scenario.restore(); err != nil {
+					t.Fatal(err)
+				}
+			})
+			tool, ok := a.toolRegistry.Get("workspace_rename")
+			if !ok {
+				t.Fatal("workspace_rename unavailable")
+			}
+			result, err := tool.Execute(turn, json.RawMessage(`{"name":"unexpected"}`))
+			if err != nil || !result.IsError || !strings.Contains(result.Content, "desktop workspace security is not ready") {
+				t.Fatalf("unexpected rename result under %s: %+v %v", scenario.name, result, err)
+			}
+			if after := a.workspaceMgr.Active(); after.ID != before.ID || after.Name != before.Name {
+				t.Fatalf("workspace was modified under %s: %+v", scenario.name, after)
+			}
+		})
+	}
+}
+
 func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	a, cid, ctx := chatActionFixture(t)
 	a.userRuntimeCtx = t.Context()

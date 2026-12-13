@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"assistente/controllers"
+	"assistente/internal/commandexecution"
 	"assistente/internal/commandsecurity"
 	"assistente/internal/questionnaire"
 	"assistente/internal/tools"
@@ -56,6 +57,7 @@ func (t workspaceManagementTool) CatalogMetadata() tools.CatalogMetadata {
 type workspaceToolSession struct {
 	manager    *workspace.Manager
 	controller *controllers.WorkspaceController
+	host       *commandexecution.HostState
 	admission  commandsecurity.Admission
 	epochs     *commandsecurity.EpochService
 	epoch      commandsecurity.EpochSnapshot
@@ -83,8 +85,9 @@ func (a *App) admitWorkspaceManagement(ctx context.Context) (workspaceToolSessio
 		return workspaceToolSession{}, errChatConversationUnavailable
 	}
 	return workspaceToolSession{
-		manager: manager, controller: a.workspaceCtrl, admission: a.dialogAdmissionForEpoch(epochs, epoch),
-		epochs: epochs, epoch: epoch, originID: invocationctx.VerifiedWorkspaceID(ctx), runtime: runtime,
+		manager: manager, controller: a.workspaceCtrl, host: a.commandHost,
+		admission: a.dialogAdmissionForEpoch(epochs, epoch),
+		epochs:    epochs, epoch: epoch, originID: invocationctx.VerifiedWorkspaceID(ctx), runtime: runtime,
 	}, nil
 }
 
@@ -99,11 +102,23 @@ func (a *App) checkWorkspaceManagement(ctx context.Context, s workspaceToolSessi
 	}
 	return s.admission(nil, func() error {
 		a.authMu.RLock()
-		defer a.authMu.RUnlock()
-		if a.workspaceMgr != s.manager || a.workspaceCtrl != s.controller {
+		host := a.commandHost
+		sameWorkspaceRuntime := a.workspaceMgr == s.manager && a.workspaceCtrl == s.controller
+		a.authMu.RUnlock()
+		if !sameWorkspaceRuntime {
 			return errors.New("originating desktop workspace unavailable")
 		}
-		return ctx.Err()
+		if host == nil || host != s.host {
+			return errors.New("desktop workspace security is not ready")
+		}
+		ready, err := host.SourceSecurityReady(ctx)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return errors.New("desktop workspace security is not ready")
+		}
+		return nil
 	})
 }
 

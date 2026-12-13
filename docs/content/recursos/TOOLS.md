@@ -327,7 +327,7 @@ Peça ao chat para listar abas, arquivos abertos, terminais ou listas de tarefas
 
 Para criar e ativar uma nova aba, peça ao chat para usar `workspace_new_tab` com `type` igual a `chat`, `editor`, `terminal` ou `tasklist`. Para abrir um recurso que já existe, use seu link no Assistente.
 
-No chat do desktop, `workspace_list` lista os workspaces conhecidos e aceita `query` para filtrar pelo nome. `workspace_get` retorna os detalhes, incluindo a pasta e o total de abas. Sem `workspace_id`, consulta o workspace do turno. Se houver nomes iguais, use a pasta para escolher e o ID correspondente para executar a ação.
+No chat do desktop, com a sessão e o cofre desbloqueados, `workspace_list` lista os workspaces conhecidos e aceita `query` para filtrar pelo nome. `workspace_get` retorna os detalhes, incluindo a pasta e o total de abas. Sem `workspace_id`, consulta o workspace do turno. Se houver nomes iguais, use a pasta para escolher e o ID correspondente para executar a ação.
 
 Quando habilitadas no perfil, `workspace_rename` renomeia, `workspace_switch` troca o workspace ativo e `workspace_create` abre o seletor de pasta e o formulário de nome, sem mudar o workspace ativo. A resposta de uma troca pertence à conversa que iniciou o pedido e fica no seu histórico. `workspace_delete` exige confirmação para remover um workspace inativo. A remoção retira o registro e o arquivo de configuração e preserva a pasta e seus demais arquivos.
 
