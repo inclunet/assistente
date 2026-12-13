@@ -24,6 +24,7 @@ func ToolInvocationSummariesToTurnSegments(summaries map[string][]toolinvocation
 				ResultAvailability: call.ResultAvailability,
 				HasSearchResults:   call.HasSearchResults,
 				SearchResultCount:  call.SearchResultCount,
+				CatalogAction:      call.CatalogAction,
 				SecurityOutcome:    call.SecurityOutcome,
 				AssistantMessageID: call.AssistantMessageID,
 				ACPTextOffset:      call.ACPTextOffset,
