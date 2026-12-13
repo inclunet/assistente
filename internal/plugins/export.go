@@ -92,6 +92,7 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	if err != nil || closeErr != nil {
 		return "", ErrBuilderDestination
 	}
+	published := false
 	publish := func(tx *gorm.DB) error {
 		if err := checkRevision(tx); err != nil {
 			return err
@@ -108,6 +109,7 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 			if err := root.Rename(tmp, filepath.Base(file)); err != nil {
 				return ErrBuilderDestination
 			}
+			published = true
 			return nil
 		})
 	}
@@ -116,8 +118,9 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 	} else {
 		err = database.WithSQLiteImmediateTransactionOnce(ctx, time.Now().Add(5*time.Second), i.db, "plugins.builder.export", publish)
 	}
-	if err != nil {
-		return "", err
+	// The transaction only pinned the revision. A later rollback cannot undo the rename.
+	if published {
+		return file, nil
 	}
-	return file, nil
+	return "", err
 }

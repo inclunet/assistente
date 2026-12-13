@@ -173,8 +173,11 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 				if exportErr != nil {
 					return tools.ToolResult{}, exportErr
 				}
-				result = map[string]string{"path": file}
-				break
+				if ctx.Err() != nil || admit.Check() != nil {
+					return tools.ToolResult{Content: `{"saved":true}`}, nil
+				}
+				out, err := json.Marshal(map[string]string{"path": file})
+				return tools.ToolResult{Content: string(out)}, err
 			}
 
 			_, snapshot, buildErr := i.BuildPackage(ctx, project.Selection)
@@ -189,7 +192,7 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 					return tools.ToolResult{}, plugins.ErrPackageChanged
 				}
 				link := fmt.Sprintf("assistente://plugin-builder/export/%s?revision=%d&digest=%s", project.ID, project.Revision, snapshot.Digest)
-				result = map[string]string{"link": link, "filename": snapshot.Manifest.Name + ".zip"}
+				result = map[string]string{"link": link, "filename": snapshot.Manifest.Name + ".zip", "markdown": fmt.Sprintf("[Salvar plugin %s (.zip)](%s)", snapshot.Manifest.Name, link)}
 				break
 			}
 			files := make([]string, 0, len(snapshot.Files))
