@@ -2424,6 +2424,7 @@ notSaved: 'La decisión vale solo para esta operación: no se pudo recordar. Ser
         insertExhausted: 'No se pudo insertar en el editor (intentos agotados). Abre el Editor e inténtalo de nuevo.',
         openOriginalTabToApply: 'Abre la pestaña original del editor para aplicar este cambio.',
         editorTabNotFound: 'No se encontró la pestaña del editor para aplicar el cambio.',
+        patchWhileClosing: 'El editor se está cerrando. El cambio propuesto sigue disponible en la respuesta del chat.',
         selectionChangedRetry: 'El texto seleccionado cambió desde que abriste el chat. Vuelve a seleccionarlo e inténtalo de nuevo.',
         patchApplied: 'Cambio aplicado',
         richEditorNotReady: 'El editor enriquecido no está listo.',

@@ -292,3 +292,17 @@ func TestCleanupBusyWorkspaceDoesNotWaitForSQLiteWriter(t *testing.T) {
 		t.Fatal("waited for the workspace lock while committing")
 	}
 }
+
+func TestCloseListedTabIgnoresOtherTabChanges(t *testing.T) {
+	m := commandWorkspaceWithTabs(t)
+	expected := m.Active()
+	if err := m.AddTab(Tab{ID: "another", Type: TabTypeChat}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CloseListedTab(t.Context(), expected, "editor-middle", ""); err != nil {
+		t.Fatal(err)
+	}
+	if m.Active().FindTab("another") == nil {
+		t.Fatal("closed unrelated tab")
+	}
+}

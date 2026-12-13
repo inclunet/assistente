@@ -54,6 +54,10 @@ export function EditorSaveFileDialog(arg1, arg2) {
   return window['go']['wailsapi']['Editor']['EditorSaveFileDialog'](arg1, arg2);
 }
 
+export function EditorSaveFileForSession(arg1, arg2, arg3) {
+  return window['go']['wailsapi']['Editor']['EditorSaveFileForSession'](arg1, arg2, arg3);
+}
+
 export function EditorSaveState(arg1) {
   return window['go']['wailsapi']['Editor']['EditorSaveState'](arg1);
 }

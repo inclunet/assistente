@@ -2421,6 +2421,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         insertExhausted: 'Could not insert into the editor (attempts exhausted). Open the Editor and try again.',
         openOriginalTabToApply: 'Open the original editor tab to apply this change.',
         editorTabNotFound: 'Editor tab not found to apply the change.',
+        patchWhileClosing: 'The editor is closing. The proposed edit is available in the chat response.',
         selectionChangedRetry: 'The selected text changed since you opened chat. Reselect it and try again.',
         patchApplied: 'Change applied',
         richEditorNotReady: 'Rich editor is not ready.',

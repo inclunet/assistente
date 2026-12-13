@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashStringFNV1a32, type DiskInfo } from '../lib/editorMergeUtils';
 import { useEditorStore, type EditorDocument } from '../store/editorStore';
 import { useAuthStore } from '../store/authStore';
-import { EditorSaveDraftForSession, EditorGetFileInfo, EditorReadFile, EditorWatchFile, EditorWriteFile } from '@wailsjs/go/wailsapi/Editor';
+import { EditorSaveFileForSession, EditorSaveDraftForSession, EditorGetFileInfo, EditorReadFile, EditorWatchFile, EditorWriteFile } from '@wailsjs/go/wailsapi/Editor';
 import type { EditorFileChangedEvent } from './editorTypes';
 import type { TabDiskState } from './editorReconciler';
 import { useEditorPersistence } from './useEditorPersistence';
@@ -27,6 +27,7 @@ vi.mock('../store/uiStore', () => ({
 }));
 
 vi.mock('@wailsjs/go/wailsapi/Editor', () => ({
+  EditorSaveFileForSession: vi.fn().mockResolvedValue(undefined),
   EditorSaveDraftForSession: vi.fn().mockResolvedValue('drafts/tab-1.md'),
   EditorGetFileInfo: vi.fn(),
   EditorReadFile: vi.fn(),
@@ -423,6 +424,20 @@ describe('useEditorPersistence', () => {
     expect(addToast).not.toHaveBeenCalled();
   });
 
+  it('aguarda também uma edição recebida durante a gravação do arquivo', async () => {
+    const doc = makeDoc({ markdown: 'primeira', isDirty: true });
+    const merge = makeMerge(doc.markdown, makeDiskInfo(20, 2000));
+    renderPersistence(doc, merge);
+    vi.mocked(EditorSaveFileForSession).mockImplementationOnce(async () => {
+      useEditorStore.getState().setDocMarkdown(doc.id, 'segunda');
+      merge.updateLatestMarkdownForTab(doc.id, 'segunda');
+    });
+    const release = await prepareEditorClose(doc.id);
+    expect(EditorSaveFileForSession).toHaveBeenLastCalledWith('session', doc.filePath, 'segunda');
+    expect(useEditorStore.getState().documents[doc.id].isDirty).toBe(false);
+    release();
+  });
+
   it('cancelamento libera o painel mesmo enquanto o escritor anterior aguarda', async () => {
     let saved!: (ok: boolean) => void;
     const unregister = registerEditorCloseWriter('pending', () => new Promise(resolve => { saved = resolve; }));
@@ -451,11 +466,11 @@ describe('useEditorPersistence', () => {
   it('preserva a edição quando a gravação no fechamento falha e permite tentar de novo', async () => {
     const doc = makeDoc({ markdown: 'última edição', isDirty: true });
     renderPersistence(doc, makeMerge(doc.markdown, makeDiskInfo(20, 2000)));
-    vi.mocked(EditorWriteFile).mockRejectedValueOnce(new Error('write denied'));
+    vi.mocked(EditorSaveFileForSession).mockRejectedValueOnce(new Error('write denied'));
     await expect(prepareEditorClose(doc.id)).rejects.toThrow();
     expect(useEditorStore.getState().documents[doc.id]?.markdown).toBe(doc.markdown);
     const release = await prepareEditorClose(doc.id);
-    expect(EditorWriteFile).toHaveBeenLastCalledWith(doc.filePath, doc.markdown);
+    expect(EditorSaveFileForSession).toHaveBeenLastCalledWith('session', doc.filePath, doc.markdown);
     release();
   });
 

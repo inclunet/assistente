@@ -28,6 +28,8 @@ export function EditorSaveDraftForSession(arg1:string,arg2:string,arg3:string):P
 
 export function EditorSaveFileDialog(arg1:string,arg2:apidto.FileDialogLabels):Promise<string>;
 
+export function EditorSaveFileForSession(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function EditorSaveState(arg1:apidto.EditorState):Promise<void>;
 
 export function EditorUnwatchFile(arg1:string):Promise<void>;

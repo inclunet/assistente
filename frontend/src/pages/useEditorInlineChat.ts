@@ -1,3 +1,4 @@
+import { isEditorTabClosing } from '../lib/editorTabClose';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -221,6 +222,11 @@ export function useEditorInlineChat({
 
     const applyInlinePatchNow = (selection: InlineChatSelection, patch: EditorPatch) => {
       if (!isBindingCurrent()) return;
+      if (isEditorTabClosing(selection.tabId)) {
+        addToast(t('editor.chatModal.patchWhileClosing'), 'info');
+        setIsAsking(false);
+        return;
+      }
       const replacement = normalizeReplacementForEditor(String(patch?.replacement || ''), patch?.format, selection?.selectedText);
       const { documents: currentDocs } = useEditorStore.getState();
       const tab = currentDocs[selection.tabId] || null;

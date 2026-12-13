@@ -249,6 +249,16 @@ func TestEditorSaveDraftForSession(t *testing.T) {
 	api := setupEditorAPITest(t)
 	ctx := userctx.WithSessionID(database.WithUserID(t.Context(), editorTestUserID), "current")
 	api.session = stubSession{ctx: ctx}
+	file := filepath.Join(t.TempDir(), "external.md")
+	if err := api.EditorSaveFileForSession("previous", file, "private"); err == nil {
+		t.Fatal("stale file write")
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := api.EditorSaveFileForSession("current", file, "saved"); err != nil {
+		t.Fatal(err)
+	}
 	for _, expected := range []string{"previous", ""} {
 		if _, err := api.EditorSaveDraftForSession(expected, "draft", "private"); err == nil {
 			t.Fatal("accepted stale session")

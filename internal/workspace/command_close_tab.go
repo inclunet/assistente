@@ -93,8 +93,17 @@ func (m *Manager) CloseListedTab(ctx context.Context, expected *Workspace, tabID
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if expected == nil || m.active == nil || expected.ID != m.active.ID || !reflect.DeepEqual(expected.Tabs.Items, m.active.Tabs.Items) {
+	if expected == nil || m.active == nil || expected.ID != m.active.ID {
 		return nil, ErrCommandCreateTabStale
+	}
+	before, now := expected.FindTab(tabID), m.active.FindTab(tabID)
+	if before == nil || now == nil || now.Type != before.Type || now.ConversationID != before.ConversationID {
+		return nil, ErrCommandCreateTabStale
+	}
+	for _, key := range []string{"filePath", "draftId", "sessionId", "tasklistId"} {
+		if !reflect.DeepEqual(before.State[key], now.State[key]) {
+			return nil, ErrCommandCreateTabStale
+		}
 	}
 	return m.closeTabLocked(ctx, tabID, replacementChatID)
 }
