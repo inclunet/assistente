@@ -295,7 +295,7 @@ func TestProjectionCatalogActionIsAllowlisted(t *testing.T) {
 	}
 	for _, tc := range []struct{ args, origin, want string }{
 		{`{"action":"load","tools":["private"]}`, "builtin", "load"},
-		{`{"action":"unload"}`, "builtin", "unload"},
+		{`{"action":"\tunload\n"}`, "builtin", "unload"},
 		{`{"action":"list_loaded"}`, "builtin", "list_loaded"},
 		{`{"action":"private"}`, "builtin", ""},
 		{`[truncated`, "builtin", ""},

@@ -142,8 +142,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 	// inclusive ao reabrir conversas anteriores à apresentação do catálogo.
 	const catalogActionSQL = `CASE WHEN tool_catalog.name = 'tool_catalog' AND tool_catalog.origin = 'builtin' AND json_valid(tool_invocations.metadata)
         THEN CASE WHEN json_extract(tool_invocations.metadata, '$.display.origin') = 'builtin' AND json_valid(json_extract(tool_invocations.metadata, '$.display.arguments'))
-            THEN CASE trim(json_extract(json_extract(tool_invocations.metadata, '$.display.arguments'), '$.action'))
-                WHEN 'load' THEN 'load' WHEN 'unload' THEN 'unload' WHEN 'list_loaded' THEN 'list_loaded' END
+            THEN json_extract(json_extract(tool_invocations.metadata, '$.display.arguments'), '$.action')
         END END AS catalog_action, `
 	const batchSize = 400
 	started := time.Now()
@@ -225,7 +224,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 				ResultAvailability: availability,
 				HasSearchResults:   item.SearchResultsVersion == 1,
 				SearchResultCount:  item.SearchResultCount,
-				CatalogAction:      item.CatalogAction,
+				CatalogAction:      recognizedCatalogAction(item.CatalogAction),
 				SecurityOutcome:    item.SecurityOutcome,
 				AssistantMessageID: item.AssistantMessageID,
 				ACPTextOffset:      item.ACPTextOffset,
@@ -250,7 +249,7 @@ func loadSummariesForTurnIDs(ctx context.Context, db *gorm.DB, userID string, tu
 				result[item.ResolvedTurnID] = append(result[item.ResolvedTurnID], summary)
 			}
 			projectionBytes += uint64(len(item.ID) + len(item.ToolCallID) + len(name) + len(origin) +
-				len(item.CatalogAction) + len(item.InputPreview) + len(item.OutputPreview) + len(availability))
+				len(summary.CatalogAction) + len(item.InputPreview) + len(item.OutputPreview) + len(availability))
 		}
 	}
 	RuntimeMetrics().ObserveTimeline(queryCount, projectionBytes, uint64(time.Since(started)))
@@ -396,4 +395,14 @@ func projectionFirstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// Mesma normalização da operação usada pelo executor de tool_catalog.
+func recognizedCatalogAction(raw string) string {
+	switch action := strings.TrimSpace(raw); action {
+	case "load", "unload", "list_loaded":
+		return action
+	default:
+		return ""
+	}
 }

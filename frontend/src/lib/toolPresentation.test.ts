@@ -36,6 +36,8 @@ describe('presentTool', () => {
     expect(presentTool('tool_catalog', 'builtin', undefined, '{"bytes":74,"fields":["tool_call"]}', 'load')).toEqual({
       labelKey: 'chat.nativeTool.loadTools.running', completedLabelKey: 'chat.nativeTool.loadTools.done',
     });
+    expect(presentTool('tool_catalog', 'builtin', undefined, JSON.stringify({ action: '\u0085load\n' })).labelKey)
+      .toBe('chat.nativeTool.loadTools.running');
     expect(presentTool('workspace_new_tab', 'mcp_bridge', 'Exemplo').labelKey).toBe('chat.toolMcpProvider');
     expect(presentTool('delete_conversations', 'acp_agent').labelKey).toBe('chat.toolGeneric');
   });

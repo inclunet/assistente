@@ -123,7 +123,8 @@ export function presentTool(name: string, origin?: string, serverLabel?: string,
   const args = parseArguments(rawArgs);
   if (nativeActions.has(name)) {
     if (name === 'tool_catalog') {
-      switch (catalogAction ?? textArgument(args, 'action')) {
+      const action = catalogAction ?? (typeof args?.action === 'string' ? args.action : '');
+      switch (action.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')) {
         case 'load': return nativeAction('loadTools');
         case 'unload': return nativeAction('unloadTools');
         case 'list_loaded': return nativeAction('listLoaded');
