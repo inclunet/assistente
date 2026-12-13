@@ -276,6 +276,7 @@ export async function prepareWorkspaceChatOpen(
 
 interface WorkspaceChatModalState {
   isOpen: boolean;
+  boundWorkspaceId: string | null;
   /** Aba do workspace à qual este modal de chat está vinculado. */
   boundTabId: string | null;
   /** Conversa garantida ao abrir o modal; usada para recuperar o chatStore antes do envio. */
@@ -312,6 +313,7 @@ interface WorkspaceChatModalState {
 
 export const useWorkspaceChatModalStore = create<WorkspaceChatModalState>((set, get) => ({
   isOpen: false,
+  boundWorkspaceId: null,
   boundTabId: null,
   boundConversationId: null,
   boundSurface: null,
@@ -325,6 +327,7 @@ export const useWorkspaceChatModalStore = create<WorkspaceChatModalState>((set, 
     openingGeneration += 1;
     set({
       isOpen: true,
+      boundWorkspaceId: useWorkspaceStore.getState().workspace?.id ?? null,
       boundTabId,
       boundConversationId,
       boundSurface,
@@ -342,6 +345,7 @@ export const useWorkspaceChatModalStore = create<WorkspaceChatModalState>((set, 
     messageAudioService.stopCurrentAudio();
     set({
       isOpen: false,
+      boundWorkspaceId: null,
       boundTabId: null,
       boundConversationId: null,
       boundSurface: null,
@@ -382,8 +386,8 @@ export const useWorkspaceChatModalStore = create<WorkspaceChatModalState>((set, 
   },
 
   setBoundConversation: (conversationId) => {
-    const { isOpen, boundTabId, boundSurface } = get();
-    if (!isOpen || !boundTabId || !boundSurface) return;
+    const { isOpen, boundWorkspaceId, boundTabId, boundSurface } = get();
+    if (!isOpen || !boundTabId || !boundSurface || useWorkspaceStore.getState().workspace?.id !== boundWorkspaceId) return;
     if (boundSurface.conversationId === conversationId) return;
 
     const nextSurface = createChatSurfaceIdentity({
@@ -403,9 +407,13 @@ export const useWorkspaceChatModalStore = create<WorkspaceChatModalState>((set, 
     const previous = persistConversationChainByTab.get(boundTabId) ?? Promise.resolve();
     const next = previous.then(async () => {
       // Já há uma troca mais recente para esta mesma aba.
-      if (seq !== persistConversationSeqByTab.get(boundTabId)) return;
+      if (seq !== persistConversationSeqByTab.get(boundTabId) ||
+          useWorkspaceStore.getState().workspace?.id !== boundWorkspaceId) return;
       try {
-        await useWorkspaceStore.getState().updateTab(boundTabId, { conversation_id: conversationId });
+        await useWorkspaceStore.getState().updateTab(boundTabId, {
+          conversation_id: conversationId,
+          expected_workspace_id: boundWorkspaceId,
+        });
       } catch (e) {
         // A troca visual já foi aplicada e o toolbar anunciou sucesso; sem feedback,
         // reabrir o modal "voltaria" para a conversa anterior sem o usuário saber.

@@ -26,19 +26,28 @@ func (a *App) captureEditorDialogSession(ctx context.Context) (func() error, err
 }
 
 func (a *App) captureDialogAdmission(ctx context.Context) (commandsecurity.Admission, error) {
-	if a == nil {
-		return nil, database.ErrUserScopeRequired
+	epochs, snapshot, err := a.captureDialogEpoch(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if ctx == nil {
-		return nil, database.ErrUserScopeRequired
+	admit := a.dialogAdmissionForEpoch(epochs, snapshot)
+	if err := admit.Check(); err != nil {
+		return nil, err
+	}
+	return admit, nil
+}
+
+func (a *App) captureDialogEpoch(ctx context.Context) (*commandsecurity.EpochService, commandsecurity.EpochSnapshot, error) {
+	if a == nil || ctx == nil {
+		return nil, commandsecurity.EpochSnapshot{}, database.ErrUserScopeRequired
 	}
 	requestedUserID, ok := database.UserIDFromContext(ctx)
 	if !ok || requestedUserID == "" {
-		return nil, database.ErrUserScopeRequired
+		return nil, commandsecurity.EpochSnapshot{}, database.ErrUserScopeRequired
 	}
 	epochs, err := a.commandSecurityService()
 	if err != nil {
-		return nil, err
+		return nil, commandsecurity.EpochSnapshot{}, err
 	}
 	requestedSession, hasSession := userctx.SessionIDFromContext(ctx)
 	snapshot, err := epochs.CaptureAuthenticated(ctx, func(context.Context) (string, string, error) {
@@ -51,11 +60,11 @@ func (a *App) captureDialogAdmission(ctx context.Context) (commandsecurity.Admis
 		}
 		return a.currentAuthUser.UserID, a.currentAuthUser.SessionID, nil
 	})
-	if err != nil {
-		return nil, err
-	}
+	return epochs, snapshot, err
+}
 
-	admit := commandsecurity.Admission(func(tx *gorm.DB, handoff func() error) error {
+func (a *App) dialogAdmissionForEpoch(epochs *commandsecurity.EpochService, snapshot commandsecurity.EpochSnapshot) commandsecurity.Admission {
+	return func(tx *gorm.DB, handoff func() error) error {
 		validationCtx, cancel := context.WithTimeout(a.appContext(), 5*time.Second)
 		defer cancel()
 		admitEpoch := epochs.Admit
@@ -91,9 +100,5 @@ func (a *App) captureDialogAdmission(ctx context.Context) (commandsecurity.Admis
 			}
 			return nil
 		}, handoff)
-	})
-	if err := admit.Check(); err != nil {
-		return nil, err
 	}
-	return admit, nil
 }

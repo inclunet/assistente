@@ -304,8 +304,6 @@ func TestContextProviderBuildsLowDynamicWorkspaceAndTurnDynamicSurfaceBlocks(t *
 	for _, needle := range []string{
 		"<workspace_context>",
 		"Workspace Atual",
-		"tab_count: 4",
-		"active_tab: tasklist Tarefas",
 	} {
 		if !strings.Contains(block.Content, needle) {
 			t.Fatalf("workspace block missing %q: %s", needle, block.Content)
@@ -543,7 +541,7 @@ func TestTrimSurfaceContextBlockOmitsOpeningTagWithoutRequiredAttrs(t *testing.T
 	}
 }
 
-func TestContextProviderBuildsBlockWhenTabsProvidedWithoutTabCount(t *testing.T) {
+func TestContextProviderOmitsSummaryWhenOnlyTabsAreProvided(t *testing.T) {
 	editorPath := mustAbsPath(t, "sem-tab-count.md")
 	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
 		ProviderBudgets: map[string]int{
@@ -556,11 +554,8 @@ func TestContextProviderBuildsBlockWhenTabsProvidedWithoutTabCount(t *testing.T)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if len(blocks) != 2 {
-		t.Fatalf("len(blocks) = %d, want workspace context block", len(blocks))
-	}
-	if !strings.Contains(blocks[1].Content, "tab_count: 1") || strings.Contains(blocks[1].Content, editorPath) {
-		t.Fatalf("incorrect compact workspace summary: %q", blocks[1].Content)
+	if len(blocks) != 1 || blocks[0].Name != "workspace_instructions" {
+		t.Fatalf("tabs without a workspace name must not produce a summary: %+v", blocks)
 	}
 }
 
@@ -651,7 +646,9 @@ func TestWorkspaceSummaryIndependentOfBackgroundTabData(t *testing.T) {
 	before := buildContextBlock(req, 500)
 	req.Tabs[0].Title = strings.Repeat("secret", 500)
 	req.Tabs[0].State = map[string]any{"filePath": "private.md"}
-	if after := buildContextBlock(req, 500); before != after || strings.Contains(after, "private.md") || !strings.Contains(after, "active_tab: terminal Current") {
+	req.TabCount++
+	req.ActiveTabType, req.ActiveTabTitle = "chat", "Other"
+	if after := buildContextBlock(req, 500); before != after || after != "<workspace_context>\n- workspace: Workspace\n</workspace_context>" {
 		t.Fatalf("unexpected summary %q", after)
 	}
 }
@@ -660,7 +657,7 @@ func TestContextProviderOmitsBlockWhenBudgetCannotFitOpeningTag(t *testing.T) {
 	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
 		WorkspaceName: "Workspace",
 		ProviderBudgets: map[string]int{
-			"workspace": runeLen(workspaceContextTruncationNotice) + runeLen(workspaceContextSuffix) + 5,
+			"workspace": runeLen(workspaceContextPrefix) - 1,
 		},
 	})
 	if err != nil {
@@ -671,11 +668,11 @@ func TestContextProviderOmitsBlockWhenBudgetCannotFitOpeningTag(t *testing.T) {
 	}
 }
 
-func TestContextProviderOmitsBlockWhenBudgetFitsOnlyOpeningTagAndNotice(t *testing.T) {
+func TestContextProviderOmitsBlockWhenBudgetFitsOnlyTags(t *testing.T) {
 	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
 		WorkspaceName: "Workspace",
 		ProviderBudgets: map[string]int{
-			"workspace": runeLen(workspaceContextPrefix) + runeLen(workspaceContextTruncationNotice) + runeLen(workspaceContextSuffix),
+			"workspace": runeLen(workspaceContextPrefix + workspaceContextSuffix),
 		},
 	})
 	if err != nil {
@@ -686,11 +683,11 @@ func TestContextProviderOmitsBlockWhenBudgetFitsOnlyOpeningTagAndNotice(t *testi
 	}
 }
 
-func TestContextProviderOmitsBlockWhenOnlyOpeningTagSurvives(t *testing.T) {
+func TestContextProviderOmitsBlockWhenNameCannotFitCompletely(t *testing.T) {
 	blocks, err := NewContextProvider().Build(context.Background(), contextprovider.BuildRequest{
 		WorkspaceName: "Workspace",
 		ProviderBudgets: map[string]int{
-			"workspace": runeLen(workspaceContextPrefix) + runeLen(workspaceContextTruncationNotice) + runeLen(workspaceContextSuffix) + 1,
+			"workspace": runeLen(workspaceContextPrefix+"- workspace: Workspace"+workspaceContextSuffix) - 1,
 		},
 	})
 	if err != nil {

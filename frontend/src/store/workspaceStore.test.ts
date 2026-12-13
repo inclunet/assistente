@@ -55,7 +55,7 @@ import {
 } from './workspaceStore';
 import { EditorFindSavedDraft } from '@wailsjs/go/wailsapi/Editor';
 import { registerEditorCloseWriter } from '../lib/editorTabClose';
-import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab, RemoveWorkspaceTab } from '@wailsjs/go/wailsapi/Workspace';
+import { GetActiveWorkspace, ListWorkspaces, UpdateWorkspaceTab, RemoveWorkspaceTab, SwitchWorkspace } from '@wailsjs/go/wailsapi/Workspace';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
 import { waitForWailsBridge } from '../lib/waitForWailsBridge';
 import { workspace } from '../../wailsjs/go/models';
@@ -376,6 +376,27 @@ describe('eventos de workspace', () => {
     cleanup();
   });
 
+  it('descarta uma resposta anterior a uma troca A → B → A', async () => {
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    try {
+      const switched = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched')![1];
+      const reply = deferred<void>();
+      mockedUpdateWorkspaceTab.mockReturnValueOnce(reply.promise);
+      const request = useWorkspaceStore.getState().updateTab('tab-1', { title: 'Antigo' });
+      const snapshot = (id: string, seq: string, title: string) => versioned({
+        id, name: id, tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', title, position: 0 }] },
+      }, seq);
+      switched(snapshot('ws-2', '4', 'Outro'));
+      switched(snapshot('ws-1', '5', 'Recente'));
+
+      reply.resolve();
+      await request;
+
+      expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-1', { title: 'Antigo', expected_workspace_id: 'ws-1' });
+      expect(useWorkspaceStore.getState().workspace?.tabs[0].title).toBe('Recente');
+    } finally { cleanup(); }
+  });
+
   it('ordena A/B/A, descarta epoch diferente e torna duplicata idempotente', () => {
     const cleanup = useWorkspaceStore.getState().setupEventListeners();
     const registration = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched');
@@ -388,14 +409,17 @@ describe('eventos de workspace', () => {
       tabs: { active: `${id}-tab`, items: [{ id: `${id}-tab`, type: 'chat', title: id, position: 0 }] },
     });
 
+    mockedAnnounce.mockClear();
     handler(snapshot('ws-b', '5'));
     expect(useWorkspaceStore.getState().workspace?.id).toBe('ws-b');
+    expect(mockedAnnounce).toHaveBeenCalledTimes(1);
     handler(snapshot('ws-a', '4'));
     expect(useWorkspaceStore.getState().workspace?.id).toBe('ws-b');
     handler(snapshot('ws-b', '5'));
     expect(useWorkspaceStore.getState().workspace?.id).toBe('ws-b');
     handler(snapshot('ws-c', '6', 'epoch-new'));
     expect(useWorkspaceStore.getState().workspace?.id).toBe('ws-b');
+    expect(mockedAnnounce).toHaveBeenCalledTimes(1);
     cleanup();
   });
 
@@ -1298,6 +1322,38 @@ describe('updateTab — filePath no state', () => {
     mockedUpdateWorkspaceTab.mockResolvedValue(undefined);
   });
 
+  it('ignora o retorno tardio de outra origem quando o destino reutiliza o ID da aba', async () => {
+    setStoreState([{ id: 'tab-e1', type: 'editor', title: 'Origem', position: 0 }], 'tab-e1');
+    const reply = deferred<void>();
+    mockedUpdateWorkspaceTab.mockReturnValueOnce(reply.promise);
+    const request = useWorkspaceStore.getState().updateTab('tab-e1', {
+      conversation_id: 'conversa-a', expected_workspace_id: 'ws-1',
+    });
+    const source = useWorkspaceStore.getState().workspace!;
+    useWorkspaceStore.setState({
+      workspace: { ...source, id: 'ws-2', tabs: [{ ...source.tabs[0], conversationId: 'conversa-b' }] },
+    });
+
+    reply.resolve();
+    await request;
+
+    expect(useWorkspaceStore.getState().workspace?.tabs[0].conversationId).toBe('conversa-b');
+  });
+
+  it('aplica a atualização do workspace atual se a tentativa de troca falhar', async () => {
+    setStoreState([{ id: 'tab-e1', type: 'editor', title: 'Origem', position: 0 }], 'tab-e1');
+    const reply = deferred<void>();
+    mockedUpdateWorkspaceTab.mockReturnValueOnce(reply.promise);
+    vi.mocked(SwitchWorkspace).mockRejectedValueOnce(new Error('unavailable directory'));
+    const request = useWorkspaceStore.getState().updateTab('tab-e1', { title: 'Atualizada' });
+
+    await expect(useWorkspaceStore.getState().switchWorkspace('ws-2')).rejects.toThrow('unavailable directory');
+    reply.resolve();
+    await request;
+
+    expect(useWorkspaceStore.getState().workspace?.tabs[0].title).toBe('Atualizada');
+  });
+
   it('propaga filePath para state da aba editor', async () => {
     setStoreState([
       { id: 'tab-e1', type: 'editor', title: 'Novo documento', position: 0, state: {} },
@@ -1310,6 +1366,7 @@ describe('updateTab — filePath no state', () => {
     const tab = useWorkspaceStore.getState().workspace?.tabs[0];
     expect(tab?.state?.filePath).toBe('/home/user/readme.md');
     expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-e1', {
+      expected_workspace_id: 'ws-1',
       state: { filePath: '/home/user/readme.md' },
     });
   });
@@ -1377,6 +1434,7 @@ describe('updateTab — filePath no state', () => {
       scrollTop: 240,
     });
     expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-e2-merge', {
+      expected_workspace_id: 'ws-1',
       state: { scrollTop: 240 },
     });
   });

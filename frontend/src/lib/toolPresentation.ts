@@ -66,6 +66,12 @@ function urlTarget(value: string): ToolTarget | undefined {
 const nativeActions = new Set([
   'tool_catalog',
   'workspace_list_tabs',
+  'workspace_list',
+  'workspace_get',
+  'workspace_switch',
+  'workspace_rename',
+  'workspace_create',
+  'workspace_delete',
   'workspace_new_tab',
   'workspace_close_tab',
   'list_conversations',

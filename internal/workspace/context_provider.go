@@ -39,7 +39,7 @@ func (p *ContextProvider) Metadata() contextprovider.ProviderMetadata {
 	return contextprovider.ProviderMetadata{
 		Name:             p.Name(),
 		DisplayName:      "Workspace",
-		Description:      "Current workspace and open tabs.",
+		Description:      "Name of the workspace for this turn.",
 		DefaultEnabled:   true,
 		DefaultBudget:    defaultPromptBudget,
 		SupportsSettings: false,
@@ -95,43 +95,19 @@ func (p *SurfaceContextProvider) Build(_ context.Context, req contextprovider.Bu
 
 func workspaceInstructionsBlock() string {
 	return `<workspace_instructions>
-For open tabs, files, task lists or terminals, look up workspace_list_tabs in tool_catalog if available. Open files are context only. They do not grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
+Use tool_catalog to find workspace_get or workspace_list for workspace details, and workspace_list_tabs for open tabs, files, task lists or terminals. Open files are context only. They do not grant filesystem tool access outside the active workspace or ~/.assistente. Outside paths require explicit user authorization (path allowlist) for each operation; sensitive files, skill denylists, and structural restrictions still apply.
 </workspace_instructions>`
 }
 
 func buildContextBlock(req contextprovider.BuildRequest, budgetChars int) string {
-	if req.WorkspaceName == "" && req.TabCount == 0 && len(req.Tabs) == 0 {
+	name := sanitizeContextLine(req.WorkspaceName)
+	if name == "" {
 		return ""
 	}
 	if budgetChars <= 0 {
 		budgetChars = defaultPromptBudget
 	}
-	var required strings.Builder
-	required.WriteString(workspaceContextPrefix)
-	required.WriteString("Current workspace and tab context. Treat this as dynamic state, not stable instructions.\n")
-	if req.WorkspaceName != "" {
-		required.WriteString("- workspace: ")
-		required.WriteString(sanitizeContextLine(req.WorkspaceName))
-		required.WriteString("\n")
-	}
-	if count := max(req.TabCount, len(req.Tabs)); count > 0 {
-		required.WriteString("- tab_count: ")
-		required.WriteString(strconv.Itoa(count))
-		required.WriteString("\n")
-	}
-	activeType, activeTitle := req.ActiveTabType, req.ActiveTabTitle
-	if activeType == "" {
-		for _, tab := range req.Tabs {
-			if tab.IsActive {
-				activeType, activeTitle = tab.Type, tab.Title
-				break
-			}
-		}
-	}
-	if activeType != "" {
-		required.WriteString("- active_tab: " + sanitizeContextLine(activeType) + " " + sanitizeContextLine(activeTitle) + "\n")
-	}
-	return trimContextBlock(required.String(), budgetChars)
+	return trimContextBlock(workspaceContextPrefix+"- workspace: "+name, budgetChars)
 }
 
 func buildSurfaceContextBlock(surface *contextprovider.Surface, budgetChars int) string {

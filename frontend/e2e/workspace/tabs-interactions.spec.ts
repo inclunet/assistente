@@ -269,7 +269,7 @@ test.describe('Abas — renomear', () => {
     const log = await wails.getCallLog();
     const updateCalls = log.filter(c => c.fn === 'UpdateWorkspaceTab');
     expect(updateCalls.length).toBeGreaterThanOrEqual(1);
-    expect(updateCalls[0].args).toEqual(['tab-1', { title: 'Conversa Renomeada' }]);
+    expect(updateCalls[0].args).toEqual(['tab-1', { title: 'Conversa Renomeada', expected_workspace_id: 'ws-1' }]);
     await expect(page.locator('button[role="tab"]').first()).toContainText('Conversa Renomeada');
   });
 
@@ -356,7 +356,7 @@ test.describe('Abas — renomear', () => {
     const log = await wails.getCallLog();
     const updateCalls = log.filter(c => c.fn === 'UpdateWorkspaceTab');
     expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0].args).toEqual(['tab-1', { title: 'Renomeada pelo menu' }]);
+    expect(updateCalls[0].args).toEqual(['tab-1', { title: 'Renomeada pelo menu', expected_workspace_id: 'ws-1' }]);
   });
 });
 

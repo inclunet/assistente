@@ -5,6 +5,7 @@ import (
 	"assistente/internal/commandexecution"
 	"assistente/internal/commandui"
 	"assistente/internal/questionnaire"
+	"assistente/internal/userctx"
 	"context"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,13 @@ func commandWorkspaceCreateRegistration() (commandcatalog.Definition, commandcat
 // requestWorkspaceDestination coleta a escolha antes de qualquer escrita. O
 // contexto admitido cancela a pergunta se sessão/segurança forem invalidadas.
 func (a *App) requestWorkspaceDestination(ctx context.Context) (string, string, error) {
+	return a.requestWorkspaceDestinationWithName(ctx, "")
+}
+
+func (a *App) requestWorkspaceDestinationWithName(ctx context.Context, defaultName string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	if a.dialogPort == nil || a.questionnaireMgr == nil {
 		return "", "", commandexecution.ErrDenied
 	}
@@ -60,14 +68,19 @@ func (a *App) requestWorkspaceDestination(ctx context.Context) (string, string, 
 	if directory == "" {
 		return "", "", commandui.ErrCancelled
 	}
+	if defaultName == "" {
+		defaultName = filepath.Base(directory)
+	}
+	sessionID, _ := userctx.SessionIDFromContext(ctx)
 	response, err := a.questionnaireMgr.RequestQuestionnaire(ctx, questionnaire.RequestPayload{
+		SessionID:   sessionID,
 		Title:       questionnaire.Keyed("workspace.newWorkspace", "Novo workspace"),
 		AllowCancel: true,
 		SubmitLabel: questionnaire.Keyed("workspace.createInDirectory", "Criar workspace"),
 		CancelLabel: questionnaire.Keyed("common.cancel", "Cancelar"),
 		Questions: []questionnaire.Question{
 			{ID: "directory", Type: "readonly_code", Prompt: questionnaire.Keyed("workspace.directory", "Pasta do workspace"), Content: directory},
-			{ID: "name", Type: "text", Prompt: questionnaire.Keyed("workspace.renamePlaceholder", "Nome do workspace"), Required: true, Default: filepath.Base(directory), AutoFocus: true},
+			{ID: "name", Type: "text", Prompt: questionnaire.Keyed("workspace.renamePlaceholder", "Nome do workspace"), Required: true, Default: defaultName, AutoFocus: true},
 		},
 	})
 	if err != nil {

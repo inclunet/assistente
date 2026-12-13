@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -276,6 +278,113 @@ func TestOpenEditorFilePaths_SkipsEmptyAndRelativePaths(t *testing.T) {
 	}
 	if paths[0] != filepath.Clean(absPath) {
 		t.Errorf("expected %s, got %s", filepath.Clean(absPath), paths[0])
+	}
+}
+
+func TestSwitchToActiveWorkspaceKeepsPendingTabsAfterWriteFailure(t *testing.T) {
+	manager := newTestManager(t, t.TempDir())
+	directory := t.TempDir()
+	if err := manager.Initialize(directory); err != nil {
+		t.Fatal(err)
+	}
+	id := manager.ActiveID()
+	document := filepath.Join(directory, assistenteDir, workspaceFile)
+	if err := os.Chmod(document, 0444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(document, 0644) })
+
+	tab := Tab{ID: "pending-editor", Type: TabTypeEditor, Title: "Editor pendente"}
+	if err := manager.AddTab(tab); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected editor save to fail with a permission error: %v", err)
+	}
+	if manager.Active().FindTab(tab.ID) == nil {
+		t.Fatal("pending tab was lost before reselecting")
+	}
+	if err := os.Chmod(document, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	active, err := manager.Switch(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.FindTab(tab.ID) == nil || active.Tabs.Active != tab.ID {
+		t.Fatalf("reselecting workspace lost pending state: %+v", active.Tabs)
+	}
+	saved, err := readWorkspaceDocument(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.FindTab(tab.ID) == nil || saved.Tabs.Active != tab.ID {
+		t.Fatalf("reselecting workspace did not persist pending state: %+v", saved.Tabs)
+	}
+}
+
+func TestWorkspaceSwitchCancellationDuringVolumeCheckPreservesOrigin(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	if err := m.Initialize(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := m.CommandSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := m.CreateForCommand(t.Context(), snapshot, "destino", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.checkStartupWritable = func(string) error {
+		cancel()
+		return nil
+	}
+	if _, err := m.SwitchFrom(ctx, snapshot.WorkspaceID, destination.ID, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("switch result after cancellation: %v", err)
+	}
+	index, err := m.loadIndex()
+	if err != nil || index.LastOpened != snapshot.WorkspaceID || m.ActiveID() != snapshot.WorkspaceID {
+		t.Fatalf("switch published after cancellation: %+v %v", index, err)
+	}
+}
+
+func TestUpdateTabRejectsWorkspaceMismatchWithSameTabID(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	if err := m.Initialize(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	origin := m.ActiveID()
+	snapshot, err := m.CommandSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := m.CreateForCommand(t.Context(), snapshot, "destino", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tabID = "same-tab"
+	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, Title: "origem"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Switch(destination.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddTab(Tab{ID: tabID, Type: TabTypeEditor, Title: "destino"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.UpdateTab(tabID, map[string]any{"expected_workspace_id": origin, "title": "tardio"}); err == nil {
+		t.Fatal("accepted stale update for another workspace")
+	}
+	if title := m.Active().FindTab(tabID).Title; title != "destino" {
+		t.Fatalf("modified destination tab: %q", title)
+	}
+	if err := m.UpdateTab(tabID, map[string]any{"expected_workspace_id": destination.ID, "title": "confirmado"}); err != nil {
+		t.Fatal(err)
+	}
+	if title := m.Active().FindTab(tabID).Title; title != "confirmado" {
+		t.Fatalf("did not apply matching update: %q", title)
 	}
 }
 

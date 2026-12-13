@@ -53,6 +53,7 @@ O índice YAML também tem gravações independentes que podem falhar parcialmen
 - Ausência do documento, inclusive em uma pasta acessível, não comprova exclusão:
   o volume pode estar desmontado. Preservar a referência e permitir remoção
   explícita pela lista, com confirmação; não introduzir sentinelas ou seleção de banco.
+- No chat do desktop, as ferramentas `workspace_list` e `workspace_get` consultam o índice sob demanda. As mutações `workspace_create`, `workspace_rename`, `workspace_switch` e `workspace_delete` exigem habilitação pelo perfil e usam a identidade admitida do turno. Antes de consultar ou alterar workspaces, as tools revalidam o cofre e a sessão do sistema operacional do desktop. A criação reutiliza o seletor de pasta e o formulário do desktop. A remoção confirma nome e pasta, revalida o documento e preserva a pasta e os demais arquivos.
 - Na lista, Delete pede confirmação para remover workspace não ativo; F2
   permite renomear. Integrar ao catálogo/resolvedor e preservar foco da lista.
 - Falhas de leitura/gravação devem ser propagadas. Não apresentar sucesso nem

@@ -102,6 +102,7 @@ async function dispatchPreparedWorkspaceChatOpen(tabId: string) {
 function resetWorkspaceChatModalState() {
   useWorkspaceChatModalStore.setState({
     isOpen: false,
+    boundWorkspaceId: null,
     boundTabId: null,
     boundConversationId: null,
     boundSurface: null,
@@ -543,7 +544,7 @@ describe('workspaceChatModalStore.setBoundConversation', () => {
       tabId: 'tab-editor',
     });
     await vi.waitFor(() => {
-      expect(mockUpdateTab).toHaveBeenCalledWith('tab-editor', { conversation_id: '2' });
+      expect(mockUpdateTab).toHaveBeenCalledWith('tab-editor', { conversation_id: '2', expected_workspace_id: 'workspace-1' });
     });
   });
 
@@ -564,13 +565,13 @@ describe('workspaceChatModalStore.setBoundConversation', () => {
 
     // Enquanto a 1ª não resolve, nada mais é persistido (escritas encadeadas).
     expect(mockUpdateTab).toHaveBeenCalledTimes(1);
-    expect(mockUpdateTab).toHaveBeenLastCalledWith('tab-editor', { conversation_id: '2' });
+    expect(mockUpdateTab).toHaveBeenLastCalledWith('tab-editor', { conversation_id: '2', expected_workspace_id: 'workspace-1' });
 
     resolveFirst();
 
     // Ao liberar a fila, a troca intermediária ('3') é pulada: persiste só a última.
     await vi.waitFor(() => {
-      expect(mockUpdateTab).toHaveBeenLastCalledWith('tab-editor', { conversation_id: '4' });
+      expect(mockUpdateTab).toHaveBeenLastCalledWith('tab-editor', { conversation_id: '4', expected_workspace_id: 'workspace-1' });
     });
     expect(mockUpdateTab).toHaveBeenCalledTimes(2);
     expect(useWorkspaceChatModalStore.getState().boundConversationId).toBe('4');
@@ -608,9 +609,9 @@ describe('workspaceChatModalStore.setBoundConversation', () => {
     // Cadeias são independentes por aba: a persistência da aba B acontece sem
     // esperar a pendente da aba A, e não a invalida.
     await vi.waitFor(() => {
-      expect(mockUpdateTab).toHaveBeenCalledWith('tab-chat', { conversation_id: '11' });
+      expect(mockUpdateTab).toHaveBeenCalledWith('tab-chat', { conversation_id: '11', expected_workspace_id: 'workspace-1' });
     });
-    expect(mockUpdateTab).toHaveBeenCalledWith('tab-editor', { conversation_id: '2' });
+    expect(mockUpdateTab).toHaveBeenCalledWith('tab-editor', { conversation_id: '2', expected_workspace_id: 'workspace-1' });
     expect(mockUpdateTab).toHaveBeenCalledTimes(2);
 
     resolveFirst();

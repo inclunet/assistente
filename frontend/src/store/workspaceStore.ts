@@ -24,6 +24,7 @@ import { workspace } from '../../wailsjs/go/models';
 import i18next from 'i18next';
 import { announce } from '../hooks/useAnnouncer';
 import { isModalOpen } from '../lib/modalRegistry';
+import { scheduleDefaultFocusRestore } from '../lib/deferredDefaultFocus';
 import { waitForWailsBridge } from '../lib/waitForWailsBridge';
 import { setActiveWorkspaceTabForWorkspace } from '../lib/workspaceNavigationWails';
 import { useAuthStore } from './authStore';
@@ -183,6 +184,7 @@ let bootstrapInProgress = false;
 let listenersReady = false;
 let snapshotGeneration = 0;
 let workspaceNavigationGeneration = 0;
+let committedWorkspaceSwitches = 0;
 let activationBusy = false;
 const activationQueue: Array<(markFailed: () => void) => Promise<void>> = [];
 let activationDrainPromise: Promise<boolean> = Promise.resolve(true);
@@ -296,6 +298,8 @@ function clearWorkspaceWarnings() {
 }
 
 export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
+  const editorCloseFocus = new Map<string, NonNullable<ReturnType<typeof captureWorkspaceTabCloseFocus>>>();
+
   const applyWorkspaceSnapshot = (raw: unknown, trustedBootstrap = false): boolean => {
     if (bootstrapInProgress && !trustedBootstrap) return false;
     const incoming = parseWorkspaceSnapshot(raw);
@@ -310,6 +314,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     const nextWorkspace = backendWorkspaceToFrontend(incoming.payload as BackendWorkspacePayload);
     const previous = get().workspace;
     const session = useAuthStore.getState().user;
+    const switched = previous !== null && previous.id !== nextWorkspace.id;
     if (session && previous?.id === nextWorkspace.id) {
       const open = new Set(nextWorkspace.tabs.map(tab => tab.id));
       for (const tab of previous.tabs) {
@@ -326,7 +331,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       useUIStore.getState().removeToast(startupWarningId);
       startupWarningId = undefined;
     }
-    if (get().workspace && get().workspace?.id !== nextWorkspace.id) {
+    if (switched) {
+      committedWorkspaceSwitches += 1;
       if (writeWarning && writeWarning.workspaceId !== nextWorkspace.id) {
         useUIStore.getState().removeToast(writeWarning.id);
         writeWarning = undefined;
@@ -334,6 +340,24 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       workspaceNavigationGeneration += 1;
       activationSeqId += 1;
       pendingActivation = null;
+
+      // Any accepted snapshot can be the first to show the new workspace.
+      const focused = document.activeElement;
+      const preparedEditor = previous.activeTabId ? editorCloseFocus.get(previous.activeTabId) : undefined;
+      const workspaceControl = focused?.closest('.workspace-layout .ws-content__panel, .workspace-layout button[role="tab"][data-tab-value]');
+      if (session && !isModalOpen() && document.hasFocus() &&
+          (workspaceControl || preparedEditor?.ownsFocusForNavigation())) {
+        const generation = workspaceNavigationGeneration;
+        const route = window.location.hash;
+        scheduleDefaultFocusRestore({
+          isCurrent: () => {
+            const auth = useAuthStore.getState();
+            return auth.isAuthenticated && auth.user?.userId === session.userId && auth.user.sessionId === session.sessionId &&
+              workspaceNavigationGeneration === generation && get().workspace?.id === nextWorkspace.id &&
+              window.location.hash === route && document.hasFocus();
+          },
+        });
+      }
     }
     const pending = pendingActivation;
     if (pending && pending.workspaceId === nextWorkspace.id) {
@@ -344,6 +368,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       if (pending.settled) pendingActivation = null;
     }
     set({ workspace: nextWorkspace });
+    if (switched) announce(i18next.t('workspace.announce.workspaceSwitched', { name: nextWorkspace.name }));
     return true;
   };
 
@@ -480,7 +505,6 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
   setupEventListeners: () => {
     const unsubs: Array<() => void> = [];
-    const editorCloseFocus = new Map<string, NonNullable<ReturnType<typeof captureWorkspaceTabCloseFocus>>>();
     listenersReady = true;
 
     unsubs.push(EventsOn('workspace:write_permission_failed', (payload: unknown) => {
@@ -495,9 +519,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     }));
 
     unsubs.push(EventsOn('workspace:default_profile_changed', (bws: unknown) => { applyWorkspaceSnapshot(bws); }));
-    unsubs.push(EventsOn('workspace:switched', (bws: unknown) => {
-      applyWorkspaceSnapshot(bws);
-    }));
+    unsubs.push(EventsOn('workspace:switched', (bws: unknown) => { applyWorkspaceSnapshot(bws); }));
 
     unsubs.push(EventsOn('workspace:renamed', (bws: unknown) => {
       applyWorkspaceSnapshot(bws);
@@ -639,7 +661,6 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     pendingActivation = null;
     const bws = await SwitchWorkspace(workspaceId);
     applyWorkspaceSnapshot(bws);
-    announce(i18next.t('workspace.announce.workspaceSwitched', { name: bws.name }));
   },
 
   renameWorkspace: async (workspaceId, newName) => {
@@ -880,9 +901,14 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
   },
 
   updateTab: async (tabId, updates) => {
-    await UpdateWorkspaceTab(tabId, updates);
+    const originId = get().workspace?.id;
+    const generation = snapshotGeneration;
+    const switchCount = committedWorkspaceSwitches;
+    const payload = originId ? { expected_workspace_id: originId, ...updates } : updates;
+    await UpdateWorkspaceTab(tabId, payload);
     set(state => {
-      if (!state.workspace) return state;
+      if (!state.workspace || state.workspace.id !== originId || generation !== snapshotGeneration ||
+          switchCount !== committedWorkspaceSwitches) return state;
       return {
         workspace: {
           ...state.workspace,

@@ -92,6 +92,21 @@ describe('captureWorkspaceTabCloseFocus', () => {
     expect(document.activeElement).toBe(moved ? f.successorButton : f.successorRoot);
   });
 
+  it('preserva a origem do foco quando a preparação do editor torna o painel inerte', () => {
+    const f = fixture();
+    f.input.focus();
+    const lease = f.capture();
+    expect(lease?.ownsFocusForNavigation()).toBe(true);
+
+    f.sourceRoot.inert = true;
+    f.input.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(lease?.ownsFocusForNavigation()).toBe(true);
+
+    f.successorButton.focus();
+    expect(lease?.ownsFocusForNavigation()).toBe(false);
+  });
+
   it('foca a sucessora pelo handler imediato e anuncia o fechamento', () => {
     const f = fixture();
     f.input.focus();
