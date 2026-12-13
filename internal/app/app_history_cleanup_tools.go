@@ -59,7 +59,7 @@ func (deleteConversationsTool) Parameters() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"selection":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","properties":{"id":{"type":"string"},"last_activity":{"type":"string"}},"required":["id","last_activity"],"additionalProperties":false}}},"required":["selection"],"additionalProperties":false}`)
 }
 func (deleteConversationsTool) CatalogMetadata() tools.CatalogMetadata {
-	return tools.CatalogMetadata{Category: "history", Class: "app_tool", Package: "history", Risk: "write"}
+	return tools.CatalogMetadata{Category: "history", Class: "app_tool", Package: "history", Risk: "destructive"}
 }
 
 func decodeCleanupArgs(raw json.RawMessage, v any) error {

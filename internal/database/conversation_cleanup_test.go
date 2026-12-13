@@ -91,6 +91,15 @@ func TestCleanupHistoryPageAndAtomicSelection(t *testing.T) {
 
 func TestCleanupActivityIndex(t *testing.T) {
 	setupTestDB(t)
+	if err := ensureSchemaMigrationsTable(DB()); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateChatMessageActivityIndex(DB()); !errors.Is(err, errMigrationDeferred) {
+		t.Fatalf("migração antecipada: %v", err)
+	}
+	if err := recordMigration(DB(), migration{Version: 19, Name: "cutover"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := migrateChatMessageActivityIndex(DB()); err != nil {
 		t.Fatal(err)
 	}

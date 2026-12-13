@@ -23,7 +23,11 @@ type CleanupPage struct {
 type cleanupCursor struct{ Before, Activity, ID string }
 
 func migrateChatMessageActivityIndex(db *gorm.DB) error {
-	if !db.Migrator().HasTable("chat_messages") {
+	applied, err := appliedMigrationVersions(db)
+	if err != nil {
+		return err
+	}
+	if !applied[19] {
 		return errMigrationDeferred
 	}
 	return deferIfErr(db.Exec("CREATE INDEX IF NOT EXISTS idx_chat_messages_activity ON chat_messages(conversation_id, julianday(updated_at))").Error)
