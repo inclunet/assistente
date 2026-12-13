@@ -5,7 +5,7 @@ import type { EditorLike } from './richMarkdownSync';
 
 type MarkdownSyncLike = {
   getMarkdownNow: (editor: EditorLike) => string;
-  flushNow: (editor: EditorLike) => void;
+  flushNow: (editor: EditorLike) => boolean | void;
 };
 
 type Args = {
@@ -35,7 +35,7 @@ export function useRichTextEditorHandle({
       },
       flushMarkdown: () => {
         if (!editor || live.current.editor !== editor) return;
-        live.current.markdownSync.flushNow(editor);
+        return live.current.markdownSync.flushNow(editor);
       },
       openLinkDialog: async () => {
         if (live.current.editor !== editor) return;

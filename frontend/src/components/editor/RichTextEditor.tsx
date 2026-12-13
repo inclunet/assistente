@@ -27,7 +27,7 @@ export interface RichTextEditorProps {
 
 export type RichTextEditorHandle = {
   getMarkdown: () => string;
-  flushMarkdown: () => void;
+  flushMarkdown: () => boolean | void;
   openLinkDialog: () => Promise<void>;
 };
 

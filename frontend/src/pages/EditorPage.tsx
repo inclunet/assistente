@@ -176,7 +176,6 @@ export default function EditorPage({ documentId, workspaceTab, isPanelActive = t
     currentDocumentId,
     activeTab,
     allDocs,
-    documents,
   });
   const sessionLoadedRef = useRef(sessionLoaded);
   sessionLoadedRef.current = sessionLoaded;
@@ -220,8 +219,7 @@ export default function EditorPage({ documentId, workspaceTab, isPanelActive = t
       const st = useEditorStore.getState();
       const tab = currentDocumentId ? st.documents[currentDocumentId] ?? null : null;
       if (!tab || tab.mode !== 'rich') return true;
-      richEditorHandleRef.current?.flushMarkdown?.();
-      return true;
+      return richEditorHandleRef.current?.flushMarkdown?.() !== false;
     } catch {
       return false;
     }

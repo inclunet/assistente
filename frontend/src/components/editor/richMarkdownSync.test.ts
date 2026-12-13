@@ -376,3 +376,16 @@ describe('richMarkdownSync', () => {
     expect(onMarkdownChange).toHaveBeenCalledTimes(1);
   });
 });
+
+it('falha do serializador mantém o conteúdo; um documento vazio válido continua editável', () => {
+  const refs = createRichMarkdownSyncRefs('original');
+  const onMarkdownChange = vi.fn();
+  const read = vi.fn((): string => { throw new Error('invalid document'); });
+  const editor = { storage: { markdown: { getMarkdown: read } } };
+  onUpdate({ refs, ctx: { editor }, onMarkdownChange, debounceMs: 0 });
+  expect(flushNow({ refs, editor, onMarkdownChange })).toBe(false);
+  expect(onMarkdownChange).not.toHaveBeenCalled();
+  read.mockReturnValue('');
+  expect(flushNow({ refs, editor, onMarkdownChange })).toBe(true);
+  expect(onMarkdownChange).toHaveBeenCalledWith('');
+});

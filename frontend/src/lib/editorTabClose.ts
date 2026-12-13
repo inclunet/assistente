@@ -19,15 +19,25 @@ export function registerEditorCloseWriter(id: string, write: () => Promise<boole
   return () => { if (writers.get(id) === write) writers.delete(id); };
 }
 
-export async function prepareEditorClose(id: string): Promise<() => void> {
-  if (pending.has(id)) throw new Error('Editor close already pending');
+export class EditorClosePending extends Error {}
+
+export async function prepareEditorClose(id: string, signal?: AbortSignal): Promise<() => void> {
+  if (pending.has(id)) throw new EditorClosePending('Editor close already pending');
   pending.add(id);
   notify();
-  const release = () => { pending.delete(id); notify(); };
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    signal?.removeEventListener('abort', release);
+    pending.delete(id);
+    notify();
+  };
+  signal?.addEventListener('abort', release, { once: true });
   try {
     const writer = writers.get(id);
     const doc = useEditorStore.getState().documents[id];
-    if (writer ? !await writer() : doc?.isDirty || doc?.hasLocalChanges) {
+    if (signal?.aborted || (writer ? !await writer() : doc?.isDirty) || signal?.aborted) {
       throw new Error('Editor changes could not be saved');
     }
     return release;

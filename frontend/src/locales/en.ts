@@ -2141,6 +2141,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         assistedReloaded: 'Assistant change applied to the editor',
         savedAs: 'Saved to new file',
         overwritten: 'Overwritten on disk',
+        closedDraftPath: 'Draft saved to {{path}}. Use Open file to reopen it.',
         closeSaveFailed: 'Could not save the edit. The tab is still open.',
         fileModified: 'File was modified outside the Assistant. Choose how to resolve.',
         fileSaved: 'File saved',

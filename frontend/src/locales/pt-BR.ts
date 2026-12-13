@@ -2142,6 +2142,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
         assistedReloaded: 'Alteração do Assistente aplicada no editor',
         savedAs: 'Salvo em novo arquivo',
         overwritten: 'Sobrescrito no disco',
+        closedDraftPath: 'Rascunho salvo em {{path}}. Use Abrir arquivo para voltar a ele.',
         closeSaveFailed: 'Não foi possível salvar a edição. A aba continua aberta.',
         fileModified: 'Arquivo foi modificado fora do Assistente. Escolha como resolver.',
         fileSaved: 'Arquivo salvo',
