@@ -80,6 +80,7 @@ type RejectReasonConfig struct {
 // de edição Antes/Depois) para o host renderizar no body. Resposta em
 // Answers[AnswerActionID].
 type RequestPayload struct {
+	SessionID   string           `json:"sessionId,omitempty"`
 	ID          string           `json:"id"`
 	Kind        string           `json:"kind,omitempty"`
 	Severity    DecisionSeverity `json:"severity,omitempty"`
@@ -211,6 +212,9 @@ func (m *Manager) RequestQuestionnaire(ctx context.Context, payload RequestPaylo
 	}
 	// kind/body/hint/actions só existem em kind=decision: incluí-los sempre
 	// mandaria campos vazios para todo formulário, poluindo o contrato.
+	if payload.SessionID != "" {
+		eventData["sessionId"] = payload.SessionID
+	}
 	if req.Kind != "" {
 		eventData["kind"] = req.Kind
 	}

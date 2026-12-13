@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EventsOn } from '@wailsjs/runtime/runtime';
 
+import { useAuthStore } from '../store/authStore';
 import { useUIStore } from '../store/uiStore';
 import type { QuestionnairePayload } from '../components/ui/QuestionnaireDialog';
 import type { DialogCommandScope } from '../lib/commandBridge';
@@ -47,7 +48,8 @@ export function useBackendQuestionnaire(onOpen?: () => void): BackendQuestionnai
   onOpenRef.current = onOpen;
 
   useEffect(() => {
-    const unsub = EventsOn(QUESTIONNAIRE_EVENT, (payload: QuestionnairePayload) => {
+    const unsub = EventsOn(QUESTIONNAIRE_EVENT, (payload: QuestionnairePayload & { sessionId?: string }) => {
+      if (payload?.sessionId && payload.sessionId !== useAuthStore.getState().user?.sessionId) return;
       // Perguntas consecutivas compartilham o foco de origem; não capturar um
       // controle do diálogo anterior que será desmontado pela próxima pergunta.
       if (!openIdRef.current) onOpenRef.current?.();
