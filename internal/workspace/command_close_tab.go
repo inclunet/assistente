@@ -139,7 +139,10 @@ func (m *Manager) closeTabLocked(ctx context.Context, tabID, replacementChatID s
 
 // WithClosedConversations keeps a concurrent tab open or rebind from crossing the commit.
 func (m *Manager) WithClosedConversations(ctx context.Context, wsID string, ids map[string]bool, fn func() error) error {
-	m.mu.RLock()
+	// SQLite already owns the writer; a workspace mutation may need that same writer.
+	if !m.mu.TryRLock() {
+		return errors.New("workspace is changing; retry the cleanup")
+	}
 	defer m.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
 		return err
