@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"assistente/internal/chat"
@@ -15,6 +17,12 @@ import (
 	"assistente/internal/workspace"
 	"github.com/google/uuid"
 )
+
+type editorCloseTestEmitter struct{ globalJobTestEmitter }
+
+func (editorCloseTestEmitter) PrepareEditorClose(context.Context, string, string, string) (func(), error) {
+	return func() {}, nil
+}
 
 func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 	a, cid, ctx := chatActionFixture(t)
@@ -56,10 +64,21 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.toolRegistry.MustRegister(tools.NewCatalogTool(catalog))
-	names := []string{"rename_conversation", "close_conversation"}
+	defaultPolicy := chat.NewToolSelectionPolicy(a.toolRegistry).ResolveEffectiveToolPolicy(chat.ProfileToolConfig{ToolPolicyDefault: "on_demand"})
+	if !slices.Contains(defaultPolicy.CatalogVisibleNames(), "workspace_list_tabs") || slices.Contains(defaultPolicy.PreloadedNames(), "workspace_list_tabs") {
+		t.Fatal("inventory must be discoverable on demand")
+	}
+	disabledPolicy := chat.NewToolSelectionPolicy(a.toolRegistry).ResolveEffectiveToolPolicy(chat.ProfileToolConfig{ToolPolicyDefault: "on_demand", ToolPolicy: map[string]string{"workspace_list_tabs": "disabled"}})
+	if slices.Contains(disabledPolicy.CatalogVisibleNames(), "workspace_list_tabs") {
+		t.Fatal("disabled inventory is visible")
+	}
+	if _, ok := a.toolRegistry.Get("close_conversation"); ok {
+		t.Fatal("obsolete tool still registered")
+	}
+	names := []string{"rename_conversation", "workspace_close_tab", "workspace_list_tabs"}
 	for _, state := range []string{"preloaded", "on_demand"} {
 		policy := chat.NewToolSelectionPolicy(a.toolRegistry).ResolveEffectiveToolPolicy(chat.ProfileToolConfig{
-			ToolPolicyDefault: "disabled", ToolPolicy: map[string]string{tools.ToolCatalogName: "preloaded", names[0]: state, names[1]: state},
+			ToolPolicyDefault: "disabled", ToolPolicy: map[string]string{tools.ToolCatalogName: "preloaded", names[0]: state, names[1]: state, names[2]: state},
 		})
 		runtime := tools.ToolCatalogRuntime{ConversationID: cid, ProfileSlug: "techsupport", Store: tools.NewLoadedToolStore(), VisibleNames: policy.CatalogVisibleNames(), PreloadedNames: policy.PreloadedNames(), ControlPlane: []string{tools.ToolCatalogName}}
 		c := tools.WithToolCatalogRuntime(turn, runtime)
@@ -118,10 +137,96 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(turn, names[0], `{"title":"bad","conversation_id":"`+other.ID+`"}`, true)
-	call(turn, names[1], `{"tab_id":"`+otherTab+`"}`, true)
+	call(turn, names[1], `{"tab_id":"`+otherTab+`","index":0}`, true)
 	spoof := invocationctx.With(turn, invocationctx.InvocationContext{ConversationID: foreign.ID, TurnID: "test-turn"})
 	call(spoof, names[0], `{"title":"bad"}`, true)
 	call(database.WithUserID(turn, "another-user"), names[1], `{}`, true)
+	if err := a.workspaceMgr.AddTab(workspace.Tab{ID: uuid.NewString(), Type: workspace.TabTypeChat, ConversationID: foreign.ID, Title: "foreign-private"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.workspaceMgr.SetActiveTab(otherTab); err != nil {
+		t.Fatal(err)
+	}
+	result := call(turn, names[2], `{"type":"chat"}`, false)
+	var listed struct {
+		Tabs []struct {
+			Active         bool
+			ConversationID string `json:"conversation_id"`
+		}
+	}
+	if json.Unmarshal([]byte(result.Content), &listed) != nil || strings.Contains(result.Content, "foreign-private") || !slices.ContainsFunc(listed.Tabs, func(tab struct {
+		Active         bool
+		ConversationID string `json:"conversation_id"`
+	}) bool {
+		return tab.Active && tab.ConversationID == other.ID
+	}) {
+		t.Fatalf("unexpected live inventory: %s", result.Content)
+	}
+	if err := db.AutoMigrate(&database.TaskList{}); err != nil {
+		t.Fatal(err)
+	}
+	list := database.TaskList{UserID: a.currentUserID, Title: "list"}
+	if err := db.Create(&list).Error; err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "notes.md")
+	for _, tab := range []workspace.Tab{
+		{ID: uuid.NewString(), Type: workspace.TabTypeEditor, State: map[string]any{"filePath": file, "selection": "secret-text"}},
+		{ID: uuid.NewString(), Type: workspace.TabTypeEditor},
+		{ID: uuid.NewString(), Type: workspace.TabTypeTerminal, State: map[string]any{"sessionId": "terminal-ref", "output": "secret-text"}},
+		{ID: uuid.NewString(), Type: workspace.TabTypeTasklist, State: map[string]any{"tasklistId": list.ID}},
+		{ID: uuid.NewString(), Type: workspace.TabTypeTasklist, Title: "foreign-private", State: map[string]any{"tasklistId": "unowned"}},
+	} {
+		if err := a.workspaceMgr.AddTab(tab); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		filter    string
+		count     int
+		key, want string
+	}{{"editor", 3, "file_path", file}, {"terminal", 1, "session_id", "terminal-ref"}, {"tasklist", 1, "task_list_id", list.ID}} {
+		r := call(turn, names[2], `{"type":"`+tc.filter+`"}`, false)
+		var out struct{ Tabs []map[string]any }
+		if json.Unmarshal([]byte(r.Content), &out) != nil || len(out.Tabs) != tc.count || !slices.ContainsFunc(out.Tabs, func(row map[string]any) bool { return row[tc.key] == tc.want }) || strings.Contains(r.Content, "secret-text") || strings.Contains(r.Content, "foreign-private") {
+			t.Fatalf("%s: %s", tc.filter, r.Content)
+		}
+		if tc.filter == "editor" && out.Tabs[len(out.Tabs)-1]["draft"] != true {
+			t.Fatal(out.Tabs)
+		}
+	}
+	if err := a.workspaceMgr.SetActiveTab(otherTab); err != nil {
+		t.Fatal(err)
+	}
+	call(turn, names[2], `{"type":"unknown"}`, true)
+	call(channelTurn, names[2], `{}`, true)
+	call(invocationctx.WithVerifiedWorkspaceID(turn, "stale"), names[2], `{}`, true)
+	call(turn, names[1], `{"conversation_id":"`+foreign.ID+`"}`, true)
+	rawFile, _ := json.Marshal(map[string]string{"file_path": file})
+	call(turn, names[1], string(rawFile), true)
+	a.emitter = editorCloseTestEmitter{func(string, any) {}}
+	for _, kind := range []string{"editor", "tasklist", "chat"} {
+		r := call(turn, "workspace_new_tab", `{"type":"`+kind+`"}`, false)
+		var created struct {
+			ID string `json:"tab_id"`
+		}
+		if err := json.Unmarshal([]byte(r.Content), &created); err != nil || created.ID == "" {
+			t.Fatal(r, err)
+		}
+		if err := a.workspaceMgr.SetActiveTab(otherTab); err != nil {
+			t.Fatal(err)
+		}
+		call(turn, names[1], `{"tab_id":"`+created.ID+`"}`, false)
+		if current := a.workspaceMgr.Active(); current.FindTab(created.ID) != nil || current.Tabs.Active != otherTab {
+			t.Fatal("wrong background closure", current.Tabs)
+		}
+	}
+	for _, selector := range []map[string]any{{"file_path": file}, {"session_id": "terminal-ref"}, {"task_list_id": list.ID}} {
+		raw, _ := json.Marshal(selector)
+		call(turn, names[1], string(raw), false)
+	}
+	call(turn, names[1], `{"index":0}`, false)
+	call(turn, "workspace_new_tab", `{"type":"terminal","cmd":"no"}`, true)
 	owner := a.currentUserID
 	a.setCurrentUserID("another-user")
 	call(turn, names[1], `{}`, true)
@@ -130,8 +235,8 @@ func TestConversationToolsFromAdmittedTurn(t *testing.T) {
 	call(turn, names[0], `{"title":"renamed"}`, false)
 	var removed *workspace.Workspace
 	a.emitter = globalJobTestEmitter(func(event string, data any) {
-		if event == "workspace:conversation_tab_closed" {
-			closed := data.(conversationTabClosedEvent)
+		if event == "workspace:tool_tab_closed" {
+			closed := data.(toolTabClosedEvent)
 			if closed.UserID != owner || closed.SessionID != a.currentAuthUser.SessionID || closed.TabID != src {
 				t.Fatalf("wrong event origin: %+v", closed)
 			}
