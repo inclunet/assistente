@@ -11,7 +11,9 @@ As buscas locais por nome de arquivo e por conteúdo têm um orçamento de 30 se
 
 Na busca por nome, `src/**/*.go` encontra arquivos Go diretamente em `src` e em suas subpastas. Para procurar nomes que contenham “mid” ou “H1”, faça buscas separadas com `**/*mid*` e `**/*H1*`. A ferramenta explica esse formato ao receber alternativas entre chaves.
 
-Quando o perfil permite, peça ao chat para renomear a conversa atual (`rename_conversation`) ou fechar a aba que iniciou o turno (`close_conversation`). Fechar a aba preserva as mensagens e permite reabrir a conversa pelo histórico. Ao fechar a aba em primeiro plano com o foco nela, o foco passa para a área padrão da aba sucessora. Fechar uma aba em segundo plano preserva o foco. A última aba é substituída por um chat vazio.
+Quando o perfil permite, peça ao chat para renomear a conversa atual (`rename_conversation`) ou fechar uma aba do workspace (`workspace_close_tab`). Use o `tab_id` da listagem, o índice atual a partir de zero ou a referência exata `conversation_id`, `session_id`, `task_list_id` ou `file_path`. Com `{}`, fecha a aba que iniciou o turno. Se a referência corresponder a mais de uma aba, use o `tab_id`. Fechar a aba preserva as mensagens e permite reabrir a conversa pelo histórico. Ao fechar a aba em primeiro plano com o foco nela, o foco passa para a área padrão da aba sucessora. Fechar uma aba em segundo plano preserva o foco. A última aba é substituída por um chat vazio.
+
+Ao fechar um editor, pelo chat ou pela interface, o Assistente aguarda a gravação e fecha a aba automaticamente. Se a gravação falhar, a aba continua aberta com a edição disponível. Ao gravar um rascunho para fechar, o aviso informa o caminho do Markdown. Use Abrir arquivo para recuperá-lo.
 
 ## Descoberta e carregamento
 
@@ -316,3 +318,9 @@ Se o aplicativo for reiniciado, a verificação recomeça com segurança; nenhum
 é necessária para retomar a limpeza.
 
 O teto padrão de entrega de resultados é 512 KiB. O espaço disponível na conversa pode ser menor. Quando houver uma prévia retomável, use `read_tool_result` com o `result_id` e o `next_offset` indicados. Resultados nativos estruturados e leituras exatas precisam caber por inteiro. O limite próprio de escrita de `write_file` é 5 MiB. Para argumentos grandes, o histórico registra a omissão do conteúdo e o tamanho dos argumentos, e a ferramenta escreve o arquivo completo.
+
+### Consultar abas abertas
+
+Peça ao chat para listar abas, arquivos abertos, terminais ou listas de tarefas. A ferramenta de leitura `workspace_list_tabs` pode ser carregada pelo catálogo e filtrada por `type` (`chat`, `editor`, `terminal` ou `tasklist`). A consulta preserva o foco. O contexto automático contém apenas o nome do workspace, o total de abas e a aba em primeiro plano. A seleção da superfície continua disponível separadamente.
+
+Para criar e ativar uma nova aba, peça ao chat para usar `workspace_new_tab` com `type` igual a `chat`, `editor`, `terminal` ou `tasklist`. Para abrir um recurso que já existe, use seu link no Assistente.
