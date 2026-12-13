@@ -65,6 +65,7 @@ var goldenBuiltinCatalogMetadata = map[string]tools.CatalogMetadata{
 	"open_deep_link":        {Category: "app", Class: "app_tool", Package: "basic", Risk: "read"},
 	"load_skill":            {Category: "skills", Class: "runtime_control", Package: "skills", Risk: "read"},
 	"subagent":              {Category: "agents", Class: "agent_delegation", Package: "agents", Risk: "write"},
+	"plugin_builder":        {Category: "app", Class: "app_tool", Package: "plugins", Risk: "write"},
 	"plugin":                {Category: "app", Class: "app_tool", Package: "plugins", Risk: "read"},
 	"profile":               {Category: "agents", Class: "profile_control", Package: "agents", Risk: "write"},
 	"tool_catalog":          {Category: "app", Class: "app_tool", Package: "basic", Risk: "read"},
@@ -112,6 +113,7 @@ func builtinsUnderTest() []tools.Tool {
 		skillloader.New(nil, nil),
 		subagent.NewWithProvider(nil),
 		profiletool.New(nil, nil),
+		plugintool.NewBuilder(nil, nil),
 		plugintool.New(nil, nil),
 		tools.NewCatalogTool(nil),
 	}

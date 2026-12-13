@@ -155,7 +155,7 @@ func (api *Plugins) BuilderSourceComponents() (*plugins.BuilderSourceCatalog, er
 	var catalog *plugins.BuilderSourceCatalog
 	err := api.withRepositorySession(func(ctx context.Context, i *plugins.Inventory, _ func() (string, error), admit commandsecurity.Admission) error {
 		var err error
-		catalog, err = i.BuilderSourceComponents(ctx)
+		catalog, err = i.BuilderSourceComponents(ctx, true)
 		if err != nil {
 			return err
 		}

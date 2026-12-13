@@ -45,7 +45,7 @@ func TestBuilderTeamPackageLifecycleAcrossAccounts(t *testing.T) {
 	inventory := NewInventory(db).WithJobRefresh(func(context.Context, string, commandsecurity.Admission) error { return nil })
 	admit := func(_ *gorm.DB, commit func() error) error { return commit() }
 	installBuilderTeamSources(t, builder, author, admit)
-	sources, err := builder.BuilderSourceComponents(author)
+	sources, err := builder.BuilderSourceComponents(author, true)
 	must(err)
 	for _, source := range sources.Options {
 		if source.Name != "other.md" {
