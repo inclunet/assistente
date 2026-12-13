@@ -1,7 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { formatToolPresentation, presentTool } from './toolPresentation';
 
+import ptBR from '../locales/pt-BR';
+import en from '../locales/en';
+import es from '../locales/es';
+
 describe('presentTool', () => {
+  it('localiza as operações nativas e as ações do catálogo nos três idiomas', () => {
+    const variants: Record<string, string> = { loadTools: 'load', unloadTools: 'unload', listLoaded: 'list_loaded' };
+    for (const [key, labels] of Object.entries(ptBR.translation.chat.nativeTool)) {
+      const action = variants[key];
+      const args = JSON.stringify({ action, query: 'segredo', ids: ['privado'] });
+      const result = presentTool(action ? 'tool_catalog' : key, 'builtin', undefined, args);
+      expect(result).toEqual({ labelKey: `chat.nativeTool.${key}.running`, completedLabelKey: `chat.nativeTool.${key}.done` });
+      for (const locale of [en, es, ptBR]) {
+        const entries = locale.translation.chat.nativeTool;
+        const entry = entries[key as keyof typeof entries];
+        expect(entry.running.trim()).toBeTruthy();
+        expect(entry.done.trim()).toBeTruthy();
+      }
+      expect(labels.running).not.toBe(labels.done);
+    }
+  });
+
+  it('descreve o pedido concluído mesmo quando o catálogo recusa todos os itens', () => {
+    // O catálogo pode responder com sucesso e count=0. O card recebe apenas a prévia da entrada.
+    expect(ptBR.translation.chat.nativeTool.loadTools.done).toBe('Solicitou o carregamento de ferramentas');
+    expect(ptBR.translation.chat.nativeTool.unloadTools.done).toBe('Solicitou a remoção de ferramentas da sessão');
+  });
+
+  it('mantém o catálogo identificável com prévia incompleta e respeita a origem da chamada', () => {
+    expect(presentTool('tool_catalog', 'builtin', undefined, '{"action":')).toEqual({
+      labelKey: 'chat.nativeTool.tool_catalog.running', completedLabelKey: 'chat.nativeTool.tool_catalog.done',
+    });
+    expect(presentTool('tool_catalog', 'builtin', undefined, '{"bytes":74,"fields":["tool_call"]}', 'load')).toEqual({
+      labelKey: 'chat.nativeTool.loadTools.running', completedLabelKey: 'chat.nativeTool.loadTools.done',
+    });
+    expect(presentTool('tool_catalog', 'builtin', undefined, JSON.stringify({ action: '\u0085load\n' })).labelKey)
+      .toBe('chat.nativeTool.loadTools.running');
+    expect(presentTool('workspace_new_tab', 'mcp_bridge', 'Exemplo').labelKey).toBe('chat.toolMcpProvider');
+    expect(presentTool('delete_conversations', 'acp_agent').labelKey).toBe('chat.toolGeneric');
+  });
+
   it('apresenta uma ferramenta nativa de arquivo sem expor o caminho inteiro', () => {
     const presentation = presentTool('edit_file', 'builtin', undefined, '{"path":"C:\\\\projetos\\\\demo\\\\arquivo.txt"}');
 

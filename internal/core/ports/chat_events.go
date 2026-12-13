@@ -103,6 +103,7 @@ type TurnPatchToolInvocation struct {
 	ResultAvailability string `json:"resultAvailability"`
 	HasSearchResults   bool   `json:"hasSearchResults,omitempty"`
 	SearchResultCount  int    `json:"searchResultCount,omitempty"`
+	CatalogAction      string `json:"catalogAction,omitempty"`
 	SecurityOutcome    string `json:"securityOutcome,omitempty"`
 }
 

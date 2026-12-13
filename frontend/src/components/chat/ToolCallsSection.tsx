@@ -26,8 +26,8 @@ const ToolCallItem = React.memo(function ToolCallItem({ call, tabNavigationEnabl
   const header = React.useRef<HTMLButtonElement>(null);
   const actionsId = React.useId();
   const tabIndex = tabNavigationEnabled ? 0 : -1;
-  const presentation = useMemo(() => presentTool(call.name, call.origin, call.serverLabel, call.inputPreview),
-    [call.name, call.origin, call.serverLabel, call.inputPreview]);
+  const presentation = useMemo(() => presentTool(call.name, call.origin, call.serverLabel, call.inputPreview, call.catalogAction),
+    [call.name, call.origin, call.serverLabel, call.inputPreview, call.catalogAction]);
   const status = displayToolStatus(call.status);
   const label = formatToolPresentation(presentation, (key, values) => t(key, values), status === 'succeeded');
   const active = status === 'running';

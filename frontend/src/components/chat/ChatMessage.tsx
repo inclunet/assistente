@@ -137,6 +137,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = React.memo(({
       call.origin,
       call.serverLabel,
       call.inputPreview,
+      call.catalogAction,
     ),
     (key, values) => t(key, values),
     displayToolStatus(call.status) === 'succeeded',
