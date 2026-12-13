@@ -106,6 +106,14 @@ func (i *Inventory) ExportBuilder(ctx context.Context, project BuilderProject, d
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			pinned, err := root.Stat(".")
+			if err != nil {
+				return ErrBuilderDestination
+			}
+			current, err := os.Stat(filepath.Dir(file))
+			if err != nil || !os.SameFile(pinned, current) {
+				return ErrBuilderDestination
+			}
 			if err := root.Rename(tmp, filepath.Base(file)); err != nil {
 				return ErrBuilderDestination
 			}

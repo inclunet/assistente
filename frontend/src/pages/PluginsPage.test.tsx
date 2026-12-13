@@ -294,12 +294,14 @@ describe('PluginsPage', () => {
     await user.click(await screen.findByRole('tab', {name:'plugins.builder'}));
     for (const revision of [1, 2]) {
       const cell = await screen.findByRole('gridcell', {name:'Kit'});
-      await user.click(within(cell.closest('[role="row"]')!).getByRole('button', {name:'plugins.exportZIP'}));
+      fireEvent.contextMenu(cell);
+      await user.click(await screen.findByRole('menuitem', {name:'plugins.exportZIP'}));
       await user.click(await screen.findByRole('button', {name:'plugins.builderSave'}));
       expect(mocks.saveBuilder).toHaveBeenLastCalledWith(expect.objectContaining({id:'kit', revision}), 'sha');
       if (revision === 1) {
         await screen.findByText('plugins.projectChanged');
         await user.click(screen.getByRole('button',{name:'common.cancel'}));
+        await waitFor(() => expect(document.activeElement?.closest('[role="grid"]')).toBeTruthy());
       }
     }
   });
