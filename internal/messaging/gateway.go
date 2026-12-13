@@ -317,9 +317,9 @@ func (g *Gateway) handleIncoming(ctx context.Context, msg IncomingMessage) {
 	channelMaxHistory := channelCfg.MaxHistory
 	ctx = database.WithUserID(ctx, ownerUserID)
 
-	hasContacts, isAllowed := contacts.IsAuthorized(msg.Channel, maxContacts, msg.From.ID, msg.From.Username)
+	hasContacts, pairingID := contacts.MatchAuthorization(msg.Channel, maxContacts, msg.From.ID, msg.From.Username)
 
-	if hasContacts && !isAllowed {
+	if hasContacts && pairingID == "" {
 		// Limite de contatos atingido e este não está na lista — rejeita silenciosamente
 		logging.Debugf(ctx, "messaging.gateway", "[Gateway] trace=%s conv=? channel=%s contact=%s name=%s msg=%s rejeitada (limite de contatos)",
 			traceID, msg.Channel, maskIdentifier(msg.From.ID), msg.From.DisplayName, msg.ID)
@@ -544,7 +544,7 @@ func (g *Gateway) handleIncoming(ctx context.Context, msg IncomingMessage) {
 	}
 	sendCtx := WithChannelTraceID(ctx, traceID)
 	if lifetime, ok := ctx.Value(channelRegistrationKey{}).(context.Context); ok && channelCfg.ID != "" {
-		sendCtx = context.WithValue(sendCtx, channelInvocationKey{}, ChannelInvocation{Registration: lifetime, Owner: ownerUserID, ChannelID: channelCfg.ID, Channel: msg.Channel, Conversation: conversationID, Contact: msg.From.ID, Username: msg.From.Username})
+		sendCtx = context.WithValue(sendCtx, channelInvocationKey{}, ChannelInvocation{Registration: lifetime, Owner: ownerUserID, PairingID: pairingID, ChannelID: channelCfg.ID, Channel: msg.Channel, Conversation: conversationID, Contact: msg.From.ID, Username: msg.From.Username})
 	}
 	_, err = g.sendMessage(sendCtx, conversationID, msg.Text, mediaJSON, params, msg.Channel)
 	if err != nil {
@@ -748,8 +748,8 @@ type channelInvocationKey struct{}
 
 // ChannelInvocation identifies the registered adapter and authorized sender of a chat turn.
 type ChannelInvocation struct {
-	Registration                                               context.Context
-	Owner, ChannelID, Channel, Conversation, Contact, Username string
+	Registration                                                          context.Context
+	PairingID, Owner, ChannelID, Channel, Conversation, Contact, Username string
 }
 
 // ChannelInvocationFrom returns the origin established after gateway authorization.

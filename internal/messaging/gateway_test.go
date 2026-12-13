@@ -877,7 +877,7 @@ func TestGateway_ChannelOwnerScopesConversation(t *testing.T) {
 		Text:    "Oi",
 	})
 
-	if origin.Owner != ownerID || origin.ChannelID == "" || origin.Conversation != sentConversationID || origin.Contact != "123" {
+	if origin.PairingID == "" || origin.Owner != ownerID || origin.ChannelID == "" || origin.Conversation != sentConversationID || origin.Contact != "123" {
 		t.Fatal(origin)
 	}
 	gateway.Unregister("telegram")

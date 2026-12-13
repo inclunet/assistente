@@ -24,7 +24,7 @@ func (a *App) capturePluginInvocation(ctx context.Context) (commandsecurity.Admi
 func channelPluginAdmission(ctx context.Context, origin messaging.ChannelInvocation) (commandsecurity.Admission, error) {
 	user, err := database.RequireUserID(ctx)
 	inv, ok := invocationctx.Get(ctx)
-	if err != nil || !ok || user != origin.Owner || origin.ChannelID == "" || origin.Conversation != inv.ConversationID || inv.Source != origin.Channel || origin.Registration == nil {
+	if err != nil || !ok || user != origin.Owner || origin.PairingID == "" || origin.ChannelID == "" || origin.Conversation != inv.ConversationID || inv.Source != origin.Channel || origin.Registration == nil {
 		return nil, database.ErrUserScopeRequired
 	}
 	ids := []string{origin.Contact}
@@ -47,14 +47,14 @@ func channelPluginAdmission(ctx context.Context, origin messaging.ChannelInvocat
 			Joins("JOIN conversations ON conversations.user_id = channels.user_id AND conversations.channel = channels.slug").
 			Where("channels.id = ? AND channels.user_id = ? AND channels.enabled = ? AND channels.slug = ?", origin.ChannelID, user, true, origin.Channel).
 			Where("conversations.id = ? AND conversations.contact_id = ?", origin.Conversation, origin.Contact).
-			Where("(channel_contacts.external_id IN ? OR channel_contacts.username IN ?)", ids, ids).
-			Order("channel_contacts.created_at ASC").Take(&row).Error
+			Where("channel_contacts.id = ? AND (channel_contacts.external_id IN ? OR channel_contacts.username IN ?)", origin.PairingID, ids, ids).
+			Take(&row).Error
 		if err != nil {
 			return "", err
 		}
 		return row.ID, nil
 	}
-	contactID, err := lookup(nil)
+	_, err = lookup(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func channelPluginAdmission(ctx context.Context, origin messaging.ChannelInvocat
 		if err != nil {
 			return err
 		}
-		if current != contactID {
+		if current != origin.PairingID {
 			return database.ErrUserScopeRequired
 		}
 		if err := origin.Registration.Err(); err != nil {

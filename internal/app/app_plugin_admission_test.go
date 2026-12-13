@@ -32,7 +32,7 @@ func TestChannelPluginAdmissionRevalidatesSenderInWriteTransaction(t *testing.T)
 	ctx := invocationctx.With(database.WithUserID(t.Context(), user.ID), invocationctx.InvocationContext{Source: ch.Slug, ConversationID: conv.ID})
 	life, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	origin := messaging.ChannelInvocation{Owner: user.ID, ChannelID: ch.ID, Channel: ch.Slug, Conversation: conv.ID, Contact: conv.ContactID, Registration: life}
+	origin := messaging.ChannelInvocation{PairingID: contact.ID, Owner: user.ID, ChannelID: ch.ID, Channel: ch.Slug, Conversation: conv.ID, Contact: conv.ContactID, Registration: life}
 	admit, err := channelPluginAdmission(ctx, origin)
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +49,18 @@ func TestChannelPluginAdmissionRevalidatesSenderInWriteTransaction(t *testing.T)
 		}
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+	contact.ID = ""
+	if err := db.Create(&contact).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := channelPluginAdmission(ctx, origin); err == nil {
+		t.Fatal("turno antigo herdou o novo pareamento")
+	}
+	origin.PairingID = contact.ID
+	admit, err = channelPluginAdmission(ctx, origin)
+	if err != nil {
 		t.Fatal(err)
 	}
 	cancel()
