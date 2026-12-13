@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
+import { useAuthStore } from '../store/authStore';
 import { useBackendQuestionnaire } from './useBackendQuestionnaire';
 import type { QuestionnairePayload } from '../components/ui/QuestionnaireDialog';
 
@@ -51,6 +52,34 @@ describe('useBackendQuestionnaire', () => {
     abrir('pergunta-1');
 
     expect(result.current.data?.id).toBe('pergunta-1');
+  });
+
+  it('ignora decisões de outra sessão mesmo após a troca de sessão do usuário', () => {
+    const savedUser = useAuthStore.getState().user;
+    const onOpen = vi.fn();
+    const receive = (id: string, sessionId: string) => act(() => {
+      handlers['tool:questionnaire']({ id, sessionId, kind: 'decision', title: 'Pergunta', questions: [], actions: [{ id: 'allow', label: 'Permitir' }] });
+    });
+    try {
+      useAuthStore.setState({ user: { userId: 'owner', sessionId: 'first', role: 'user' } });
+      const { result } = renderHook(() => useBackendQuestionnaire(onOpen));
+      receive('foreign', 'second');
+      expect(result.current.data).toBeNull();
+      expect(onOpen).not.toHaveBeenCalled();
+
+      useAuthStore.setState({ user: { userId: 'owner', sessionId: 'second', role: 'user' } });
+      receive('current', 'second');
+      const scope = result.current.scope;
+      expect(scope?.dialogId).toBe('current');
+      receive('stale', 'first');
+      fechar('stale', 'cancelled');
+      expect(result.current.data?.id).toBe('current');
+      expect(result.current.scope).toBe(scope);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(addToastSpy).not.toHaveBeenCalled();
+    } finally {
+      useAuthStore.setState({ user: savedUser });
+    }
   });
 
   it('tira da tela a pergunta que perdeu o dono, dizendo por quê', () => {
