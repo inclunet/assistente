@@ -53,7 +53,7 @@ func (m *Manager) createInDirectoryLocked(ctx context.Context, ws *Workspace, di
 		return nil, err
 	}
 	path := filepath.Join(directory, assistenteDir, workspaceFile)
-	if err := m.createWorkspaceDocument(ws, directory); err != nil {
+	if err := m.createWorkspaceDocumentContext(ctx, ws, directory); err != nil {
 		return nil, err
 	}
 	entries := index.Workspaces[:0]

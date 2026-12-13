@@ -211,6 +211,10 @@ func checkWorkspaceWritable(base string) error {
 // createWorkspaceDocument publica somente um documento novo; uma pasta já
 // vinculada nunca tem seu workspace sobrescrito pela criação.
 func (m *Manager) createWorkspaceDocument(ws *Workspace, directory string) error {
+	return m.createWorkspaceDocumentContext(context.Background(), ws, directory)
+}
+
+func (m *Manager) createWorkspaceDocumentContext(ctx context.Context, ws *Workspace, directory string) error {
 	path := filepath.Join(directory, assistenteDir, workspaceFile)
 	data, err := yaml.Marshal(ws)
 	if err != nil {
@@ -231,6 +235,9 @@ func (m *Manager) createWorkspaceDocument(ws *Workspace, directory string) error
 		return err
 	}
 	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// Publica bytes completos sem substituir um criador concorrente.
@@ -291,11 +298,36 @@ func (m *Manager) Save() error {
 
 // List retorna todos os workspaces conhecidos no índice.
 func (m *Manager) List() ([]WorkspaceInfo, error) {
+	return m.ListContext(context.Background())
+}
+
+func (m *Manager) ListContext(ctx context.Context) ([]WorkspaceInfo, error) {
+	return m.workspaceInfos(ctx, "")
+}
+
+// GetInfo reads the matching entry only, leaving unrelated volumes untouched.
+func (m *Manager) GetInfo(ctx context.Context, workspaceID string) (WorkspaceInfo, error) {
+	if workspaceID == "" {
+		return WorkspaceInfo{}, errors.New("workspace ID is required")
+	}
+	infos, err := m.workspaceInfos(ctx, workspaceID)
+	if err != nil {
+		return WorkspaceInfo{}, err
+	}
+	if len(infos) == 0 {
+		return WorkspaceInfo{}, errors.New("workspace not found")
+	}
+	return infos[0], nil
+}
+
+func (m *Manager) workspaceInfos(ctx context.Context, workspaceID string) ([]WorkspaceInfo, error) {
 	m.mu.Lock()
 	idx, err := m.loadIndex()
 	activeID, blockedPath := "", m.startupBlockedPath
+	var activeTabs int
 	if m.active != nil {
 		activeID = m.active.ID
+		activeTabs = len(m.active.Tabs.Items)
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -306,6 +338,12 @@ func (m *Manager) List() ([]WorkspaceInfo, error) {
 	// metadata outside the manager lock so they cannot stall desktop state.
 	var result []WorkspaceInfo
 	for _, entry := range idx.Workspaces {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if workspaceID != "" && entry.ID != workspaceID {
+			continue
+		}
 		info := WorkspaceInfo{
 			ID:       entry.ID,
 			Name:     entry.Name,
@@ -313,30 +351,34 @@ func (m *Manager) List() ([]WorkspaceInfo, error) {
 			IsActive: activeID == entry.ID,
 		}
 
-		// Tenta carregar mais detalhes
-		wsPath := filepath.Join(entry.Path, assistenteDir, workspaceFile)
-		if blockedPath == "" || !sameWorkspaceDirectory(entry.Path, blockedPath) {
+		if info.IsActive {
+			info.TabCount = activeTabs
+		} else if blockedPath == "" || !sameWorkspaceDirectory(entry.Path, blockedPath) {
+			wsPath := filepath.Join(entry.Path, assistenteDir, workspaceFile)
 			if ws, err := readWorkspaceDocument(wsPath); err == nil && ws.ID == entry.ID {
 				info.TabCount = len(ws.Tabs.Items)
 			}
 		}
 
 		result = append(result, info)
+		if workspaceID != "" {
+			break
+		}
 	}
 
-	return result, nil
+	return result, ctx.Err()
 }
 
 // Switch alterna para outro workspace pelo ID.
 func (m *Manager) Switch(workspaceID string) (*Workspace, error) {
-	return m.SwitchFrom("", workspaceID, nil)
+	return m.SwitchFrom(context.Background(), "", workspaceID, nil)
 }
 
 // SwitchFrom checks the originating workspace under the same lock as the switch.
-func (m *Manager) SwitchFrom(originID, workspaceID string, preparedEditors map[string]bool) (*Workspace, error) {
+func (m *Manager) SwitchFrom(ctx context.Context, originID, workspaceID string, preparedEditors map[string]bool) (*Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.checkMutationOriginLocked(originID); err != nil {
+	if err := m.checkMutationOriginLocked(ctx, originID); err != nil {
 		return nil, err
 	}
 
@@ -361,22 +403,25 @@ func (m *Manager) SwitchFrom(originID, workspaceID string, preparedEditors map[s
 			if err := check(entry.Path); err != nil {
 				return nil, fmt.Errorf("workspace is not writable: %w", err)
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			wsPath := filepath.Join(entry.Path, assistenteDir, workspaceFile)
-			ws, err := m.loadWorkspaceFileWithID(wsPath, workspaceID)
+			ws, err := m.loadWorkspaceFileWithID(ctx, wsPath, workspaceID)
 			if err != nil && !errors.Is(err, ErrMigrationSaveFailed) {
 				return nil, fmt.Errorf("failed to load workspace %s: %w", workspaceID, err)
 			}
 
 			if m.active != nil {
 				m.active.LastUsed = time.Now()
-				if err := m.saveWorkspace(m.active, m.activePath); err != nil && originID != "" {
+				if err := m.saveWorkspaceForCommand(ctx, m.active, m.activePath); err != nil && originID != "" {
 					return nil, fmt.Errorf("failed to save originating workspace: %w", err)
 				}
 			}
 
 			// Atualiza last_opened no índice
 			idx.LastOpened = workspaceID
-			if err := m.saveIndex(idx); err != nil {
+			if err := m.saveIndexWithTimeout(ctx, idx); err != nil {
 				return nil, err
 			}
 			m.replaceActiveLocked(ws, entry.Path)
@@ -394,14 +439,14 @@ func (m *Manager) SwitchFrom(originID, workspaceID string, preparedEditors map[s
 
 // Rename renomeia a entrada selecionada sem trocar o workspace ativo.
 func (m *Manager) Rename(workspaceID, newName string) error {
-	return m.RenameFrom("", workspaceID, newName)
+	return m.RenameFrom(context.Background(), "", workspaceID, newName)
 }
 
 // RenameFrom checks the originating workspace under the same lock as the rename.
-func (m *Manager) RenameFrom(originID, workspaceID, newName string) error {
+func (m *Manager) RenameFrom(ctx context.Context, originID, workspaceID, newName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.checkMutationOriginLocked(originID); err != nil {
+	if err := m.checkMutationOriginLocked(ctx, originID); err != nil {
 		return err
 	}
 	newName = strings.TrimSpace(newName)
@@ -416,23 +461,20 @@ func (m *Manager) RenameFrom(originID, workspaceID, newName string) error {
 		if entry.ID != workspaceID {
 			continue
 		}
-		ws, err := m.loadWorkspaceFile(filepath.Join(entry.Path, assistenteDir, workspaceFile))
+		ws, err := m.loadWorkspaceFileWithID(ctx, filepath.Join(entry.Path, assistenteDir, workspaceFile), workspaceID)
 		if err != nil {
 			return err
-		}
-		if ws.ID != workspaceID {
-			return fmt.Errorf("workspace document identity changed")
 		}
 		if m.active != nil && m.active.ID == workspaceID {
 			ws = cloneWorkspace(m.active)
 		}
 		previous := cloneWorkspace(ws)
 		ws.Name = newName
-		if err := m.saveWorkspaceForCommand(context.Background(), ws, entry.Path); err != nil {
+		if err := m.saveWorkspaceForCommand(ctx, ws, entry.Path); err != nil {
 			return err
 		}
 		index.Workspaces[i].Name = newName
-		if err := m.saveIndex(index); err != nil {
+		if err := m.saveIndexWithTimeout(ctx, index); err != nil {
 			return errors.Join(err, m.saveWorkspaceForCommand(context.Background(), previous, entry.Path))
 		}
 		if m.active != nil && m.active.ID == workspaceID {
@@ -445,13 +487,13 @@ func (m *Manager) RenameFrom(originID, workspaceID, newName string) error {
 
 // Delete remove um workspace pelo ID (não pode ser o ativo).
 func (m *Manager) Delete(workspaceID string) error {
-	return m.deleteWorkspace("", workspaceID, nil)
+	return m.deleteWorkspace(context.Background(), "", workspaceID, nil)
 }
 
-func (m *Manager) deleteWorkspace(originID, workspaceID string, expected *WorkspaceDeletion) error {
+func (m *Manager) deleteWorkspace(ctx context.Context, originID, workspaceID string, expected *WorkspaceDeletion) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.checkMutationOriginLocked(originID); err != nil {
+	if err := m.checkMutationOriginLocked(ctx, originID); err != nil {
 		return err
 	}
 
@@ -495,6 +537,9 @@ func (m *Manager) deleteWorkspace(originID, workspaceID string, expected *Worksp
 	} else if readErr != nil && !os.IsNotExist(readErr) {
 		return readErr
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	backup := wsFile + ".removing-" + generateID()
 	renamed := false
 	if err := os.Rename(wsFile, backup); err != nil {
@@ -515,13 +560,8 @@ func (m *Manager) deleteWorkspace(originID, workspaceID string, expected *Worksp
 			}
 		}
 	}
-	if err := m.saveIndex(idx); err != nil {
-		if renamed {
-			if restoreErr := publishNewWorkspaceDocument(backup, wsFile); restoreErr != nil {
-				return errors.Join(err, fmt.Errorf("restore workspace document; backup preserved at %s: %w", backup, restoreErr))
-			}
-		}
-		return err
+	if err := m.saveIndexWithTimeout(ctx, idx); err != nil {
+		return restoreWorkspaceDeletion(wsFile, backup, renamed, err)
 	}
 	if renamed {
 		if err := os.Remove(backup); err != nil {
@@ -1156,10 +1196,10 @@ func readWorkspaceDocument(path string) (*Workspace, error) {
 }
 
 func (m *Manager) loadWorkspaceFile(path string) (*Workspace, error) {
-	return m.loadWorkspaceFileWithID(path, "")
+	return m.loadWorkspaceFileWithID(context.Background(), path, "")
 }
 
-func (m *Manager) loadWorkspaceFileWithID(path, expectedID string) (*Workspace, error) {
+func (m *Manager) loadWorkspaceFileWithID(ctx context.Context, path, expectedID string) (*Workspace, error) {
 	document, err := readWorkspaceDocument(path)
 	if err != nil {
 		return nil, err
@@ -1287,7 +1327,7 @@ func (m *Manager) loadWorkspaceFileWithID(path, expectedID string) (*Workspace, 
 	// O remap NÃO é apagado aqui — Initialize() cuida de processar todos os
 	// workspaces conhecidos antes de remover o arquivo de remap.
 	if needsSave {
-		if err := m.saveWorkspace(&ws, filepath.Dir(filepath.Dir(path))); err != nil {
+		if err := m.saveWorkspaceForCommand(ctx, &ws, filepath.Dir(filepath.Dir(path))); err != nil {
 			logging.Warnf(context.Background(), "workspace.manager", "[Workspace] Aviso: falha ao salvar migração de workspace: %v", err)
 			return &ws, fmt.Errorf("%w: %v", ErrMigrationSaveFailed, err)
 		}

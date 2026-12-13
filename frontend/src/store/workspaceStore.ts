@@ -184,6 +184,7 @@ let bootstrapInProgress = false;
 let listenersReady = false;
 let snapshotGeneration = 0;
 let workspaceNavigationGeneration = 0;
+let committedWorkspaceSwitches = 0;
 let activationBusy = false;
 const activationQueue: Array<(markFailed: () => void) => Promise<void>> = [];
 let activationDrainPromise: Promise<boolean> = Promise.resolve(true);
@@ -327,7 +328,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       useUIStore.getState().removeToast(startupWarningId);
       startupWarningId = undefined;
     }
-    if (get().workspace && get().workspace?.id !== nextWorkspace.id) {
+    if (previous && previous.id !== nextWorkspace.id) {
+      committedWorkspaceSwitches += 1;
       if (writeWarning && writeWarning.workspaceId !== nextWorkspace.id) {
         useUIStore.getState().removeToast(writeWarning.id);
         writeWarning = undefined;
@@ -903,9 +905,12 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
   updateTab: async (tabId, updates) => {
     const originId = get().workspace?.id;
     const generation = snapshotGeneration;
-    await UpdateWorkspaceTab(tabId, updates);
+    const switchCount = committedWorkspaceSwitches;
+    const payload = originId ? { expected_workspace_id: originId, ...updates } : updates;
+    await UpdateWorkspaceTab(tabId, payload);
     set(state => {
-      if (!state.workspace || state.workspace.id !== originId || generation !== snapshotGeneration) return state;
+      if (!state.workspace || state.workspace.id !== originId || generation !== snapshotGeneration ||
+          switchCount !== committedWorkspaceSwitches) return state;
       return {
         workspace: {
           ...state.workspace,

@@ -9,9 +9,9 @@ import (
 
 	"assistente/controllers"
 	"assistente/internal/commandsecurity"
-	"assistente/internal/database"
 	"assistente/internal/questionnaire"
 	"assistente/internal/tools"
+	"assistente/internal/tools/invocationctx"
 	"assistente/internal/userctx"
 	"assistente/internal/workspace"
 )
@@ -54,21 +54,22 @@ func (t workspaceManagementTool) CatalogMetadata() tools.CatalogMetadata {
 }
 
 type workspaceToolSession struct {
-	manager                      *workspace.Manager
-	controller                   *controllers.WorkspaceController
-	admission                    commandsecurity.Admission
-	originID, ownerID, sessionID string
-	runtime                      context.Context
+	manager    *workspace.Manager
+	controller *controllers.WorkspaceController
+	admission  commandsecurity.Admission
+	epochs     *commandsecurity.EpochService
+	epoch      commandsecurity.EpochSnapshot
+	originID   string
+	runtime    context.Context
 }
 
 func (a *App) admitWorkspaceManagement(ctx context.Context) (workspaceToolSession, error) {
-	ws, err := a.workspaceForAdmittedTool(ctx)
+	manager, err := a.admittedWorkspaceManager(ctx)
 	if err != nil {
 		return workspaceToolSession{}, err
 	}
 	origin := ctx.Value(chatToolOriginKey{}).(chatToolOrigin)
-	owner, _ := database.RequireUserID(ctx)
-	admission, err := a.captureDialogAdmission(userctx.WithSessionID(ctx, origin.sessionID))
+	epochs, epoch, err := a.captureDialogEpoch(userctx.WithSessionID(ctx, origin.sessionID))
 	if err != nil {
 		return workspaceToolSession{}, err
 	}
@@ -77,14 +78,48 @@ func (a *App) admitWorkspaceManagement(ctx context.Context) (workspaceToolSessio
 	a.userRuntimeMu.Lock()
 	runtime := a.userRuntimeCtx
 	a.userRuntimeMu.Unlock()
-	if a.workspaceMgr == nil || a.workspaceCtrl == nil || a.currentAuthUser == nil ||
-		a.currentUserID != owner || a.currentAuthUser.UserID != owner || a.currentAuthUser.SessionID != origin.sessionID {
+	if a.workspaceMgr != manager || a.workspaceCtrl == nil || a.currentAuthUser == nil ||
+		a.currentUserID != epoch.UserID || a.currentAuthUser.UserID != epoch.UserID || a.currentAuthUser.SessionID != epoch.SessionID {
 		return workspaceToolSession{}, errChatConversationUnavailable
 	}
 	return workspaceToolSession{
-		manager: a.workspaceMgr, controller: a.workspaceCtrl, admission: admission,
-		originID: ws.ID, ownerID: owner, sessionID: origin.sessionID, runtime: runtime,
+		manager: manager, controller: a.workspaceCtrl, admission: a.dialogAdmissionForEpoch(epochs, epoch),
+		epochs: epochs, epoch: epoch, originID: invocationctx.VerifiedWorkspaceID(ctx), runtime: runtime,
 	}, nil
+}
+
+// checkWorkspaceManagement performs a short session handoff. The workspace
+// manager rechecks the origin under its own lock before applying a mutation.
+func (a *App) checkWorkspaceManagement(ctx context.Context, s workspaceToolSession) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.manager.ActiveID() != s.originID {
+		return errors.New("originating desktop workspace unavailable")
+	}
+	return s.admission(nil, func() error {
+		a.authMu.RLock()
+		defer a.authMu.RUnlock()
+		if a.workspaceMgr != s.manager || a.workspaceCtrl != s.controller {
+			return errors.New("originating desktop workspace unavailable")
+		}
+		return ctx.Err()
+	})
+}
+
+func (s workspaceToolSession) watch(ctx context.Context) (context.Context, func(), error) {
+	if s.runtime == nil || s.runtime.Err() != nil {
+		return nil, nil, errChatConversationUnavailable
+	}
+	base, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.runtime, cancel)
+	watched, release, err := s.epochs.WatchSecurityEpoch(base, s.epoch)
+	if err != nil {
+		stop()
+		cancel()
+		return nil, nil, err
+	}
+	return watched, func() { stop(); cancel(); release() }, nil
 }
 
 func (t workspaceManagementTool) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolResult, error) {
@@ -118,72 +153,62 @@ func (t workspaceManagementTool) Execute(ctx context.Context, raw json.RawMessag
 	if args["workspace_id"] != nil {
 		id = *args["workspace_id"]
 	}
-	guard := func(commit func() error) error {
-		return s.admission(nil, func() error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			t.app.authMu.RLock()
-			defer t.app.authMu.RUnlock()
-			if t.app.workspaceMgr != s.manager || t.app.workspaceCtrl != s.controller || s.manager.ActiveID() != s.originID {
-				return errors.New("originating desktop workspace changed")
-			}
-			return commit()
-		})
+	ctx, release, err := s.watch(ctx)
+	if err != nil {
+		return cleanupError(err), nil
+	}
+	defer release()
+	if err := t.app.checkWorkspaceManagement(ctx, s); err != nil {
+		return cleanupError(err), nil
 	}
 	var result any
 	switch t.name {
-	case "workspace_list", "workspace_get":
+	case "workspace_list":
 		query := ""
 		if args["query"] != nil {
 			query = strings.ToLower(*args["query"])
 		}
-		// Do not hold the session gate while reading documents on other volumes.
 		var infos []workspace.WorkspaceInfo
-		infos, err = s.controller.ListWorkspaces()
+		infos, err = s.manager.ListContext(ctx)
 		if err != nil {
 			break
 		}
-		err = guard(func() error {
-			for i := range infos {
-				infos[i].IsActive = infos[i].ID == s.originID
+		matches := make([]workspace.WorkspaceInfo, 0, len(infos))
+		for _, info := range infos {
+			if strings.Contains(strings.ToLower(info.Name), query) {
+				info.IsActive = info.ID == s.originID
+				matches = append(matches, info)
 			}
-			if t.name == "workspace_get" {
-				for _, info := range infos {
-					if info.ID == id {
-						result = info
-						return nil
-					}
-				}
-				return errors.New("workspace not found")
-			}
-			matches := make([]workspace.WorkspaceInfo, 0, len(infos))
-			for _, info := range infos {
-				if strings.Contains(strings.ToLower(info.Name), query) {
-					matches = append(matches, info)
-				}
-			}
-			result = map[string]any{"workspaces": matches}
-			return nil
-		})
+		}
+		result = map[string]any{"workspaces": matches}
+		err = t.app.checkWorkspaceManagement(ctx, s)
+	case "workspace_get":
+		var info workspace.WorkspaceInfo
+		info, err = s.manager.GetInfo(ctx, id)
+		if err != nil {
+			break
+		}
+		info.IsActive = info.ID == s.originID
+		result = info
+		err = t.app.checkWorkspaceManagement(ctx, s)
 	case "workspace_switch":
 		var ws *workspace.Workspace
-		ws, err = t.app.switchWorkspaceFromTool(ctx, s, id, guard)
+		ws, err = t.app.switchWorkspaceFromTool(ctx, s, id)
 		if err == nil {
 			result = map[string]string{"workspace_id": ws.ID, "name": ws.Name}
 		}
 	case "workspace_rename":
 		name := *args["name"]
-		err = guard(func() error { return s.controller.RenameWorkspaceFrom(s.originID, id, name) })
+		err = s.controller.RenameWorkspaceFrom(ctx, s.originID, id, name)
 		result = map[string]string{"workspace_id": id, "name": name}
 	case "workspace_create":
 		defaultName := ""
 		if args["name"] != nil {
 			defaultName = *args["name"]
 		}
-		result, err = t.app.createWorkspaceFromTool(ctx, s, defaultName, guard)
+		result, err = t.app.createWorkspaceFromTool(ctx, s, defaultName)
 	case "workspace_delete":
-		err = t.app.deleteWorkspaceFromTool(ctx, s, id, guard)
+		err = t.app.deleteWorkspaceFromTool(ctx, s, id)
 	}
 	if err != nil {
 		return cleanupError(err), nil
@@ -195,71 +220,49 @@ func (t workspaceManagementTool) Execute(ctx context.Context, raw json.RawMessag
 	return tools.ToolResult{Content: string(data)}, err
 }
 
-func (a *App) switchWorkspaceFromTool(ctx context.Context, session workspaceToolSession, id string, guard func(func() error) error) (*workspace.Workspace, error) {
-	var source *workspace.Workspace
-	if err := guard(func() error {
-		source = session.manager.Active()
-		if source == nil || source.ID != session.originID {
-			return errors.New("originating desktop workspace changed")
-		}
-		return nil
-	}); err != nil {
-		return nil, err
+func (a *App) switchWorkspaceFromTool(ctx context.Context, session workspaceToolSession, id string) (*workspace.Workspace, error) {
+	source := session.manager.Active()
+	if source == nil || source.ID != session.originID {
+		return nil, errors.New("originating desktop workspace unavailable")
 	}
 	if id == source.ID {
-		return source, nil
+		return source, ctx.Err()
 	}
-	prepareCtx, cancel, err := session.dialogContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
 	prepared := make(map[string]bool)
 	for _, tab := range source.Tabs.Items {
 		if tab.Type != workspace.TabTypeEditor {
 			continue
 		}
-		release, err := a.prepareEditorClose(prepareCtx, source.ID, tab.ID, session.sessionID)
+		release, err := a.prepareEditorClose(ctx, source.ID, tab.ID, session.epoch.SessionID)
 		if err != nil {
 			return nil, err
 		}
 		defer release()
 		prepared[tab.ID] = true
 	}
-	return session.controller.SwitchWorkspaceFrom(source.ID, id, prepared, func(commit func() error) error {
-		return guard(func() error {
-			if err := prepareCtx.Err(); err != nil {
-				return err
-			}
-			return commit()
-		})
-	})
+	if err := a.checkWorkspaceManagement(ctx, session); err != nil {
+		return nil, err
+	}
+	return session.controller.SwitchWorkspaceFrom(ctx, source.ID, id, prepared)
 }
 
-func (a *App) createWorkspaceFromTool(ctx context.Context, session workspaceToolSession, defaultName string, guard func(func() error) error) (any, error) {
+func (a *App) createWorkspaceFromTool(ctx context.Context, session workspaceToolSession, defaultName string) (any, error) {
 	snapshot, err := session.manager.CommandSnapshot()
 	if err != nil || snapshot.WorkspaceID != session.originID {
 		return nil, errors.New("originating desktop workspace changed")
 	}
-	dialogCtx, cancel, err := session.dialogContext(ctx)
+	name, directory, err := a.requestWorkspaceDestinationWithName(userctx.WithSessionID(ctx, session.epoch.SessionID), defaultName)
 	if err != nil {
 		return nil, err
 	}
-	defer cancel()
-	name, directory, err := a.requestWorkspaceDestinationWithName(userctx.WithSessionID(dialogCtx, session.sessionID), defaultName)
-	if err != nil {
+	if err := a.checkWorkspaceManagement(ctx, session); err != nil {
 		return nil, err
 	}
-	var created *workspace.Workspace
-	err = guard(func() error {
-		var err error
-		created, err = session.manager.CreateForCommand(dialogCtx, snapshot, name, directory)
-		return err
-	})
+	created, err := session.manager.CreateForCommand(ctx, snapshot, name, directory)
 	if err != nil {
 		var recovery *workspace.CreationRegistrationError
 		if errors.As(err, &recovery) && a.emitter != nil {
-			a.emitter.Emit("workspace:creation-recovery", workspace.CreationRecoveryEvent{UserID: session.ownerID, SessionID: session.sessionID, Path: recovery.Path})
+			a.emitter.Emit("workspace:creation-recovery", workspace.CreationRecoveryEvent{UserID: session.epoch.UserID, SessionID: session.epoch.SessionID, Path: recovery.Path})
 		}
 		return nil, err
 	}
@@ -269,28 +272,19 @@ func (a *App) createWorkspaceFromTool(ctx context.Context, session workspaceTool
 	return map[string]string{"workspace_id": created.ID, "name": created.Name}, nil
 }
 
-func (a *App) deleteWorkspaceFromTool(ctx context.Context, session workspaceToolSession, id string, guard func(func() error) error) error {
+func (a *App) deleteWorkspaceFromTool(ctx context.Context, session workspaceToolSession, id string) error {
 	if a.questionnaireMgr == nil {
 		return errors.New("desktop confirmation unavailable")
 	}
-	var selection workspace.WorkspaceDeletion
-	if err := guard(func() error {
-		var err error
-		selection, err = session.manager.CaptureDeletion(session.originID, id)
-		return err
-	}); err != nil {
-		return err
-	}
-	dialogCtx, cancel, err := session.dialogContext(ctx)
+	selection, err := session.manager.CaptureDeletion(ctx, session.originID, id)
 	if err != nil {
 		return err
 	}
-	defer cancel()
-	if err := dialogCtx.Err(); err != nil {
+	if err := a.checkWorkspaceManagement(ctx, session); err != nil {
 		return err
 	}
-	response, err := a.questionnaireMgr.RequestQuestionnaire(dialogCtx, questionnaire.RequestPayload{
-		SessionID: session.sessionID, Kind: questionnaire.KindDecision, Severity: questionnaire.DecisionSeverityDestructive,
+	response, err := a.questionnaireMgr.RequestQuestionnaire(ctx, questionnaire.RequestPayload{
+		SessionID: session.epoch.SessionID, Kind: questionnaire.KindDecision, Severity: questionnaire.DecisionSeverityDestructive,
 		Title:       questionnaire.Keyed("workspace.remove", "Remover workspace"),
 		Description: questionnaire.Keyed("workspace.toolDeleteDescription", "Remover o registro e o arquivo de configuração deste workspace? A pasta e os demais arquivos serão preservados."),
 		Body:        fmt.Sprintf("%q\n%s", selection.Name, selection.Path), AllowCancel: true,
@@ -305,19 +299,8 @@ func (a *App) deleteWorkspaceFromTool(ctx context.Context, session workspaceTool
 	if action, ok := questionnaire.DecisionActionID(response); !ok || action != "delete" {
 		return errors.New("workspace deletion not confirmed")
 	}
-	return guard(func() error {
-		if err := dialogCtx.Err(); err != nil {
-			return err
-		}
-		return session.controller.DeleteConfirmedWorkspace(session.originID, selection)
-	})
-}
-
-func (s workspaceToolSession) dialogContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
-	if s.runtime == nil || s.runtime.Err() != nil {
-		return nil, nil, errChatConversationUnavailable
+	if err := a.checkWorkspaceManagement(ctx, session); err != nil {
+		return err
 	}
-	dialogCtx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(s.runtime, cancel)
-	return dialogCtx, func() { stop(); cancel() }, nil
+	return session.controller.DeleteConfirmedWorkspace(ctx, session.originID, selection)
 }

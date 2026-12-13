@@ -99,6 +99,20 @@ func visibleWorkspaceTabs(ctx context.Context, ws *workspace.Workspace, filter w
 }
 
 func (a *App) workspaceForAdmittedTool(ctx context.Context) (*workspace.Workspace, error) {
+	manager, err := a.admittedWorkspaceManager(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ws := manager.Active()
+	currentManager, err := a.admittedWorkspaceManager(ctx)
+	if err != nil || currentManager != manager || ws == nil || ws.ID != invocationctx.VerifiedWorkspaceID(ctx) {
+		return nil, errors.New("originating desktop workspace unavailable")
+	}
+	return ws, nil
+}
+
+// admittedWorkspaceManager captures the local owner without taking the manager lock.
+func (a *App) admittedWorkspaceManager(ctx context.Context) (*workspace.Manager, error) {
 	origin, ok := ctx.Value(chatToolOriginKey{}).(chatToolOrigin)
 	owner, err := database.RequireUserID(ctx)
 	inv, hasInvocation := invocationctx.Get(ctx)
@@ -112,11 +126,7 @@ func (a *App) workspaceForAdmittedTool(ctx context.Context) (*workspace.Workspac
 	if a.currentUserID != owner || a.currentAuthUser == nil || a.currentAuthUser.UserID != owner || a.currentAuthUser.SessionID != origin.sessionID || a.workspaceMgr == nil {
 		return nil, unavailable
 	}
-	ws := a.workspaceMgr.Active()
-	if ws == nil || ws.ID != wsID {
-		return nil, unavailable
-	}
-	return ws, nil
+	return a.workspaceMgr, nil
 }
 
 func ownedTabReferences(ctx context.Context, tabs []workspace.Tab, filter workspace.TabType) (map[string]bool, map[string]bool, error) {

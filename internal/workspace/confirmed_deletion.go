@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -22,17 +23,20 @@ type WorkspaceDeletion struct {
 	document       deletionDocument
 }
 
-func (m *Manager) checkMutationOriginLocked(originID string) error {
+func (m *Manager) checkMutationOriginLocked(ctx context.Context, originID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if originID != "" && (m.active == nil || m.active.ID != originID) {
 		return errors.New("originating workspace changed")
 	}
 	return nil
 }
 
-func (m *Manager) CaptureDeletion(originID, workspaceID string) (WorkspaceDeletion, error) {
+func (m *Manager) CaptureDeletion(ctx context.Context, originID, workspaceID string) (WorkspaceDeletion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.checkMutationOriginLocked(originID); err != nil {
+	if err := m.checkMutationOriginLocked(ctx, originID); err != nil {
 		return WorkspaceDeletion{}, err
 	}
 	if m.active != nil && m.active.ID == workspaceID {
@@ -53,13 +57,13 @@ func (m *Manager) CaptureDeletion(originID, workspaceID string) (WorkspaceDeleti
 		if err != nil {
 			return WorkspaceDeletion{}, err
 		}
-		return WorkspaceDeletion{ID: entry.ID, Name: entry.Name, Path: entry.Path, document: document}, nil
+		return WorkspaceDeletion{ID: entry.ID, Name: entry.Name, Path: entry.Path, document: document}, ctx.Err()
 	}
 	return WorkspaceDeletion{}, fmt.Errorf("workspace not found: %s", workspaceID)
 }
 
-func (m *Manager) DeleteConfirmed(originID string, selection WorkspaceDeletion) error {
-	return m.deleteWorkspace(originID, selection.ID, &selection)
+func (m *Manager) DeleteConfirmed(ctx context.Context, originID string, selection WorkspaceDeletion) error {
+	return m.deleteWorkspace(ctx, originID, selection.ID, &selection)
 }
 
 func readDeletionDocument(path string) (deletionDocument, error) {

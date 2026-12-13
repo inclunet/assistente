@@ -376,6 +376,27 @@ describe('eventos de workspace', () => {
     cleanup();
   });
 
+  it('descarta uma resposta anterior a uma troca A → B → A', async () => {
+    const cleanup = useWorkspaceStore.getState().setupEventListeners();
+    try {
+      const switched = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched')![1];
+      const reply = deferred<void>();
+      mockedUpdateWorkspaceTab.mockReturnValueOnce(reply.promise);
+      const request = useWorkspaceStore.getState().updateTab('tab-1', { title: 'Antigo' });
+      const snapshot = (id: string, seq: string, title: string) => versioned({
+        id, name: id, tabs: { active: 'tab-1', items: [{ id: 'tab-1', type: 'chat', title, position: 0 }] },
+      }, seq);
+      switched(snapshot('ws-2', '4', 'Outro'));
+      switched(snapshot('ws-1', '5', 'Recente'));
+
+      reply.resolve();
+      await request;
+
+      expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-1', { title: 'Antigo', expected_workspace_id: 'ws-1' });
+      expect(useWorkspaceStore.getState().workspace?.tabs[0].title).toBe('Recente');
+    } finally { cleanup(); }
+  });
+
   it('ordena A/B/A, descarta epoch diferente e torna duplicata idempotente', () => {
     const cleanup = useWorkspaceStore.getState().setupEventListeners();
     const registration = mockedEventsOn.mock.calls.find(([event]) => event === 'workspace:switched');
@@ -1345,6 +1366,7 @@ describe('updateTab — filePath no state', () => {
     const tab = useWorkspaceStore.getState().workspace?.tabs[0];
     expect(tab?.state?.filePath).toBe('/home/user/readme.md');
     expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-e1', {
+      expected_workspace_id: 'ws-1',
       state: { filePath: '/home/user/readme.md' },
     });
   });
@@ -1412,6 +1434,7 @@ describe('updateTab — filePath no state', () => {
       scrollTop: 240,
     });
     expect(mockedUpdateWorkspaceTab).toHaveBeenCalledWith('tab-e2-merge', {
+      expected_workspace_id: 'ws-1',
       state: { scrollTop: 240 },
     });
   });

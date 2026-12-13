@@ -108,7 +108,11 @@ func (m *Manager) loadIndex() (*Index, error) {
 }
 
 func (m *Manager) saveIndex(idx *Index) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	return m.saveIndexWithTimeout(context.Background(), idx)
+}
+
+func (m *Manager) saveIndexWithTimeout(parent context.Context, idx *Index) error {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 	return m.saveIndexContext(ctx, idx)
 }

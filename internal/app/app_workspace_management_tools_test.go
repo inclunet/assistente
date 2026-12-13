@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"assistente/internal/chat"
@@ -40,12 +41,22 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var eventsMu sync.Mutex
 	var events []string
+	sawEvent := func(event string) bool {
+		eventsMu.Lock()
+		defer eventsMu.Unlock()
+		return slices.Contains(events, event)
+	}
 	prepareErr := errors.New("editor changes could not be saved")
 	var editorID string
 	var prepared, released []string
 	a.emitter = workspaceSwitchToolEmitter{
-		globalJobTestEmitter: func(event string, _ any) { events = append(events, event) },
+		globalJobTestEmitter: func(event string, _ any) {
+			eventsMu.Lock()
+			defer eventsMu.Unlock()
+			events = append(events, event)
+		},
 		prepare: func(tabID string) (func(), error) {
 			if prepareErr != nil {
 				return nil, prepareErr
@@ -138,6 +149,12 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	if err := os.WriteFile(document, legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
+	got = call(turn, "workspace_get", map[string]string{"workspace_id": created.ID}, "")
+	var selected workspace.WorkspaceInfo
+	if err := json.Unmarshal([]byte(got.Content), &selected); err != nil || selected.ID != created.ID || selected.IsActive ||
+		selected.Path != directory || selected.TabCount != 1 {
+		t.Fatalf("wrong individual workspace details: %+v %v", selected, err)
+	}
 	got = call(turn, "workspace_list", map[string]string{"query": "homônimo"}, "")
 	var listed struct{ Workspaces []workspace.WorkspaceInfo }
 	if err := json.Unmarshal([]byte(got.Content), &listed); err != nil || len(listed.Workspaces) != 2 ||
@@ -157,7 +174,16 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	active := map[string]string{"workspace_id": workspaceID}
 	call(turn, "workspace_delete", active, "cannot delete the active workspace")
 	args := map[string]string{"workspace_id": created.ID}
-	for _, condition := range []string{"cancel", "modified", "delete"} {
+	invalidate := func() {
+		epochs, err := a.commandSecurityService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := epochs.InvalidateSession(ctx, a.currentUserID, a.currentAuthUser.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, condition := range []string{"cancel", "session-invalidated", "accepted-before-invalidation", "modified", "delete"} {
 		shown := 0
 		a.questionnaireMgr = questionnaire.NewManager(func(event string, value any) {
 			if event != questionnaire.EventQuestionnaire {
@@ -168,6 +194,9 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 			body, _ := data["body"].(string)
 			if !strings.Contains(body, directory) || !strings.Contains(body, "Homônimo") || data["sessionId"] != a.currentAuthUser.SessionID {
 				t.Fatalf("decision omits the target or session: %+v", data)
+			}
+			if condition == "session-invalidated" {
+				invalidate()
 			}
 			if condition == "modified" {
 				current, err := os.ReadFile(document)
@@ -182,11 +211,24 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 			if condition == "cancel" {
 				action = "cancel"
 			}
-			if err := a.questionnaireMgr.Respond(data["id"].(string), map[string]any{questionnaire.AnswerActionID: action}, false); err != nil {
+			err := a.questionnaireMgr.Respond(data["id"].(string), map[string]any{questionnaire.AnswerActionID: action}, false)
+			if condition == "session-invalidated" {
+				if err == nil {
+					t.Fatal("accepted a confirmation after invalidation")
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
+			if condition == "accepted-before-invalidation" {
+				invalidate()
+			}
 		})
-		wantError := map[string]string{"cancel": "not confirmed", "modified": "changed since confirmation"}[condition]
+		wantError := map[string]string{
+			"cancel": "not confirmed", "session-invalidated": "context canceled",
+			"accepted-before-invalidation": "context canceled", "modified": "changed since confirmation",
+		}[condition]
 		call(turn, "workspace_delete", args, wantError)
 		_, err := os.Stat(document)
 		if shown != 1 || (condition == "delete" && !errors.Is(err, os.ErrNotExist)) || (condition != "delete" && err != nil) {
@@ -211,7 +253,7 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	}
 	switchArgs := map[string]string{"workspace_id": destination.ID}
 	call(turn, "workspace_switch", switchArgs, prepareErr.Error())
-	if a.workspaceMgr.ActiveID() != workspaceID || slices.Contains(events, "workspace:switched") {
+	if a.workspaceMgr.ActiveID() != workspaceID || sawEvent("workspace:switched") {
 		t.Fatal("switch proceeded after editor save failure")
 	}
 	prepareErr = nil
@@ -222,8 +264,8 @@ func TestWorkspaceManagementToolsFromAdmittedDesktopTurn(t *testing.T) {
 	}
 	call(turn, "workspace_rename", map[string]string{"name": "stale"}, "originating desktop workspace unavailable")
 	for _, event := range []string{"workspace:created", "workspace:renamed", "workspace:deleted", "workspace:switched"} {
-		if !slices.Contains(events, event) {
-			t.Fatalf("missing %s in %v", event, events)
+		if !sawEvent(event) {
+			t.Fatalf("missing %s", event)
 		}
 	}
 }

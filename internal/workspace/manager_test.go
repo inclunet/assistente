@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -276,6 +278,35 @@ func TestOpenEditorFilePaths_SkipsEmptyAndRelativePaths(t *testing.T) {
 	}
 	if paths[0] != filepath.Clean(absPath) {
 		t.Errorf("expected %s, got %s", filepath.Clean(absPath), paths[0])
+	}
+}
+
+func TestWorkspaceSwitchCancellationDuringVolumeCheckPreservesOrigin(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	if err := m.Initialize(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := m.CommandSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := m.CreateForCommand(t.Context(), snapshot, "destino", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.checkStartupWritable = func(string) error {
+		cancel()
+		return nil
+	}
+	if _, err := m.SwitchFrom(ctx, snapshot.WorkspaceID, destination.ID, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("switch result after cancellation: %v", err)
+	}
+	index, err := m.loadIndex()
+	if err != nil || index.LastOpened != snapshot.WorkspaceID || m.ActiveID() != snapshot.WorkspaceID {
+		t.Fatalf("switch published after cancellation: %+v %v", index, err)
 	}
 }
 
