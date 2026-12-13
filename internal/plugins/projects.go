@@ -38,6 +38,23 @@ func (i *Inventory) Projects(ctx context.Context) ([]BuilderProject, error) {
 	return result, nil
 }
 
+// Project reads a saved selection in the invoking account.
+func (i *Inventory) Project(ctx context.Context, id string) (BuilderProject, error) {
+	owner, err := database.RequireUserID(ctx)
+	if err != nil {
+		return BuilderProject{}, err
+	}
+	var row database.PluginProject
+	if err := i.db.WithContext(ctx).Where("id=? AND user_id=?", id, owner).Take(&row).Error; err != nil {
+		return BuilderProject{}, err
+	}
+	project := BuilderProject{ID: row.ID, Revision: row.Revision}
+	if err := json.Unmarshal(row.Selection, &project.Selection); err != nil {
+		return BuilderProject{}, err
+	}
+	return project, nil
+}
+
 func (i *Inventory) SaveProject(ctx context.Context, project BuilderProject, admit commandsecurity.Admission) (BuilderProject, error) {
 	owner, err := database.RequireUserID(ctx)
 	if err != nil {

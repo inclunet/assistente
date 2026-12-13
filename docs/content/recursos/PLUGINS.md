@@ -292,3 +292,5 @@ Para hooks compatíveis do Cursor e do Codex, o ZIP inclui um inicializador. Ele
 ## Consultar pela conversa
 
 Com a ferramenta `plugin` habilitada no perfil, peça “liste meus plugins” ou “mostre os componentes deste plugin”. A consulta usa a conta da conversa e a revisão da instalação.
+
+Com `plugin_builder` habilitada no perfil, você pode criar e editar pela conversa os mesmos projetos da grade **Meus plugins**. Para alterar um projeto, a ferramenta consulta a revisão salva. A prévia informa os caminhos que entrarão no ZIP e o digest da seleção.

@@ -428,6 +428,7 @@ func (a *App) initToolRegistry() {
 		}
 		return a.jobMgr
 	}
+	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.NewBuilder(a.pluginInventory.Load, a.captureDialogAdmission))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(plugintool.New(a.pluginInventory.Load, a.captureDialogAdmission))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewJobWithProvider(jobMgr))
 	a.toolRegistry.MustRegisterDiscoverableOptIn(jobtool.NewPipelineWithProvider(jobMgr))

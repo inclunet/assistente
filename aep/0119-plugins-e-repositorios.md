@@ -211,6 +211,10 @@ O catálogo de ferramentas oferece três ferramentas administrativas por adesão
 - `plugin_repository` lista e detalha lojas e permite adicionar, atualizar o catálogo e remover uma fonte. Aceita as origens suportadas pelo gerenciador. A credencial configurada para a origem é resolvida pelo cliente nativo. A atualização do catálogo preserva as revisões instaladas.
 - `plugin_builder` lista, abre, cria e edita os mesmos projetos de **Meus plugins**. Consulta recursos elegíveis e motivos da indisponibilidade, permite acrescentar ou retirar componentes preservando o restante da seleção, gera prévia e exporta o ZIP. A revisão do projeto protege edições concorrentes entre a tela e o chat. A criação ou edição de um job ou perfil usa a ferramenta nativa correspondente.
 
+Projetos novos na tela admitem exportar um rascunho. Ao exportar alterações não salvas de um projeto existente, conferir sua revisão persistida. O link da conversa identifica sempre uma revisão salva.
+
+A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
+
 A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita e a exportação permanecem nas próximas etapas.
 
 Uma solicitação de instalação pode percorrer descoberta, prévia e confirmação em uma única interação. As escolhas de variante, ativação, compartilhamento e remoção usam os diálogos e as políticas vigentes. A apresentação identifica o pacote, a origem, a revisão e o impacto real. Uma resposta do modelo não substitui uma concessão da pessoa. Se a revisão ou a conta mudar durante uma decisão, a operação precisa de uma prévia válida.
