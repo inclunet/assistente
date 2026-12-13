@@ -131,7 +131,7 @@ describe('eventos de workspace', () => {
       setStoreState([{ id: 'draft', type: 'editor', title: 'Draft', position: 0 }], 'draft');
       vi.mocked(EditorFindSavedDraft).mockResolvedValue('private/saved.md');
       const handler = mockedEventsOn.mock.calls.find(([name]) => name === 'workspace:tab_removed')![1];
-      handler(versioned({ id: 'ws-1', tabs: { active: 'new', items: [{ id: 'new', type: 'chat', position: 0 }, { id: 'other', type: 'chat', position: 1 }] } }, '4'));
+      handler(versioned({ id: 'ws-1', name: 'Test', tabs: { active: 'new', items: [{ id: 'new', type: 'chat', position: 0 }, { id: 'other', type: 'chat', position: 1 }] } }, '4'));
       await vi.waitFor(() => expect(EditorFindSavedDraft).toHaveBeenCalledWith('session', 'draft'));
     } finally { cleanup(); }
   });
