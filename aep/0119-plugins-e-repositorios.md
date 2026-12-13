@@ -213,15 +213,17 @@ O catálogo de ferramentas oferece três ferramentas administrativas por adesão
 
 Projetos novos na tela admitem exportar um rascunho. Ao exportar alterações não salvas de um projeto existente, conferir sua revisão persistida. O link da conversa identifica sempre uma revisão salva.
 
+A ação `export` entrega um link para a revisão persistida ou grava no caminho autorizado. O diálogo e a ferramenta usam `ExportBuilder` para verificar a prévia, preparar a gravação e publicar o arquivo sob a sessão admitida.
+
 A ferramenta de autoria compartilha `Projects`, `SaveProject` e `BuildPackage` com o Builder.
 
-A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita e a exportação permanecem nas próximas etapas.
+A primeira entrega de consulta registra `plugin` no catálogo por adesão e usa `List` e `InstalledComponents` do inventário da conta. As ações de escrita no inventário permanecem nas próximas etapas.
 
 Uma solicitação de instalação pode percorrer descoberta, prévia e confirmação em uma única interação. As escolhas de variante, ativação, compartilhamento e remoção usam os diálogos e as políticas vigentes. A apresentação identifica o pacote, a origem, a revisão e o impacto real. Uma resposta do modelo não substitui uma concessão da pessoa. Se a revisão ou a conta mudar durante uma decisão, a operação precisa de uma prévia válida.
 
 A exportação oferece duas formas de entrega. Quando a pessoa pedir o pacote sem indicar um caminho, a conversa apresenta um link acessível **Salvar plugin … (.zip)** pelo roteamento do AEP-0023. Sua ativação abre o diálogo nativo de destino. A forma canônica é `assistente://plugin-builder/export/{id}?revision={revision}&digest={digest}`, com ID do projeto, revisão inteira positiva e digest da prévia. A área de leitura e o submenu de links da mensagem acionam o mesmo resolvedor. O link identifica o projeto e a revisão examinados, e o backend revalida a conta, a revisão do projeto e o digest do pacote. A mudança do conteúdo de uma skill após a prévia também exige uma prévia atualizada. O link não transporta arquivos, segredos nem caminhos de gravação.
 
-Quando a pessoa indicar um destino, a ferramenta usa a mesma geração e gravação do pacote com a autorização de escrita aplicável ao caminho. Cancelar a seleção do destino, perder a autorização ou detectar alteração do pacote preserva o arquivo de destino. A conversa recebe o caminho somente depois de concluída a gravação. Publicar em uma loja exige uma ação distinta.
+Quando a pessoa indicar um destino, a ferramenta usa a mesma geração e gravação do pacote com a autorização de escrita aplicável ao caminho. Cancelar a seleção do destino, perder a autorização ou detectar alteração do pacote preserva o arquivo de destino. A conversa recebe o caminho somente depois de concluída a gravação. Depois de autorizar a escrita, um timeout do executor pode interromper a entrega da resposta mesmo que a gravação já tenha terminado. O executor não repete essa operação. Publicar em uma loja exige uma ação distinta.
 
 ### Tela Plugins
 

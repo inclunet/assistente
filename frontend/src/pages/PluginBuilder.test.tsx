@@ -187,7 +187,7 @@ describe('PluginBuilder', () => {
     expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeDisabled();
     await act(async () => finish({name:'kit', digest:'nova', files:[], contents:{}, components:[]}));
     await user.click(screen.getByRole('button',{name:'plugins.builderSave'}));
-    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal']}), 'nova');
+    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({selection:expect.objectContaining({jobs:['semanal']})}), 'nova');
     await user.click(screen.getByRole('button',{name:'plugins.saveProject'}));
     expect(save).toHaveBeenCalledWith(expect.objectContaining({jobs:['semanal'], skills:['notes']}));
   });
@@ -227,7 +227,7 @@ describe('PluginBuilder', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByRole('gridcell', {name:'skills/notes/model.bin'})).toHaveFocus());
     await user.click(await screen.findByRole('button',{name:'plugins.builderSave'}));
-    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'Meu Kit',jobs:['reminder']}),'sha');
+    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({selection:expect.objectContaining({name:'Meu Kit',jobs:['reminder']})}),'sha');
   });
 
   it('distingue os jobs de nome igual na leitura e salva somente o slug escolhido', async () => {
@@ -414,6 +414,6 @@ describe('PluginBuilder', () => {
     expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeDisabled();
     await user.click(screen.getByRole('button',{name:'plugins.retryPreview'}));
     await waitFor(() => expect(screen.getByRole('button',{name:'plugins.builderSave'})).toBeEnabled());
-    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({name:'release-kit',jobs:['reminder'],tasklists:[expect.objectContaining({id:'source',includeTasks:true})]}),'digest');
+    expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({selection:expect.objectContaining({name:'release-kit',jobs:['reminder'],tasklists:[expect.objectContaining({id:'source',includeTasks:true})]})}),'digest');
   });
 });

@@ -46,6 +46,10 @@ Parâmetros de query string devem ser codificados com `encodeURIComponent`.
 | `assistente://terminal/{id}` | Abre/foca aba de terminal existente |
 | `assistente://terminal/new[?cmd=...&title=...]` | Cria nova sessão de terminal, opcionalmente executa comando |
 
+### Exportação de um plugin
+
+`assistente://plugin-builder/export/{id}?revision={revision}&digest={digest}` abre **Salvar como** para a revisão salva de um projeto da conta. O backend valida a revisão e o conteúdo antes da gravação. O link usa o parser e o executor da área de leitura e do submenu de links da mensagem.
+
 ### Navegação
 
 | URI | Ação |
