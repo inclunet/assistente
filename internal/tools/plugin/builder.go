@@ -16,6 +16,7 @@ import (
 	"assistente/internal/tools"
 	"assistente/internal/tools/filesystem"
 	"assistente/internal/tools/invocationctx"
+	"gorm.io/gorm"
 )
 
 type Builder struct {
@@ -97,15 +98,7 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 			}
 			result, err = options, lookupErr
 		case "sourceComponents":
-			var catalog *plugins.BuilderSourceCatalog
-			catalog, err = i.BuilderSourceComponents(ctx)
-			if err == nil {
-				for n := range catalog.Options {
-					// The desktop label also identifies the installation by its absolute origin.
-					catalog.Options[n].Description = catalog.Options[n].Entry
-				}
-				result = catalog
-			}
+			result, err = i.BuilderSourceComponents(ctx, false)
 		default:
 			return tools.ToolResult{IsError: true, Content: "Tipo de recurso indisponível."}, nil
 		}
@@ -155,7 +148,25 @@ func (t *Builder) Execute(ctx context.Context, raw json.RawMessage) (tools.ToolR
 			if err := ctx.Err(); err != nil {
 				return tools.ToolResult{}, err
 			}
-			result, err = i.SaveProject(ctx, project, admit)
+			saved, saveErr := i.SaveProject(ctx, project, func(tx *gorm.DB, commit func() error) error {
+				return admit(tx, func() error {
+					tools.PublishAuthorizationApproval(ctx)
+					return commit()
+				})
+			})
+			if saveErr != nil {
+				return tools.ToolResult{}, saveErr
+			}
+			// A admissão no commit autoriza o recibo. A seleção completa depende de acesso atual.
+			if ctx.Err() != nil || admit.Check() != nil {
+				receipt, err := json.Marshal(struct {
+					ID       string `json:"id"`
+					Revision int    `json:"revision"`
+				}{saved.ID, saved.Revision})
+				return tools.ToolResult{Content: string(receipt)}, err
+			}
+			body, err := json.Marshal(saved)
+			return tools.ToolResult{Content: string(body)}, err
 		case "preview", "export":
 			if q.Action == "export" && q.Destination != "" {
 				if q.Digest == "" {

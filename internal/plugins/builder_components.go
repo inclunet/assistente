@@ -138,7 +138,7 @@ type BuilderSourceCatalog struct {
 	Partial bool            `json:"partial"`
 }
 
-func (i *Inventory) BuilderSourceComponents(ctx context.Context) (*BuilderSourceCatalog, error) {
+func (i *Inventory) BuilderSourceComponents(ctx context.Context, includeOrigin bool) (*BuilderSourceCatalog, error) {
 	rows, err := i.List(ctx)
 	if err != nil {
 		return nil, err
@@ -153,9 +153,13 @@ func (i *Inventory) BuilderSourceComponents(ctx context.Context) (*BuilderSource
 			catalog.Partial = true
 			continue
 		}
+		label := row.Name
+		if includeOrigin {
+			label += " · " + row.Origin
+		}
 		for _, c := range DiscoverComponents(snap) {
 			if portableSourceKind(c) {
-				catalog.Options = append(catalog.Options, BuilderOption{Slug: row.ID + "/" + row.Digest + "/" + c.Key, Name: c.Name, Type: c.Kind, Entry: c.Entry, Description: row.Name + " · " + row.Origin + " · " + row.Digest + " · " + c.Entry, UnavailableReason: c.Reason})
+				catalog.Options = append(catalog.Options, BuilderOption{Slug: row.ID + "/" + row.Digest + "/" + c.Key, Name: c.Name, Type: c.Kind, Entry: c.Entry, Description: label + " · " + row.Digest + " · " + c.Entry, UnavailableReason: c.Reason})
 			}
 		}
 	}

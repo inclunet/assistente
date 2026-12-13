@@ -74,7 +74,7 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if err := jobs.NewDBRepository(db).SaveJob(from, job); err != nil {
 		t.Fatal(err)
 	}
-	list, err := inv.BuilderSourceComponents(from)
+	list, err := inv.BuilderSourceComponents(from, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestBuilderSharesSelectedAgentHookAndJobAcrossAccounts(t *testing.T) {
 	if err := db.Where("installation_id = ?", strings.Split(req.SourceComponents[0], "/")[0]).Delete(&database.PluginRevision{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	partial, err := inv.BuilderSourceComponents(from)
+	partial, err := inv.BuilderSourceComponents(from, true)
 	if err != nil || !partial.Partial || len(partial.Options) == 0 {
 		t.Fatalf("catálogo parcial: %+v, %v", partial, err)
 	}
