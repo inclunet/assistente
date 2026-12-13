@@ -224,13 +224,6 @@ func (i *Inventory) saveLocalArchive(ctx context.Context, owner, filename, id, e
 	if err := admit.Check(); err != nil {
 		return err
 	}
-	if i.repositoryRead != nil {
-		real, err := i.repositoryRead(ctx, filename)
-		if err != nil {
-			return err
-		}
-		filename = real
-	}
 	indices, digest, err := inspectRepositoryZIP(filename, i.checkRepositoryFile(ctx))
 	if err != nil {
 		return err

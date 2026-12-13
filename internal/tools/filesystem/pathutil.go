@@ -597,3 +597,9 @@ func ResolveReadPath(ctx context.Context, path string) (string, error) {
 	}
 	return validatePathWithPolicyResolved(ctx, full, "", ToolPolicy(), "read")
 }
+
+// InvocationPath expands a tool argument relative to the invocation workspace.
+// It does not authorize IO; the consumer must check the actual opened file.
+func InvocationPath(ctx context.Context, path string) (string, error) {
+	return resolveFilePath(ctx, path, "")
+}

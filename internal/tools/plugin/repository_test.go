@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,5 +128,34 @@ func TestCatalogRejectsChangedFileDuringAuthorization(t *testing.T) {
 	rows, err := inventory.Repositories(ctx)
 	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestStoreZIPRequestsReadOnce(t *testing.T) {
+	dbfixture.Open(t)
+	file := filepath.Join(t.TempDir(), "store.zip")
+	out, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(out)
+	w, err := z.Create(".claude-plugin/marketplace.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.Write([]byte(`{"name":"store","plugins":[{"name":"example","source":"./example"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	i := plugins.NewInventory(database.DB()).WithRepositoryRead(func(_ context.Context, path string) (string, error) { reads++; return path, nil })
+	err = i.AddRepositoryZIP(database.WithUserID(t.Context(), "author"), file, "", func(_ *gorm.DB, f func() error) error { return f() })
+	if err != nil || reads != 1 {
+		t.Fatal(err, reads)
 	}
 }

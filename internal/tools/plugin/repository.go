@@ -90,6 +90,10 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 				return tools.ToolResult{}, err
 			}
 		case "folder", "index", "zip":
+			q.Origin, err = filesystem.InvocationPath(ctx, q.Origin)
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
 			if q.Authenticated {
 				return tools.ToolResult{}, errors.New("credencial só se aplica às lojas remotas")
 			}
@@ -109,11 +113,7 @@ func (t *Repository) Execute(ctx context.Context, raw json.RawMessage) (tools.To
 		case "zip":
 			err = i.AddRepositoryZIP(ctx, q.Origin, "", admit)
 		case "index":
-			var real string
-			real, err = filesystem.ResolveReadPath(ctx, q.Origin)
-			if err == nil {
-				err = i.AddRepositoryIndex(ctx, real, admit)
-			}
+			err = i.AddRepositoryIndex(ctx, q.Origin, admit)
 		}
 	case "list", "get", "refresh", "remove":
 		rows, lookupErr := i.Repositories(ctx)
