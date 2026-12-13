@@ -167,3 +167,17 @@ func TestInstallForUseRequiresWorkspaceOnlyForEligibleHooks(t *testing.T) {
 		t.Fatal("instalação desativada")
 	}
 }
+
+func TestCombinedConsentPresentsHookAndDefaultJobLimit(t *testing.T) {
+	tool := Tool{ask: func(_ context.Context, p questionnaire.RequestPayload) (questionnaire.Response, error) {
+		if p.Hint.Key != "plugins.toolInstallHooksAndRate" || !strings.Contains(p.Body, "hook.sh") || !strings.Contains(p.Body, "workspace: work") {
+			t.Fatalf("consentimento incompleto: %+v", p)
+		}
+		return questionnaire.Response{Answers: map[string]any{questionnaire.AnswerActionID: "use"}}, nil
+	}}
+	preview := plugins.InstallationPreview{Components: []plugins.Component{{Kind: "hook", HookScript: "hook.sh"}, {Kind: "job", Key: "jobs/job"}}, JobChoices: []string{"jobs/job"}}
+	choice, err := tool.confirmInstallation(t.Context(), func(_ *gorm.DB, f func() error) error { return f() }, preview, pluginRequest{Action: "install"}, "work")
+	if err != nil || choice != "use" {
+		t.Fatal(choice, err)
+	}
+}

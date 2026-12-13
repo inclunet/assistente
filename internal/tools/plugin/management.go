@@ -22,6 +22,7 @@ import (
 
 type pluginRequest struct {
 	Action, ID, Digest, CandidateDigest, Query, RepositoryID, Revision, Format, Name, Folder, ZIP, Key, RequestID string
+	ReplaceProviders                                                                                              []string
 	Offset, Limit                                                                                                 int
 }
 type catalogVariant struct {
@@ -126,8 +127,35 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 	for _, c := range preview.Components {
 		parts = append(parts, componentSummary{Key: c.Key, Kind: c.Kind, Name: c.Name, Reason: c.Reason, Slug: c.Slug})
 	}
+	replacementKeys := make([]string, 0, len(preview.ProviderReplacements))
+	for key := range preview.ProviderReplacements {
+		replacementKeys = append(replacementKeys, key)
+	}
+	slices.Sort(replacementKeys)
 	if q.Action == "preview" {
-		return pluginResult(map[string]any{"name": preview.Name, "version": preview.Version, "candidateDigest": preview.Digest, "previousId": preview.PreviousInstallationID, "previousDigest": preview.PreviousDigest, "components": parts, "diagnostics": preview.Diagnostics, "jobs": preview.JobChoices, "affectedMCP": preview.AffectedMCPServers, "editedMCP": preview.EditedMCPServers})
+		return pluginResult(map[string]any{"name": preview.Name, "version": preview.Version, "candidateDigest": preview.Digest, "previousId": preview.PreviousInstallationID, "previousDigest": preview.PreviousDigest, "components": parts, "diagnostics": preview.Diagnostics, "replaceableProviders": replacementKeys, "jobs": preview.JobChoices, "affectedMCP": preview.AffectedMCPServers, "editedMCP": preview.EditedMCPServers})
+	}
+	if len(q.ReplaceProviders) > 0 {
+		if q.Action != "update" {
+			return tools.ToolResult{}, plugins.ErrInstallationChanged
+		}
+		bindings.SelectedProviders = make(map[string]string, len(q.ReplaceProviders))
+		for _, key := range q.ReplaceProviders {
+			review, ok := preview.ProviderReplacements[key]
+			if !ok || review.Token == "" || bindings.SelectedProviders[key] != "" {
+				return tools.ToolResult{}, plugins.ErrInstallationChanged
+			}
+			title := questionnaire.Keyed("plugins.replaceProviderQuestion", "Confira as configurações e quem usa o provedor antes de substituí-lo.")
+			details, err := json.MarshalIndent(map[string]any{"component": key, "current": json.RawMessage(review.Current), "candidate": json.RawMessage(review.Candidate), "consumers": review.Consumers, "acpConversations": review.ACPConversations, "inheritedConversations": review.InheritedConversations}, "", "  ")
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
+			_, err = t.askChoice(ctx, admit, title, questionnaire.Text{}, questionnaire.Text{}, string(details), []questionnaire.DecisionAction{decisionAction("replace", "commandImport.policyReplace", "Substituir")})
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
+			bindings.SelectedProviders[key] = review.Token
+		}
 	}
 	if preview.PreviousDigest == preview.Digest {
 		return pluginResult(map[string]string{"id": preview.PreviousInstallationID, "digest": preview.Digest, "state": "current"})
@@ -135,8 +163,31 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 	if q.Action == "install" && preview.PreviousInstallationID != "" {
 		return tools.ToolResult{IsError: true, Content: "O pacote já está instalado. Use update com o id e digest da instalação."}, nil
 	}
+	workspace := invocationctx.VerifiedWorkspaceID(ctx)
+	answer, err := t.confirmInstallation(ctx, admit, preview, q, workspace)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	if len(preview.JobChoices) > 0 {
+		bindings.Jobs.Choose(answer == "jobs" || answer == "use")
+	}
+	if answer == "use" {
+		bindings.ActivationWorkspace = &workspace
+	}
+	row, err := i.InstallSource(ctx, preview.Origin, preview.Digest, preview.PreviousDigest, &bindings, admit, inspect)
+	var pendingJobs map[string]string
+	if bindings.Jobs != nil {
+		pendingJobs = bindings.Jobs.Pending
+	}
+	return t.installationResult(row.ID, row.Digest, err, preview.PreviousInstallationID != "", pendingJobs)
+}
+
+func (t *Tool) confirmInstallation(ctx context.Context, admit commandsecurity.Admission, preview plugins.InstallationPreview, q pluginRequest, workspace string) (string, error) {
 	body := fmt.Sprintf("%s (%s)\n%s\n%s", preview.Name, preview.Version, preview.Origin, preview.Digest)
 	hint := questionnaire.Text{}
+	if len(q.ReplaceProviders) > 0 {
+		body += "\nreplaceProviders: " + strings.Join(q.ReplaceProviders, ", ")
+	}
 	for _, c := range preview.Components {
 		if c.Kind == "job" && c.JobMaxRunsPerHour <= 0 && slices.Contains(preview.JobChoices, c.Key) {
 			hint = componentHint(c)
@@ -160,8 +211,9 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 		names := strings.Join(preview.JobChoices, ", ")
 		description = questionnaire.KeyedWith("plugins.jobsInstallQuestion", map[string]any{"names": names}, "Ativar as programações novas ou alteradas ("+names+")? Jobs compartilhados preservam seu estado atual.")
 	}
-	workspace := invocationctx.VerifiedWorkspaceID(ctx)
+
 	if canInstallForUse(preview, workspace) {
+		hasDefaultRate := hint.Key == "plugins.jobDefaultRate"
 		actions = append(actions, decisionAction("use", "plugins.installForUse", "Confirmar e usar"))
 		if workspace != "" {
 			body += "\nworkspace: " + workspace
@@ -170,25 +222,13 @@ func (t *Tool) manage(ctx context.Context, i *plugins.Inventory, admit commandse
 			if c.Kind == "hook" && c.Reason == "" && c.HookScript != "" {
 				body += "\n" + c.Name + " " + c.HookScript
 				hint = questionnaire.Keyed("plugins.toolInstallHooksConsent", "Os hooks recebem os dados dos comandos e podem acessar arquivos com suas permissões. Hooks anteriores podem vetar ou alterar o comando, sujeito à política de shell. Hooks posteriores recebem também a saída.")
+				if hasDefaultRate {
+					hint = questionnaire.Keyed("plugins.toolInstallHooksAndRate", hint.Fallback+" As programações sem limite explícito usam o limite por hora configurado no destino.")
+				}
 			}
 		}
 	}
-	answer, err := t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body, actions)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	if len(preview.JobChoices) > 0 {
-		bindings.Jobs.Choose(answer == "jobs" || answer == "use")
-	}
-	if answer == "use" {
-		bindings.ActivationWorkspace = &workspace
-	}
-	row, err := i.InstallSource(ctx, preview.Origin, preview.Digest, preview.PreviousDigest, &bindings, admit, inspect)
-	var pendingJobs map[string]string
-	if bindings.Jobs != nil {
-		pendingJobs = bindings.Jobs.Pending
-	}
-	return t.installationResult(row.ID, row.Digest, err, preview.PreviousInstallationID != "", pendingJobs)
+	return t.askChoice(ctx, admit, questionnaire.Keyed("plugins.install", "Instalar revisão"), description, hint, body, actions)
 }
 
 func decisionAction(id, key, fallback string) questionnaire.DecisionAction {

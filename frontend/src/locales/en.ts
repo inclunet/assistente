@@ -516,6 +516,7 @@ notSaved: 'The decision applies only to this operation: it could not be remember
       current: 'This revision is already installed.',
       jobsInstallQuestion: 'Enable the new or changed schedules ({{names}})? Shared jobs keep their current state.',
       toolInstallHooksConsent: 'Hooks receive command data and can access files with your permissions. Before execution they may block or change the command, subject to shell policy. After execution they also receive the output.',
+      toolInstallHooksAndRate: 'Hooks receive command data and can access files with your permissions. Before execution they may block or change the command, subject to shell policy. After execution they also receive the output. Schedules without an explicit rate use the hourly limit configured at the destination.',
       installForUse: 'Confirm and use',
       onlyInstall: 'Install only',
       useAgents: 'Agents available to delegate to in this account: {{names}}.',

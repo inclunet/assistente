@@ -516,6 +516,7 @@ notSaved: 'A decisão vale somente para esta operação: não foi possível lemb
       current: 'Esta revisão já está instalada.',
       jobsInstallQuestion: 'Quer ativar as programações novas ou alteradas ({{names}})? Jobs compartilhados preservam seu estado atual.',
       toolInstallHooksConsent: 'Os hooks recebem dados dos comandos e podem acessar arquivos com suas permissões. Hooks anteriores podem vetar ou alterar o comando, sujeito à política de shell. Hooks posteriores recebem também a saída.',
+      toolInstallHooksAndRate: 'Os hooks recebem dados dos comandos e podem acessar arquivos com suas permissões. Hooks anteriores podem vetar ou alterar o comando, sujeito à política de shell. Hooks posteriores recebem também a saída. As programações sem limite explícito usam o limite por hora configurado no destino.',
       installForUse: 'Confirmar e usar',
       onlyInstall: 'Só instalar',
       useAgents: 'Agentes disponíveis para delegação nesta conta: {{names}}.',
