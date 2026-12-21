@@ -352,12 +352,19 @@ cobre a reutilização da conexão e a arbitragem com uma autorização manual.
 
 No registro dinâmico RFC 7591 de um cliente PKCE MCP, `grant_types` é limitado
 à interseção entre os grants anunciados em `grant_types_supported` e os grants
-implementados pelo Assistente. O grant de device só é enviado quando anunciado;
-grants desconhecidos e grafias não padronizadas são ignorados. Se a metadata
-omite essa lista, aplica-se o padrão de RFC 8414 e o registro declara apenas
-`authorization_code`, sem o grant de device. Se a lista explícita não anunciar
-`authorization_code`, o registro termina antes do POST. `TestDCRUsesDiscoveredGrantTypes`
-cobre grants de authorization code, refresh e device, metadata ausente e grants
+implementados pelo Assistente quando o endpoint de registro efetivo é o mesmo
+que o discovery retornou. Metadados de outro endpoint não governam o registro
+manual. Sem metadados válidos vinculados ao endpoint efetivo — por configuração
+manual ou falha recuperável de discovery que permite seguir com a configuração
+manual — o fallback PKCE declara `authorization_code` e `refresh_token`,
+preservando a renovação de um cadastro durável. Se o endpoint
+efetivo foi descoberto com sucesso e omite `grant_types_supported`, aplica-se o
+padrão RFC 8414 e o cliente declara apenas `authorization_code`. O grant de
+device só é enviado quando anunciado; grants desconhecidos e grafias não
+padronizadas são ignorados. Se a lista explícita não anunciar
+`authorization_code`, o registro termina antes do POST.
+`TestDCRUsesDiscoveredGrantTypes` cobre endpoint coincidente e divergente,
+metadata ausente, fallback sem discovery, os três grants suportados e metadados
 incompatíveis.
 
 ### D5 — Extensibilidade com limites de confiança
@@ -516,6 +523,10 @@ e índice para In Progress; marcar Done somente após os critérios de todo o es
    A migração de credenciais continua exclusiva da fase 3.
    Importações externas Cursor/Claude já criam autorização composta pendente,
    sem discovery/login durante a importação e sem conexão automática inicial.
+   O DCR PKCE agora usa grants descobertos apenas quando o endpoint de registro
+   efetivo coincide com o endpoint retornado; sem metadados vinculados, preserva
+   authorization code e refresh para o registro manual. Cobertura em
+   `TestDCRUsesDiscoveredGrantTypes`.
 3. [x] Cutover MCP: migrar registros e referências, comprovar reinício/refresh/native/bridge,
    remover persistência dupla, configurações OAuth duplicadas e ciclo próprio de renovação.
    O inventário local preparatório está entregue (seção de evidências da fase 3);
@@ -652,6 +663,8 @@ e índice para In Progress; marcar Done somente após os critérios de todo o es
 - [x] Novos cadastros OAuth no editor MCP usam uma autorização composta, sem
   persistência dupla nem renovador próprio; testes de PKCE/DCR/Device, Client
   Credentials, reinício, isolamento, cancelamento e fallback listados abaixo.
+  DCR PKCE limita grants à descoberta do mesmo endpoint e cobre fallback de
+  autorização/renovação quando metadados desse endpoint não estão disponíveis.
 - [x] Migração idempotente/atômica provada com registros completos, parciais, ilegíveis,
   usuários diferentes e interrupção; restore documentado e segredos preservados.
 - [x] Slack Channels mantém bot/app token por papel numa entrada, sem OAuth artificial.

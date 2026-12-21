@@ -351,8 +351,12 @@ func (rt *oauthProtocol) registerClient(ctx context.Context, pkce bool) error {
 			return err
 		}
 		var discoveredGrantTypes []string
-		if rt.discovery != nil {
+		if rt.discovery != nil && rt.discovery.RegistrationEndpoint != "" && rt.cfg.OAuth2RegistrationURL == rt.discovery.RegistrationEndpoint {
 			discoveredGrantTypes = rt.discovery.GrantTypesSupported
+		} else {
+			// No successful metadata is bound to the effective registration endpoint.
+			// Keep both implemented PKCE grants so a durable registration can renew.
+			discoveredGrantTypes = []string{"authorization_code", "refresh_token"}
 		}
 		result, err = registerDynamicClient(ctx, rt.cfg, callback.RedirectURI(), rt.effectiveScopes(), discoveredGrantTypes)
 	} else {

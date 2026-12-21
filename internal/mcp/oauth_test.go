@@ -1110,7 +1110,7 @@ func TestDCRUsesDiscoveredGrantTypes(t *testing.T) {
 
 			rt := &oauthProtocol{
 				cfg:       ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/register"},
-				discovery: &OAuthDiscovery{GrantTypesSupported: tc.discover},
+				discovery: &OAuthDiscovery{RegistrationEndpoint: srv.URL + "/register", GrantTypesSupported: tc.discover},
 			}
 			defer rt.closeCallback()
 			err := rt.registerClient(context.Background(), true)
@@ -1124,6 +1124,60 @@ func TestDCRUsesDiscoveredGrantTypes(t *testing.T) {
 		})
 	}
 
+	t.Run("ignores metadata for a different manual registration endpoint", func(t *testing.T) {
+		received := make(chan oauthflow.RegistrationRequest, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/manual-register" {
+				t.Errorf("registration path = %q, want manual endpoint", r.URL.Path)
+			}
+			var metadata oauthflow.RegistrationRequest
+			if err := json.NewDecoder(r.Body).Decode(&metadata); err != nil {
+				t.Errorf("decode registration request: %v", err)
+			}
+			received <- metadata
+			_ = json.NewEncoder(w).Encode(map[string]string{"client_id": "manual-dcr-test-client"})
+		}))
+		defer srv.Close()
+
+		rt := &oauthProtocol{
+			cfg:       ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/manual-register"},
+			discovery: &OAuthDiscovery{RegistrationEndpoint: srv.URL + "/discovered-register", GrantTypesSupported: []string{"client_credentials"}},
+		}
+		defer rt.closeCallback()
+		if err := rt.registerClient(context.Background(), true); err != nil {
+			t.Fatalf("registerClient failed: %v", err)
+		}
+		metadata := <-received
+		if got, want := strings.Join(metadata.GrantTypes, ","), "authorization_code,refresh_token"; got != want {
+			t.Errorf("registered grant_types = %q, want implemented PKCE grants %q", got, want)
+		}
+	})
+
+	t.Run("keeps refresh grant when discovery is unavailable", func(t *testing.T) {
+		received := make(chan oauthflow.RegistrationRequest, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var metadata oauthflow.RegistrationRequest
+			if err := json.NewDecoder(r.Body).Decode(&metadata); err != nil {
+				t.Errorf("decode registration request: %v", err)
+			}
+			received <- metadata
+			_ = json.NewEncoder(w).Encode(map[string]string{"client_id": "manual-dcr-test-client"})
+		}))
+		defer srv.Close()
+
+		rt := &oauthProtocol{
+			cfg: ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/register"},
+		}
+		defer rt.closeCallback()
+		if err := rt.registerClient(context.Background(), true); err != nil {
+			t.Fatalf("registerClient failed: %v", err)
+		}
+		metadata := <-received
+		if got, want := strings.Join(metadata.GrantTypes, ","), "authorization_code,refresh_token"; got != want {
+			t.Errorf("registered grant_types = %q, want %q", got, want)
+		}
+	})
+
 	for _, grants := range [][]string{{"client_credentials"}, {"refresh_token"}, {"urn:ietf:params:oauth:grant-type:device_code"}, {"authorizationcode", "refreshtoken"}} {
 		t.Run("rejects without authorization_code: "+strings.Join(grants, "+"), func(t *testing.T) {
 			calls := make(chan struct{}, 1)
@@ -1135,7 +1189,7 @@ func TestDCRUsesDiscoveredGrantTypes(t *testing.T) {
 
 			rt := &oauthProtocol{
 				cfg:       ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/register"},
-				discovery: &OAuthDiscovery{GrantTypesSupported: grants},
+				discovery: &OAuthDiscovery{RegistrationEndpoint: srv.URL + "/register", GrantTypesSupported: grants},
 			}
 			defer rt.closeCallback()
 			err := rt.registerClient(context.Background(), true)
