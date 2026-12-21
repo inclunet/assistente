@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"assistente/internal/database"
+	"assistente/internal/logging"
 	"assistente/internal/oauthflow"
 	"assistente/internal/oauthintegrations"
 	"assistente/internal/portability"
@@ -639,8 +641,28 @@ func (m *Manager) runOAuthGrant(flowCtx context.Context, slug string, cfg Server
 	if scope, ok := token.Extra("scope").(string); ok {
 		r.GrantedScopes = strings.Fields(scope)
 	}
+	logMissingOAuthScopes(flowCtx, slug, r.RequestedScopes, r.GrantedScopes)
 	r.Tokens = oauthflow.Tokens{Access: token.AccessToken, Refresh: token.RefreshToken, Type: "Bearer", ExpiresAt: token.Expiry}
 	return r, nil
+}
+
+func logMissingOAuthScopes(ctx context.Context, slug string, requested, granted []string) {
+	missing := make([]string, 0)
+	for _, scope := range requested {
+		if scope == "" || slices.Contains(granted, scope) {
+			continue
+		}
+		missing = append(missing, scope)
+	}
+	if len(missing) != 0 {
+		logging.Logger(ctx, "mcp.oauth").Warn(
+			"oauth_granted_scopes_incomplete",
+			"server", slug,
+			"requested_count", len(requested),
+			"granted_count", len(granted),
+			"missing_scopes", missing,
+		)
+	}
 }
 
 // A managed transport uses the caller's consent scope and never legacy credentials.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -139,6 +141,76 @@ func TestManagedOAuthLegacyIsNotMigratedOrUsedAsFallback(t *testing.T) {
 
 func TestManagedOAuthPKCEDCRPersistsCallbackAndRefreshAfterRestart(t *testing.T) {
 	testManagedDCRCallbackPersistence(t, 0)
+}
+
+func TestRunOAuthGrantLogsMissingGrantedScopes(t *testing.T) {
+	m, _, ctx := managedFixture(t)
+	m.SetOAuthNetworkAuthorizer(func(_ context.Context, destination oauthflow.NetworkDestination) ([]net.IP, bool, error) {
+		return destination.IPs, true, nil
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/authorize":
+			w.WriteHeader(http.StatusOK)
+		case "/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"access_token":"access-token-secret","token_type":"Bearer","expires_in":3600,"scope":"agent:read agent:admin provider-private-value"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	previousBrowser := browserOpen
+	browserOpen = func(raw string) error {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		query := u.Query()
+		callback := query.Get("redirect_uri") + "?state=" + url.QueryEscape(query.Get("state")) + "&code=CODE"
+		response, err := http.Get(callback)
+		if err != nil {
+			return err
+		}
+		_ = response.Body.Close()
+		return nil
+	}
+	t.Cleanup(func() { browserOpen = previousBrowser })
+
+	var output bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	requested := []string{"agent:read", "agent:write:payment", "agent:admin"}
+	cfg := ServerConfig{AuthType: AuthOAuth2PKCE}
+	r := oauthflow.Record{
+		Client:          oauthflow.ClientRegistration{ID: "client", AuthMethod: "none"},
+		Endpoints:       oauthflow.Endpoints{Authorization: server.URL + "/authorize", Token: server.URL + "/token"},
+		RequestedScopes: requested,
+		Callback:        oauthflow.CallbackConfig{Host: "127.0.0.1", Path: "/callback", PortPolicy: "ephemeral"},
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := m.runOAuthGrant(attemptCtx, "nubank", cfg, r, func(candidate oauthflow.Record) (oauthflow.Record, error) {
+		return candidate, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.GrantedScopes) != 3 || result.GrantedScopes[0] != "agent:read" || result.GrantedScopes[1] != "agent:admin" || result.Tokens.Access != "access-token-secret" {
+		t.Fatalf("grant retornado incorreto: scopes=%v token=%q", result.GrantedScopes, result.Tokens.Access)
+	}
+	got := output.String()
+	for _, want := range []string{"oauth_granted_scopes_incomplete", "server=nubank", "requested_count=3", "granted_count=3", "agent:write:payment"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("log sem %q: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "access-token-secret") || strings.Contains(got, "provider-private-value") {
+		t.Fatalf("log expôs dado do token ou escopo inesperado: %s", got)
+	}
 }
 
 // Also used by the historical dynamic/fixed-port regression cases. It runs

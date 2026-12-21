@@ -27,6 +27,19 @@ troca são registradas com diagnóstico limitado e seguro. As provas em
 e a sanitização; `useMCPRuntime.test.tsx` cobre os avisos. O status permanece
 **In Progress**; a confirmação com o servidor real continua pendente.
 
+### Diagnóstico de escopos após consentimento MCP — 21/12/2026
+
+Quando a troca PKCE retorna um conjunto explícito de escopos que não cobre os
+solicitados, o Assistente mantém a recusa de conexão e registra
+`oauth_granted_scopes_incomplete`, com o servidor, as contagens e somente os
+nomes dos escopos solicitados que faltaram. Não registra token, resposta OAuth
+bruta nem escopos inesperados devolvidos pelo provedor. Isso permite distinguir
+um consentimento visualmente concluído de um grant incompleto sem alterar a
+política de permissões. `TestOAuthGrantedScopeDiagnosticReportsOnlyMissingRequestedScopes`
+cobre identificação, omissão de dados remotos inesperados e ausência de log
+quando todos os escopos foram concedidos; `TestRunOAuthGrantLogsMissingGrantedScopes`
+percorre a troca PKCE real de teste até o diagnóstico.
+
 ## Validação de reconexão silenciosa com tempo virtual — issue #1008
 
 `TestManagedOAuthBackgroundRetryNeverOpensBrowser` percorre o manager e a
