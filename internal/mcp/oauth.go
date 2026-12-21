@@ -350,7 +350,15 @@ func (rt *oauthProtocol) registerClient(ctx context.Context, pkce bool) error {
 		if err != nil {
 			return err
 		}
-		result, err = registerDynamicClient(ctx, rt.cfg, callback.RedirectURI(), rt.effectiveScopes())
+		var discoveredGrantTypes []string
+		if rt.discovery != nil && rt.discovery.RegistrationEndpoint != "" && rt.cfg.OAuth2RegistrationURL == rt.discovery.RegistrationEndpoint {
+			discoveredGrantTypes = rt.discovery.GrantTypesSupported
+		} else {
+			// No successful metadata is bound to the effective registration endpoint.
+			// Keep both implemented PKCE grants so a durable registration can renew.
+			discoveredGrantTypes = []string{"authorization_code", "refresh_token"}
+		}
+		result, err = registerDynamicClient(ctx, rt.cfg, callback.RedirectURI(), rt.effectiveScopes(), discoveredGrantTypes)
 	} else {
 		result, err = oauthflow.RegisterDynamicClient(ctx, rt.cfg.URL, rt.cfg.OAuth2RegistrationURL, oauthflow.RegistrationRequest{
 			ClientName: "Assistente", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"}, ResponseTypes: []string{}, TokenEndpointAuthMethod: "none", Scope: strings.Join(rt.effectiveScopes(), " "),
@@ -624,15 +632,53 @@ func isAddressInUse(err error) bool {
 
 // ============ Dynamic Client Registration (RFC 7591) ============
 
-func registerDynamicClient(ctx context.Context, cfg ServerConfig, redirectURL string, scopes []string) (*oauthflow.RegistrationResponse, error) {
+func registerDynamicClient(ctx context.Context, cfg ServerConfig, redirectURL string, scopes, discoveredGrantTypes []string) (*oauthflow.RegistrationResponse, error) {
+	grantTypes := supportedDynamicClientGrantTypes(discoveredGrantTypes)
+	if !hasAuthorizationCodeGrant(grantTypes) {
+		return nil, fmt.Errorf("%w: authorization_code not advertised for PKCE", oauthflow.ErrRegistration)
+	}
 	return oauthflow.RegisterDynamicClient(ctx, cfg.URL, cfg.OAuth2RegistrationURL, oauthflow.RegistrationRequest{
 		RedirectURIs:            []string{redirectURL},
 		ClientName:              "Assistente",
-		GrantTypes:              []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
+		GrantTypes:              grantTypes,
 		ResponseTypes:           []string{"code"},
 		TokenEndpointAuthMethod: "none",
 		Scope:                   strings.Join(scopes, " "),
 	})
+}
+
+func hasAuthorizationCodeGrant(grants []string) bool {
+	for _, grant := range grants {
+		if strings.TrimSpace(grant) == "authorization_code" {
+			return true
+		}
+	}
+	return false
+}
+
+func supportedDynamicClientGrantTypes(discovered []string) []string {
+	// RFC 8414 defaults grant_types_supported to authorization_code and
+	// implicit. This client uses PKCE authorization_code, not implicit.
+	if discovered == nil {
+		return []string{"authorization_code"}
+	}
+
+	grantTypes := make([]string, 0, len(discovered))
+	seen := make(map[string]struct{}, len(discovered))
+	for _, value := range discovered {
+		grant := strings.TrimSpace(value)
+		switch grant {
+		case "authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code":
+		default:
+			continue
+		}
+		if _, ok := seen[grant]; ok {
+			continue
+		}
+		seen[grant] = struct{}{}
+		grantTypes = append(grantTypes, grant)
+	}
+	return grantTypes
 }
 
 // Historical readers used only by recovery and tests. Runtime uses OAuthStore.
