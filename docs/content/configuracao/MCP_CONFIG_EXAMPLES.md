@@ -566,6 +566,13 @@ O pedido de registro tem limite de dez segundos e acompanha o cancelamento da
 operação. Redirecionamentos HTTP nesse pedido não são seguidos: configure o
 endpoint final de registro, sem um redirecionamento intermediário.
 
+O pedido de um cliente PKCE segue os grants OAuth anunciados pelo servidor:
+`authorization_code` é necessário para o login no navegador, e o grant de
+device só é incluído quando também é anunciado. Se a lista de grants não for
+publicada, o Assistente aplica o padrão da RFC 8414 e registra somente
+`authorization_code`. Sem suporte anunciado a esse grant, o registro PKCE é
+interrompido antes de enviar o pedido.
+
 Se aparecer a mensagem de falha ao registrar o cliente OAuth, confira esse endpoint
 e a URL de callback. O diagnóstico omite o corpo remoto para proteger segredos.
 O diagnóstico de registro não converte credenciais. Cadastros OAuth históricos
