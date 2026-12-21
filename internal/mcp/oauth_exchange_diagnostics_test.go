@@ -93,3 +93,35 @@ func TestPKCEExchangeFailureDiagnosticDoesNotExposeResponse(t *testing.T) {
 		t.Fatalf("diagnóstico de timeout inseguro ou incorreto: %s", got)
 	}
 }
+
+func TestOAuthGrantedScopeDiagnosticReportsOnlyMissingRequestedScopes(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	requested := []string{"agent:read", "agent:write:payment", "agent:admin"}
+	granted := []string{"agent:read", "agent:admin", "provider-private-value"}
+	logMissingOAuthScopes(context.Background(), "nubank", requested, granted)
+	got := output.String()
+	for _, want := range []string{
+		"oauth_granted_scopes_incomplete",
+		"server=nubank",
+		"requested_count=3",
+		"granted_count=3",
+		"agent:write:payment",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("diagnóstico sem %q: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "provider-private-value") || strings.Contains(got, "access_token") {
+		t.Fatalf("diagnóstico expôs dados da resposta: %s", got)
+	}
+
+	output.Reset()
+	logMissingOAuthScopes(context.Background(), "nubank", requested, requested)
+	if output.Len() != 0 {
+		t.Fatalf("scopes completos produziram diagnóstico: %s", output.String())
+	}
+}

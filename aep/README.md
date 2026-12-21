@@ -70,9 +70,10 @@ exata; contagem de filhos limitada aos pais selecionados. Acesso a threads de
 fontes intermediárias consolidadas continua pendente, assim como retirada dos
 reducers legados e gates finais. Status: **In Progress**.
 
-**AEP-0112 — diagnóstico de renovação OAuth (28/10/2026): In Progress.**
-Contrato base aceito em 05/10 preservado. A extensão registra etapa, causa segura,
-status HTTP e código OAuth controlado; testes cobrem sigilo e política de rotação.
+**AEP-0112 — diagnóstico OAuth (28/10/2026 e 21/12/2026): In Progress.**
+Contrato base aceito em 05/10 preservado. As extensões registram etapa, causa segura,
+status HTTP, código OAuth controlado e escopos PKCE ausentes sem copiar dados
+remotos; testes cobrem sigilo e política de rotação.
 Identificação da causa em uma nova ocorrência real permanece pendente.
 
 **AEP-0020 — isolamento de falhas de chamadas MCP (28/10/2026): In Progress.**
@@ -1306,7 +1307,7 @@ de cancelamento de release na dependência; o AEP permanece **In Progress**.
 | [0109](0109-concorrencia-na-configuracao-da-tasklist.md) | Controle de concorrência na configuração da tasklist (workflow e custom actions) | ✅ Done |
 | [0110](0110-fontes-explicitas-de-credenciais.md) | Fontes explícitas de credenciais | ✅ Done |
 | [0111](0111-inicializacao-desktop-exclusiva.md) | Inicialização desktop exclusiva | 🚧 In Progress |
-| [0112](0112-oauth-compartilhado-e-autorizacoes-unificadas.md) | OAuth compartilhado e autorizações unificadas — ChatGPT, MCP, recuperação/migração, Slack por conexão e CredManager; aceites funcionais confirmados em 05/10/2026; extensão de diagnóstico de refresh | 🚧 In Progress — diagnóstico e recuperação interativa implementados; confirmação em ocorrência real e NVDA pendentes |
+| [0112](0112-oauth-compartilhado-e-autorizacoes-unificadas.md) | OAuth compartilhado e autorizações unificadas — ChatGPT, MCP, recuperação/migração, Slack por conexão e CredManager; aceites funcionais confirmados em 05/10/2026; diagnósticos de refresh e escopos PKCE | 🚧 In Progress — diagnóstico e recuperação interativa implementados; confirmação em ocorrência real e NVDA pendentes |
 | [0113](0113-capabilities-parametros-e-custos-de-modelos.md) | Compatibilidade de parâmetros por modelo e provedor — fases 1–3 concluídas nos PRs #889, #909 e #919; fase 4 de vozes TTS concluída com a fase 5 da AEP-0115 | ✅ Done |
 | [0114](0114-criacao-de-provedores-e-credenciais-unificadas.md) | Criação de provedores e credenciais unificadas | ✅ Done — preferências ChatGPT, menu API/ACP, comandos e CredManager compartilhado; rota padrão e menu Ações corrigidos |
 | [0115](0115-catalogo-publico-provedores-modelos.md) | Catálogo público de provedores e modelos | ✅ Done — fases 1 e 2 implementadas; fase 3 concluída com persistência explícita, formulário por perfis e fábrica backend allowlisted; onboarding desktop compartilha o formulário; CLI consolidada com autenticação e cadastro compartilhados; fase 4 concluída com resolução exata, vínculos privados por conexão e contratos compartilhados entre editor e envio, com recuperação de falhas no editor, inclusive para seleções herdadas e esforço por modelo do login ChatGPT; fase 5 de vozes concluída; Cohere e Ollama usam OpenAI-compatible; fase 6 concluída com manutenção editorial, auditoria mensal das rotas e da cobertura de chat e síntese OpenRouter e validação antes da publicação |
