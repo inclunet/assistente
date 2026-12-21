@@ -350,6 +350,16 @@ ChatGPT**. A origem da ação é capturada antes de consultar a mensagem origina
 de um retry. O teste `TestPrepareChatGPTForTurnUsesNativeConsentOnlyWhenNeeded`
 cobre a reutilização da conexão e a arbitragem com uma autorização manual.
 
+No registro dinâmico RFC 7591 de um cliente PKCE MCP, `grant_types` é limitado
+à interseção entre os grants anunciados em `grant_types_supported` e os grants
+implementados pelo Assistente. O grant de device só é enviado quando anunciado;
+grants desconhecidos e grafias não padronizadas são ignorados. Se a metadata
+omite essa lista, aplica-se o padrão de RFC 8414 e o registro declara apenas
+`authorization_code`, sem o grant de device. Se a lista explícita não anunciar
+`authorization_code`, o registro termina antes do POST. `TestDCRUsesDiscoveredGrantTypes`
+cobre grants de authorization code, refresh e device, metadata ausente e grants
+incompatíveis.
+
 ### D5 — Extensibilidade com limites de confiança
 
 Configuração cobre endpoints, scopes, callback e método de autenticação. Extensões

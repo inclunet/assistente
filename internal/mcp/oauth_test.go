@@ -668,6 +668,9 @@ func TestDiscoverOAuthEndpoints(t *testing.T) {
 	if disc.DeviceAuthorizationEndpoint != prmURL+"/device/authorize" {
 		t.Errorf("DeviceAuthorizationEndpoint: got %q", disc.DeviceAuthorizationEndpoint)
 	}
+	if got, want := strings.Join(disc.GrantTypesSupported, ","), "authorization_code,urn:ietf:params:oauth:grant-type:device_code"; got != want {
+		t.Errorf("GrantTypesSupported: got %q, want %q", got, want)
+	}
 	if !strings.HasSuffix(disc.Resource, "/mcp") {
 		t.Errorf("Resource: got %q, want suffix /mcp", disc.Resource)
 	}
@@ -1070,40 +1073,81 @@ func TestAuthorizeDeviceFlow_Timeout(t *testing.T) {
 
 // ============ DCR Tests ============
 
-func TestDCRIncludesDeviceCodeGrant(t *testing.T) {
-	var receivedGrants []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if grants, ok := body["grant_types"].([]any); ok {
-			for _, g := range grants {
-				receivedGrants = append(receivedGrants, g.(string))
+func TestDCRUsesDiscoveredGrantTypes(t *testing.T) {
+	tests := []struct {
+		name     string
+		discover []string
+		want     []string
+	}{
+		{
+			name:     "omits device grant when not announced",
+			discover: []string{"authorization_code", "refresh_token"},
+			want:     []string{"authorization_code", "refresh_token"},
+		},
+		{
+			name:     "includes device grant when announced",
+			discover: []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
+			want:     []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
+		},
+		{
+			name: "uses RFC default when metadata is absent",
+			want: []string{"authorization_code"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			received := make(chan oauthflow.RegistrationRequest, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var metadata oauthflow.RegistrationRequest
+				if err := json.NewDecoder(r.Body).Decode(&metadata); err != nil {
+					t.Errorf("decode registration request: %v", err)
+				}
+				received <- metadata
+				_ = json.NewEncoder(w).Encode(map[string]string{"client_id": "dcr-test-client"})
+			}))
+			defer srv.Close()
+
+			rt := &oauthProtocol{
+				cfg:       ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/register"},
+				discovery: &OAuthDiscovery{GrantTypesSupported: tc.discover},
 			}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"client_id": "dcr-test-client",
+			defer rt.closeCallback()
+			err := rt.registerClient(context.Background(), true)
+			if err != nil {
+				t.Fatalf("registerClient failed: %v", err)
+			}
+			metadata := <-received
+			if strings.Join(metadata.GrantTypes, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("registered grant_types = %v, want %v", metadata.GrantTypes, tc.want)
+			}
 		})
-	}))
-	defer srv.Close()
-
-	cfg := ServerConfig{
-		URL:                   srv.URL,
-		OAuth2RegistrationURL: srv.URL + "/register",
-	}
-	_, err := registerDynamicClient(context.Background(), cfg, "http://localhost:9999/callback", nil)
-	if err != nil {
-		t.Fatalf("registerDynamicClient failed: %v", err)
 	}
 
-	found := false
-	for _, g := range receivedGrants {
-		if g == "urn:ietf:params:oauth:grant-type:device_code" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("DCR request should include device_code grant type. Got: %v", receivedGrants)
+	for _, grants := range [][]string{{"client_credentials"}, {"refresh_token"}, {"urn:ietf:params:oauth:grant-type:device_code"}, {"authorizationcode", "refreshtoken"}} {
+		t.Run("rejects without authorization_code: "+strings.Join(grants, "+"), func(t *testing.T) {
+			calls := make(chan struct{}, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls <- struct{}{}
+				_ = json.NewEncoder(w).Encode(map[string]string{"client_id": "unexpected"})
+			}))
+			defer srv.Close()
+
+			rt := &oauthProtocol{
+				cfg:       ServerConfig{URL: srv.URL, OAuth2RegistrationURL: srv.URL + "/register"},
+				discovery: &OAuthDiscovery{GrantTypesSupported: grants},
+			}
+			defer rt.closeCallback()
+			err := rt.registerClient(context.Background(), true)
+			if !errors.Is(err, oauthflow.ErrRegistration) {
+				t.Fatalf("error = %v, want ErrRegistration", err)
+			}
+			select {
+			case <-calls:
+				t.Fatal("DCR request was sent without authorization_code support")
+			default:
+			}
+		})
 	}
 }
 
