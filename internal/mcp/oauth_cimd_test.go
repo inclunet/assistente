@@ -1,0 +1,156 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"assistente/internal/oauthflow"
+)
+
+func TestCIMDCompletesBrowserGrantWithoutDCR(t *testing.T) {
+	var exchanges atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/authorize":
+			w.WriteHeader(http.StatusOK)
+		case "/token":
+			exchanges.Add(1)
+			if err := req.ParseForm(); err != nil ||
+				req.Form.Get("client_id") != cimdClientID || req.Form.Has("client_secret") ||
+				req.Form.Get("code_verifier") == "" || req.Form.Get("code") != "test-code" {
+				t.Error("a troca deve usar o cliente público, o código e o verificador PKCE")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"test-token","token_type":"Bearer"}`))
+		default:
+			t.Error("CIMD não deve chamar os endpoints de DCR ou Device Flow")
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	callback, err := oauthflow.ReserveCallback(oauthflow.CallbackConfig{Host: "127.0.0.1", Path: "/callback", PortPolicy: "ephemeral"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer callback.Close()
+	rt := &oauthProtocol{
+		cfg: ServerConfig{
+			URL: server.URL, AuthType: AuthOAuth2PKCE,
+			OAuth2RegistrationURL: server.URL + "/register", OAuth2DeviceAuthURL: server.URL + "/device",
+		},
+		discovery: &OAuthDiscovery{
+			Issuer: server.URL, AuthorizationEndpoint: server.URL + "/authorize",
+			TokenEndpoint: server.URL + "/token", Resource: server.URL, SupportsCIMD: true,
+		},
+		callback: callback,
+	}
+	originalBrowser := browserOpen
+	defer func() { browserOpen = originalBrowser }()
+	browserOpen = func(rawURL string) error {
+		auth, err := url.Parse(rawURL)
+		if err != nil {
+			return err
+		}
+		query := auth.Query()
+		if query.Get("client_id") != cimdClientID || query.Get("code_challenge_method") != "S256" {
+			t.Error("a abertura do navegador deve usar CIMD com PKCE S256")
+		}
+		reply := url.Values{"state": {query.Get("state")}, "code": {"test-code"}}
+		client := &http.Client{Timeout: time.Second}
+		for _, issuers := range [][]string{nil, {"https://other.example"}, {server.URL, server.URL}} {
+			reply["iss"] = issuers
+			response, err := client.Get(query.Get("redirect_uri") + "?" + reply.Encode())
+			if err != nil {
+				return err
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest || exchanges.Load() != 0 {
+				t.Error("callback de emissor ausente, incorreto ou ambíguo não deve aceitar a resposta")
+			}
+		}
+		reply.Set("iss", server.URL)
+		response, err := client.Get(query.Get("redirect_uri") + "?" + reply.Encode())
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return err
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := rt.authorize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exchanges.Load() != 1 || rt.issuedToken == nil || rt.issuedToken.AccessToken != "test-token" {
+		t.Fatalf("esperada uma troca e um token emitido, trocas=%d", exchanges.Load())
+	}
+}
+
+func TestCIMDUsesPublicClientAndBindsIssuer(t *testing.T) {
+	discovery := &OAuthDiscovery{
+		Issuer: "https://issuer.example", AuthorizationEndpoint: "https://issuer.example/authorize",
+		TokenEndpoint: "https://issuer.example/token", SupportsCIMD: true,
+	}
+	cfg := ServerConfig{
+		AuthType: AuthOAuth2PKCE, OAuth2AuthURL: discovery.AuthorizationEndpoint,
+		OAuth2TokenURL: discovery.TokenEndpoint, OAuth2RegistrationURL: "https://issuer.example/register",
+	}
+	rt := &oauthProtocol{cfg: cfg, discovery: discovery, resolvedClientSecret: "stale"}
+	if err := rt.resolveClientID(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rt.effectiveClientID() != cimdClientID || rt.effectiveClientSecret() != "" ||
+		rt.clientMethod != "cimd" || rt.clientAuthMethod != "none" || rt.cfg.OAuth2CallbackPort != cimdCallbackPort {
+		t.Fatal("CIMD deve usar o cliente público e a porta publicada")
+	}
+	rt.discovery = nil
+	if err := rt.resolveClientID(t.Context()); !errors.Is(err, oauthflow.ErrClientConfiguration) {
+		t.Fatalf("reautorização CIMD sem metadados foi aceita: %v", err)
+	}
+
+	for name, alter := range map[string]func(*oauthProtocol){
+		"manual":                    func(p *oauthProtocol) { p.cfg.OAuth2ClientID = "manual" },
+		"already registered":        func(p *oauthProtocol) { p.resolvedClientID = "existing" },
+		"unsupported":               func(p *oauthProtocol) { p.discovery = nil },
+		"overridden token endpoint": func(p *oauthProtocol) { p.cfg.OAuth2TokenURL = "https://other.example/token" },
+		"custom callback":           func(p *oauthProtocol) { p.cfg.OAuth2CallbackPort = 8888 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &oauthProtocol{cfg: cfg, discovery: discovery}
+			alter(p)
+			if err := p.selectCIMD(); err != nil || p.clientMethod != "" {
+				t.Fatalf("CIMD selecionado indevidamente: método=%q erro=%v", p.clientMethod, err)
+			}
+		})
+	}
+}
+
+func TestCIMDPublishedDocumentMatchesDesktopCallback(t *testing.T) {
+	data, err := os.ReadFile("../../docs/static/json/mcp-client.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		ID           string   `json:"client_id"`
+		RedirectURIs []string `json:"redirect_uris"`
+		AuthMethod   string   `json:"token_endpoint_auth_method"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	wantRedirect := "http://" + net.JoinHostPort(cimdCallbackHost, strconv.Itoa(cimdCallbackPort)) + "/callback"
+	if document.ID != cimdClientID || len(document.RedirectURIs) != 1 ||
+		document.RedirectURIs[0] != wantRedirect || document.AuthMethod != "none" {
+		t.Fatalf("documento CIMD diverge do cliente: %+v", document)
+	}
+}

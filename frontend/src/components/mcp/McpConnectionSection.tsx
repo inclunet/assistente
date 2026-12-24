@@ -15,6 +15,7 @@ type DiscoveryStatus = 'idle' | 'loading' | 'found' | 'partial' | 'not_found' | 
 interface McpConnectionSectionProps {
   oauthManaged?: boolean;
   oauthDCRRegistered?: boolean;
+  discoveryCIMDOnly?: boolean;
   oauth2TokenAuthMethod?: string;
   onOAuth2TokenAuthMethodChange?: (value: string) => void;
   transport: string;
@@ -63,6 +64,7 @@ const isHTTPTransport = (transportKind: string) =>
 export function McpConnectionSection({
   oauthManaged = false,
   oauthDCRRegistered = false,
+  discoveryCIMDOnly = false,
   oauth2TokenAuthMethod = "client_secret_post",
   onOAuth2TokenAuthMethodChange,
   transport,
@@ -119,8 +121,9 @@ export function McpConnectionSection({
 
   const resourceSuffix = discoveryResourceName ? ` (${discoveryResourceName})` : '';
 
-  const hasDCR = discoveryStatus === 'found' && !!discoveryRegistrationUrl;
-  const discoveredNoDCR = discoveryStatus === 'found' && !discoveryRegistrationUrl;
+  const automaticClientAvailable = !!discoveryRegistrationUrl || (discoveryCIMDOnly && authType === 'oauth2_pkce');
+  const hasAutomaticClient = discoveryStatus === 'found' && automaticClientAvailable;
+  const discoveredWithoutAutomaticClient = discoveryStatus === 'found' && !automaticClientAvailable;
   const isManualMode =
     discoveryStatus === 'not_found' || discoveryStatus === 'partial' || discoveryStatus === 'manual';
 
@@ -129,8 +132,8 @@ export function McpConnectionSection({
       case 'loading':
         return t('mcp.connection.checkingOAuth');
       case 'found':
-        return hasDCR
-          ? t('mcp.connection.oauthAutoConfiguredDCR', {
+        return hasAutomaticClient
+          ? t('mcp.connection.oauthAutomaticClient', {
               resourceName: resourceSuffix,
             })
           : t('mcp.connection.oauthDetectedNoDCR', {
@@ -225,8 +228,7 @@ export function McpConnectionSection({
               {discoveryLiveText}
             </div>
 
-            {/* Estado A: DCR disponível — nada a preencher */}
-            {hasDCR && (
+            {hasAutomaticClient && (
               <p className="mcp-hint mcp-hint--success">
                 {t('mcp.connection.browserAuthHint')}{' '}
                 <button type="button" className="mcp-link-btn" onClick={onManualOverride}>
@@ -235,8 +237,7 @@ export function McpConnectionSection({
               </p>
             )}
 
-            {/* Sem DCR, exibir os dados preenchidos e o fluxo realmente selecionado. */}
-            {(isManualMode || discoveredNoDCR) && (
+            {(isManualMode || discoveredWithoutAutomaticClient) && (
               <fieldset className="mcp-fieldset">
                 <legend className="mcp-fieldset__legend">{t('mcp.connection.auth')}</legend>
 
@@ -280,7 +281,7 @@ export function McpConnectionSection({
                   onOAuth2ScopesChange={onOAuth2ScopesChange}
                 />
 
-                {discoveredNoDCR && (authType === 'oauth2_pkce' || authType === 'oauth2_client_credentials') && (
+                {discoveredWithoutAutomaticClient && (authType === 'oauth2_pkce' || authType === 'oauth2_client_credentials') && (
                   !oauthManaged ? (
                     <p className="mcp-hint" role="note">{t('mcp.error.migrationRequired')}</p>
                   ) : authType === 'oauth2_pkce' ? (
@@ -302,10 +303,10 @@ export function McpConnectionSection({
         <details className="mcp-advanced">
           <summary>{t('mcp.connection.advanced')}</summary>
           <div className="mcp-fields">
-            {isHTTPTransport(transport) && (isManualMode || discoveredNoDCR) && authType === 'oauth2_pkce' && (
+            {isHTTPTransport(transport) && (isManualMode || discoveredWithoutAutomaticClient) && authType === 'oauth2_pkce' && (
               <OAuthCallbackFields oauth2CallbackHost={oauth2CallbackHost} oauth2CallbackPort={oauth2CallbackPort} onOAuth2CallbackHostChange={onOAuth2CallbackHostChange} onOAuth2CallbackPortChange={onOAuth2CallbackPortChange} />
             )}
-            {oauthManaged && isHTTPTransport(transport) && (authType === 'oauth2_client_credentials' || (authType === 'oauth2_pkce' && !hasDCR && !oauthDCRRegistered)) && (
+            {oauthManaged && isHTTPTransport(transport) && (authType === 'oauth2_client_credentials' || (authType === 'oauth2_pkce' && !hasAutomaticClient && !oauthDCRRegistered)) && (
               <OAuthTokenAuthField authType={authType} value={oauth2TokenAuthMethod} onChange={onOAuth2TokenAuthMethodChange} />
             )}
             <fieldset className="mcp-fieldset">

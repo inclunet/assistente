@@ -232,7 +232,7 @@ O registro composto, versionado, reúne:
 
 - ID, usuário proprietário, integração, revisão e estado da conexão;
 - issuer, recurso/audience, scopes solicitados e efetivamente concedidos;
-- registro do cliente: método (manual, DCR ou extensão), client ID, client secret
+- registro do cliente: método (manual, CIMD, DCR ou extensão), client ID, client secret
   opcional, método de autenticação no token endpoint e metadados de registro;
 - endpoints e configuração de callback;
 - identidade validada da conta/workspace quando o protocolo a fornecer;

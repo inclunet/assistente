@@ -2,6 +2,25 @@
 
 **Status:** Done — discovery completo/parcial, conclusão manual e regressões entregues no PR #622
 
+## Identificação do cliente por CIMD
+
+A revisão MCP de julho de 2026 recomenda CIMD para clientes sem cadastro
+prévio. O Assistente preserva o cliente configurado ou já registrado, usa seu
+documento CIMD quando o emissor anuncia suporte a CIMD, PKCE S256, resposta com
+`iss` e authorization code, e mantém DCR como fallback quando há endpoint.
+Os endpoints efetivos devem coincidir com os descobertos para selecionar CIMD.
+
+O site de documentação publica o identificador estável em
+`/json/mcp-client.json`. O fluxo reserva primeiro o callback loopback fixo
+declarado no documento. Um callback personalizado continua usando a
+configuração existente. O estado OAuth persistido distingue CIMD de DCR e
+guarda o emissor validado. O teste do documento verifica a correspondência
+com o callback do desktop.
+
+- [x] Descoberta identifica CIMD compatível sem endpoint DCR.
+- [x] UI oferece a configuração automática sem solicitar um Client ID.
+- [x] O cliente público verifica o `iss` antes da troca do código.
+
 ## Objetivo
 
 Implementar auto-discovery de configuração OAuth para servidores MCP remotos (transport `streamable` ou `sse`). Quando o usuário preenche a URL do servidor e sai do campo, o sistema consulta automaticamente os endpoints well-known do servidor para preencher os campos de autenticação.

@@ -172,6 +172,7 @@ vi.mock('../components/mcp/McpConnectionSection', () => ({
     onOAuth2ClientSecretChange: (value: string) => void;
     discoveryStatus: string;
     discoveryRegistrationUrl: string;
+    discoveryCIMDOnly: boolean;
     oauth2CallbackHost: string;
     oauth2CallbackPort: string;
     authType: string;
@@ -196,6 +197,7 @@ vi.mock('../components/mcp/McpConnectionSection', () => ({
       <input aria-label="OAuth Scopes" value={props.oauth2Scopes} onChange={(e) => props.onOAuth2ScopesChange(e.target.value)} />
       <span data-testid="discovery-status-value">{props.discoveryStatus}</span>
       <span data-testid="registration-url-value">{props.discoveryRegistrationUrl}</span>
+      <span data-testid="cimd-only-value">{String(props.discoveryCIMDOnly)}</span>
       <span data-testid="callback-host-value">{props.oauth2CallbackHost}</span>
       <span data-testid="callback-port-value">{props.oauth2CallbackPort}</span>
       <label>
@@ -570,6 +572,7 @@ describe('McpPage — oauth2_callback_host', () => {
       tokenUrl: 'https://descoberto.example/token',
       scopes: ['openid'],
       registrationUrl: '',
+      manualCompletionRequired: false,
     });
     await openNewServerForm();
 
@@ -583,6 +586,13 @@ describe('McpPage — oauth2_callback_host', () => {
     await waitFor(() => expect(mockDiscover).toHaveBeenCalled());
     expect(screen.getByLabelText('Authorization URL')).toHaveValue('https://manual.example/authorize');
     expect(screen.getByLabelText('Token URL')).toHaveValue('https://manual.example/token');
+    expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('false');
+
+    fireEvent.change(screen.getByLabelText('Authorization URL'), { target: { value: 'https://descoberto.example/authorize' } });
+    fireEvent.change(screen.getByLabelText('Token URL'), { target: { value: 'https://descoberto.example/token' } });
+    expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('true');
+    fireEvent.change(screen.getByLabelText('Callback Port'), { target: { value: '8888' } });
+    expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('false');
   });
 
   it('aproveita scopes do PRM em discovery parcial sem bloquear configuração manual', async () => {

@@ -79,6 +79,18 @@ func (c *LoopbackCallback) Close() {
 	_ = c.listener.Close()
 }
 func (c *LoopbackCallback) Start(state string, page CallbackPage) error {
+	return c.start(state, "", page)
+}
+
+// StartWithIssuer accepts authorization responses only from the selected issuer.
+func (c *LoopbackCallback) StartWithIssuer(state, issuer string, page CallbackPage) error {
+	if issuer == "" {
+		return ErrResource
+	}
+	return c.start(state, issuer, page)
+}
+
+func (c *LoopbackCallback) start(state, issuer string, page CallbackPage) error {
 	if state == "" || c.server != nil {
 		return ErrResource
 	}
@@ -103,6 +115,10 @@ func (c *LoopbackCallback) Start(state string, page CallbackPage) error {
 			}
 		}
 		if (v.Get("code") == "") == (v.Get("error") == "") {
+			http.Error(w, "", http.StatusBadRequest)
+			return
+		}
+		if issuer != "" && (len(v["iss"]) != 1 || v.Get("iss") != issuer) {
 			http.Error(w, "", http.StatusBadRequest)
 			return
 		}

@@ -13,6 +13,32 @@ import (
 	"time"
 )
 
+func TestMCPDiscoveryRecognizesCIMDForPKCE(t *testing.T) {
+	var metadata authServerMetadata
+	if err := json.Unmarshal([]byte(`{
+		"issuer":"https://issuer.example",
+		"authorization_endpoint":"https://issuer.example/authorize",
+		"token_endpoint":"https://issuer.example/token",
+		"client_id_metadata_document_supported":true,
+		"authorization_response_iss_parameter_supported":true,
+		"code_challenge_methods_supported":["S256"]
+	}`), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if !metadata.supportsCIMD() {
+		t.Fatal("CIMD com PKCE e identificação do emissor deve ser selecionável")
+	}
+	metadata.GrantTypesSupported = []string{"client_credentials"}
+	if metadata.supportsCIMD() {
+		t.Fatal("CIMD de navegador exige o grant authorization_code")
+	}
+	metadata.GrantTypesSupported = nil
+	metadata.AuthorizationResponseIssuerSupported = false
+	if metadata.supportsCIMD() {
+		t.Fatal("CIMD de navegador deve verificar a identidade do emissor")
+	}
+}
+
 func TestBuildResourceBasesDeepPathIsDeterministicAndSafe(t *testing.T) {
 	got := buildResourceBases("https://example.com/api/./2.0/../mcp/sql/?token=secret#fragment")
 	want := []string{

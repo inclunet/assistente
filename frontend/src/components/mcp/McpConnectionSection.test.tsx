@@ -118,13 +118,16 @@ describe('McpConnectionSection — Discovery states', () => {
     announceRequestMock.mockReturnValue(true);
   });
 
-  it('DCR disponível: não exibe campos OAuth, mostra mensagem de sucesso', () => {
+  it.each([
+    { discoveryRegistrationUrl: 'https://auth.example.com/register' },
+    { discoveryRegistrationUrl: '', discoveryCIMDOnly: true },
+  ])('seleciona cliente automaticamente quando a descoberta permite (caso %#)', (discovery) => {
     renderWith({
       discoveryStatus: 'found',
-      discoveryRegistrationUrl: 'https://auth.example.com/register',
+      ...discovery,
     });
     expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument();
-    expect(screen.getByText(/Client ID será registrado via DCR/)).toBeInTheDocument();
+    expect(screen.getByText(/identificador do cliente será selecionado automaticamente/)).toBeInTheDocument();
   });
 
   it('sem DCR: exibe dados autocompletados e o fluxo efetivo sem abrir modo manual', () => {

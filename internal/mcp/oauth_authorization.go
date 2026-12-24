@@ -95,13 +95,16 @@ func (m *Manager) saveManagedOAuth(slug string, cfg ServerConfig, secret *string
 		r.Client.Secret = ""
 		r.Client.GrantType = ""
 		r.Client.Method = "manual"
+		if previous.Client.Method == "cimd" {
+			r.Issuer = ""
+		}
 	}
 	r.Client.ID = cfg.OAuth2ClientID
 	if secret != nil {
 		r.Client.Secret = *secret
 	}
 	r.Client.AuthMethod = cfg.OAuth2TokenAuthMethod
-	if previous.Client.Method == "dcr" && cfg.OAuth2ClientID == previous.Client.ID {
+	if (previous.Client.Method == "dcr" || previous.Client.Method == "cimd") && cfg.OAuth2ClientID == previous.Client.ID {
 		if previous.Client.AuthMethod == "none" {
 			if secret != nil && *secret != "" {
 				return errors.New("oauth_public_client_secret_not_allowed")
@@ -128,6 +131,12 @@ func (m *Manager) saveManagedOAuth(slug string, cfg ServerConfig, secret *string
 		r.Client.Method = "dcr"
 		// A replacement registration uses the public-client DCR flow. Existing
 		// confidential registrations retain their method and secret until then.
+		r.Client.AuthMethod = "none"
+	}
+	if previous.Client.Method == "cimd" && cfg.OAuth2ClientID == previous.Client.ID &&
+		(previous.Resource != r.Resource || previous.Endpoints != r.Endpoints || previous.Callback != r.Callback || previous.GrantType != r.GrantType) {
+		r.Client.ID, r.Client.GrantType, r.Issuer = "", "", ""
+		r.Client.Method = "manual"
 		r.Client.AuthMethod = "none"
 	}
 	if _, err = oauthflow.NewConfigured(r, m.authorizeOAuthNetwork); err != nil {
@@ -283,7 +292,7 @@ func (m *Manager) PublicOAuthRegistration(ctx context.Context, row database.MCPS
 	public := portability.MCPServerExport{Slug: cfg.Slug, Name: cfg.Name, Transport: string(cfg.Transport), URL: cfg.URL, AuthType: string(cfg.AuthType), Enabled: true,
 		OAuth2Scopes: append([]string(nil), record.RequestedScopes...),
 	}
-	if record.Client.Method != "dcr" {
+	if record.Client.Method != "dcr" && record.Client.Method != "cimd" {
 		public.OAuth2ClientID = record.Client.ID
 	}
 	public.OAuth2CallbackHost = record.Callback.Host
@@ -591,6 +600,7 @@ func (m *Manager) runOAuthGrant(flowCtx context.Context, slug string, cfg Server
 		cfg: projectOAuthConfiguration(cfg, r), serverSlug: slug, emitEvent: m.emitEvent,
 		resolvedClientID: r.Client.ID, resolvedClientSecret: r.Client.Secret, clientGrantType: r.Client.GrantType,
 		clientAuthMethod: r.Client.AuthMethod, resourceURL: r.Audience, networkAuthorizer: m.authorizeOAuthNetwork,
+		clientMethod: r.Client.Method, cimdIssuer: r.Issuer,
 	}
 	rt.registrationCheckpoint = func() error {
 		candidate := r
@@ -621,8 +631,13 @@ func (m *Manager) runOAuthGrant(flowCtx context.Context, slug string, cfg Server
 	r.Client.Secret = rt.effectiveClientSecret()
 	r.Client.GrantType = rt.clientGrantType
 	r.Client.AuthMethod = rt.clientAuthMethod
-	if rt.clientGrantType != "" {
+	if rt.clientMethod != "" {
+		r.Client.Method = rt.clientMethod
+	} else if rt.clientGrantType != "" {
 		r.Client.Method = "dcr"
+	}
+	if rt.clientMethod == "cimd" {
+		r.Issuer = rt.cimdIssuer
 	}
 	r.Endpoints.Authorization = rt.cfg.OAuth2AuthURL
 	r.Endpoints.Token = rt.cfg.OAuth2TokenURL
@@ -630,7 +645,7 @@ func (m *Manager) runOAuthGrant(flowCtx context.Context, slug string, cfg Server
 	r.Endpoints.Registration = rt.cfg.OAuth2RegistrationURL
 	r.Callback.Host = rt.cfg.OAuth2CallbackHost
 	r.Callback.Port = rt.cfg.OAuth2CallbackPort
-	if r.Client.Method == "dcr" && r.Callback.Port != 0 {
+	if (r.Client.Method == "dcr" || r.Client.Method == "cimd") && r.Callback.Port != 0 {
 		r.Callback.PortPolicy = "fixed"
 	}
 	r.Audience = rt.resourceURL

@@ -2126,8 +2126,8 @@ notSaved: 'The decision applies only to this operation: it could not be remember
         envVarsHint:
           'One variable per line in KEY=VALUE format. Lines starting with # are ignored.',
         envExample: 'GITHUB_TOKEN=ghp_xxx\nNODE_ENV=production',
-        oauthAutoConfiguredDCR:
-          'OAuth configured automatically{{resourceName}}. Client ID will be registered via DCR.',
+        oauthAutomaticClient:
+          'OAuth detected{{resourceName}}. The client identifier will be selected automatically.',
         oauthDetectedNoDCR:
           'OAuth details found{{resourceName}}. Empty fields have been filled in. Review the authentication type and client details; the server does not offer automatic registration.',
         oauthPartiallyDetected:
