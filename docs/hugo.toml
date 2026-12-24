@@ -1,5 +1,5 @@
 baseURL = 'https://assistente.inclunet.com.br/'
-languageCode = 'pt-BR'
+locale = 'pt-BR'
 defaultContentLanguage = 'pt-br'
 title = 'Assistente'
 disablePathToLower = true
