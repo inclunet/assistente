@@ -118,13 +118,40 @@ describe('McpConnectionSection — Discovery states', () => {
     announceRequestMock.mockReturnValue(true);
   });
 
-  it('DCR disponível: não exibe campos OAuth, mostra mensagem de sucesso', () => {
+  it.each([
+    { discoveryRegistrationUrl: 'https://auth.example.com/register' },
+    { discoveryRegistrationUrl: '', discoveryCIMDOnly: true },
+  ])('seleciona cliente automaticamente quando a descoberta permite (caso %#)', (discovery) => {
     renderWith({
       discoveryStatus: 'found',
-      discoveryRegistrationUrl: 'https://auth.example.com/register',
+      oauthManaged: true,
+      ...discovery,
     });
     expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument();
-    expect(screen.getByText(/Client ID será registrado via DCR/)).toBeInTheDocument();
+    expect(screen.getByText(/identificador do cliente será selecionado automaticamente/)).toBeInTheDocument();
+  });
+
+  it('orienta a migração do cadastro legado mesmo quando o emissor oferece CIMD', () => {
+    renderWith({ discoveryStatus: 'found', discoveryCIMDOnly: true });
+    expect(screen.getByText(resolveLocaleString('mcp.error.migrationRequired')!)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Client ID/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configurar manualmente' })).not.toBeInTheDocument();
+  });
+
+  it.each(['Token URL', 'Porta do callback'])('mantém o foco em %s quando o cadastro passa a aceitar CIMD', async (label) => {
+    const props = { ...baseProps, discoveryStatus: 'found' as const, oauthManaged: true, oauth2CallbackPort: '8888' };
+    const { rerender } = render(<McpConnectionSection {...props} />);
+    if (label === 'Porta do callback') {
+      await userEvent.click(screen.getByText('Avançado'));
+    }
+    const input = screen.getByLabelText(new RegExp(label));
+    await userEvent.click(input);
+    expect(input).toHaveFocus();
+
+    rerender(<McpConnectionSection {...props} discoveryCIMDOnly oauth2CallbackPort="" />);
+    expect(screen.getByLabelText(new RegExp(label))).toBe(input);
+    expect(input).toHaveFocus();
+    expect(screen.getByText(/identificador do cliente será selecionado automaticamente/)).toBeInTheDocument();
   });
 
   it('sem DCR: exibe dados autocompletados e o fluxo efetivo sem abrir modo manual', () => {

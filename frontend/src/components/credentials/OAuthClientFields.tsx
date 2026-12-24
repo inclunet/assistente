@@ -150,10 +150,12 @@ export function OAuthTokenAuthField({
   authType,
   value,
   onChange,
+  onFocus,
 }: {
   authType: string;
   value: string;
   onChange?: (value: string) => void;
+  onFocus?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -161,6 +163,7 @@ export function OAuthTokenAuthField({
       label={t('mcp.connection.tokenAuthMethod')}
       value={value}
       onChange={(e) => onChange?.(e.target.value)}
+      onFocus={onFocus}
       options={[
         ...(authType === 'oauth2_pkce'
           ? [{ value: 'none', label: t('mcp.connection.tokenAuthNone') }]

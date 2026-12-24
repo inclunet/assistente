@@ -184,6 +184,23 @@ ignora allowlists, risco, confiança de rede ou confirmações de execução.
 
 ---
 
+## Identificação automática do cliente OAuth
+
+Ao autorizar um servidor MCP remoto por OAuth com PKCE, o Assistente usa
+primeiro o cliente já configurado ou registrado. Para uma conexão sem cliente,
+usa CIMD quando o servidor de autorização anuncia suporte a CIMD, PKCE S256,
+identificação do emissor na resposta e troca de código sem segredo do cliente
+(método `none`). O identificador é o [documento público do
+Assistente](https://assistente.inclunet.com.br/json/mcp-client.json).
+
+Se a descoberta não oferecer CIMD compatível, o Assistente usa DCR quando o
+servidor anuncia um endpoint de registro. Se precisar informar um cliente
+pré-registrado, preencha os campos de autenticação. Quando o formulário mostra
+a configuração automática, **Configurar manualmente** abre esses campos. CIMD usa o callback
+`http://127.0.0.1:49173/callback`. Uma configuração de callback diferente
+segue pelo fluxo compatível com o cadastro. Para uma conexão nova, se a porta
+CIMD estiver ocupada, o Assistente tenta DCR quando o emissor oferece registro.
+
 ## Referências
 
 - [`internal/llm/chat_provider.go`](../../../internal/llm/chat_provider.go) — interface ChatProvider + SupportsNativeMCP()

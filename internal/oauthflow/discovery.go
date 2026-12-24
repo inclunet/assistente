@@ -282,7 +282,7 @@ func discoverOAuthWithBudget(serverURL string, budget *discoveryBudget) Discover
 		ProtectedResourceFound:   protectedResourceFound,
 		AuthorizationServerFound: true,
 		MetadataType:             metadataType,
-		ManualCompletionRequired: asm.RegistrationEndpoint == "",
+		ManualCompletionRequired: asm.RegistrationEndpoint == "" && !asm.supportsCIMD(),
 		GrantType:                authType,
 		AuthURL:                  asm.AuthorizationEndpoint,
 		TokenURL:                 asm.TokenEndpoint,
@@ -322,15 +322,27 @@ type protectedResourceMetadata struct {
 // authServerMetadata representa a resposta de
 // GET /.well-known/oauth-authorization-server (RFC 8414).
 type authServerMetadata struct {
-	Issuer                        string   `json:"issuer"`
-	AuthorizationEndpoint         string   `json:"authorization_endpoint"`
-	TokenEndpoint                 string   `json:"token_endpoint"`
-	RegistrationEndpoint          string   `json:"registration_endpoint"`
-	DeviceAuthorizationEndpoint   string   `json:"device_authorization_endpoint"`
-	ScopesSupported               []string `json:"scopes_supported"`
-	GrantTypesSupported           []string `json:"grant_types_supported"`
-	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported"`
-	ResponseTypesSupported        []string `json:"response_types_supported"`
+	Issuer                               string   `json:"issuer"`
+	AuthorizationEndpoint                string   `json:"authorization_endpoint"`
+	TokenEndpoint                        string   `json:"token_endpoint"`
+	RegistrationEndpoint                 string   `json:"registration_endpoint"`
+	DeviceAuthorizationEndpoint          string   `json:"device_authorization_endpoint"`
+	ScopesSupported                      []string `json:"scopes_supported"`
+	GrantTypesSupported                  []string `json:"grant_types_supported"`
+	CodeChallengeMethodsSupported        []string `json:"code_challenge_methods_supported"`
+	ResponseTypesSupported               []string `json:"response_types_supported"`
+	TokenEndpointAuthMethodsSupported    []string `json:"token_endpoint_auth_methods_supported"`
+	ClientIDMetadataDocumentSupported    bool     `json:"client_id_metadata_document_supported"`
+	AuthorizationResponseIssuerSupported bool     `json:"authorization_response_iss_parameter_supported"`
+}
+
+func (m authServerMetadata) supportsCIMD() bool {
+	return m.ClientIDMetadataDocumentSupported && m.AuthorizationResponseIssuerSupported &&
+		strings.HasPrefix(m.Issuer, "https://") && strings.HasPrefix(m.AuthorizationEndpoint, "https://") &&
+		strings.HasPrefix(m.TokenEndpoint, "https://") && slices.Contains(m.CodeChallengeMethodsSupported, "S256") &&
+		(m.GrantTypesSupported == nil || slices.Contains(m.GrantTypesSupported, "authorization_code")) &&
+		(m.ResponseTypesSupported == nil || slices.Contains(m.ResponseTypesSupported, "code")) &&
+		slices.Contains(m.TokenEndpointAuthMethodsSupported, "none")
 }
 
 // fetchProtectedResourceMetadataDetailed tenta descobrir metadata do recurso
@@ -829,6 +841,8 @@ func extractOrigin(rawURL string) (string, error) {
 
 // DiscoveryEndpoints holds endpoints discovered via .well-known metadata.
 type DiscoveryEndpoints struct {
+	Issuer                      string
+	SupportsCIMD                bool
 	Resource                    string
 	AuthorizationEndpoint       string
 	TokenEndpoint               string
@@ -899,6 +913,8 @@ func discoverEndpointsOnce(ctx context.Context, mcpURL string) (*DiscoveryEndpoi
 	scopes = append(scopes, asm.ScopesSupported...)
 
 	return &DiscoveryEndpoints{
+		Issuer:                      asm.Issuer,
+		SupportsCIMD:                asm.supportsCIMD(),
 		Resource:                    resource,
 		AuthorizationEndpoint:       asm.AuthorizationEndpoint,
 		TokenEndpoint:               asm.TokenEndpoint,

@@ -154,6 +154,7 @@ export default function McpPage() {
   const [formOAuthTokenAuthMethod, setFormOAuthTokenAuthMethod] = useState('client_secret_post');
   const [formOAuth2ClientId, setFormOAuth2ClientId] = useState('');
   const [registeredDCRClientId, setRegisteredDCRClientId] = useState('');
+  const [registeredCIMDClientId, setRegisteredCIMDClientId] = useState('');
   const [formOAuth2ClientSecret, setFormOAuth2ClientSecret] = useState('');
   const [formOAuth2TokenUrl, setFormOAuth2TokenUrl] = useState('');
   const [formOAuth2AuthUrl, setFormOAuth2AuthUrl] = useState('');
@@ -166,6 +167,7 @@ export default function McpPage() {
   const [discoveryStatus, setDiscoveryStatus] = useState<DiscoveryStatus>('idle');
   const [discoveryResourceName, setDiscoveryResourceName] = useState('');
   const [discoveryRegistrationUrl, setDiscoveryRegistrationUrl] = useState('');
+  const [discoveryCIMDEndpoints, setDiscoveryCIMDEndpoints] = useState<{ authUrl: string; tokenUrl: string }>();
   const [manualRegistrationUrl, setManualRegistrationUrl] = useState('');
   const [loadedResourceUrl, setLoadedResourceUrl] = useState('');
   const lastDiscoveredUrlRef = useRef('');
@@ -220,6 +222,7 @@ export default function McpPage() {
     setFormOAuthTokenAuthMethod(config?.oauth2_token_auth_method === 'none' ? 'none' : config?.oauth2_token_auth_method === 'client_secret_basic' ? 'client_secret_basic' : 'client_secret_post');
     setFormOAuth2ClientId(config?.oauth2_client_id || '');
     setRegisteredDCRClientId(config?.oauth2_client_method === 'dcr' ? config.oauth2_client_id || '' : '');
+    setRegisteredCIMDClientId(config?.oauth2_client_method === 'cimd' ? config.oauth2_client_id || '' : '');
     setFormOAuth2ClientSecret('');
     setFormOAuth2TokenUrl(config?.oauth2_token_url || '');
     setFormOAuth2AuthUrl(config?.oauth2_auth_url || '');
@@ -230,6 +233,7 @@ export default function McpPage() {
     setDiscoveryStatus('idle');
     setDiscoveryResourceName('');
     setDiscoveryRegistrationUrl('');
+    setDiscoveryCIMDEndpoints(undefined);
     setManualRegistrationUrl(config?.oauth2_registration_url || '');
     setLoadedResourceUrl(config?.url || '');
     lastDiscoveredUrlRef.current = '';
@@ -315,6 +319,7 @@ export default function McpPage() {
     const requestID = ++discoveryRequestRef.current;
     setDiscoveryStatus('loading');
     setDiscoveryRegistrationUrl('');
+    setDiscoveryCIMDEndpoints(undefined);
     lastDiscoveredUrlRef.current = urlToDiscover;
 
     try {
@@ -342,6 +347,9 @@ export default function McpPage() {
         const resName = result.resourceName || '';
         setDiscoveryResourceName(resName);
         setDiscoveryRegistrationUrl(result.registrationUrl || '');
+        if (result.authType === 'oauth2_pkce' && result.manualCompletionRequired === false && !result.registrationUrl) {
+          setDiscoveryCIMDEndpoints({ authUrl: result.authUrl, tokenUrl: result.tokenUrl });
+        }
         if (resName) setFormName((current) => current || resName);
         setDiscoveryStatus('found');
       } else if (result.status === 'partial' || result.protectedResourceFound) {
@@ -858,7 +866,18 @@ export default function McpPage() {
               credentialEditor={<ResourceCredentialEditor key={`${editingSlug}:${formTransport}:${formUrl}:${formAuthType}`} url={formUrl} type={formAuthType} onChange={setCredentialDraft} />}
               hasExistingAuth={hasExistingAuth}
               oauthManaged={isNew || formOAuthManaged}
-              oauthDCRRegistered={!!registeredDCRClientId && formOAuth2ClientId.trim() === registeredDCRClientId}
+              oauthDCRRegistered={
+                !!formOAuth2ClientId.trim() &&
+                (formOAuth2ClientId.trim() === registeredDCRClientId || formOAuth2ClientId.trim() === registeredCIMDClientId)
+              }
+              discoveryCIMDOnly={
+                discoveryCIMDEndpoints !== undefined &&
+                (!formOAuth2ClientId.trim() || formOAuth2ClientId.trim() === registeredCIMDClientId) &&
+                formOAuth2AuthUrl.trim() === discoveryCIMDEndpoints.authUrl &&
+                formOAuth2TokenUrl.trim() === discoveryCIMDEndpoints.tokenUrl &&
+                (!formOAuth2CallbackHost || formOAuth2CallbackHost === '127.0.0.1') &&
+                (!formOAuth2CallbackPort || Number.parseInt(formOAuth2CallbackPort, 10) === 49173)
+              }
               oauth2TokenAuthMethod={formOAuthTokenAuthMethod}
               onOAuth2TokenAuthMethodChange={setFormOAuthTokenAuthMethod}
               oauth2ClientId={formOAuth2ClientId}

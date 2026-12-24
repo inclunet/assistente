@@ -154,6 +154,8 @@ type oauthProtocol struct {
 	resolvedClientID       string
 	resolvedClientSecret   string
 	clientGrantType        string
+	clientMethod           string
+	cimdIssuer             string
 	resourceURL            string
 	discovery              *OAuthDiscovery
 }
@@ -257,7 +259,7 @@ func (rt *oauthProtocol) authorize(ctx context.Context) error {
 
 	defer rt.closeCallback()
 
-	// 3. Resolve client_id: existente (config/cred manager) ou DCR
+	// 3. Resolve client_id: existente, CIMD ou DCR.
 	if err := rt.resolveClientID(ctx); err != nil {
 		return err
 	}
@@ -268,7 +270,7 @@ func (rt *oauthProtocol) authorize(ctx context.Context) error {
 	}
 
 	// 4. Se device_authorization_endpoint disponível → device flow
-	if rt.cfg.OAuth2DeviceAuthURL != "" {
+	if rt.cfg.OAuth2DeviceAuthURL != "" && rt.clientMethod != "cimd" {
 		logging.Infof(ctx, "mcp.oauth", "[MCP:%s] Tentando Device Authorization Flow", rt.serverSlug)
 		err := rt.authorizeDeviceFlow(ctx)
 		if terminalDeviceGrantError(ctx, err) {
@@ -331,6 +333,9 @@ func (rt *oauthProtocol) mergeDiscovery() {
 
 // resolveClientID performs DCR if no client_id is available and registration endpoint exists.
 func (rt *oauthProtocol) resolveClientID(ctx context.Context) error {
+	if err := rt.selectCIMD(); err != nil {
+		return err
+	}
 	if rt.effectiveClientID() != "" || rt.cfg.OAuth2RegistrationURL == "" {
 		return nil
 	}
@@ -370,6 +375,7 @@ func (rt *oauthProtocol) registerClient(ctx context.Context, pkce bool) error {
 	rt.resolvedClientID, rt.resolvedClientSecret = result.ClientID, result.ClientSecret
 	// DCR explicitly registers a public client. Ignore an unsolicited secret.
 	rt.clientAuthMethod, rt.resolvedClientSecret = "none", ""
+	rt.clientMethod = "dcr"
 	rt.clientGrantType = "urn:ietf:params:oauth:grant-type:device_code"
 	if pkce {
 		rt.clientGrantType = "authorization_code"
@@ -469,7 +475,7 @@ func (rt *oauthProtocol) authorizePKCE(ctx context.Context) error {
 		}
 	}
 	callback, err := rt.reserveCallback()
-	if err != nil && isAddressInUse(err) && rt.cfg.OAuth2RegistrationURL != "" {
+	if err != nil && isAddressInUse(err) && rt.clientMethod != "cimd" && rt.cfg.OAuth2RegistrationURL != "" {
 		err = rt.registerClient(ctx, true)
 		callback = rt.callback
 	}
@@ -510,7 +516,12 @@ func (rt *oauthProtocol) authorizePKCE(ctx context.Context) error {
 	}
 	authURL := oauthCfg.AuthCodeURL(state, authURLOpts...)
 
-	if err := callback.Start(state, oauthflow.BrowserReturnPage()); err != nil {
+	if rt.clientMethod == "cimd" {
+		err = callback.StartWithIssuer(state, rt.cimdIssuer, oauthflow.BrowserReturnPage())
+	} else {
+		err = callback.Start(state, oauthflow.BrowserReturnPage())
+	}
+	if err != nil {
 		return err
 	}
 
