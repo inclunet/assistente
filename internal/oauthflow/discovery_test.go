@@ -33,6 +33,19 @@ func TestMCPDiscoveryRecognizesCIMDForPKCE(t *testing.T) {
 		t.Fatal("CIMD de navegador exige o grant authorization_code")
 	}
 	metadata.GrantTypesSupported = nil
+	metadata.ResponseTypesSupported = []string{"code id_token"}
+	if metadata.supportsCIMD() {
+		t.Fatal("CIMD exige suporte à resposta code isolada")
+	}
+	metadata.ResponseTypesSupported = []string{"code", "code id_token"}
+	metadata.TokenEndpointAuthMethodsSupported = []string{"private_key_jwt"}
+	if metadata.supportsCIMD() {
+		t.Fatal("CIMD público não pode usar autenticação confidencial obrigatória")
+	}
+	metadata.TokenEndpointAuthMethodsSupported = []string{"private_key_jwt", "none"}
+	if !metadata.supportsCIMD() {
+		t.Fatal("lista explícita com code e none deve aceitar o cliente CIMD")
+	}
 	metadata.AuthorizationResponseIssuerSupported = false
 	if metadata.supportsCIMD() {
 		t.Fatal("CIMD de navegador deve verificar a identidade do emissor")

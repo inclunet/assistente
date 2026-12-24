@@ -16,7 +16,8 @@ func (rt *oauthProtocol) selectCIMD() error {
 	discovery := rt.discovery
 	available := discovery != nil && discovery.SupportsCIMD && discovery.Issuer != "" &&
 		discovery.AuthorizationEndpoint == rt.cfg.OAuth2AuthURL && discovery.TokenEndpoint == rt.cfg.OAuth2TokenURL
-	if rt.clientMethod == "cimd" {
+	registered := rt.clientMethod == "cimd"
+	if registered {
 		if !available || rt.cimdIssuer != discovery.Issuer || rt.effectiveClientID() != cimdClientID {
 			return fmt.Errorf("%w: CIMD issuer or endpoints changed", oauthflow.ErrClientConfiguration)
 		}
@@ -24,6 +25,19 @@ func (rt *oauthProtocol) selectCIMD() error {
 		(rt.cfg.OAuth2CallbackHost != "" && rt.cfg.OAuth2CallbackHost != cimdCallbackHost) ||
 		(rt.cfg.OAuth2CallbackPort != 0 && rt.cfg.OAuth2CallbackPort != cimdCallbackPort) {
 		return nil
+	}
+	if rt.callback == nil {
+		callback, err := oauthflow.ReserveCallback(oauthflow.CallbackConfig{
+			Host: cimdCallbackHost, Port: cimdCallbackPort, Path: "/callback", PortPolicy: "fixed",
+		})
+		if err != nil {
+			// Só uma conexão nova pode trocar a identidade CIMD por DCR.
+			if !registered && isAddressInUse(err) && rt.cfg.OAuth2RegistrationURL != "" {
+				return nil
+			}
+			return err
+		}
+		rt.callback = callback
 	}
 	rt.clientMethod = "cimd"
 	rt.cimdIssuer = discovery.Issuer

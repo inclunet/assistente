@@ -591,6 +591,9 @@ describe('McpPage — oauth2_callback_host', () => {
     fireEvent.change(screen.getByLabelText('Authorization URL'), { target: { value: 'https://descoberto.example/authorize' } });
     fireEvent.change(screen.getByLabelText('Token URL'), { target: { value: 'https://descoberto.example/token' } });
     expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('true');
+    fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'pre-registered' } });
+    expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('false');
+    fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Callback Port'), { target: { value: '8888' } });
     expect(screen.getByTestId('cimd-only-value')).toHaveTextContent('false');
   });

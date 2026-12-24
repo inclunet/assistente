@@ -331,6 +331,7 @@ type authServerMetadata struct {
 	GrantTypesSupported                  []string `json:"grant_types_supported"`
 	CodeChallengeMethodsSupported        []string `json:"code_challenge_methods_supported"`
 	ResponseTypesSupported               []string `json:"response_types_supported"`
+	TokenEndpointAuthMethodsSupported    []string `json:"token_endpoint_auth_methods_supported"`
 	ClientIDMetadataDocumentSupported    bool     `json:"client_id_metadata_document_supported"`
 	AuthorizationResponseIssuerSupported bool     `json:"authorization_response_iss_parameter_supported"`
 }
@@ -339,7 +340,9 @@ func (m authServerMetadata) supportsCIMD() bool {
 	return m.ClientIDMetadataDocumentSupported && m.AuthorizationResponseIssuerSupported &&
 		strings.HasPrefix(m.Issuer, "https://") && strings.HasPrefix(m.AuthorizationEndpoint, "https://") &&
 		strings.HasPrefix(m.TokenEndpoint, "https://") && slices.Contains(m.CodeChallengeMethodsSupported, "S256") &&
-		(m.GrantTypesSupported == nil || slices.Contains(m.GrantTypesSupported, "authorization_code"))
+		(m.GrantTypesSupported == nil || slices.Contains(m.GrantTypesSupported, "authorization_code")) &&
+		(m.ResponseTypesSupported == nil || slices.Contains(m.ResponseTypesSupported, "code")) &&
+		(m.TokenEndpointAuthMethodsSupported == nil || slices.Contains(m.TokenEndpointAuthMethodsSupported, "none"))
 }
 
 // fetchProtectedResourceMetadataDetailed tenta descobrir metadata do recurso

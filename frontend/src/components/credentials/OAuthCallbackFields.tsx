@@ -7,6 +7,7 @@ interface OAuthCallbackFieldsProps {
   oauth2CallbackPort: string;
   onOAuth2CallbackHostChange: (value: string) => void;
   onOAuth2CallbackPortChange: (value: string) => void;
+  onFocus?: () => void;
 }
 
 export function OAuthCallbackFields({
@@ -14,6 +15,7 @@ export function OAuthCallbackFields({
   oauth2CallbackPort,
   onOAuth2CallbackHostChange,
   onOAuth2CallbackPortChange,
+  onFocus,
 }: OAuthCallbackFieldsProps) {
   const { t } = useTranslation();
   const callbackHintId = useId();
@@ -23,6 +25,7 @@ export function OAuthCallbackFields({
         label={t('mcp.connection.callbackHost')}
         value={oauth2CallbackHost || 'localhost'}
         onChange={(e) => onOAuth2CallbackHostChange(e.target.value)}
+        onFocus={onFocus}
         hint={t('mcp.connection.callbackHostHint')}
         fullWidth
         options={[
@@ -42,6 +45,7 @@ export function OAuthCallbackFields({
         type="number"
         value={oauth2CallbackPort}
         onChange={(e) => onOAuth2CallbackPortChange(e.target.value)}
+        onFocus={onFocus}
         placeholder={t('mcp.connection.callbackPortRandom')}
         fullWidth
       />

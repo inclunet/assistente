@@ -1,5 +1,5 @@
 import { useChatConversationInfo } from '../chat/ChatSurfaceController';
-import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, Input, Textarea } from '../index';
 import { OAuthCallbackFields } from '../credentials/OAuthCallbackFields';
@@ -121,11 +121,17 @@ export function McpConnectionSection({
 
   const resourceSuffix = discoveryResourceName ? ` (${discoveryResourceName})` : '';
 
-  const automaticClientAvailable = !!discoveryRegistrationUrl || (discoveryCIMDOnly && authType === 'oauth2_pkce');
+  const [keepOAuthFields, setKeepOAuthFields] = useState(false);
+  const keepOAuthFieldsOpen = () => setKeepOAuthFields(true);
+  const automaticClientAvailable = oauthManaged && (
+    !!discoveryRegistrationUrl || (discoveryCIMDOnly && authType === 'oauth2_pkce')
+  );
   const hasAutomaticClient = discoveryStatus === 'found' && automaticClientAvailable;
   const discoveredWithoutAutomaticClient = discoveryStatus === 'found' && !automaticClientAvailable;
   const isManualMode =
     discoveryStatus === 'not_found' || discoveryStatus === 'partial' || discoveryStatus === 'manual';
+  const showOAuthFields = isManualMode || discoveredWithoutAutomaticClient ||
+    (hasAutomaticClient && discoveryCIMDOnly && keepOAuthFields);
 
   const discoveryLiveText = (() => {
     switch (discoveryStatus) {
@@ -228,7 +234,7 @@ export function McpConnectionSection({
               {discoveryLiveText}
             </div>
 
-            {hasAutomaticClient && (
+            {hasAutomaticClient && !showOAuthFields && (
               <p className="mcp-hint mcp-hint--success">
                 {t('mcp.connection.browserAuthHint')}{' '}
                 <button type="button" className="mcp-link-btn" onClick={onManualOverride}>
@@ -237,8 +243,8 @@ export function McpConnectionSection({
               </p>
             )}
 
-            {(isManualMode || discoveredWithoutAutomaticClient) && (
-              <fieldset className="mcp-fieldset">
+            {showOAuthFields && (
+              <fieldset className="mcp-fieldset" onFocusCapture={keepOAuthFieldsOpen}>
                 <legend className="mcp-fieldset__legend">{t('mcp.connection.auth')}</legend>
 
                 <Select
@@ -303,11 +309,11 @@ export function McpConnectionSection({
         <details className="mcp-advanced">
           <summary>{t('mcp.connection.advanced')}</summary>
           <div className="mcp-fields">
-            {isHTTPTransport(transport) && (isManualMode || discoveredWithoutAutomaticClient) && authType === 'oauth2_pkce' && (
-              <OAuthCallbackFields oauth2CallbackHost={oauth2CallbackHost} oauth2CallbackPort={oauth2CallbackPort} onOAuth2CallbackHostChange={onOAuth2CallbackHostChange} onOAuth2CallbackPortChange={onOAuth2CallbackPortChange} />
+            {isHTTPTransport(transport) && showOAuthFields && authType === 'oauth2_pkce' && (
+              <OAuthCallbackFields oauth2CallbackHost={oauth2CallbackHost} oauth2CallbackPort={oauth2CallbackPort} onOAuth2CallbackHostChange={onOAuth2CallbackHostChange} onOAuth2CallbackPortChange={onOAuth2CallbackPortChange} onFocus={keepOAuthFieldsOpen} />
             )}
-            {oauthManaged && isHTTPTransport(transport) && (authType === 'oauth2_client_credentials' || (authType === 'oauth2_pkce' && !hasAutomaticClient && !oauthDCRRegistered)) && (
-              <OAuthTokenAuthField authType={authType} value={oauth2TokenAuthMethod} onChange={onOAuth2TokenAuthMethodChange} />
+            {oauthManaged && isHTTPTransport(transport) && (authType === 'oauth2_client_credentials' || (authType === 'oauth2_pkce' && (showOAuthFields || !hasAutomaticClient) && !oauthDCRRegistered)) && (
+              <OAuthTokenAuthField authType={authType} value={oauth2TokenAuthMethod} onChange={onOAuth2TokenAuthMethodChange} onFocus={keepOAuthFieldsOpen} />
             )}
             <fieldset className="mcp-fieldset">
               <legend className="mcp-fieldset__legend">{t('mcp.connection.options')}</legend>

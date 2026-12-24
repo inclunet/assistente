@@ -105,7 +105,12 @@ func TestCIMDUsesPublicClientAndBindsIssuer(t *testing.T) {
 		AuthType: AuthOAuth2PKCE, OAuth2AuthURL: discovery.AuthorizationEndpoint,
 		OAuth2TokenURL: discovery.TokenEndpoint, OAuth2RegistrationURL: "https://issuer.example/register",
 	}
-	rt := &oauthProtocol{cfg: cfg, discovery: discovery, resolvedClientSecret: "stale"}
+	callback, err := oauthflow.ReserveCallback(oauthflow.CallbackConfig{Path: "/callback", PortPolicy: "ephemeral"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &oauthProtocol{cfg: cfg, discovery: discovery, resolvedClientSecret: "stale", callback: callback}
+	defer rt.closeCallback()
 	if err := rt.resolveClientID(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +137,53 @@ func TestCIMDUsesPublicClientAndBindsIssuer(t *testing.T) {
 				t.Fatalf("CIMD selecionado indevidamente: método=%q erro=%v", p.clientMethod, err)
 			}
 		})
+	}
+}
+
+func TestCIMDPortCollisionFallsBackToNewDCRClient(t *testing.T) {
+	listener, err := net.Listen("tcp4", net.JoinHostPort(cimdCallbackHost, strconv.Itoa(cimdCallbackPort)))
+	if err == nil {
+		defer func() { _ = listener.Close() }()
+	} else if !isAddressInUse(err) {
+		t.Fatal(err)
+	}
+	var registrations atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.URL.Path != "/register" {
+			t.Errorf("requisição inesperada: %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var registration struct {
+			RedirectURIs []string `json:"redirect_uris"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&registration); err != nil || len(registration.RedirectURIs) != 1 {
+			t.Errorf("registro DCR deve enviar o callback reservado: %+v (%v)", registration, err)
+		} else if redirect, err := url.Parse(registration.RedirectURIs[0]); err != nil || redirect.Port() == strconv.Itoa(cimdCallbackPort) {
+			t.Error("DCR não deve registrar a porta CIMD ocupada")
+		}
+		registrations.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"client_id":"dcr-client"}`))
+	}))
+	defer server.Close()
+
+	rt := &oauthProtocol{
+		cfg: ServerConfig{
+			URL: server.URL, AuthType: AuthOAuth2PKCE, OAuth2AuthURL: server.URL + "/authorize",
+			OAuth2TokenURL: server.URL + "/token", OAuth2RegistrationURL: server.URL + "/register",
+		},
+		discovery: &OAuthDiscovery{
+			Issuer: server.URL, AuthorizationEndpoint: server.URL + "/authorize", TokenEndpoint: server.URL + "/token",
+			RegistrationEndpoint: server.URL + "/register", SupportsCIMD: true,
+		},
+	}
+	defer rt.closeCallback()
+	if err := rt.resolveClientID(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if registrations.Load() != 1 || rt.effectiveClientID() != "dcr-client" || rt.clientMethod != "dcr" || rt.cimdIssuer != "" {
+		t.Fatal("o fallback deve usar apenas o novo cliente DCR e o callback reservado para ele")
 	}
 }
 

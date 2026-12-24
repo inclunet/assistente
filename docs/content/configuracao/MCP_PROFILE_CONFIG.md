@@ -194,9 +194,11 @@ Assistente](https://assistente.inclunet.com.br/json/mcp-client.json).
 
 Se a descoberta não oferecer CIMD compatível, o Assistente usa DCR quando o
 servidor anuncia um endpoint de registro. Se precisar informar um cliente
-pré-registrado, use **Configurar manualmente**. CIMD usa o callback
+pré-registrado, preencha os campos de autenticação. Quando o formulário mostra
+a configuração automática, **Configurar manualmente** abre esses campos. CIMD usa o callback
 `http://127.0.0.1:49173/callback`. Uma configuração de callback diferente
-segue pelo fluxo compatível com o cadastro.
+segue pelo fluxo compatível com o cadastro. Para uma conexão nova, se a porta
+CIMD estiver ocupada, o Assistente tenta DCR quando o emissor oferece registro.
 
 ## Referências
 
