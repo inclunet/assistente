@@ -25,8 +25,12 @@ func TestMCPDiscoveryRecognizesCIMDForPKCE(t *testing.T) {
 	}`), &metadata); err != nil {
 		t.Fatal(err)
 	}
+	if metadata.supportsCIMD() {
+		t.Fatal("o método padrão client_secret_basic não atende ao cliente público")
+	}
+	metadata.TokenEndpointAuthMethodsSupported = []string{"none"}
 	if !metadata.supportsCIMD() {
-		t.Fatal("CIMD com PKCE e identificação do emissor deve ser selecionável")
+		t.Fatal("CIMD com cliente público, PKCE e identificação do emissor deve ser selecionável")
 	}
 	metadata.GrantTypesSupported = []string{"client_credentials"}
 	if metadata.supportsCIMD() {

@@ -188,8 +188,9 @@ ignora allowlists, risco, confiança de rede ou confirmações de execução.
 
 Ao autorizar um servidor MCP remoto por OAuth com PKCE, o Assistente usa
 primeiro o cliente já configurado ou registrado. Para uma conexão sem cliente,
-usa CIMD quando o servidor de autorização anuncia suporte a CIMD, PKCE S256 e
-identificação do emissor na resposta. O identificador é o [documento público do
+usa CIMD quando o servidor de autorização anuncia suporte a CIMD, PKCE S256,
+identificação do emissor na resposta e troca de código sem segredo do cliente
+(método `none`). O identificador é o [documento público do
 Assistente](https://assistente.inclunet.com.br/json/mcp-client.json).
 
 Se a descoberta não oferecer CIMD compatível, o Assistente usa DCR quando o

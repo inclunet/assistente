@@ -7,7 +7,10 @@
 A revisão MCP de julho de 2026 recomenda CIMD para clientes sem cadastro
 prévio. O Assistente preserva o cliente configurado ou já registrado, usa seu
 documento CIMD quando o emissor anuncia suporte a CIMD, PKCE S256, resposta com
-`iss` e authorization code, e mantém DCR como fallback quando há endpoint.
+`iss`, authorization code e o método `none` no endpoint de token. Conforme a
+RFC 8414, o padrão para o campo `token_endpoint_auth_methods_supported` omitido
+é `client_secret_basic`. O Assistente
+mantém DCR como fallback quando há endpoint de registro.
 Os endpoints efetivos devem coincidir com os descobertos para selecionar CIMD.
 
 O site de documentação publica o identificador estável em

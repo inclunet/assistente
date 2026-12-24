@@ -342,7 +342,7 @@ func (m authServerMetadata) supportsCIMD() bool {
 		strings.HasPrefix(m.TokenEndpoint, "https://") && slices.Contains(m.CodeChallengeMethodsSupported, "S256") &&
 		(m.GrantTypesSupported == nil || slices.Contains(m.GrantTypesSupported, "authorization_code")) &&
 		(m.ResponseTypesSupported == nil || slices.Contains(m.ResponseTypesSupported, "code")) &&
-		(m.TokenEndpointAuthMethodsSupported == nil || slices.Contains(m.TokenEndpointAuthMethodsSupported, "none"))
+		slices.Contains(m.TokenEndpointAuthMethodsSupported, "none")
 }
 
 // fetchProtectedResourceMetadataDetailed tenta descobrir metadata do recurso
