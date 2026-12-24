@@ -23,6 +23,8 @@ com o callback do desktop.
 - [x] Descoberta identifica CIMD compatível sem endpoint DCR.
 - [x] UI oferece a configuração automática sem solicitar um Client ID.
 - [x] O cliente público verifica o `iss` antes da troca do código.
+- [x] `SaveConfig` preserva os tokens CIMD ao renomear o servidor e limpa a
+  autorização quando o recurso, os endpoints ou o callback mudam.
 
 ## Objetivo
 

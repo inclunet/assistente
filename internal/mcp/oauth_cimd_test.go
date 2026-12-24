@@ -187,6 +187,68 @@ func TestCIMDPortCollisionFallsBackToNewDCRClient(t *testing.T) {
 	}
 }
 
+func TestCIMDSaveConfigPreservesOrInvalidatesAuthorization(t *testing.T) {
+	edits := []struct {
+		name       string
+		edit       func(*ServerConfig)
+		invalidate bool
+	}{
+		{name: "rename", edit: func(c *ServerConfig) { c.Name = "Renamed" }},
+		{name: "resource", edit: func(c *ServerConfig) { c.URL += "/new" }, invalidate: true},
+		{name: "authorization endpoint", edit: func(c *ServerConfig) { c.OAuth2AuthURL += "/new" }, invalidate: true},
+		{name: "token endpoint", edit: func(c *ServerConfig) { c.OAuth2TokenURL += "/new" }, invalidate: true},
+		{name: "callback", edit: func(c *ServerConfig) { c.OAuth2CallbackPort = cimdCallbackPort + 1 }, invalidate: true},
+	}
+	for _, tc := range edits {
+		t.Run(tc.name, func(t *testing.T) {
+			m, repo, ctx := managedFixture(t)
+			cfg := managedConfig("https://resource.example")
+			cfg.OAuth2ClientID = ""
+			if err := m.SaveConfig("cimd", cfg); err != nil {
+				t.Fatal(err)
+			}
+			_, store, record := loadManaged(t, m, ctx, "cimd")
+			record.Issuer = "https://issuer.example"
+			record.Client.ID = cimdClientID
+			record.Client.Method = "cimd"
+			record.Client.AuthMethod = "none"
+			record.Client.GrantType = "authorization_code"
+			record.Callback.Host = cimdCallbackHost
+			record.Callback.Port = cimdCallbackPort
+			record.Callback.PortPolicy = "fixed"
+			record.State = "connected"
+			record.Tokens = oauthflow.Tokens{Access: "access", Refresh: "refresh", Type: "Bearer"}
+			record.Revision++
+			if err := store.CompareAndSwap(ctx, record, record.Revision-1); err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, _ = loadManaged(t, m, ctx, "cimd")
+			tc.edit(&cfg)
+			if err := m.SaveConfig("cimd", cfg); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := repo.GetServer(ctx, "cimd")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, got := loadManaged(t, m, ctx, "cimd")
+			if saved.Name != cfg.Name || saved.URL != cfg.URL || got.Endpoints.Authorization != cfg.OAuth2AuthURL ||
+				got.Endpoints.Token != cfg.OAuth2TokenURL || got.Callback.Port != cfg.OAuth2CallbackPort {
+				t.Fatal("SaveConfig não persistiu a configuração editada")
+			}
+			if tc.invalidate {
+				if got.Client.ID != "" || got.Client.Method == "cimd" || got.Issuer != "" ||
+					got.State != "pending" || got.Tokens != (oauthflow.Tokens{}) {
+					t.Fatal("a mudança preservou uma autorização CIMD obsoleta")
+				}
+			} else if got.Client != record.Client || got.Issuer != record.Issuer ||
+				got.State != record.State || got.Tokens != record.Tokens {
+				t.Fatal("a renomeação alterou a autorização CIMD")
+			}
+		})
+	}
+}
+
 func TestCIMDPublishedDocumentMatchesDesktopCallback(t *testing.T) {
 	data, err := os.ReadFile("../../docs/static/json/mcp-client.json")
 	if err != nil {
